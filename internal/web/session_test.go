@@ -217,6 +217,7 @@ func unknownValue(t *testing.T) string {
 }
 
 func TestUnknownCookieCleared(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		base, name, other, clear string
 	}{
@@ -290,6 +291,7 @@ func TestUnknownCookieCleared(t *testing.T) {
 // be looked up gets a 500, logged once without the cookie, and keeps its
 // cookie, while a value that names no session never reaches the database.
 func TestSessionMiddlewareDatabaseError(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	st := newSite(t, s, "https://blog.example", time.Now)
 	c := st.renew(t, 8)
@@ -333,6 +335,7 @@ func TestSessionMiddlewareDatabaseError(t *testing.T) {
 // every touch: the request is served with its session, and the failed
 // touch is logged once, as a warning, without the cookie.
 func TestSessionMiddlewareServesWhenTheTouchFails(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	now := start
@@ -367,6 +370,7 @@ func TestSessionMiddlewareServesWhenTheTouchFails(t *testing.T) {
 // context has ended, its client gone, is answered with nothing and logged
 // nowhere.
 func TestSessionMiddlewareQuietWhenTheClientIsGone(t *testing.T) {
+	t.Parallel()
 	st := newSite(t, newStore(t), "https://blog.example", time.Now)
 	c := st.renew(t, 8)
 	gone, cancel := context.WithCancel(t.Context())
@@ -385,6 +389,7 @@ func TestSessionMiddlewareQuietWhenTheClientIsGone(t *testing.T) {
 }
 
 func TestSessionFromWithoutMiddleware(t *testing.T) {
+	t.Parallel()
 	sess, ok := web.SessionFrom(t.Context())
 	if ok {
 		t.Error("SessionFrom found a session in a context without one")
@@ -395,6 +400,7 @@ func TestSessionFromWithoutMiddleware(t *testing.T) {
 }
 
 func TestSessionMiddlewarePanicsOnNil(t *testing.T) {
+	t.Parallel()
 	st := newSite(t, newStore(t), "https://blog.example", time.Now)
 	log := slog.New(slog.DiscardHandler)
 	for name, f := range map[string]func(){

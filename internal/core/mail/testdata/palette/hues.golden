@@ -1,0 +1,26 @@
+  0 light {Canvas:#fefbfc Text:#25191c Muted:#5f5155 Accent:#992b57 Rule:#968e90}
+  0 dark  {Canvas:#160f11 Text:#ebe2e4 Muted:#ada1a4 Accent:#f696b4 Rule:#7c7476}
+ 30 light {Canvas:#fefbfa Text:#261917 Muted:#60514f Accent:#9e2e21 Rule:#968f8d}
+ 30 dark  {Canvas:#17100e Text:#ebe2e1 Muted:#aea19f Accent:#fb9989 Rule:#7d7573}
+ 60 light {Canvas:#fefbf9 Text:#241b13 Muted:#5e534a Accent:#943e00 Rule:#958f8b}
+ 60 dark  {Canvas:#16100c Text:#eae3de Muted:#aca39b Accent:#efa464 Rule:#7b7671}
+ 90 light {Canvas:#fdfcf9 Text:#211d12 Muted:#595549 Accent:#7b5300 Rule:#93918a}
+ 90 dark  {Canvas:#14110c Text:#e7e4dd Muted:#a8a49a Accent:#d5b455 Rule:#797770}
+120 light {Canvas:#fbfcf9 Text:#1c1e14 Muted:#54574b Accent:#516500 Rule:#90928b}
+120 dark  {Canvas:#11120c Text:#e3e6de Muted:#a3a69c Accent:#adc367 Rule:#767871}
+150 light {Canvas:#fafdfa Text:#162018 Muted:#4e594f Accent:#007026 Rule:#8d928e}
+150 dark  {Canvas:#0e130f Text:#e0e6e1 Muted:#9ea7a0 Accent:#7ccd8e Rule:#737974}
+180 light {Canvas:#f9fdfc Text:#12201d Muted:#4a5956 Accent:#00735e Rule:#8a9391}
+180 dark  {Canvas:#0c1312 Text:#dee7e5 Muted:#9ba8a5 Accent:#4ad0ba Rule:#717977}
+210 light {Canvas:#f9fdfd Text:#112022 Muted:#49595b Accent:#006e89 Rule:#8a9294}
+210 dark  {Canvas:#0b1314 Text:#dde6e8 Muted:#9aa7aa Accent:#3ecce2 Rule:#70797a}
+240 light {Canvas:#f9fcfe Text:#141e25 Muted:#4c575f Accent:#0061a5 Rule:#8b9296}
+240 dark  {Canvas:#0d1216 Text:#dfe6eb Muted:#9da6ad Accent:#69c1fc Rule:#72787c}
+250 light {Canvas:#fafcfe Text:#161e26 Muted:#4d5660 Accent:#005caa Rule:#8c9197}
+250 dark  {Canvas:#0e1217 Text:#e0e5eb Muted:#9ea6ae Accent:#7abdff Rule:#72777d}
+270 light {Canvas:#fbfcff Text:#191d27 Muted:#515561 Accent:#3b51ae Rule:#8e9197}
+270 dark  {Canvas:#0f1117 Text:#e2e4eb Muted:#a1a4ae Accent:#99b3ff Rule:#74777d}
+300 light {Canvas:#fcfbfe Text:#1e1b25 Muted:#57535f Accent:#6941a1 Rule:#928f96}
+300 dark  {Canvas:#121016 Text:#e5e3ea Muted:#a6a3ad Accent:#c3a5f9 Rule:#78767c}
+330 light {Canvas:#fdfbfd Text:#221a21 Muted:#5c515b Accent:#873482 Rule:#948f94}
+330 dark  {Canvas:#151014 Text:#e9e2e8 Muted:#aaa1a9 Accent:#e39bdc Rule:#7a757a}

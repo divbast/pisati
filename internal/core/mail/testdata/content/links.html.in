@@ -1,0 +1,4 @@
+<p>See <a href="/notes/other-post" rel="ugc nofollow">another post</a>, <a href="#fn-1">a note</a>, <a href="../up">a level up</a> and <a href="https://example.org/x" rel="ugc nofollow">elsewhere</a>.</p>
+<p><img referrerpolicy="no-referrer" src="/img/cat.png" alt="A cat"/></p>
+<blockquote cite="/source"><p>Quoted <a href="mailto:a@example.org">by mail</a> and <a href="gemini://example.org/">gemini</a>.</p></blockquote>
+<ol id="fn"><li id="fn-1"><p>The note. <a href="#ref-1" role="doc-backlink">↩</a></p></li></ol>

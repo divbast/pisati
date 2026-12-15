@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/feed"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // update rewrites the golden files from what Atom and RSS give now:
@@ -316,5 +317,28 @@ func TestAtomSourceNamesItsFeed(t *testing.T) {
 	want = strings.ReplaceAll(want, "&#39;", "'")
 	if got := strings.Count(string(doc), want); got != len(readerFeed().Entries) {
 		t.Errorf("Atom writes the source as wanted %d times, want %d:\n%s", got, len(readerFeed().Entries), doc)
+	}
+}
+
+// TestFeedDropsSubscribe: the subscribe placeholder a post's HTML holds
+// never reaches a feed, in either format.
+func TestFeedDropsSubscribe(t *testing.T) {
+	f := blogFeed()
+	f.Entries = f.Entries[:1]
+	f.Entries[0].Content = "<p>a</p>" + render.SubscribePlaceholder + "<p>b</p>"
+	for _, c := range []struct {
+		w       writer
+		element string
+	}{{writers()[0], "content"}, {writers()[1], "encoded"}} {
+		t.Run(c.w.name, func(t *testing.T) {
+			doc, err := c.w.write(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := texts(t, doc, c.element)
+			if len(got) != 1 || got[0] != "<p>a</p><p>b</p>" {
+				t.Errorf("%s decodes to %q, want the post without the placeholder", c.element, got)
+			}
+		})
 	}
 }

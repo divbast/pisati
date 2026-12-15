@@ -120,6 +120,9 @@ const (
 	// endDeclined is a session of an applicant whose application was
 	// declined, which erases its account.
 	endDeclined
+	// endResetByMail is a session of an account whose password was reset
+	// with a link mailed to its address.
+	endResetByMail
 )
 
 // String returns r as the operator's log spells it, in a few plain
@@ -154,6 +157,8 @@ func (r endReason) String() string {
 		return "set up from a one-time link, so the browser signs in next"
 	case endDeclined:
 		return "application declined"
+	case endResetByMail:
+		return "the account's password was reset with an emailed link"
 	}
 	return ""
 }

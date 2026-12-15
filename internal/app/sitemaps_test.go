@@ -78,6 +78,7 @@ func sitemapNumber(t *testing.T, n int) address.SitemapPart {
 // with its last public change; not a draft, nor an unlisted, private or
 // password blog, nor a disabled writer's public one.
 func TestSitemapListsPublicBlogsOnly(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	_, first := w.publish(t, ann, titled("First", "Plovers"))
@@ -119,6 +120,7 @@ func TestSitemapListsPublicBlogsOnly(t *testing.T) {
 // holds, the sitemap is an index of numbered files, each full but the
 // last, and a file past the last is *NotFound.
 func TestSitemapBecomesAnIndexPastTheLimit(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorldWith(t, 3)
 	ann := w.blogOf(t, "ann", "blog")
 	for _, title := range []string{"One", "Two", "Three", "Four"} {
@@ -146,6 +148,7 @@ func TestSitemapBecomesAnIndexPastTheLimit(t *testing.T) {
 // TestNoSitemapOnAMembersOnlySite: on a members-only site the sitemap
 // and each of its files are *NotFound.
 func TestNoSitemapOnAMembersOnlySite(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorldWith(t, 1)
 	ann := w.blogOf(t, "ann", "blog")
 	w.publish(t, ann, titled("One", "Plovers"))
@@ -161,6 +164,7 @@ func TestNoSitemapOnAMembersOnlySite(t *testing.T) {
 // approved paths on an open site, and asks crawlers to stay out of
 // everything on a members-only one, naming no sitemap.
 func TestRobotsOnAMembersOnlySite(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	doc, err := w.sitemaps.Robots(t.Context())
 	if err != nil {
@@ -184,6 +188,7 @@ func TestRobotsOnAMembersOnlySite(t *testing.T) {
 // TestSitemapLeavesOutAnAddressTooLong: an address longer than a sitemap
 // may hold is left out, never written broken; one at the limit is kept.
 func TestSitemapLeavesOutAnAddressTooLong(t *testing.T) {
+	t.Parallel()
 	base := baseURL(t, httpsBase)
 	room := app.MaxSitemapLoc - len(httpsBase)
 	if loc, ok := app.SitemapLocOf(base, "/"+strings.Repeat("a", room-1)); !ok || len(loc) != app.MaxSitemapLoc {
@@ -197,6 +202,7 @@ func TestSitemapLeavesOutAnAddressTooLong(t *testing.T) {
 // TestSitemapPercentEncodesAnAddress: a post whose slug is not ASCII is
 // listed with its slug percent-encoded, as RFC 3986 spells it.
 func TestSitemapPercentEncodesAnAddress(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	_, slug := w.publish(t, ann, titled("日記", "Plovers"))
@@ -212,6 +218,7 @@ func TestSitemapPercentEncodesAnAddress(t *testing.T) {
 // TestNewSitemapsRefusesMissing: NewSitemaps names each missing part,
 // and a file size past sitemap.MaxURLs.
 func TestNewSitemapsRefusesMissing(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewSitemaps(app.SitemapsDeps{Mode: site.Mode(9), PerFile: -1})
 	for _, part := range []string{"Reading", "mode", "base URL", "addresses a file", "log"} {
 		if err == nil || !strings.Contains(err.Error(), part) {

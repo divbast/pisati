@@ -593,6 +593,9 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 	if err := p.send.federatePost(ctx, tx, q, post.ID(w.row.ID), before, now); err != nil {
 		return nil, err
 	}
+	if err := p.send.queueNewsletter(ctx, tx, q, post.ID(w.row.ID), wasPublic, now); err != nil {
+		return nil, err
+	}
 	return &Saved{Version: w.version, At: now, State: p1.State}, nil
 }
 

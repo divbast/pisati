@@ -72,7 +72,7 @@ func newFetching(t *testing.T, w *fedWorld, setup fetchSetup, hosts ...string) *
 	if !setup.off {
 		w.turnOn(t)
 	}
-	fx := &fetching{w: w, fed: fedtest.New(t, hosts...), net: &netLog{}}
+	fx := &fetching{w: w, fed: fedKeys.New(t, hosts...), net: &netLog{}}
 	client := func(o outbound.Options) *outbound.Client {
 		o = fx.fed.Options(o)
 		lookup, connect := o.Lookup, o.Connect
@@ -724,7 +724,7 @@ func TestFetcherRefusesAClientThatDoesNotDecideRedirects(t *testing.T) {
 
 	w := newFedWorldForFetch(t)
 	w.turnOn(t)
-	fed := fedtest.New(t, "social.example")
+	fed := fedKeys.New(t, "social.example")
 	o := fed.Options(app.DocumentOptions())
 	o.Redirect = nil
 	docs, err := outbound.New(o)

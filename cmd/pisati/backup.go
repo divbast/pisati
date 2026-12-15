@@ -146,11 +146,15 @@ func (c backupCmd) backup(ctx context.Context, h Host, made *backupCopy) (err er
 	path := store.DatabasePath(cfg.Storage.StateDir)
 	switch _, err := os.Lstat(path); {
 	case errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("there is no database to back up at %s. Nothing was written", path)
+		return noBackupSource(path)
 	case err != nil:
 		return explain.New(err, "Pisati cannot read the database %s: %s", path, reason(err))
 	}
-	db, err := store.Open(ctx, path)
+	// The database is never made here, had it gone since the check.
+	db, err := store.Open(ctx, path, store.Existing())
+	if errors.Is(err, fs.ErrNotExist) {
+		return noBackupSource(path)
+	}
 	if err != nil {
 		return err
 	}
@@ -158,6 +162,11 @@ func (c backupCmd) backup(ctx context.Context, h Host, made *backupCopy) (err er
 		err = errors.Join(err, db.Close())
 	}()
 	return db.BackupTracked(ctx, dest, made.made)
+}
+
+// noBackupSource refuses a backup when there is no database at path.
+func noBackupSource(path string) error {
+	return fmt.Errorf("there is no database to back up at %s. Nothing was written", path)
 }
 
 // restoreCmd is pisati restore.

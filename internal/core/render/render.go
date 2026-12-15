@@ -22,7 +22,7 @@ type Version uint32
 
 // CurrentVersion is this renderer's version. It goes up whenever the same
 // input would render differently.
-const CurrentVersion Version = 1
+const CurrentVersion Version = 2
 
 // Fingerprint names the builds of the libraries a render depends on
 // beyond this package's own code: the Markdown parser, the cleaner, the
@@ -188,7 +188,9 @@ type Output struct {
 // (4) cleaning: the style filter, for the rich set, then bluemonday with
 // the policy for in.Trust and in.Embeds, then the balancing pass; (5) the
 // byte rewrites; (6) Needs is read from the cleaned HTML; (7) each
-// placeholder found is swapped for its maths. The excerpt runs the same
+// placeholder found is swapped for its maths, and the stand-in for
+// <!--emailsub-->, when the text has one at the top, for
+// SubscribePlaceholder. The excerpt runs the same
 // steps on the source before <!--more-->.
 func (r *Renderer) Render(in Input, m Maths) (Output, error) {
 	_, out, err := r.render(in, m)
@@ -231,6 +233,7 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	bodyHTML, bodyDrawn, failed := swap(body.html, bodySpans, bodyResults)
 	failed += body.undrawn
 	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, excerptResults)
+	bodyHTML, excerptHTML = placeSubscribe(bodyHTML, nonce), placeSubscribe(excerptHTML, nonce)
 
 	needs := body.needs.union(excerpt.needs)
 	needs.Maths = bodyDrawn || excerptDrawn
@@ -288,6 +291,7 @@ func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *
 		plainText(doc, source, &plain, forSummary)
 		out.plain = tidy(plain.String())
 		out.more, out.hasMore = moreOffset(doc, source)
+		placeSubscribeMark(doc, source, nonce)
 		w := newWalk(source, in.Base, nonce)
 		w.links = in.Mentions
 		w.highlight = highlighting{h: r.highlighter, budget: b}

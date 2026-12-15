@@ -1,0 +1,21 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: new sign-in from Firefox on Linux
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+Your account ana was signed in to from a browser we had not seen before:
+
+Firefox on Linux, at 10 December 2026, 09:29 (UTC).
+
+If this was you, there is nothing to do. If not, sign out everywhere 
+and change your password:
+https://blog.example/account
+
+Your security log:
+https://blog.example/account
+
+-- 
+Pisati
+https://blog.example

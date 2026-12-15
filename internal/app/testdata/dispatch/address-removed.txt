@@ -1,0 +1,17 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: this address was removed from your account
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+This address is no longer the email address of ana (since 10 December 
+2026, 09:29, UTC).
+
+If you didn't do this, report it:
+
+https://blog.example/_/email-report/TOKEN
+
+-- 
+Pisati
+https://blog.example

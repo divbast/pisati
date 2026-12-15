@@ -752,8 +752,10 @@ func TestSetUpTOTPFromSecurityPage(t *testing.T) {
 		t.Error("the app's page asks for the password again")
 	}
 	key := shownKey(t, totp)
-	wantRedirect(t, b.post("/enrol/totp", appForm(codeAt(t, key, p.clock().Add(-30*time.Second)), "")),
-		"/enrol/recovery-codes", "the app's code")
+	p.atOneInstant(func(now time.Time) {
+		wantRedirect(t, b.post("/enrol/totp", appForm(codeAt(t, key, now.Add(-30*time.Second)), "")),
+			"/enrol/recovery-codes", "the app's code")
+	})
 	shownCodes(t, b.page("/enrol/recovery-codes", http.StatusOK))
 	wantRedirect(t, b.post("/enrol/recovery-codes", url.Values{"saved": {"yes"}}), "/account?changed", "the codes saved")
 	if got := p.eventKinds(a.ID); !slices.Equal(got, []string{"method-added totp", "recovery-codes-made"}) {
@@ -873,6 +875,7 @@ func TestManageHeldBack(t *testing.T) {
 // the catalogue's words, from when the app confirms it is the account's
 // user, and the session is not stepped up.
 func TestStepUpAfterRecoverySaysFromWhen(t *testing.T) {
+	t.Parallel()
 	p, clock, a, key, _, b := managed(t)
 	p.exec(`UPDATE users SET totp_recovered_at = ? WHERE id = ?`, manageAt.UnixMilli(), a.ID)
 	clock.set(manageAt.Add(auth.StepUpWindow + time.Minute))

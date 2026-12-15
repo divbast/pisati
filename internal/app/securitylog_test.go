@@ -24,7 +24,8 @@ var eventSpellings = []string{
 	"account-created", "signed-in", "method-added", "method-removed", "password-changed", "recovery-codes-made",
 	"recovery-code-used", "recovery-completed", "provider-linked", "provider-unlinked", "session-revoked",
 	"other-sessions-revoked", "signed-out-everywhere", "exported", "role-changed", "disabled", "enabled", "reset",
-	"became-owner", "gave-ownership", "approved", "share-made", "share-withdrawn",
+	"became-owner", "gave-ownership", "approved", "share-made", "share-withdrawn", "address-added",
+	"address-changed", "address-removed", "address-reported", "password-reset",
 }
 
 // allKinds returns every event kind, in the order of the constants.
@@ -109,7 +110,7 @@ func TestEventKinds(t *testing.T) {
 	if !slices.Equal(got, eventSpellings) {
 		t.Errorf("the event kinds are spelt %v, want %v", got, eventSpellings)
 	}
-	for _, k := range []app.EventKind{0, app.EventShareWithdrawn + 1} {
+	for _, k := range []app.EventKind{0, app.EventPasswordReset + 1} {
 		if s := k.String(); s != "" {
 			t.Errorf("EventKind(%d).String() = %q, want \"\"", k, s)
 		}
@@ -120,13 +121,19 @@ func TestEventKinds(t *testing.T) {
 	methodChanged := []app.EventKind{
 		app.EventMethodAdded, app.EventMethodRemoved, app.EventPasswordChanged, app.EventRecoveryCodesMade,
 		app.EventProviderLinked, app.EventProviderUnlinked, app.EventReset, app.EventRecoveryCompleted,
+		app.EventPasswordReset,
 	}
+	addressChanged := []app.EventKind{app.EventAddressAdded, app.EventAddressChanged, app.EventAddressRemoved}
 	for _, k := range all {
 		n, ok := k.Notice()
 		switch {
 		case slices.Contains(methodChanged, k):
 			if !ok || n != app.NoticeMethodChanged {
 				t.Errorf("%v raises %v, %v; want method-changed", k, n, ok)
+			}
+		case slices.Contains(addressChanged, k):
+			if !ok || n != app.NoticeAddressChanged {
+				t.Errorf("%v raises %v, %v; want address-changed", k, n, ok)
 			}
 		case k == app.EventRecoveryCodeUsed:
 			if !ok || n != app.NoticeRecovery {
@@ -137,8 +144,9 @@ func TestEventKinds(t *testing.T) {
 		}
 	}
 	if app.NoticeMethodChanged.String() != "method-changed" || app.NoticeRecovery.String() != "recovery" ||
-		app.NoticeKind(0).String() != "" {
-		t.Error("the notice kinds are not spelt method-changed and recovery, with none for the zero NoticeKind")
+		app.NoticeAddressChanged.String() != "address-changed" || app.NoticeKind(0).String() != "" {
+		t.Error("the notice kinds are not spelt method-changed, recovery and address-changed, with none for the " +
+			"zero NoticeKind")
 	}
 	if app.ActorAccount.String() != "account" || app.ActorOperatorCLI.String() != "operator-cli" || app.Actor(0).String() != "" {
 		t.Error("the actors are not spelt account and operator-cli, with none for the zero Actor")
@@ -217,7 +225,7 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 		before := count(t, w.store, `SELECT count(*) FROM security_events`)
 		for name, e := range map[string]app.Event{
 			"no kind":                   {Actor: app.ActorAccount},
-			"a kind past the last":      {Kind: app.EventShareWithdrawn + 1, Actor: app.ActorAccount},
+			"a kind past the last":      {Kind: app.EventPasswordReset + 1, Actor: app.ActorAccount},
 			"no actor":                  {Kind: app.EventExported},
 			"an actor past the last":    {Kind: app.EventExported, Actor: app.ActorOperatorCLI + 1},
 			"a sign-in with no method":  {Kind: app.EventSignedIn, Actor: app.ActorAccount},

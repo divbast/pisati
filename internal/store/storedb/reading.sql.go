@@ -909,7 +909,7 @@ func (q *Queries) PublicPostByID(ctx context.Context, id int64) (PublicPostByIDR
 }
 
 const readingBlogByID = `-- name: ReadingBlogByID :one
-SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
+SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, b.mail_on, b.mail_format, b.mail_length, b.mail_hold_minutes, b.mail_postal, u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
     c.hash AS css_hash, c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
@@ -964,6 +964,11 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 		&i.Blog.CreatedAt,
 		&i.Blog.FeedContent,
 		&i.Blog.ChangedAt,
+		&i.Blog.MailOn,
+		&i.Blog.MailFormat,
+		&i.Blog.MailLength,
+		&i.Blog.MailHoldMinutes,
+		&i.Blog.MailPostal,
 		&i.WriterState,
 		&i.WriterRole,
 		&i.WriterUsername,
@@ -975,7 +980,7 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 }
 
 const readingBlogNamed = `-- name: ReadingBlogNamed :one
-SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
+SELECT b.id, b.public_id, b.user_id, b.name, b.title, b.description, b.description_html, b.visibility, b.password_hash, b.format, b.lang, b.dir, b.time_zone, b.maths, b.signature, b.signature_html, b.description_needs_styles, b.signature_needs_styles, b.signature_frame_origins, b.signature_media_origins, b.accent_hue, b.width, b.scheme, b.verification_url, b.renderer_version, b.renderer_fingerprint, b.rendered_role, b.render_stamp, b.created_at, b.feed_content, b.changed_at, b.mail_on, b.mail_format, b.mail_length, b.mail_hold_minutes, b.mail_postal, u.state AS writer_state, u.role AS writer_role, u.username AS writer_username,
     c.hash AS css_hash, c.remote_fonts AS css_remote_fonts, c.rewritten_role AS css_role
 FROM blogs AS b
 CROSS JOIN users AS u ON u.id = b.user_id
@@ -1032,6 +1037,11 @@ func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlo
 		&i.Blog.CreatedAt,
 		&i.Blog.FeedContent,
 		&i.Blog.ChangedAt,
+		&i.Blog.MailOn,
+		&i.Blog.MailFormat,
+		&i.Blog.MailLength,
+		&i.Blog.MailHoldMinutes,
+		&i.Blog.MailPostal,
 		&i.WriterState,
 		&i.WriterRole,
 		&i.WriterUsername,

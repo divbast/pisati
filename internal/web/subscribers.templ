@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// subscribersContent is a blog's subscribers page: its title; what the
+// owner just did, as a status; how many confirmed subscribers the blog
+// has, count, and a table of a page of them, each an address, or a
+// member's username, when it was confirmed, and the button that removes
+// it, named for it; or that no one subscribes; the links to the newer and
+// older pages; and the link that downloads them all as CSV. Every form
+// carries the page it was posted from, so that its answer shows that page
+// again. It holds no script.
+templ subscribersContent(l msg.Lang, count int, v subscribersView) {
+	<h1>{ v.title }</h1>
+	if v.notice != "" {
+		<p role="status">{ v.notice }</p>
+	}
+	if count == 0 {
+		<p>{ msg.SubscribersEmpty(l) }</p>
+	} else {
+		<p>{ v.count }</p>
+		<p><a href={ templ.SafeURL(v.export) }>{ msg.SubscribersExport(l) }</a></p>
+		<table class="subscribers">
+			<thead>
+				<tr>
+					<th scope="col">{ msg.SubscriberColumn(l) }</th>
+					<th scope="col">{ msg.SubscriberSince(l) }</th>
+					<th scope="col">{ msg.SubscriberActions(l) }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range v.rows {
+					<tr>
+						<th scope="row"><bdi>{ r.name }</bdi></th>
+						<td><time datetime={ r.datetime }>{ r.since }</time></td>
+						<td>
+							<form method="post" action={ templ.SafeURL(r.remove) }>
+								<input type="hidden" name={ subscribersBeforeField } value={ v.before }/>
+								<button type="submit" aria-label={ r.label }>{ msg.SubscriberRemove(l) }</button>
+							</form>
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if v.newer != "" || v.older != "" {
+			<p>
+				if v.newer != "" {
+					<a href={ templ.SafeURL(v.newer) }>{ msg.SubscribersNewer(l) }</a>
+				}
+				if v.older != "" {
+					<a href={ templ.SafeURL(v.older) }>{ msg.SubscribersOlder(l) }</a>
+				}
+			</p>
+		}
+	}
+}

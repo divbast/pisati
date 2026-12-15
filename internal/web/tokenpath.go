@@ -14,13 +14,23 @@ import (
 )
 
 // The paths of the routes whose last segment is a token, a secret that a
-// link carries: a one-time link's, an invite's, and a share link's. A
+// link carries: a one-time link's, an invite's, a share link's, the
+// links mailed to confirm an account's address and to report its change,
+// the link mailed to reset an account's password, the one mailed to confirm a blog's reply-to address,
+// the one mailed to confirm a subscription to a blog and a newsletter's unsubscribe link. A
 // browser has the token in its address bar, but no log, redirect, cache
 // or Referer of Pisati's ever holds it.
 const (
 	linkPattern   = "/link/{token}"
 	invitePattern = "/invite/{token}"
 	sharePattern  = "/share/{token}"
+
+	emailConfirmPattern = "/_/email/{token}"
+	emailReportPattern  = "/_/email-report/{token}"
+	resetPattern        = "/login/reset/{token}"
+	replyToPattern      = "/_/reply-to/{token}"
+	subscriptionPattern = "/_/subscription/{token}"
+	unsubscribePattern  = "/_/unsubscribe/{token}"
 )
 
 // tokenWildcard is the wildcard a token path's last segment is.
@@ -31,7 +41,10 @@ const tokenWildcard = "{token}"
 // main builds the access log's and Recover's httpx.PathMask from, so that
 // a request to such a path logs its pattern, whatever answers it.
 func TokenPaths() []string {
-	return []string{linkPattern, invitePattern, sharePattern}
+	return []string{
+		linkPattern, invitePattern, sharePattern, emailConfirmPattern, emailReportPattern, resetPattern, replyToPattern,
+		subscriptionPattern, unsubscribePattern,
+	}
 }
 
 // tokenPrefix returns the part of p, one of TokenPaths, before its token.

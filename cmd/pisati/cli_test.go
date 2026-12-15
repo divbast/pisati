@@ -59,7 +59,7 @@ func TestHelp(t *testing.T) {
 			"user role <username> <role>", "user disable <username>", "user enable <username>",
 			"user transfer-owner <username>", "user sign-out [<username>]", "--all", "user delete <username>", "invite create", "invite list",
 			"invite revoke <id>", "signup list", "signup approve <username>", "signup decline <username>", "settings show",
-			"settings set <name> <value>", "health", "version",
+			"settings set <name> <value>", "mail test <address>", "health", "version",
 		} {
 			if !strings.Contains(r.stdout, want) {
 				t.Errorf("pisati %q: the help does not name %q:\n%s", args, want, r.stdout)
@@ -211,7 +211,9 @@ func TestSecondSignalStopsOtherCommands(t *testing.T) {
 		{"keys rewrap, waiting for the write lock", []string{"keys", "rewrap", "--new-main-key-file", "new.key"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSite(t)
+			// Empty, so that pisati migrate has migrations to run, and
+			// waits for the write lock to run them.
+			s := newEmptySite(t)
 			if tc.migrate {
 				s.mustRun(t, "migrate")
 			}
@@ -248,7 +250,7 @@ func TestSecondSignalStopsOtherCommands(t *testing.T) {
 			}
 			close(accepted)
 		}()
-		s := newSite(t)
+		s := newEmptySite(t)
 		s.env["PISATI_SERVER_INTERNAL_LISTEN"] = fmt.Sprintf("127.0.0.1:%d", portOf(t, ln))
 		halt, wait := s.halting(t, "health")
 		time.Sleep(500 * time.Millisecond)

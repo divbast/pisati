@@ -158,7 +158,7 @@ func checkLine(t *testing.T, what, got string, minChars, maxChars int) {
 func TestDefaultSettings(t *testing.T) {
 	got := site.DefaultSettings()
 	if got.Name != site.DefaultName() || got.Description.String() != "" ||
-		got.Reader != site.Off || got.Chorus != site.Off || got.MembersOnly != site.Off {
+		got.Reader != site.Off || got.Chorus != site.Off || got.MembersOnly != site.Off || got.Subscriptions != site.On {
 		t.Errorf("DefaultSettings = %+v", got)
 	}
 	for _, m := range []site.Mode{site.ModeMulti, site.ModeSingle} {

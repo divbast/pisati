@@ -486,13 +486,14 @@ func runStale(t *testing.T, s *store.Store, r *app.Renderer, d time.Duration) {
 	runJobs(t, c, d)
 }
 
-// runStaleUntilDone runs the stale job on s with r until no rerender job
-// is still to run, failing the test if one still is after limit.
-func runStaleUntilDone(t *testing.T, s *store.Store, r *app.Renderer, limit time.Duration) {
+// runStaleUntilDone runs the stale job on s with r, on a Client that
+// polls every poll, until no rerender job is still to run, failing the
+// test if one still is after limit.
+func runStaleUntilDone(t *testing.T, s *store.Store, r *app.Renderer, poll, limit time.Duration) {
 	t.Helper()
-	c := newRerenderJobs(t, s, r)
+	c := newRerenderJobsPolling(t, s, r, poll)
 	queue(t, s, c, app.RerenderArgs{Scope: app.RerenderStale})
-	runJobsUntilDone(t, c, s, "rerender", limit)
+	runJobsUntilDoneEvery(t, c, s, "rerender", poll, limit)
 }
 
 // wantAllDrawn fails the test unless every revision of ids holds the
@@ -582,7 +583,11 @@ func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
 		app.SetAfterRow(r, func(context.Context) { time.Sleep(time.Minute) })
-		runStaleUntilDone(t, s, r, time.Hour)
+		// The tries run for minutes, which a poll every 10 s, rather than
+		// Pisati's every second, divides as finely as the test needs: each
+		// poll is a query on every queue, which costs real time in the
+		// bubble.
+		runStaleUntilDone(t, s, r, 10*time.Second, time.Hour)
 		tries := logRecords(t, logs, "posts were drawn again")
 		if len(tries) < 2 {
 			t.Errorf("logged %v, want the batch drawn over several tries", tries)

@@ -1,0 +1,19 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: reset your password
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+Someone asked to reset the password of ana. To choose a new one, open 
+this link within 30 minutes:
+
+https://blog.example/login/reset/TOKEN
+
+You will also need your authenticator app, a recovery code or a passkey.
+
+If you didn't ask, ignore this message. Your password has not changed.
+
+-- 
+Pisati
+https://blog.example

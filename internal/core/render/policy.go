@@ -48,10 +48,11 @@ const (
 	// them, CSS escapes, which spell those otherwise, comments, which hide
 	// them, and braces, which end a declaration list.
 	refusedInStyles = "url( " + loaderFunctions + " " + scriptFunctions + " \\ /* { }"
-	// linkSchemes are the schemes a link may have; relative links are
-	// allowed too.
-	linkSchemes = "http https mailto gopher gemini"
 )
+
+// LinkSchemes are the schemes a URL in a post's HTML may have, separated
+// by spaces; relative URLs are allowed too.
+const LinkSchemes = "http https mailto gopher gemini"
 
 // sortedFields returns the words of s, sorted.
 func sortedFields(s string) []string {
@@ -120,7 +121,7 @@ const (
 // a policy shared between calls would have to be one per embed list.
 func newPolicy(t Trust, e EmbedHosts, s set) *bluemonday.Policy {
 	p := bluemonday.NewPolicy()
-	p.AllowURLSchemes(strings.Fields(linkSchemes)...)
+	p.AllowURLSchemes(strings.Fields(LinkSchemes)...)
 	p.AllowRelativeURLs(true)
 	p.RequireParseableURLs(true)
 

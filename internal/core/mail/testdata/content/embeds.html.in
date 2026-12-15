@@ -1,0 +1,6 @@
+<iframe src="https://www.youtube-nocookie.com/embed/x" width="560" height="315" title="video" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; picture-in-picture; encrypted-media"></iframe>
+<p>Listen: <audio src="https://w.soundcloud.com/a.mp3" controls=""></audio></p>
+<p><video controls=""><source src="https://open.spotify.com/v.webm" type="video/webm"/>Your browser shows no video.</video></p>
+<ul><li><object data="https://example.org/o.swf"><embed src="https://example.org/e.swf"/></object></li></ul>
+<form action="https://example.org/subscribe" method="post"><input name="email"/><button>Go</button></form>
+<p><a href="https://example.org/"><video src="https://example.org/v.mp4"></video>a video in a link</a></p>

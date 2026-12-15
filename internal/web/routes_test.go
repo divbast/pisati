@@ -360,7 +360,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites", "Reading", "Started",
+		"Signups", "Invites", "Reading", "Started", "Addresses",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})
@@ -425,6 +425,7 @@ func TestNewSiteRefuses(t *testing.T) {
 		"Signups":     func(d *web.Deps) { d.Signups = &app.Signups{} },
 		"Invites":     func(d *web.Deps) { d.Invites = &app.Invites{} },
 		"Reading":     func(d *web.Deps) { d.Reading = &app.Reading{} },
+		"Addresses":   func(d *web.Deps) { d.Addresses = &app.Addresses{} },
 	} {
 		d := full
 		zero(&d)
@@ -432,6 +433,12 @@ func TestNewSiteRefuses(t *testing.T) {
 		if err == nil || site != nil || !strings.Contains(err.Error(), "Deps."+f+":") {
 			t.Errorf("NewSite with the zero %s = %v, %v; want nil and an error naming Deps.%s", f, site, err, f)
 		}
+	}
+	// Mail on beside an Addresses made with mail off is a bug.
+	mismatched := full
+	mismatched.Mail = true
+	if site, err := web.NewSite(mismatched); err == nil || site != nil || !strings.Contains(err.Error(), "Deps.Mail") {
+		t.Errorf("NewSite with Mail on and Addresses made with mail off = %v, %v; want an error naming Deps.Mail", site, err)
 	}
 	// A mode that is none of the modes is a bug.
 	d := full

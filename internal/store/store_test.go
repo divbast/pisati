@@ -16,12 +16,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
+	"github.com/ncruces/go-sqlite3"
 )
 
 // stateDir returns dir as a state directory, failing the test unless it is
@@ -210,6 +212,7 @@ func checksum(t *testing.T, path string) [sha256.Size]byte {
 }
 
 func TestPath(t *testing.T) {
+	t.Parallel()
 	path := dbPath(t)
 	if got := openStore(t, path).Path(); got != path {
 		t.Errorf("Path = %q, want the path Open was given, %q", got, path)
@@ -223,7 +226,73 @@ func TestPath(t *testing.T) {
 	}
 }
 
+// The pool keeps idle every connection it opens. River's poll loops hold
+// several connections at once; with database/sql's default of two idle,
+// the rest closed as soon as they were given back, and each one opened in
+// their place parsed the whole schema again.
+func TestOpenKeepsItsConnections(t *testing.T) {
+	t.Parallel()
+	s := openStore(t, dbPath(t))
+	ctx := t.Context()
+	const conns = 6
+	held := make([]*sql.Conn, 0, conns)
+	for i := range conns {
+		conn, err := s.DB().Conn(ctx)
+		if err != nil {
+			t.Fatalf("connection %d: %v", i, err)
+		}
+		held = append(held, conn)
+	}
+	for i, conn := range held {
+		if err := conn.Close(); err != nil {
+			t.Fatalf("close connection %d: %v", i, err)
+		}
+	}
+	if st := s.DB().Stats(); st.Idle != conns || st.MaxIdleClosed != 0 {
+		t.Errorf("after %d connections held at once and given back, %d are idle and %d were closed, want %d and 0",
+			conns, st.Idle, st.MaxIdleClosed, conns)
+	}
+}
+
+// A burst's connections close once they have been idle a minute: the pool
+// keeps none of them for good, with its instance of SQLite and its cache.
+func TestOpenLetsIdleConnectionsGo(t *testing.T) {
+	const idleFor = time.Minute
+	t.Parallel()
+	path := dbPath(t)
+	synctest.Test(t, func(t *testing.T) {
+		s := openStore(t, path)
+		ctx := t.Context()
+		const conns = 6
+		held := make([]*sql.Conn, 0, conns)
+		for i := range conns {
+			conn, err := s.DB().Conn(ctx)
+			if err != nil {
+				t.Fatalf("connection %d: %v", i, err)
+			}
+			held = append(held, conn)
+		}
+		for i, conn := range held {
+			if err := conn.Close(); err != nil {
+				t.Fatalf("close connection %d: %v", i, err)
+			}
+		}
+		time.Sleep(idleFor - time.Second)
+		synctest.Wait()
+		if idle := s.DB().Stats().Idle; idle != conns {
+			t.Errorf("%d connections idle a second before the idle time ends, want %d", idle, conns)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		if st := s.DB().Stats(); st.Idle != 0 || st.MaxIdleTimeClosed != conns {
+			t.Errorf("a second after the idle time ended, %d connections are idle and %d were closed as idle too long; "+
+				"want 0 and %d", st.Idle, st.MaxIdleTimeClosed, conns)
+		}
+	})
+}
+
 func TestOpenSetsPragmas(t *testing.T) {
+	t.Parallel()
 	s := openStore(t, dbPath(t))
 	ctx := t.Context()
 
@@ -287,12 +356,15 @@ func overwrite(t *testing.T, path string, from int, b byte) {
 
 func TestCheckReadsTheFiles(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	t.Run("a database just migrated", func(t *testing.T) {
+		t.Parallel()
 		if err := migratedStore(t, dbPath(t)).Check(t.Context(), within); err != nil {
 			t.Errorf("Check: %v", err)
 		}
 	})
 	t.Run("a context ended, or no time left", func(t *testing.T) {
+		t.Parallel()
 		s := migratedStore(t, dbPath(t))
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -344,6 +416,7 @@ func TestCheckReadsTheFiles(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			path := dbPath(t)
 			// Migrated here, not copied: the damage is to a database
 			// whose pages are still in its log, as Migrate leaves them.
@@ -357,6 +430,7 @@ func TestCheckReadsTheFiles(t *testing.T) {
 	}
 
 	t.Run("its directory moved", func(t *testing.T) {
+		t.Parallel()
 		parent := t.TempDir()
 		dir := filepath.Join(parent, "state")
 		if err := os.Mkdir(dir, 0o700); err != nil {
@@ -393,7 +467,95 @@ func TestCheckReadsTheFiles(t *testing.T) {
 	}
 }
 
+// TestOpenNeverMakesTheDatabaseAgain: a database removed while its store
+// is open stays removed. A connection the pool opens after the removal
+// fails, rather than make a new, empty database at the path, which Check
+// would find in good order.
+func TestOpenNeverMakesTheDatabaseAgain(t *testing.T) {
+	t.Parallel()
+	path := dbPath(t)
+	s := migratedStore(t, path)
+	ctx := t.Context()
+	// Every connection the pool has is let go, so that the next query
+	// opens a new one.
+	s.DB().SetMaxIdleConns(0)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	var n int64
+	err := s.DB().QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema`).Scan(&n)
+	if !errors.Is(err, sqlite3.CANTOPEN) {
+		t.Errorf("a query on a new connection, with the database removed: %v, having read %d schema entries; want "+
+			"SQLite's CANTOPEN", err, n)
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the database's path after a new connection: %v; want it absent still", err)
+	}
+	err = s.Check(ctx, time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "Pisati cannot find its database file "+path) {
+		t.Errorf("Check with the database removed: %v; want that Pisati cannot find its database file", err)
+	}
+}
+
+// TestOpenMakesTheLogBesideTheDatabase: the pool's connections, which may
+// not create the database, still make its write-ahead log and the log's
+// index when neither is there, as when the database was closed cleanly.
+func TestOpenMakesTheLogBesideTheDatabase(t *testing.T) {
+	t.Parallel()
+	path := dbPath(t)
+	if err := migratedStore(t, path).Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Lstat(name); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s once the store closed: %v; want it absent", name, err)
+		}
+	}
+	s := openStore(t, path)
+	if _, err := s.DB().ExecContext(t.Context(), `CREATE TABLE written (x)`); err != nil {
+		t.Fatalf("a write with no log beside the database: %v", err)
+	}
+	for _, name := range []string{path + "-wal", path + "-shm"} {
+		if _, err := os.Lstat(name); err != nil {
+			t.Errorf("%s after a write: %v; want it made", name, err)
+		}
+	}
+}
+
+// TestOpenExistingMakesNoDatabase: with Existing, Open opens only a
+// database that is there. At a path that holds none it creates nothing,
+// not even with its first connection, and says there is none.
+func TestOpenExistingMakesNoDatabase(t *testing.T) {
+	t.Parallel()
+	path := dbPath(t)
+	s, err := store.Open(t.Context(), path, store.Existing())
+	if err == nil {
+		t.Cleanup(func() {
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), path) {
+		t.Errorf("Open(%s, Existing()) with no database there: %v; want an error that names the path, and wraps "+
+			"fs.ErrNotExist", path, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 0 {
+		t.Errorf("the directory holds %v (%v) after the open, want nothing", entries, err)
+	}
+	// A database that is there opens as without Existing.
+	there := dbPath(t)
+	if err := migratedStore(t, there).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := openStore(t, there, store.Existing()).CheckSchema(t.Context()); err != nil {
+		t.Errorf("CheckSchema of a database opened with Existing: %v", err)
+	}
+}
+
 func TestOpenNamesUnopenablePath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for name, path := range map[string]string{
 		"a directory that does not exist": filepath.Join(dir, "missing", "pisati.db"),
@@ -418,6 +580,7 @@ func TestOpenNamesUnopenablePath(t *testing.T) {
 }
 
 func TestInTxRollsBackOnError(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addSessionOwner(t, s)
 
@@ -480,6 +643,7 @@ func TestInTxRollsBackOnError(t *testing.T) {
 }
 
 func TestInSQLTx(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addSessionOwner(t, s)
 	// One session through the transaction itself, as a library given the
@@ -545,6 +709,7 @@ func TestInSQLTx(t *testing.T) {
 // goroutines, not in a synctest bubble: what is under test is SQLite's
 // file locking, which waits in system calls a bubble cannot see.
 func TestInTxConcurrentReadThenWrite(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	ctx := t.Context()
 	insertSession(t, s, "shared", 0)
@@ -599,6 +764,7 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 // touch has moved on since writes nothing, so last_seen_at never goes
 // back.
 func TestTouchSessionOnlyWhenDue(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	ctx := t.Context()
 	insertSession(t, s, "touched", 90_000)

@@ -61,7 +61,7 @@ func newFedWorld(t *testing.T, o options) *fedWorld {
 // ann and post are the zero ones.
 func newEmptyFedWorld(t *testing.T, o options) *fedWorld {
 	t.Helper()
-	verse := fedtest.New(t, remoteHost, blockedHost)
+	verse := fedKeys.New(t, remoteHost, blockedHost)
 	o.verse = verse
 	p := newPisati(t, o)
 	w := &fedWorld{pisati: p, verse: verse, alice: verse.Account(remoteHost, "alice")}

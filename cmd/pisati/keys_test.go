@@ -174,7 +174,7 @@ func TestKeysMigrateFirst(t *testing.T) {
 	// On a state directory nothing has used yet, rotate migrates the new
 	// database, generates the main key, and makes the first data key and
 	// then the second. Its log goes to stderr, its result to stdout.
-	s := newSite(t)
+	s := newEmptySite(t)
 	h, stdout, stderr := s.host("keys", "rotate")
 	if code := run(t.Context(), h); code != 0 {
 		t.Fatalf("pisati keys rotate exited %d:\n%s", code, stderr.String())
@@ -202,7 +202,7 @@ func TestKeysRewrapNeverShowsAKeyGivenAsItsFile(t *testing.T) {
 		}
 		key = base64.StdEncoding.EncodeToString(raw)
 	}
-	s := newSite(t)
+	s := newEmptySite(t)
 	t.Chdir(t.TempDir())
 	r := s.run(t, "keys", "rewrap", "--new-main-key-file", key)
 	want := "pisati: the value of --new-main-key-file reads as a key, not as the path of a file. Give the path of the " +

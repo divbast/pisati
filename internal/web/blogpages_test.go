@@ -1158,3 +1158,40 @@ func TestReadingSurfacesAnswerAs404UntilServed(t *testing.T) {
 		wantNotFoundPage(t, p, target)
 	}
 }
+
+// TestPostPageDropsPlaceholder: a post that asks for the subscribe form
+// shows neither the placeholder nor the form on its own page, in a list,
+// in the preview or in its feeds, while its blog offers none.
+func TestPostPageDropsPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma's notes", nil)
+	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Before.\n\n<!--emailsub-->\n\nAfter.\n\n<!--more-->\n\nEnd."})
+	for _, target := range []string{"/uma/hello", "/uma/", "/uma/feed/atom", "/uma/feed/rss", previewPath(id)} {
+		w := p.do(request{target: target, cookies: []*http.Cookie{uma.cookie}})
+		if w.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", target, w.Code)
+			continue
+		}
+		body := w.Body.String()
+		// The placeholder is an element of its own, and the form a
+		// section that posts to the subscribe route; a feed is no HTML
+		// page, so each is looked for as text there.
+		for _, s := range []string{`data-pisati="subscribe"`, "emailsub", `class="subscribe"`, "/_/subscribe/"} {
+			if strings.Contains(body, s) {
+				t.Errorf("GET %s holds %q", target, s)
+			}
+		}
+		if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			doc := parse(t, w)
+			if n := len(byAttr(doc, "div", "data-pisati", "subscribe")) + len(subscribeForms(doc)); n != 0 {
+				t.Errorf("GET %s holds %d placeholders and forms", target, n)
+			}
+		}
+		if !strings.Contains(body, "Before.") {
+			t.Errorf("GET %s lost the post's text", target)
+		}
+	}
+}

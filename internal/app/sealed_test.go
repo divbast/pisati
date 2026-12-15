@@ -50,6 +50,12 @@ func TestSealedFields(t *testing.T) {
 		{Table: "password_pepper", IDColumn: "id", Column: "sealed"},
 		{Table: "security_log_key", IDColumn: "id", Column: "sealed"},
 		{Table: "local_actors", IDColumn: "id", Column: "private_key"},
+		{Table: "mail_key", IDColumn: "id", Column: "sealed"},
+		{Table: "account_addresses", IDColumn: "user_id", Column: "address"},
+		{Table: "address_changes", IDColumn: "id", Column: "new_address"},
+		{Table: "address_changes", IDColumn: "id", Column: "old_address"},
+		{Table: "subscribers", IDColumn: "id", Column: "address"},
+		{Table: "blog_reply_to", IDColumn: "blog_id", Column: "address"},
 	}
 	got := app.SealedFields()
 	if !slices.Equal(got, want) {

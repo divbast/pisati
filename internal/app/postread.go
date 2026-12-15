@@ -47,8 +47,15 @@ func (p *Posts) Get(ctx context.Context, s Session, id account.PublicID) (PostVi
 		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
 		date, dated := was.Date.Time()
 		v.Future = dated && date.After(now)
-		v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version)
-		return err
+		if v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version); err != nil {
+			return err
+		}
+		emailed, err := p.emailLinks(ctx, q, storedb.Blog{ID: row.BlogID})
+		if err != nil {
+			return err
+		}
+		v.Email = emailed(listRow{PublicID: row.PublicID, Kind: row.Kind})
+		return nil
 	})
 	if err != nil {
 		return PostView{}, err
@@ -119,6 +126,10 @@ func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID
 		if err != nil {
 			return err
 		}
+		emailed, err := p.emailLinks(ctx, q, b)
+		if err != nil {
+			return err
+		}
 		for _, g := range []struct {
 			to   *PostGroup
 			page address.PageNumber
@@ -138,7 +149,7 @@ func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID
 				return listRows(rows, func(r storedb.PagesOfBlogRow) listRow { return listRow(r) }), err
 			}},
 		} {
-			if *g.to, err = groupOf(b.ID, g.page, now, g.read); err != nil {
+			if *g.to, err = groupOf(b.ID, g.page, now, emailed, g.read); err != nil {
 				return err
 			}
 		}
@@ -171,10 +182,11 @@ func listRows[R any](rows []R, as func(R) listRow) []listRow {
 // groupOf returns the page p of a group of the blog blogID, at now,
 // through read, which reads at most its most rows past the first skip:
 // one more than the page shows, which says whether an older page
-// follows. A page past the first that holds nothing is *NotFound.
-func groupOf(blogID int64, p address.PageNumber, now time.Time, read func(listArgs) ([]listRow, error)) (PostGroup,
-	error,
-) {
+// follows. A page past the first that holds nothing is *NotFound. Each
+// post's Email is what emailed says of its row.
+func groupOf(blogID int64, p address.PageNumber, now time.Time, emailed func(listRow) bool,
+	read func(listArgs) ([]listRow, error),
+) (PostGroup, error) {
 	rows, err := read(listArgs{
 		BlogID: blogID, Most: PostsListPageSize + 1, Skip: int64(p.Number()-1) * PostsListPageSize,
 	})
@@ -194,6 +206,7 @@ func groupOf(blogID int64, p address.PageNumber, now time.Time, read func(listAr
 		if err != nil {
 			return PostGroup{}, err
 		}
+		item.Email = emailed(r)
 		g.Posts = append(g.Posts, item)
 	}
 	return g, nil
@@ -223,4 +236,32 @@ func listItem(r listRow, now time.Time) (PostItem, error) {
 		item.Date = f
 	}
 	return item, nil
+}
+
+// emailLinks returns, through q, what says whether the email page of a
+// post of the blog b is linked to: with mail on, it is for a post, not a
+// page, of a blog that offers subscriptions now, and for a post that has a
+// newsletter already, whatever its blog does. b need hold its ID alone to
+// find the blog.
+func (p *Posts) emailLinks(ctx context.Context, q *storedb.Queries, b storedb.Blog) (func(listRow) bool, error) {
+	if !p.send.mailOn {
+		return func(listRow) bool { return false }, nil
+	}
+	row, err := q.BlogByID(ctx, b.ID)
+	if err != nil {
+		return nil, fmt.Errorf("a blog cannot be read from the database: %w", err)
+	}
+	offers, err := offersMail(ctx, q, row)
+	if err != nil {
+		return nil, err
+	}
+	have, err := q.MailingPostsOfBlog(ctx, sql.NullInt64{Int64: row.ID, Valid: true})
+	if err != nil {
+		return nil, fmt.Errorf("a blog's newsletters cannot be read from the database: %w", err)
+	}
+	mailed := make(map[string]bool, len(have))
+	for _, id := range have {
+		mailed[id] = true
+	}
+	return func(r listRow) bool { return r.Kind == post.KindPost.String() && (offers || mailed[r.PublicID]) }, nil
 }

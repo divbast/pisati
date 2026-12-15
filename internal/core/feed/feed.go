@@ -12,6 +12,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // The media types of the two documents.
@@ -47,7 +49,8 @@ type Feed struct {
 // absolute address, its feed's ID and when that feed last changed; they
 // are empty elsewhere, and SourceURL and SourceID must be set whenever
 // Source is. Every other field but ID may be empty; a zero Published is
-// left out.
+// left out. A feed leaves the subscribe placeholder out of Content
+// (render.RemoveSubscribe).
 type Entry struct {
 	ID, Title, Link, Lang string
 	Published, Updated    time.Time
@@ -108,7 +111,7 @@ func cleanedEntry(e Entry) (Entry, error) {
 		Published:     e.Published,
 		Updated:       e.Updated,
 		Summary:       Clean(e.Summary),
-		Content:       Clean(e.Content),
+		Content:       Clean(render.RemoveSubscribe(e.Content)),
 		Tags:          tags,
 		Author:        Author{Name: Clean(e.Author.Name), URI: Clean(e.Author.URI)},
 		Source:        Clean(e.Source),

@@ -1,0 +1,4 @@
+<p>See <a href="https://blog.example/notes/other-post" rel="ugc nofollow">another post</a>, <a href="https://blog.example/notes/a-post#fn-1">a note</a>, <a href="https://blog.example/up">a level up</a> and <a href="https://example.org/x" rel="ugc nofollow">elsewhere</a>.</p>
+<p><img src="https://blog.example/img/cat.png" alt="A cat"/></p>
+<blockquote cite="https://blog.example/source"><p>Quoted <a href="mailto:a@example.org">by mail</a> and <a href="gemini://example.org/">gemini</a>.</p></blockquote>
+<ol id="fn"><li id="fn-1"><p>The note. <a href="https://blog.example/notes/a-post#ref-1" role="doc-backlink">↩</a></p></li></ol>

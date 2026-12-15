@@ -212,9 +212,13 @@ func siteReadingIn(ctx context.Context, q *storedb.Queries) (site.Settings, time
 		errs = append(errs, fmt.Errorf("the %s switch is not one", what))
 		return site.Off
 	}
+	subs, err := q.SiteSubscriptions(ctx)
+	if err != nil {
+		return site.Settings{}, time.Time{}, fmt.Errorf("the site's switch for subscriptions cannot be read from the database: %w", err)
+	}
 	set := site.Settings{
 		Name: name, Description: desc, Reader: switchOf("reader", row.Reader), Chorus: switchOf("chorus", row.Chorus),
-		MembersOnly: switchOf("members-only", row.MembersOnly),
+		MembersOnly: switchOf("members-only", row.MembersOnly), Subscriptions: switchOf("subscriptions", subs),
 	}
 	if err := errors.Join(errs...); err != nil {
 		return site.Settings{}, time.Time{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
@@ -266,6 +270,7 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 			return err
 		}
 		broken := checkIn(set, m, fed.Federation)
+		before := set.Subscriptions
 		if err := change(&set); err != nil {
 			return err
 		}
@@ -275,7 +280,8 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		reader, okR := switchColumn(set.Reader)
 		chorus, okC := switchColumn(set.Chorus)
 		members, okM := switchColumn(set.MembersOnly)
-		if !okR || !okC || !okM || set.Name == (site.Name{}) {
+		subs, okS := switchColumn(set.Subscriptions)
+		if !okR || !okC || !okM || !okS || set.Name == (site.Name{}) {
 			return fmt.Errorf("app.Settings was given a site setting that is none of its values, %s", bug)
 		}
 		n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
@@ -288,6 +294,13 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		if n != 1 {
 			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
 				"database's schema is damaged; restore a backup with pisati restore")
+		}
+		if set.Subscriptions != before {
+			if err := q.SetSiteSubscriptions(ctx, storedb.SetSiteSubscriptionsParams{
+				Subscriptions: subs, ChangedAt: s.clock().UnixMilli(),
+			}); err != nil {
+				return fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
+			}
 		}
 		saved = set
 		return nil

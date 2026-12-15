@@ -47,11 +47,29 @@ func (tp *Template) Store(t testing.TB) (*store.Store, string) {
 	return tp.Open(t, filepath.Join(dir, "pisati.db")), dir
 }
 
-// Open writes a copy of the template's database at path, which must not
-// exist yet, in a state directory that does, and opens it, as store.Open
-// does. The copy is written under the lock on that directory, as Migrate
-// is run, and has mode 0600. The store is closed when the test ends.
+// Open writes a copy of the template's database at path, as Write does,
+// and opens it, as store.Open does. The store is closed when the test
+// ends.
 func (tp *Template) Open(t testing.TB, path string) *store.Store {
+	t.Helper()
+	tp.Write(t, path)
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open(%s): %v", path, err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close(%s): %v", path, err)
+		}
+	})
+	return s
+}
+
+// Write writes a copy of the template's database at path, which must not
+// exist yet, in a state directory that does, as a database that Migrate
+// has run on and nothing has used since. The copy is written under the
+// lock on that directory, as Migrate is run, and has mode 0600.
+func (tp *Template) Write(t testing.TB, path string) {
 	t.Helper()
 	image, err := tp.migrated(t.Context())
 	if err != nil {
@@ -69,16 +87,6 @@ func (tp *Template) Open(t testing.TB, path string) *store.Store {
 	if err := errors.Join(err, lock.Release()); err != nil {
 		t.Fatalf("copying the template database to %s: %v", path, err)
 	}
-	s, err := store.Open(t.Context(), path)
-	if err != nil {
-		t.Fatalf("Open(%s): %v", path, err)
-	}
-	t.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			t.Errorf("Close(%s): %v", path, err)
-		}
-	})
-	return s
 }
 
 // migrated returns the template's database, migrating it the first time
@@ -135,6 +143,44 @@ func build(ctx context.Context) (_ []byte, err error) {
 		return nil, err
 	}
 	return image, nil
+}
+
+// bulkCacheKiB is the page cache Bulk gives its connection while its
+// statement runs, 64 MiB: room for the pages a fill of a hundred
+// thousand rows, and their indexes, dirties.
+const bulkCacheKiB = 64 << 10
+
+// Bulk runs query, a statement that writes many rows at once, such as a
+// test's fill of a table up to a cap, on s, failing the test on an error.
+// It runs on a connection of its own whose page cache is bulkCacheKiB
+// while it does, and is put back as it was before the connection goes
+// back to the pool. SQLite's default cache holds about 2 MiB of pages: a
+// fill that dirties more spills them to the write-ahead log, and writes
+// and reads them again, page by page, each time the cache fills.
+func Bulk(t testing.TB, s *store.Store, query string, args ...any) {
+	t.Helper()
+	ctx := t.Context()
+	conn, err := s.DB().Conn(ctx)
+	if err != nil {
+		t.Fatalf("a connection for %s: %v", query, err)
+	}
+	var was int64
+	err = conn.QueryRowContext(ctx, "PRAGMA cache_size").Scan(&was)
+	if err == nil {
+		_, err = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA cache_size = %d", -bulkCacheKiB))
+	}
+	if err == nil {
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
+		_, err = conn.ExecContext(ctx, fmt.Sprintf("PRAGMA cache_size = %d", was))
+	}
+	if err := errors.Join(err, conn.Close()); err != nil {
+		t.Fatalf("the page cache for %s: %v", query, err)
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
 }
 
 // writeNew writes image to path, a file it creates with mode 0600,

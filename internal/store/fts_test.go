@@ -65,6 +65,7 @@ func wantIntegrity(t *testing.T, s *store.Store, when string) {
 // as many as it opens at once, and so can a backup's copy and a database
 // restored from it, each opened as Pisati opens its own.
 func TestFTS5OnEveryConnection(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	mustInsert(t, s, "posts", postRow(1, 1, "p1"))
@@ -134,6 +135,7 @@ func TestFTS5OnEveryConnection(t *testing.T) {
 // deleted through the queries is found, found by its new words alone, and
 // found no more, in both indexes, which stay in step with search_docs.
 func TestTriggersKeepBothIndexesInStep(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	mustInsert(t, s, "posts", postRow(1, 1, "p1"))
@@ -178,6 +180,7 @@ func TestTriggersKeepBothIndexesInStep(t *testing.T) {
 // statement, deletes its documents through the cascade, and the triggers
 // remove them from both indexes; another account's stay.
 func TestAccountDeleteEmptiesTheIndexes(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	addAuthor(t, s, 2, 2, "private")
@@ -204,6 +207,7 @@ func TestAccountDeleteEmptiesTheIndexes(t *testing.T) {
 // TestSecureDeleteIsOn: both indexes remove a deleted document's entries
 // at once, as their secure-delete setting says.
 func TestSecureDeleteIsOn(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	for _, table := range searchIndexes {
 		if n := countRows(t, s, `SELECT count(*) FROM `+table+`_config WHERE k = 'secure-delete' AND v = 1`); n != 1 {

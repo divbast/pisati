@@ -182,6 +182,8 @@ type padView struct {
 	publish, unpublish              string
 	post                            string
 	autosave                        string
+	// email is whether the pad links to the post's email page.
+	email bool
 	// account is the writer's public ID, which a new post's offline copy
 	// is kept under; "" on a post's pad.
 	account string
@@ -375,7 +377,7 @@ func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, chang
 		heading: msg.PadEditTitle(l, titleOf(l, pv)), action: postPath(id),
 		version: strconv.FormatUint(uint64(pv.Copy.Version), 10), values: padValuesOf(pv.Copy),
 		mathsFailed: pv.MathsFailed, blogs: padBlogs(list), dateHint: msg.DateHint(l, pv.Zone.Name()),
-		zone: pv.Zone.Name(), post: id.String(), autosave: autosavePath(id),
+		zone: pv.Zone.Name(), post: id.String(), autosave: autosavePath(id), email: pv.Email,
 	}
 	if _, public := pv.Post.FirstPublic.Time(); !public {
 		v.slugHint = msg.SlugHint(l, s.slugBase(list, pv.Copy.Blog))

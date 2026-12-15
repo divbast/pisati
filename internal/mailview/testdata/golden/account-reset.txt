@@ -1,0 +1,12 @@
+Someone asked to reset the password of ana. To choose a new one, open 
+this link within 30 minutes:
+
+https://riverside.example/login/reset/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC
+
+You will also need your authenticator app, a recovery code or a passkey.
+
+If you didn't ask, ignore this message. Your password has not changed.
+
+-- 
+Riverside
+https://riverside.example

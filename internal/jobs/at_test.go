@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 
 func TestInsertTxAtRunsAtTime(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var ts tries[testArgs]
 		opts := jobs.DefaultOptions()
@@ -30,7 +32,15 @@ func TestInsertTxAtRunsAtTime(t *testing.T) {
 			return nil
 		}}, opts, half)
 		ctx := t.Context()
-		at := time.Now().Add(time.Hour)
+		// A minute on: River's scheduler runs twelve times, and the Client
+		// polls sixty times, before then, each a chance to run the job
+		// early. Every second the Client runs costs real time in the
+		// bubble, as each poll is a query. The minute covers the scheduler
+		// and the poll, not every River maintenance service: none of the
+		// ones Pisati sets runs at an interval between a minute and an
+		// hour today. A maintainer added with such an interval would need
+		// this window revisited, so that it too runs before the job's time.
+		at := time.Now().Add(time.Minute)
 		if err := s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
 			queued, err := c.InsertTxAt(ctx, tx, testArgs{N: 1}, at)
 			if !queued {
@@ -63,6 +73,7 @@ func TestInsertTxAtRunsAtTime(t *testing.T) {
 }
 
 func TestInsertTxAtRefuses(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 	ctx := t.Context()
@@ -87,6 +98,7 @@ func TestInsertTxAtRefuses(t *testing.T) {
 }
 
 func TestRunningQueuesFromAWorker(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		var mu sync.Mutex
 		var refused []error
@@ -132,6 +144,7 @@ func TestRunningQueuesFromAWorker(t *testing.T) {
 }
 
 func TestRunningOutsideAWorker(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ctx := t.Context()
 	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -159,6 +172,7 @@ func (waitingArgs) Kind() string { return "test.waiting" }
 func (waitingArgs) WaitingOnce() {}
 
 func TestWaitingOnceQueuesWhileOneRuns(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	ws := registry{}.workers(t)
 	if err := river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
@@ -202,5 +216,117 @@ func TestWaitingOnceQueuesWhileOneRuns(t *testing.T) {
 	}
 	if n := len(jobRows(t, s)); n != 3 {
 		t.Errorf("%d jobs, want 3", n)
+	}
+}
+
+// soonestArgs are a kind of job queued once while one waits, which an
+// insert for now brings forward from a later time.
+type soonestArgs struct {
+	N int `json:"n"`
+}
+
+func (soonestArgs) Kind() string { return "test.soonest" }
+
+func (soonestArgs) WaitingOnce() {}
+
+func (soonestArgs) RunsSoonest() {}
+
+// TestRunsSoonestBringsForward: a job of RunsSoonest arguments held for
+// later is replaced by one due now when InsertTx asks for one now; one
+// due now already, or an InsertTxAt for later, skips the insert as
+// WaitingOnce does; and other WaitingOnce arguments held for later still
+// skip an insert for now.
+func TestRunsSoonestBringsForward(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ws := registry{}.workers(t)
+	noop := func(context.Context, *river.Job[soonestArgs]) error { return nil }
+	if err := errors.Join(
+		river.AddWorkerSafely(ws, &worker[soonestArgs]{work: noop}),
+		river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
+			return nil
+		}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := newLogger()
+	c, err := jobs.New(jobs.Deps{Store: s, Workers: ws, Clock: time.Now, Rand: half, Log: log, Options: jobs.DefaultOptions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	later := func(args river.JobArgs) bool {
+		t.Helper()
+		var queued bool
+		if err := s.InSQLTx(ctx, func(tx *sql.Tx, _ *storedb.Queries) error {
+			queued, err = c.InsertTxAt(ctx, tx, args, time.Now().Add(6*time.Hour))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return queued
+	}
+	if !later(soonestArgs{N: 1}) || !later(waitingArgs{N: 1}) {
+		t.Fatal("the jobs for later were not queued")
+	}
+	if later(soonestArgs{N: 1}) {
+		t.Error("InsertTxAt queued the same RunsSoonest arguments while one waits")
+	}
+	if q := insert(t, s, c, soonestArgs{N: 1}, waitingArgs{N: 1}); !q[0] || q[1] {
+		t.Errorf("queued %v, want the RunsSoonest job brought forward and the WaitingOnce one skipped", q)
+	}
+	if q := insert(t, s, c, soonestArgs{N: 1}); q[0] {
+		t.Error("queued the same RunsSoonest arguments twice while one is due")
+	}
+	var states []string
+	for _, r := range jobRows(t, s) {
+		states = append(states, r.kind+" "+r.state)
+	}
+	if want := []string{"test.waiting scheduled", "test.soonest available"}; !slices.Equal(states, want) {
+		t.Errorf("the jobs are %v, want %v", states, want)
+	}
+}
+
+// TestRunsSoonestReplacesRetryable: a job of RunsSoonest arguments that
+// failed and waits to be tried again later does not hold back an insert
+// for now either: it is deleted, and the new one queued due now; a
+// WaitingOnce job that waits to retry still skips its insert.
+func TestRunsSoonestReplacesRetryable(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ws := registry{}.workers(t)
+	if err := errors.Join(
+		river.AddWorkerSafely(ws, &worker[soonestArgs]{work: func(context.Context, *river.Job[soonestArgs]) error {
+			return nil
+		}}),
+		river.AddWorkerSafely(ws, &worker[waitingArgs]{work: func(context.Context, *river.Job[waitingArgs]) error {
+			return nil
+		}}),
+	); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := newLogger()
+	c, err := jobs.New(jobs.Deps{Store: s, Workers: ws, Clock: time.Now, Rand: half, Log: log, Options: jobs.DefaultOptions()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := insert(t, s, c, soonestArgs{N: 2}, waitingArgs{N: 2}); !q[0] || !q[1] {
+		t.Fatalf("queued %v, want both", q)
+	}
+	// As River leaves a job whose try failed: retryable, due after its
+	// backoff.
+	if _, err := s.DB().ExecContext(t.Context(), `UPDATE river_job SET state = 'retryable', attempt = 1,
+		scheduled_at = strftime('%Y-%m-%d %H:%M:%f', 'now', '+6 hours')`); err != nil {
+		t.Fatal(err)
+	}
+	if q := insert(t, s, c, soonestArgs{N: 2}, waitingArgs{N: 2}); !q[0] || q[1] {
+		t.Errorf("queued %v, want the RunsSoonest job queued for now and the WaitingOnce one skipped", q)
+	}
+	var states []string
+	for _, r := range jobRows(t, s) {
+		states = append(states, r.kind+" "+r.state)
+	}
+	if want := []string{"test.waiting retryable", "test.soonest available"}; !slices.Equal(states, want) {
+		t.Errorf("the jobs are %v, want %v", states, want)
 	}
 }

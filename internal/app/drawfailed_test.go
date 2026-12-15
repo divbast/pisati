@@ -19,6 +19,7 @@ import (
 // naming the revision and keeping where it failed; one that fails while
 // a reader still waits is that reader's error, and is not logged.
 func TestDrawFailureWithNoReaderLeftIsLogged(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	_, slug := w.publish(t, bw, titled("Post", "The real text"))

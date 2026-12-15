@@ -1,0 +1,19 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Pisati: a sign-in method on your account changed
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+A sign-in method on your account ana changed at 10 December 2026, 09:30 
+(UTC).
+
+If you did this, there is nothing to do. If not, sign in and check your 
+account's security page now:
+https://blog.example/account
+
+If you can't sign in, ask the site's admins for help.
+
+-- 
+Pisati
+https://blog.example

@@ -395,6 +395,7 @@ func tokenPathNeverLogged(t *testing.T, pattern string, made func(*testing.T, *p
 // the page that says the link does not work; posted from a browser with
 // no session, it is that page, 404.
 func TestLinkPostedAgainGoesOn(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	_, _, path := p.created(t, "alice")
 	b := p.newBrowser(t, nil)
@@ -414,6 +415,7 @@ func TestLinkPostedAgainGoesOn(t *testing.T) {
 // TestLinkURL: the link the operator passes on is the site's base, the
 // link's path, and the token, as the link's page is served.
 func TestLinkURL(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	_, link, path := p.created(t, "alice")
 	if got, want := web.LinkURL(baseURL(t, origin), link.Token), origin+path; got != want {
@@ -424,6 +426,7 @@ func TestLinkURL(t *testing.T) {
 // TestLinkPostOfNoForm: a post to a link's path whose body is no form is
 // the invalid page, 400, and spends nothing: the link still works.
 func TestLinkPostOfNoForm(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	_, _, path := p.created(t, "alice")
 	if w := p.do(request{method: http.MethodPost, target: path, body: "%zz"}); w.Code != http.StatusBadRequest {

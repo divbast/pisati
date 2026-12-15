@@ -5,6 +5,7 @@ package msg
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/text/feature/plural"
@@ -573,7 +574,9 @@ func (english) exportReadme() string {
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
 		"lines, which gives its title, address, kind, state, date, when it was first published, tags, language, " +
 		"direction and font. Old versions and share links aren't included. When a post has changes you haven't " +
-		"published, the published text is in a second file ending .published.md (or .scheduled.md). Times are in UTC."
+		"published, the published text is in a second file ending .published.md (or .scheduled.md). " +
+		"account.json holds your email address, if you added one. subscribers.csv holds each blog's confirmed " +
+		"subscribers: you are responsible for them under your country's law. Times are in UTC."
 }
 
 func (english) deleteIntro() string {
@@ -1146,3 +1149,477 @@ func (english) boostsCount(n int, f plural.Form) string {
 }
 
 func (english) followContinue() string { return "Continue to your server" }
+
+func (english) mailRelayTestSubject() string { return "Pisati test message" }
+
+func (english) mailRelayTestBody(site string) string {
+	return "This message was sent by pisati mail test, to check that " + site +
+		" can send mail through its relay. You can delete it."
+}
+
+func (english) dir() string { return "ltr" }
+
+// mailTime writes the moment t as mail text names it, in UTC, with no
+// zone: each message says UTC itself.
+func mailTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04") }
+
+func (english) mailMethodChangedSubject(site string) string {
+	return site + ": a sign-in method on your account changed"
+}
+
+func (english) mailMethodChangedBody(username string, at time.Time, base string) string {
+	return "A sign-in method on your account " + username + " changed at " + mailTime(at) + " (UTC).\n\n" +
+		"If you did this, there is nothing to do. If not, sign in and check your account's security page now:\n" +
+		base + "/account\n\nIf you can't sign in, ask the site's admins for help."
+}
+
+func (english) mailRecoveryUsedSubject(site string) string {
+	return site + ": a recovery code was used"
+}
+
+func (english) mailRecoveryUsedBody(username string, at time.Time, left int, f plural.Form, base string) string {
+	word := "codes"
+	if f == plural.One {
+		word = "code"
+	}
+	return "A recovery code for " + username + " was used to sign in at " + mailTime(at) + " (UTC). You have " +
+		strconv.Itoa(left) + " " + word + " left.\n\n" +
+		"If this wasn't you, sign in and check your security page:\n" + base + "/account"
+}
+
+func (english) mailSecondStepFailedSubject(site string) string {
+	return site + ": someone has your password"
+}
+
+func (english) mailSecondStepFailedBody(username string, at time.Time, browser, system, base string) string {
+	return "Someone typed the right password for " + username + " at " + mailTime(at) + " (UTC), from " +
+		browser + " on " + system + ", but not the second step.\n\n" +
+		"If this wasn't you, change your password now:\n" + base + "/account/password"
+}
+
+func (english) mailNewBrowserSubject(site, browser, system string) string {
+	return site + ": new sign-in from " + browser + " on " + system
+}
+
+func (english) mailNewBrowserBody(username, browser, system string, at time.Time, base string) string {
+	return "Your account " + username + " was signed in to from a browser we had not seen before:\n\n" +
+		browser + " on " + system + ", at " + mailTime(at) + " (UTC).\n\n" +
+		"If this was you, there is nothing to do. If not, sign out everywhere and change your password:\n" +
+		base + "/account\n\nYour security log:\n" + base + "/account"
+}
+
+func (english) mailAdminResetSubject(site string) string {
+	return site + ": an admin reset your sign-in"
+}
+
+func (english) mailAdminResetBody(site, what, username string, at time.Time) string {
+	return "An admin of " + site + " reset " + what + " for " + username + " at " + mailTime(at) +
+		" (UTC), and signed you out everywhere. They will send you a link to set it up again.\n\n" +
+		"If you didn't ask for this, contact the site's admins."
+}
+
+func (english) mailAdminResetWhat(k app.ResetKind) string {
+	switch k {
+	case app.ResetPassword:
+		return "your password"
+	case app.ResetMethods:
+	}
+	return "your sign-in methods"
+}
+
+func (english) mailResetSubject(site string) string { return site + ": reset your password" }
+
+func (english) mailResetBody(username, link string) string {
+	return "Someone asked to reset the password of " + username +
+		". To choose a new one, open this link within 30 minutes:\n\n" + link +
+		"\n\nYou will also need your authenticator app, a recovery code or a passkey.\n\n" +
+		"If you didn't ask, ignore this message. Your password has not changed."
+}
+
+func (english) mailAddressConfirmSubject(site string) string {
+	return site + ": confirm your email address"
+}
+
+func (english) mailAddressConfirmBody(username, link string) string {
+	return "Confirm that this address belongs to the account " + username +
+		". Open this link within 24 hours:\n\n" + link + "\n\nIf you didn't ask for this, ignore this message."
+}
+
+func (english) mailAddressChangingSubject(site string) string {
+	return site + ": your email address is changing"
+}
+
+func (english) mailAddressChangingBody(username string, at time.Time, link string) string {
+	return "Someone asked to change the email address of " + username + " away from this address, at " +
+		mailTime(at) + " (UTC). Nothing else is needed from you if it was you.\n\n" +
+		"If it wasn't you, report it within 7 days. We will undo the change, sign every session out and " +
+		"tell the site's admins:\n\n" + link
+}
+
+func (english) mailAddressRemovedSubject(site string) string {
+	return site + ": this address was removed from your account"
+}
+
+func (english) mailAddressRemovedBody(username string, at time.Time, link string) string {
+	return "This address is no longer the email address of " + username + " (since " + mailTime(at) +
+		", UTC).\n\nIf you didn't do this, report it:\n\n" + link
+}
+
+func (english) mailAddressTakenSubject(site string) string {
+	return site + ": someone tried to add this address"
+}
+
+func (english) mailAddressTakenBody(site string, at time.Time) string {
+	return "Someone tried to add this address to another account on " + site + ", at " + mailTime(at) +
+		" (UTC). It stays with your account, and nothing has changed.\n\nYou don't need to do anything."
+}
+
+func (english) mailAddressReportedSubject(site string) string {
+	return site + ": a user reported an email change"
+}
+
+func (english) mailAddressReportedBody(username string) string {
+	return "The account " + username + " reported a change of its email address that it says it did not " +
+		"make. The change is undone, and the account was signed out everywhere.\n\n" +
+		"To look at the account, run: pisati user show " + username
+}
+
+func (english) mailSignature(site, base string) string { return "-- \n" + site + "\n" + base }
+
+func (english) mailSubscribeConfirmSubject(blog string) string {
+	return "Confirm your subscription to " + blog
+}
+
+func (english) mailSubscribeConfirmBody(blog, link string) string {
+	return "Someone asked to get new posts from " + blog +
+		" at this address. To confirm, open this link within 3 days:\n\n" + link +
+		"\n\nIf it wasn't you, ignore this message: nothing will be sent."
+}
+
+func (english) mailReplyToConfirmSubject(blog string) string {
+	return "Confirm the reply-to address of " + blog
+}
+
+func (english) mailReplyToConfirmBody(owner, blog, link string) string {
+	return owner + " asked for replies to " + blog +
+		"'s newsletter to come to this address. To agree, open this link within 3 days:\n\n" + link +
+		"\n\nIf you don't know about this, ignore this message."
+}
+
+func (english) mailNewsletterUntitled(blog string) string { return "New post on " + blog }
+func (english) mailTestSubject(subject string) string     { return "[Test] " + subject }
+func (english) mailReadFullPost() string                  { return "Read the full post" }
+
+func (e english) mailReadFullPostText(postURL string) string {
+	return e.mailReadFullPost() + ": " + postURL
+}
+
+func (english) mailNewsletterWhy(blog, blogURL string) Framed {
+	return Framed{Before: "You're getting this because you subscribed to " + blog + " at ", Value: blogURL, After: "."}
+}
+
+func (english) mailUnsubscribe() string { return "Unsubscribe" }
+
+func (e english) mailUnsubscribeText(url string) string { return e.mailUnsubscribe() + ": " + url }
+
+func (e english) mailNewsletterFooter(blog, blogURL, unsubscribeURL, postal string) string {
+	footer := "—\n" + e.mailNewsletterWhy(blog, blogURL).String() + "\n" + e.mailUnsubscribeText(unsubscribeURL)
+	if postal != "" {
+		footer += "\n" + postal
+	}
+	return footer
+}
+
+func (english) mailAdminFooter(site string) string {
+	return "—\nThis is a service message from the admins of " + site + " to every account with an email " +
+		"address. It is not marketing, and you can't turn it off while you have an address here."
+}
+
+func (english) noticeAddressChanged(date string) string {
+	return "Your email address changed on " + date +
+		". If this wasn't you, sign out everywhere else, then contact the site's admin."
+}
+
+func (english) eventAddressAdded() string    { return "Email address added" }
+func (english) eventAddressChanged() string  { return "Email address changed" }
+func (english) eventAddressRemoved() string  { return "Email address removed" }
+func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
+func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
+
+func (english) emailHeading() string { return "Email" }
+func (english) emailNone() string {
+	return "No email address. Add one to get security notices and to reset your password by email."
+}
+
+func (english) emailCurrent(address string) string { return "Your email address is " + address + "." }
+
+func (english) emailPending(address string) string {
+	return "We sent a link to " + address + ". Your address changes when you open it."
+}
+func (english) emailLabel() string { return "Email address" }
+func (english) emailHint() string {
+	return "We send a link to confirm it. Only you and the site's admins see it."
+}
+func (english) emailCodeLabel() string   { return "Code from your app, or a recovery code" }
+func (english) emailPasskeyHint() string { return "Confirm with one of your passkeys." }
+func (english) emailSave() string        { return "Add address" }
+func (english) emailChange() string      { return "Change address" }
+func (english) emailRemove() string      { return "Remove address" }
+func (english) emailRemoveHint() string {
+	return "You will no longer get security notices or reset links by email."
+}
+
+func (english) emailSent() string {
+	return "Check your inbox. If the address can be used, a link to confirm it is on its way."
+}
+func (english) emailRemoved() string   { return "Your email address is removed." }
+func (english) emailInvalid() string   { return "Type an address such as you@example.org." }
+func (english) emailWrongCode() string { return "That code is not right. Try again." }
+func (english) emailTooMany() string {
+	return "You have asked for 5 confirmation links today. Try again tomorrow."
+}
+func (english) emailConfirmTitle() string { return "Confirm your email address" }
+func (english) emailConfirmBody(address string) string {
+	return "Use " + address + " for this account?"
+}
+func (english) emailConfirmButton() string { return "Confirm" }
+func (english) emailConfirmed(address string) string {
+	return "Done. " + address + " is now your email address."
+}
+func (english) linkGoneTitle() string { return "This link no longer works" }
+func (english) linkGoneBody() string  { return "It may have expired, or been used already." }
+func (english) reportTitle() string   { return "Report an email change" }
+func (english) reportBody() string {
+	return "If you did not change your email address, report it. We will undo the change, sign you out " +
+		"everywhere and tell the site's admins."
+}
+func (english) reportButton() string { return "Report it" }
+func (english) reported() string {
+	return "Thank you. The change is undone and every session is signed out. Sign in again, and check your " +
+		"account's security page."
+}
+
+func (english) forgotLink() string     { return "Forgot your password?" }
+func (english) resetTitle() string     { return "Reset your password" }
+func (english) resetLabel() string     { return "Username or email address" }
+func (english) resetButton() string    { return "Send me a link" }
+func (english) resetFormTitle() string { return "Choose a new password" }
+func (english) resetSent() string {
+	return "If an account matches and has a confirmed email address, we've sent a link to it. It works for 30 minutes."
+}
+func (english) resetNoMail() string        { return "No email? An admin can reset your sign-in." }
+func (english) resetPasswordLabel() string { return "New password" }
+func (english) resetCodeLabel() string     { return "Code from your app, or a recovery code" }
+func (english) resetPasskeyHint() string   { return "Then confirm with one of your passkeys." }
+func (english) resetPasskeyNoScript() string {
+	return "Confirming with a passkey needs JavaScript. Turn it on, or ask an admin to reset your sign-in."
+}
+func (english) resetSave() string { return "Save new password" }
+func (english) resetDone() string {
+	return "Your password is changed and every session is signed out. Sign in with your new password."
+}
+func (english) resetWrong() string { return "That code or passkey was not right. Try again." }
+func (english) resetTooMany(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+
+func (english) newsletterHeading() string { return "Email newsletter" }
+func (english) newsletterLink() string    { return "Email newsletter" }
+func (english) newsletterOn() string      { return "Let readers subscribe by email" }
+func (english) newsletterOnHint() string {
+	return "Each new public post is emailed to subscribers once. You will see their addresses."
+}
+func (english) newsletterFormat() string     { return "Format" }
+func (english) newsletterFormatHTML() string { return "Simple HTML" }
+func (english) newsletterFormatHTMLHint() string {
+	return "Readable in every mail app, with a plain text copy."
+}
+func (english) newsletterFormatText() string     { return "Plain text only" }
+func (english) newsletterFormatTextHint() string { return "No styling at all." }
+func (english) newsletterContent() string        { return "What to send" }
+func (english) newsletterFull() string           { return "The whole post" }
+func (english) newsletterExcerpt() string        { return "The start, with a link to the rest" }
+func (english) newsletterHold() string           { return "Wait before sending (minutes)" }
+func (english) newsletterHoldHint() string {
+	return "Time to fix a mistake. 0 sends at once; up to 1,440."
+}
+func (english) newsletterReplyTo() string { return "Reply-to address" }
+func (english) newsletterReplyToHint() string {
+	return "Replies to the newsletter go here, once you confirm it. Leave empty for none."
+}
+func (english) newsletterPostal() string { return "Postal address (optional)" }
+func (english) newsletterPostalHint() string {
+	return "Shown at the end of each newsletter, if your country's law asks for one."
+}
+func (english) newsletterSave() string  { return "Save" }
+func (english) newsletterSaved() string { return "Saved." }
+func (english) newsletterPausedSite() string {
+	return "Paused: the site's admins have turned email subscriptions off. Your subscribers are kept."
+}
+
+func (english) newsletterPausedVisibility() string {
+	return "Paused: only public blogs can send newsletters. Your subscribers are kept."
+}
+
+func (english) newsletterPausedOff() string {
+	return "Paused: subscriptions are off. Your subscribers are kept, and get the next post if you turn them on again."
+}
+func (english) newsletterHoldInvalid() string { return "Type a number of minutes from 0 to 1,440." }
+func (english) newsletterPostalInvalid() string {
+	return "Use at most 300 characters on at most 5 lines."
+}
+
+func (english) newsletterReplyToASCII() string {
+	return "Use an address whose part before the @ has no letters outside English: it appears in every newsletter's headers."
+}
+
+func (english) newsletterMembersOnly() string {
+	return "This site is for members only, so only its members can subscribe, each with their own account's address."
+}
+func (english) replyToConfirmTitle() string  { return "Confirm a reply-to address" }
+func (english) replyToConfirmButton() string { return "Confirm" }
+func (english) newsletterReplyToPending(address string) string {
+	return "Waiting for " + address + " to be confirmed."
+}
+
+func (english) newsletterCount(n int, f plural.Form) string {
+	word := "subscribers"
+	if f == plural.One {
+		word = "subscriber"
+	}
+	return strconv.Itoa(n) + " " + word + " will receive the next post."
+}
+
+func (english) replyToConfirmBody(address, blog string) string {
+	return "Use " + address + " as the reply-to address of " + blog + "'s newsletter?"
+}
+
+func (english) replyToConfirmed(address string) string {
+	return "Done. Replies will go to " + address + "."
+}
+
+func (english) subscribeHeading() string { return "Get new posts by email" }
+func (english) subscribeLabel() string   { return "Your email address" }
+func (english) subscribeHint(owner string) string {
+	return "We send a link to confirm. " + owner + " will see your address. Unsubscribe any time."
+}
+func (english) subscribeButton() string  { return "Subscribe" }
+func (english) subscribeInvalid() string { return "Type an address such as you@example.org." }
+func (english) subscribeTooMany(seconds int, f plural.Form) string {
+	return "Too many tries. Try again in " + strconv.Itoa(seconds) + " " + secondsWord(f) + "."
+}
+func (english) subscribeSentTitle() string { return "Check your inbox" }
+func (english) subscribeSentBody(blog string) string {
+	return "If this address can subscribe to " + blog + ", a link to confirm is on its way. Nothing is sent until you open it."
+}
+func (english) subscribeBack(blog string) string            { return "Back to " + blog }
+func (english) subscriptionConfirmTitle(blog string) string { return "Subscribe to " + blog + "?" }
+func (english) subscriptionConfirmBody(address string) string {
+	return "New posts will be emailed to " + address + "."
+}
+func (english) subscriptionConfirmButton() string { return "Confirm subscription" }
+func (english) subscriptionConfirmed(blog string) string {
+	return "You're subscribed to " + blog + ". Every email has a link to unsubscribe."
+}
+func (english) subscribeAsMember() string { return "Subscribe with your account's address" }
+func (english) subscribedAsMember() string {
+	return "You're subscribed. Each new post will reach your account's email address."
+}
+
+func (english) subscribeNeedsAddress() string {
+	return "To subscribe, add an email address to your account first."
+}
+
+func (english) subscribeMemberFull() string {
+	return "This blog can't take more subscribers right now."
+}
+
+func (english) subscribersTitle(blog string) string { return "Subscribers of " + blog }
+func (english) subscribersCount(n int, f plural.Form) string {
+	word := "subscribers"
+	if f == plural.One {
+		word = "subscriber"
+	}
+	return strconv.Itoa(n) + " confirmed " + word
+}
+func (english) subscribersEmpty() string                    { return "No one subscribes yet." }
+func (english) subscriberColumn() string                    { return "Subscriber" }
+func (english) subscribersLink() string                     { return "Subscribers" }
+func (english) subscriberSince() string                     { return "Subscribed" }
+func (english) subscriberActions() string                   { return "Actions" }
+func (english) subscriberRemove() string                    { return "Remove" }
+func (english) subscriberRemoveLabel(address string) string { return "Remove " + address }
+func (english) subscriberRemoved() string {
+	return "The subscriber is removed. They get no more posts."
+}
+func (english) subscribersExport() string { return "Download as CSV" }
+func (english) subscribersNewer() string  { return "Newer" }
+func (english) subscribersOlder() string  { return "Older" }
+func (english) unsubscribeTitle() string  { return "Unsubscribe" }
+func (english) unsubscribeBody() string   { return "Stop getting new posts by email?" }
+func (english) unsubscribeButton() string { return "Unsubscribe" }
+func (english) unsubscribed() string {
+	return "You're unsubscribed. You will get no more posts from this blog."
+}
+
+func (english) postEmailLink() string             { return "Email" }
+func (english) postEmailTitle(post string) string { return "Email: " + post }
+func (english) postEmailWaiting(at string) string { return "Goes out to subscribers at " + at + "." }
+
+func (english) postEmailSending(sent, total int) string {
+	return "Sending: " + strconv.Itoa(sent) + " of " + strconv.Itoa(total) + "."
+}
+
+func (english) postEmailSent(n int, f plural.Form) string {
+	return "Emailed to " + strconv.Itoa(n) + " " + subscriberWord(f) + "."
+}
+
+func (english) postEmailPartly(sent, total int, reason string) string {
+	return strings.TrimSpace("Partly emailed: " + strconv.Itoa(sent) + " of " + strconv.Itoa(total) + ". " + reason)
+}
+
+func (english) postEmailNot(reason string) string { return strings.TrimSpace("Not emailed. " + reason) }
+
+func (english) postEmailNotYet() string { return "Emailed to subscribers when it is first published." }
+
+func (english) postEmailNever() string {
+	return "Not emailed: it was published before this blog had a newsletter."
+}
+func (english) postEmailSkip() string     { return "Don't email this post" }
+func (english) postEmailSkipSave() string { return "Save" }
+func (english) postEmailTest() string     { return "Send me a test" }
+func (english) postEmailTestSent(address string) string {
+	return "A test is on its way to " + address + "."
+}
+
+func (english) postEmailTestNoAddress() string {
+	return "Add an email address to your account to send yourself a test."
+}
+
+func (english) postEmailTestTooMany() string {
+	return "You have sent 5 tests this hour. Try again later."
+}
+func (english) dropMailOff() string { return "Mail was off when it was due." }
+func (english) dropSiteOff() string {
+	return "Email subscriptions were off on this site when it was due."
+}
+func (english) dropBlogOff() string   { return "The newsletter was off when it was due." }
+func (english) dropNotPublic() string { return "The post or the blog was not public when it was due." }
+func (english) dropWriterOff() string { return "Your account was turned off when it was due." }
+func (english) dropSkipped() string   { return "You chose not to email it." }
+func (english) dropRelayFailing() string {
+	return "The mail server kept failing for a day, so the rest was not sent."
+}
+
+func (english) dropNoSMTPUTF8(n int, f plural.Form) string {
+	return "The mail server can't take addresses with letters outside English, so " + strconv.Itoa(n) + " " +
+		subscriberWord(f) + " got nothing."
+}
+
+// subscriberWord returns subscriber in the plural form f.
+func subscriberWord(f plural.Form) string {
+	if f == plural.One {
+		return "subscriber"
+	}
+	return "subscribers"
+}

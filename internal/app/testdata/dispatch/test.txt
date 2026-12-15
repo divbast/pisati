@@ -1,0 +1,17 @@
+From: "Ana Writes" <noreply@blog.example>
+To: <ana@example.org>
+Reply-To: <ana.replies@example.org>
+Subject: [Test] Hello
+List-Id: "Ana Writes" <BLOG.list.blog.example>
+MIME-Version: 1.0
+HTML part: true
+
+Hello
+
+A new post.
+
+—
+You're getting this because you subscribed to Ana Writes at 
+https://blog.example/ana-writes/.
+Unsubscribe: 
+https://blog.example/_/unsubscribe/TOKEN

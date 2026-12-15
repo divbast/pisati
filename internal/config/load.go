@@ -37,6 +37,9 @@ const (
 	// oidcSecretCredential is the credential the OIDC provider's client
 	// secret is read from.
 	oidcSecretCredential = "pisati-oidc-client-secret"
+	// smtpPasswordCredential is the credential the mail relay's password is
+	// read from.
+	smtpPasswordCredential = "pisati-smtp-password"
 
 	defaultStateDir = "/var/lib/pisati"
 )
@@ -112,6 +115,7 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 		errs = append(errs, unknownVariable(name))
 	}
 	cfg, refusedValues, missing := build(merged, files.otherCase)
+	withPortDefault(merged.SMTP, &cfg.SMTP)
 	switch {
 	case env.Site.Mode != nil:
 		cfg.Site.ModeFrom = GivenByEnv
@@ -144,6 +148,7 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 		{merged.Keys.MainKeyFile, &cfg.Keys.MainKey, mainKeyCredential, Generated{}},
 		{merged.Setup.TokenFile, &cfg.Setup.Token, setupTokenCredential, NoSecret{}},
 		{merged.OIDC.ClientSecretFile, &cfg.OIDC.ClientSecret, oidcSecretCredential, NoSecret{}},
+		{merged.SMTP.PasswordFile, &cfg.SMTP.Password, smtpPasswordCredential, NoSecret{}},
 	} {
 		if secret.file != nil {
 			continue
@@ -159,6 +164,7 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 
 	if len(files.unread) == 0 {
 		errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, files.otherCase)...)
+		errs = append(errs, missingRelay(merged.SMTP, cfg.SMTP, files.otherCase)...)
 		if err := passwordsWithoutProvider(cfg.Auth, merged.OIDC.Issuer); err != nil {
 			errs = append(errs, err)
 		}
@@ -472,6 +478,9 @@ func refusals(name string, l *layer) []error {
 // refusal is the error for the refused setting k, given, as given says.
 // It never repeats the value, which is the secret itself.
 func refusal(given string, k refused) error {
+	if k.said != "" {
+		return explain.New(ErrInvalid, "%s", k.said)
+	}
 	return explain.New(ErrInvalid, "%s, but Pisati does not take this secret as a setting's value. Put it in a file of its "+
 		"own, and set %s to that file's full path. Pisati does not show the value, because it is a secret", given,
 		label(k.instead))

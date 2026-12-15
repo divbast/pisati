@@ -51,7 +51,12 @@ templ settingsContent(l msg.Lang, v settingsView) {
 	if v.saved {
 		<p role="status">{ msg.Saved(l) }</p>
 	}
-	<p><a href={ templ.SafeURL(blogHref(v.id, "")) }>{ msg.PostsLink(l) }</a></p>
+	<p>
+		<a href={ templ.SafeURL(blogHref(v.id, "")) }>{ msg.PostsLink(l) }</a>
+		if v.mail {
+			<a href={ templ.SafeURL(blogHref(v.id, "/newsletter")) }>{ msg.NewsletterLink(l) }</a>
+		}
+	</p>
 	<section aria-labelledby="fediverse-heading">
 		<h2 id="fediverse-heading">{ msg.FediverseHeading(l) }</h2>
 		<p>{ v.fediverse.line }</p>

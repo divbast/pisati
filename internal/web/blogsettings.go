@@ -81,6 +81,8 @@ type settingsView struct {
 	saved       bool
 	// fediverse is the blog's lines about the fediverse.
 	fediverse fediverseView
+	// mail is whether the site sends mail, and so offers the newsletter page.
+	mail bool
 }
 
 // fediverseView is a blog's settings about the fediverse: what it says of
@@ -156,6 +158,7 @@ func (s *Site) showSettings(w http.ResponseWriter, r *http.Request, change func(
 	}
 	l := msg.English
 	v := settingsOf(id, b)
+	v.mail = s.mail
 	v.fediverse = s.fediverseOf(l, b)
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it

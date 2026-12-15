@@ -145,6 +145,15 @@ func newCore(t testing.TB) *render.Renderer {
 // r, reading the clock with time.Now (a bubble's fake one inside one).
 func newRerenderJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client {
 	t.Helper()
+	return newRerenderJobsPolling(t, s, r, jobs.DefaultOptions().Poll)
+}
+
+// newRerenderJobsPolling returns a jobs Client as newRerenderJobs does,
+// that polls every poll.
+func newRerenderJobsPolling(t testing.TB, s *store.Store, r *app.Renderer, poll time.Duration) *jobs.Client {
+	t.Helper()
+	opts := jobs.DefaultOptions()
+	opts.Poll = poll
 	w, err := app.NewRerenderWorker(r)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +164,7 @@ func newRerenderJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client
 	}
 	c, err := jobs.New(jobs.Deps{
 		Store: s, Workers: workers, Clock: time.Now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
-		Options: jobs.DefaultOptions(),
+		Options: opts,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -177,14 +186,21 @@ func runJobs(t *testing.T, c *jobs.Client, d time.Duration) {
 }
 
 // runJobsUntilDone runs c until no job of kind in s is still to run,
-// looking each time c would poll, then stops it. The test fails if Run
-// fails, or if a job of kind is still to run once limit has passed.
+// looking each time c, which polls every Pisati's own interval, would
+// poll, then stops it. The test fails if Run fails, or if a job of kind
+// is still to run once limit has passed.
 func runJobsUntilDone(t *testing.T, c *jobs.Client, s *store.Store, kind string, limit time.Duration) {
+	t.Helper()
+	runJobsUntilDoneEvery(t, c, s, kind, jobs.DefaultOptions().Poll, limit)
+}
+
+// runJobsUntilDoneEvery runs c, which polls every poll, as
+// runJobsUntilDone does.
+func runJobsUntilDoneEvery(t *testing.T, c *jobs.Client, s *store.Store, kind string, poll, limit time.Duration) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
-	poll := jobs.DefaultOptions().Poll
 	end := time.Now().Add(limit)
 	left := 1
 	for left > 0 && time.Now().Before(end) {

@@ -347,7 +347,7 @@ generate-check:
         echo "generate-check: the generated files above differ from their sources; run just generate and commit what it writes" >&2
         exit 1
     fi
-    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css)
+    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css internal/mailview/code-light.css internal/mailview/code-dark.css)
     if [[ -n "${untracked}" ]]; then
         printf 'generate-check: generated, but not committed:\n%s\n' "${untracked}" >&2
         exit 1
@@ -473,7 +473,9 @@ dev:
 # serve, built here from the tree, serving the production build of the
 # front end that go:embed compiles in, so no Vite runs, beside
 # cmd/browserseed, built here too, which hashes the test accounts'
-# passwords as Pisati does. Playwright fetches
+# passwords as Pisati does, and makes the authority of a test's mail relay.
+# A test that sends mail starts a Mailpit under ENGINE, docker unless it
+# says podman, as test/browser/mailpit.ts says. Playwright fetches
 # the browsers its release drives the first time; on Linux their system
 # libraries come first, from playwright install-deps, as root. ARGS go to
 # playwright test: --update-snapshots writes this platform's baselines
@@ -515,7 +517,7 @@ browser *ARGS:
     done
     pnpm exec playwright install "${browsers[@]}"
     status=0
-    BROWSER_PISATI="${run}/pisati" BROWSER_SEED="${run}/browserseed" pnpm exec playwright test \
+    ENGINE='{{ ENGINE }}' BROWSER_PISATI="${run}/pisati" BROWSER_SEED="${run}/browserseed" pnpm exec playwright test \
         --config test/browser/playwright.config.ts \
         --output "${results}" "${projects[@]}" "$@" || status=$?
     if [[ "${status}" -ne 0 ]]; then

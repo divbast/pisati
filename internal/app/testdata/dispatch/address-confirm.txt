@@ -1,0 +1,17 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana.new@example.org>
+Subject: Pisati: confirm your email address
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+Confirm that this address belongs to the account ana. Open this link 
+within 24 hours:
+
+https://blog.example/_/email/TOKEN
+
+If you didn't ask for this, ignore this message.
+
+-- 
+Pisati
+https://blog.example

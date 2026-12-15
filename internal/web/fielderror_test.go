@@ -84,7 +84,7 @@ func wantNotAtFault(t *testing.T, doc *html.Node, ids ...string) {
 
 // fieldsWithID returns the input elements of doc whose id is id.
 func fieldsWithID(doc *html.Node, id string) []*html.Node {
-	return byAttr(doc, "input", "id", id)
+	return append(byAttr(doc, "input", "id", id), byAttr(doc, "textarea", "id", id)...)
 }
 
 // formOf returns the form n is in, or nil.

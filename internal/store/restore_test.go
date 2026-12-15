@@ -75,6 +75,7 @@ func sourceWith(t *testing.T, name string) string {
 
 func TestRestoreChecksIntegrityAndVersion(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	t.Run("a sound backup replaces the database", func(t *testing.T) {
 		tg := newTarget(t)
 		lock := tg.lock(t)
@@ -173,6 +174,7 @@ func newerSource(t *testing.T) string {
 }
 
 func TestRestoreRefusesNewerRiverSchema(t *testing.T) {
+	t.Parallel()
 	tg := newTarget(t)
 	lock := tg.lock(t)
 	// Pisati's own schema is this Pisati's; the job tables, a newer one's.
@@ -210,6 +212,7 @@ func notADatabase(t *testing.T) string {
 }
 
 func TestRestoreRefusesWhileLocked(t *testing.T) {
+	t.Parallel()
 	tg := newTarget(t)
 	src := sourceWith(t, "restored")
 	before := checksum(t, tg.path)
@@ -247,6 +250,7 @@ func TestRestoreRefusesWhileLocked(t *testing.T) {
 // or replaces in the state directory. Taken as the source, Restore would
 // delete it before it had copied it.
 func TestRestoreRefusesItsOwnFiles(t *testing.T) {
+	t.Parallel()
 	backupData := readFile(t, sourceWith(t, "restored"))
 	const reason = "which a restore removes or replaces"
 	for _, name := range []string{
@@ -326,6 +330,7 @@ func TestRestoreRefusesItsOwnFiles(t *testing.T) {
 // wait for the one before it to finish.
 func TestRestoreSharedLockRunsOneAtATime(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	tg := newTarget(t)
 	lock := tg.lock(t)
 	ctx := t.Context()
@@ -498,6 +503,7 @@ func TestQueuedRestoreStopsWithItsContext(t *testing.T) {
 }
 
 func TestLockIsExclusive(t *testing.T) {
+	t.Parallel()
 	state := stateDir(t, t.TempDir())
 	ctx := t.Context()
 
@@ -591,6 +597,7 @@ func holds(t *testing.T, s *store.Store, name string) bool {
 
 func TestRestoreLeavesOneWholeDatabase(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	// A stop after each check Restore makes of its context in turn, until
 	// one comes after the last: each time the state directory holds the
 	// old database, its log and all, or the whole of the new one, and
@@ -631,6 +638,7 @@ func TestRestoreLeavesOneWholeDatabase(t *testing.T) {
 }
 
 func TestBackupStoppedLeavesNothing(t *testing.T) {
+	t.Parallel()
 	// A stop after each check BackupTracked makes of its context in turn,
 	// until one comes after the last: a stopped backup leaves nothing, and
 	// one that returns nil leaves its whole copy.

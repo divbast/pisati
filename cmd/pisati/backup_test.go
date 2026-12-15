@@ -48,7 +48,7 @@ func dataKeys(t *testing.T, s *site) int {
 func TestBackupRestoreCommands(t *testing.T) {
 	testtier.Slow(t)
 	t.Run("no database to back up", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		dest := filepath.Join(t.TempDir(), "copy.db")
 		r := s.run(t, "backup", dest)
 		want := "pisati: there is no database to back up at " + filepath.Join(s.state, "pisati.db") + ". Nothing was written."

@@ -528,3 +528,48 @@ func TestOptionsReachOnlyTheFediverse(t *testing.T) {
 		t.Errorf("Connect with a cancelled context: %v, want it cancelled", err)
 	}
 }
+
+// TestKeysHeldByOneOpenFediverse: a Keys gives no key to two accounts of
+// open Fediverses, and gives a closed Fediverse's keys to the accounts
+// made after it closed.
+func TestKeysHeldByOneOpenFediverse(t *testing.T) {
+	t.Parallel()
+
+	var k fedtest.Keys
+	open := k.New(t, "open.example")
+	held := []*rsa.PublicKey{open.Account("open.example", "one").PublicKey(), open.Account("open.example", "two").PublicKey()}
+	var closed []*rsa.PublicKey
+	t.Run("a fediverse that closes", func(t *testing.T) {
+		f := k.New(t, "closed.example")
+		closed = []*rsa.PublicKey{f.Account("closed.example", "one").PublicKey(), f.Account("closed.example", "two").PublicKey()}
+	})
+	later := k.New(t, "later.example")
+	again := []*rsa.PublicKey{later.Account("later.example", "one").PublicKey(), later.Account("later.example", "two").PublicKey()}
+
+	count := func(ks []*rsa.PublicKey, key *rsa.PublicKey) int {
+		n := 0
+		for _, other := range ks {
+			if other.Equal(key) {
+				n++
+			}
+		}
+		return n
+	}
+	all := append(append(append([]*rsa.PublicKey{}, held...), closed...), again[0], again[1])
+	for i, key := range append(append([]*rsa.PublicKey{}, held...), closed...) {
+		if n := count(all[:4], key); n != 1 {
+			t.Errorf("key %d of the first two fediverses is held by %d of their accounts, want 1", i, n)
+		}
+	}
+	for i, key := range again {
+		if count(held, key) != 0 {
+			t.Errorf("key %d of the fediverse made later is one an open fediverse's account holds", i)
+		}
+		if count(closed, key) != 1 {
+			t.Errorf("key %d of the fediverse made later is not one the closed fediverse gave back", i)
+		}
+	}
+	if again[0].Equal(again[1]) {
+		t.Error("two accounts of one fediverse share a key")
+	}
+}

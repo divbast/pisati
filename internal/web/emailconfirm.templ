@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// mailedLinkContent is the page of a link a message carried: its heading,
+// a sentence that says what its button does, and a form with that one
+// button, which posts to the link's own address. Only the post acts.
+templ mailedLinkContent(title, body, button string) {
+	<h1>{ title }</h1>
+	<p id="mailed-link-body">{ body }</p>
+	<form method="post">
+		<button type="submit" aria-describedby="mailed-link-body">{ button }</button>
+	</form>
+}
+
+// mailedLinkDone is the page that says what a mailed link's button did.
+templ mailedLinkDone(title, body string) {
+	<h1>{ title }</h1>
+	<p role="status">{ body }</p>
+}
+
+// linkGoneContent is the page of a mailed link that no longer works,
+// whatever the reason.
+templ linkGoneContent(l msg.Lang) {
+	<h1>{ msg.LinkGoneTitle(l) }</h1>
+	<p>{ msg.LinkGoneBody(l) }</p>
+}

@@ -1,0 +1,12 @@
+A sign-in method on your account ana changed at 26 November 2026, 14:05 
+(UTC).
+
+If you did this, there is nothing to do. If not, sign in and check your 
+account's security page now:
+https://riverside.example/account
+
+If you can't sign in, ask the site's admins for help.
+
+-- 
+Riverside
+https://riverside.example

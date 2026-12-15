@@ -69,3 +69,9 @@ func (id PublicID) String() string {
 	}
 	return publicIDEncoding().EncodeToString(id.b[:])
 }
+
+// Bytes returns the 16 bytes id was made from; 16 zero bytes for the
+// zero PublicID, which NewPublicID refuses.
+func (id PublicID) Bytes() [16]byte {
+	return id.b
+}

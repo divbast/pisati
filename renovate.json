@@ -15,6 +15,17 @@
     "test/acceptance/**",
     "**/testdata/**"
   ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The Mailpit image the browser suite's mail relay runs, pinned in test/browser/mailpit.ts by tag and digest, which no default manager reads. It is the one place the image is named, so the acceptance suite can read it from there.",
+      "managerFilePatterns": ["/^test/browser/mailpit\\.ts$/"],
+      "matchStrings": [
+        "\"(?<depName>axllent/mailpit):(?<currentValue>v[0-9.]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "A Go module update edits go.mod and go.sum and nothing more unless go mod tidy runs too: go.sum then keeps lines only the old version needed, which go mod tidy -diff in just lint refuses, or lacks lines the new version needs, so go tool cannot build a tool from tools/go.mod. So Renovate runs go mod tidy in the directory of each go.mod it updates: the root module and tools/. It skips the tidy on a major update, which changes the module path in the imports too, and so needs a person.",

@@ -7,7 +7,13 @@ import (
 	"testing"
 
 	"go.uber.org/goleak"
+
+	"github.com/divbast/pisati/internal/storetest"
 )
+
+// templateDB is the database at Pisati's schema that the package's tests
+// copy, so that each test does not migrate one of its own.
+var templateDB storetest.Template
 
 // TestMain fails the package when its tests leave a goroutine running.
 func TestMain(m *testing.M) {

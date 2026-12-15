@@ -59,6 +59,16 @@ const (
 	// SQLite runs one writer at a time, and WAL lets the readers share
 	// the file.
 	maxConns = 64
+
+	// connMaxIdle is how long the pool keeps a connection no one uses.
+	// The pool keeps idle every connection it opens, so that the ones in
+	// constant use, River's poll loops' among them, are never closed and
+	// opened again, which parses the whole schema each time. Those are
+	// used every second or more often. A connection opened for a burst of
+	// callers is not, and keeps its instance of SQLite, its page cache of
+	// up to about 2 MiB and three file descriptors while open: it closes
+	// a minute after its last use.
+	connMaxIdle = time.Minute
 )
 
 // Store is Pisati's database: a pool of connections to one SQLite file,
@@ -83,6 +93,18 @@ type Option func(*options)
 
 type options struct {
 	migrations fs.FS
+	existing   bool
+}
+
+// Existing has Open open only a database that is already at its path. It
+// creates none, not even with its first connection, and when there is
+// none it fails with an error that wraps fs.ErrNotExist. The commands that
+// work on a site's database pass it: only pisati migrate and pisati serve
+// make one.
+func Existing() Option {
+	return func(o *options) {
+		o.existing = true
+	}
 }
 
 // WithMigrations has Migrate apply the goose migrations at the root of
@@ -95,8 +117,9 @@ func WithMigrations(fsys fs.FS) Option {
 }
 
 // Open opens the SQLite database at path, creating it when it does not
-// exist, and returns it once a first connection has opened. On every
-// connection it opens:
+// exist, and returns it once a first connection has opened. Only Open
+// creates it: a connection the pool opens later, once the file was moved
+// or removed, fails. On every connection it opens:
 //   - busy_timeout is 5 s, set first so that the settings after it wait
 //     out a lock rather than fail on one;
 //   - the journal is a write-ahead log (WAL), so that readers and the one
@@ -130,15 +153,39 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		}
 	}
 
-	db, err := driver.Open(dataSourceName(path), tokenizer.Register)
+	// When there is no database yet, a connection of its own creates it,
+	// and closes. Every connection of the pool opens the file that is
+	// there, and fails when there is none: had one created it, a database
+	// removed while Pisati ran would be replaced by an empty one, which
+	// Check would find in good order, and in which later writes would land.
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) && !o.existing {
+		first, err := sqlite3.OpenContext(ctx, dataSourceName(path, openOrCreate))
+		if err != nil {
+			return nil, cannotOpen(ctx, err, path)
+		}
+		if err := first.Close(); err != nil {
+			return nil, cannotOpen(ctx, err, path)
+		}
+	}
+	db, err := driver.Open(dataSourceName(path, openOnly), tokenizer.Register)
 	if err != nil {
 		return nil, cannotOpen(ctx, err, path)
 	}
-	// Idle connections stay at database/sql's default of two: each one
-	// kept keeps an instance of SQLite, with its cache.
+	// The pool keeps idle every connection it opens. With database/sql's
+	// default of two idle, a connection given back past those two closed,
+	// and the next caller opened a new one, which parsed the whole schema
+	// again: River's poll loops alone hold about six at once. Each one
+	// kept keeps an instance of SQLite, with its cache, so the pool holds
+	// as many as the most callers at once, never more than maxConns, and
+	// closes each once it is idle for connMaxIdle.
 	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
+	db.SetConnMaxIdleTime(connMaxIdle)
 	// sql.Open connects to nothing; a connection opens the file.
 	if err := db.PingContext(ctx); err != nil {
+		if _, gone := os.Lstat(path); errors.Is(gone, fs.ErrNotExist) && errors.Is(err, sqlite3.CANTOPEN) {
+			return nil, errors.Join(explain.New(gone, "there is no database at %s", path), db.Close())
+		}
 		return nil, errors.Join(cannotOpen(ctx, err, path), db.Close())
 	}
 	dirPath, name := filepath.Split(path)
@@ -158,11 +205,24 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	}, nil
 }
 
-// dataSourceName returns the URI that has the driver open path with the
-// settings Open describes. They go in the URI so that the driver applies
-// them to every connection the pool opens, not to the first alone.
-func dataSourceName(path string) string {
+// The modes in which dataSourceName's URI opens a database, as SQLite
+// names them.
+const (
+	// openOrCreate opens the database at the path, or creates it.
+	openOrCreate = "rwc"
+	// openOnly opens the database at the path, and fails when there is
+	// none. The write-ahead log and its index are still made beside it as
+	// they are needed.
+	openOnly = "rw"
+)
+
+// dataSourceName returns the URI that has the driver open path in mode,
+// openOrCreate or openOnly, with the settings Open describes. They go in
+// the URI so that the driver applies them to every connection the pool
+// opens, not to the first alone.
+func dataSourceName(path, mode string) string {
 	q := url.Values{}
+	q.Set("mode", mode)
 	for _, pragma := range []string{
 		fmt.Sprintf("busy_timeout(%d)", busyTimeoutMillis),
 		"journal_mode(wal)",

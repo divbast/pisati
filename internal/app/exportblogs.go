@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -32,6 +34,9 @@ const (
 	// exportCSSName is a blog's CSS as its writer wrote it, in its folder,
 	// for a blog that has any.
 	exportCSSName = "style.css"
+	// exportSubscribersName is a blog's confirmed subscribers as CSV, in
+	// its folder, for a blog that has any.
+	exportSubscribersName = "subscribers.csv"
 	// exportPostsDir and exportPagesDir are the folders, in a blog's
 	// folder, of its posts' files and its pages', each named by its slug
 	// and ".md".
@@ -46,6 +51,9 @@ type exportFile struct {
 	name    string
 	content []byte
 	label   string
+	// write, when set, writes the file's contents to the zip as it makes
+	// them, in place of content, so that a long file is never held whole.
+	write func(io.Writer) error
 }
 
 // called returns what an error calls f.
@@ -120,6 +128,23 @@ type exportBlog struct {
 	Handle    string   `json:"fediverse_handle"`
 	Followers []string `json:"followers"`
 	Blocked   []string `json:"blocked"`
+	// Newsletter is the blog's newsletter settings.
+	Newsletter exportNewsletter `json:"newsletter"`
+}
+
+// exportNewsletter is a blog's newsletter settings as its blog.json holds
+// them: whether it is on, its format, html or text, whether each post is
+// sent whole (full) or as its excerpt, how many minutes a post is held
+// before it is sent, the confirmed reply-to address, "" for none, and the
+// postal address its footer shows, "" for none. An address that waits for
+// its confirmation is not held.
+type exportNewsletter struct {
+	On          bool   `json:"on"`
+	Format      string `json:"format"`
+	Content     string `json:"content"`
+	HoldMinutes int64  `json:"hold_minutes"`
+	ReplyTo     string `json:"reply_to"`
+	Postal      string `json:"postal"`
 }
 
 // streamBlogs reads, through q, the blogs of the account user, whose
@@ -131,7 +156,7 @@ type exportBlog struct {
 // a path is checked to be one this Pisati writes, so that no path leaves
 // its folder. A row this Pisati never writes is an error, which names no
 // blog and no post.
-func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *render.Renderer, host string,
+func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *render.Renderer, keys *crypto.Keyring, host string,
 	put func(exportFile) error,
 ) error {
 	blogs, err := q.ExportBlogsOfUser(ctx, storedb.ExportBlogsOfUserParams{UserID: int64(user), Most: blog.MaxPerAccount})
@@ -149,11 +174,18 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 		if err != nil {
 			return err
 		}
-		settings, maths, err := blogDocument(b, fed)
+		news, err := newsletterOf(ctx, q, keys, b)
+		if err != nil {
+			return err
+		}
+		settings, maths, err := blogDocument(b, fed, news)
 		if err != nil {
 			return err
 		}
 		if err := put(exportFile{name: dir + exportBlogName, content: settings}); err != nil {
+			return err
+		}
+		if err := putSubscribers(ctx, q, keys, b.ID, dir, put); err != nil {
 			return err
 		}
 		if b.Css != "" {
@@ -190,6 +222,44 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 		}
 	}
 	return nil
+}
+
+// newsletterOf returns the newsletter settings of the blog b for its
+// export, through q, with the confirmed reply-to address opened with keys.
+func newsletterOf(ctx context.Context, q *storedb.Queries, keys *crypto.Keyring, b storedb.ExportBlogsOfUserRow,
+) (exportNewsletter, error) {
+	news := exportNewsletter{
+		On: b.MailOn == 1, Format: b.MailFormat, Content: b.MailLength, HoldMinutes: b.MailHoldMinutes, Postal: b.MailPostal,
+	}
+	rt, err := q.BlogReplyTo(ctx, b.ID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && !rt.ConfirmedAt.Valid:
+		return news, nil
+	case err != nil:
+		return exportNewsletter{}, fmt.Errorf("a blog's reply-to address cannot be read from the database: %w", err)
+	}
+	if news.ReplyTo, err = openForExport(keys, rt.Address, ReplyToField().Assoc(b.ID)); err != nil {
+		return exportNewsletter{}, err
+	}
+	return news, nil
+}
+
+// putSubscribers puts in the export, in the blog folder dir, the file
+// subscribers.csv of the blog blogID, when it has a confirmed subscriber,
+// written as it is read, in the format of the owner's own export.
+func putSubscribers(ctx context.Context, q *storedb.Queries, keys *crypto.Keyring, blogID int64, dir string,
+	put func(exportFile) error,
+) error {
+	first, err := q.NewestSubscribers(ctx, storedb.NewestSubscribersParams{BlogID: blogID, Limit: 1})
+	if err != nil {
+		return fmt.Errorf("a blog's subscribers cannot be read from the database: %w", err)
+	}
+	if len(first) == 0 {
+		return nil
+	}
+	return put(exportFile{name: dir + exportSubscribersName, write: func(w io.Writer) error {
+		return writeSubscribersCSV(ctx, q, keys, blogID, w)
+	}})
 }
 
 // The endings of the names of a post's files, before ".md": none for its
@@ -354,7 +424,7 @@ func reactionsOfObject(ctx context.Context, q *storedb.Queries, id, number int64
 
 // blogDocument returns the blog b's blog.json, with what federation
 // stores of it, fed, and its maths switch.
-func blogDocument(b storedb.ExportBlogsOfUserRow, fed exportFederation) ([]byte, render.MathsSwitch, error) {
+func blogDocument(b storedb.ExportBlogsOfUserRow, fed exportFederation, news exportNewsletter) ([]byte, render.MathsSwitch, error) {
 	var maths string
 	var sw render.MathsSwitch
 	switch b.Maths {
@@ -370,7 +440,7 @@ func blogDocument(b storedb.ExportBlogsOfUserRow, fed exportFederation) ([]byte,
 		Format: b.Format, Lang: b.Lang, Dir: b.Dir, TimeZone: b.TimeZone, Maths: maths, Signature: b.Signature,
 		Accent: b.AccentHue, Width: b.Width, Scheme: b.Scheme, Verification: b.VerificationUrl.String,
 		Created: time.UnixMilli(b.CreatedAt).UTC(), Feed: b.FeedContent,
-		Handle: fed.handle, Followers: fed.followers, Blocked: fed.blocked,
+		Handle: fed.handle, Followers: fed.followers, Blocked: fed.blocked, Newsletter: news,
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

@@ -97,7 +97,7 @@ func mustRefuseBeforeState(t *testing.T, r result, state, want string) {
 func TestServeRefusesShortSetupToken(t *testing.T) {
 	testtier.Slow(t)
 	t.Run("in a file", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, setupText(shortSetupSeed), 0o400)
 		holdPorts(t, s)
 		r := s.run(t, "serve")
@@ -108,7 +108,7 @@ func TestServeRefusesShortSetupToken(t *testing.T) {
 		mustHoldNoToken(t, "serve's output", r.stdout+r.stderr, shortSetupSeed)
 	})
 	t.Run("in the credential", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		setupCredential(t, s, setupText(shortSetupSeed))
 		holdPorts(t, s)
 		r := s.run(t, "serve")
@@ -200,7 +200,7 @@ func TestServeRefusesSetupTokenFiles(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSite(t)
+			s := newEmptySite(t)
 			path := tc.file(t)
 			s.env["PISATI_SETUP_TOKEN_FILE"] = path
 			holdPorts(t, s)

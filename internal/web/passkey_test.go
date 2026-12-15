@@ -104,6 +104,7 @@ func currentForm(typed string) url.Values {
 // finds the site's page that is not there; a POST from another origin is
 // refused; and a body past 64 KiB is too large.
 func TestPasskeyOptions(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	otto := p.enrolPasskey("otto")
 	full := p.signIn(otto, auth.MethodPasskey, firefoxOnMac)
@@ -144,6 +145,7 @@ func TestPasskeyOptions(t *testing.T) {
 // no ceremony gets the page that says to start again; and a response sent
 // a second time signs no one in.
 func TestPasskeyFinishRefuses(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	p.enrolPasskey("otto")
 	opts, flow := p.options("/login/passkey/options")
@@ -171,6 +173,7 @@ func TestPasskeyFinishRefuses(t *testing.T) {
 // page, with a new session and a device cookie, to the page next names;
 // one that proves nothing gets the sign-in page again, saying so.
 func TestPasskeySignIn(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	p.enrolPasskey("otto")
 	w := p.signInByPasskey(passkeytest.Answer{}, url.Values{"next": {"/account/invites"}})
@@ -202,6 +205,7 @@ func TestPasskeySignIn(t *testing.T) {
 // the browser is in no flow of another kind; and its username field lets
 // the browser fill a passkey in.
 func TestPasskeySignInPage(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	_, doc := p.page("/login", http.StatusOK)
 	form := one(t, byAttr(doc, "form", "data-passkey", "get"), "the passkey's form")
@@ -246,6 +250,7 @@ func TestPasskeySignInPage(t *testing.T) {
 // passkey script, with the response's nonce and its integrity; a page
 // with none does not.
 func TestPasskeyPagesCarryScript(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	otto := p.enrolPasskey("otto")
 	full := p.signIn(otto, auth.MethodPasskey, firefoxOnMac)
@@ -296,6 +301,7 @@ func TestPasskeyPagesCarryScript(t *testing.T) {
 // password before a change; the security page has no new password's
 // field while password sign-in is off.
 func TestScriptsOnlyWithTheirFields(t *testing.T) {
+	t.Parallel()
 	loads := func(doc *html.Node, file string) bool {
 		return len(byAttr(doc, "script", "src", "/static/"+file)) == 1
 	}
@@ -344,6 +350,7 @@ func TestScriptsOnlyWithTheirFields(t *testing.T) {
 // passkeys: its sign-in page has no ceremony, and its ceremonies' paths
 // are not there.
 func TestPasskeysAtAnAddress(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{base: "http://127.0.0.1:8080"})
 	w := p.do(request{target: "/login", host: "127.0.0.1:8080"})
 	if w.Code != http.StatusOK {
@@ -368,6 +375,7 @@ func TestPasskeysAtAnAddress(t *testing.T) {
 // and asks an account whose one strong way to sign in is a single
 // passkey to add another.
 func TestPasskeySecurityPage(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	otto := p.enrolPasskey("otto")
 	full := p.signIn(otto, auth.MethodPasskey, firefoxOnMac)
@@ -420,6 +428,7 @@ func TestPasskeySecurityPage(t *testing.T) {
 // it, which names it, and comes back to its account's page, which offers
 // to sign out everywhere else; a wrong password is said beside its field.
 func TestPasskeyAddFromSecurityPage(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)
@@ -481,6 +490,7 @@ func TestPasskeyAddFromSecurityPage(t *testing.T) {
 // and refuse a name of more than 64 characters beside its field; remove
 // one, and refuse the last way to sign in.
 func TestPasskeyRenameAndRemove(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)
@@ -519,6 +529,7 @@ func TestPasskeyRenameAndRemove(t *testing.T) {
 // TestCodePageOffersPasskey: the second step of an account that holds a
 // passkey offers it beside the code, and of one that holds none does not.
 func TestCodePageOffersPasskey(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	for name, passkey := range map[string]bool{"alice": true, "bob": false} {
 		a := p.account(name, account.RoleUser)
@@ -548,6 +559,7 @@ func TestCodePageOffersPasskey(t *testing.T) {
 // and no app offers the passkey alone, which steps the session up, and
 // comes back to the page next names.
 func TestPasskeyStepUpPage(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	otto := p.enrolPasskey("otto")
 	stale := p.signIn(otto, auth.MethodPasskey, firefoxOnMac)
@@ -579,6 +591,7 @@ func TestPasskeyStepUpPage(t *testing.T) {
 // the codes page shows; saved, the session is the account's again, and
 // its page offers to sign out everywhere else.
 func TestPasskeyRecovered(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)
@@ -615,6 +628,7 @@ func TestPasskeyRecovered(t *testing.T) {
 // account holds every factor it needs and a passkey, is offered to prove
 // it with that passkey, which then makes it the account's full session.
 func TestEnrolPageProvesPasskey(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)
@@ -654,6 +668,7 @@ func TestEnrolPageProvesPasskey(t *testing.T) {
 // passkey's answer by how it ended: a sign-in, a passkey refused, and a
 // ceremony that had ended.
 func TestPasskeySignInsCounted(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	p.enrolPasskey("otto")
 	p.signInByPasskey(passkeytest.Answer{}, nil)
@@ -676,6 +691,7 @@ func TestPasskeySignInsCounted(t *testing.T) {
 // gets the page again, the passkey's failure beside the form, and begins
 // nothing.
 func TestPasskeySetsUpApp(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	otto := p.enrolPasskey("otto")
 	full := p.signIn(otto, auth.MethodPasskey, firefoxOnMac)
@@ -723,6 +739,7 @@ func TestPasskeySetsUpApp(t *testing.T) {
 // the one that renames a passkey take at most account.MaxPasskeyNameChars
 // characters, as a passkey's name may hold.
 func TestPasskeyNameFieldsBounded(t *testing.T) {
+	t.Parallel()
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)
 	p.password(alice, phrase)

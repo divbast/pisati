@@ -19,8 +19,8 @@ import (
 // beside it, as an alert it is described by first, then its hints; and
 // the buttons Save, Preview and Publish, which reads as the post's state
 // and date call for, and Unpublish or Cancel the schedule for a post that
-// is not a draft. Last, a post's links to its history, its share link and
-// its deletion.
+// is not a draft. Last, a post's links to its history, its share link, its
+// email page, when it has one, and its deletion.
 //
 // The pad's script saves as the writer types: the form says where, and
 // carries every text the script shows, from the catalogue. The status
@@ -111,6 +111,9 @@ templ padContent(l msg.Lang, v padView) {
 		<p>
 			<a href={ templ.SafeURL("/posts/" + v.post + "/history") }>{ msg.HistoryLink(l) }</a>
 			<a href={ templ.SafeURL("/posts/" + v.post + "/share") }>{ msg.ShareLinkLink(l) }</a>
+			if v.email {
+				<a href={ templ.SafeURL("/posts/" + v.post + "/email") }>{ msg.PostEmailLink(l) }</a>
+			}
 			<a href={ templ.SafeURL("/posts/" + v.post + "/delete") }>{ msg.DeletePostLink(l) }</a>
 		</p>
 	}

@@ -1,0 +1,13 @@
+From: "Ana Writes" <noreply@blog.example>
+To: <ana@example.org>
+Reply-To: <ana.replies@example.org>
+Subject: Confirm your subscription to Ana Writes
+MIME-Version: 1.0
+HTML part: true
+
+Someone asked to get new posts from Ana Writes at this address. To 
+confirm, open this link within 3 days:
+
+https://blog.example/_/subscription/TOKEN
+
+If it wasn't you, ignore this message: nothing will be sent.

@@ -174,6 +174,7 @@ func feedHoldsNewest(t *testing.T, n int) {
 // backdated by its writer first as it went public last.
 func TestFeedHoldsTwentyNewestByFirstPublic(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	feedHoldsNewest(t, app.FeedEntries+1)
 }
 
@@ -181,6 +182,7 @@ func TestFeedHoldsTwentyNewestByFirstPublic(t *testing.T) {
 // TestFeedHoldsTwentyNewestByFirstPublic, with fewer posts than a feed
 // holds.
 func TestFeedHoldsNewestByFirstPublic(t *testing.T) {
+	t.Parallel()
 	feedHoldsNewest(t, 2)
 }
 
@@ -188,6 +190,7 @@ func TestFeedHoldsNewestByFirstPublic(t *testing.T) {
 // with the blog's signature; one that sends excerpts sends a post up to
 // its mark with a link to the rest, and a post with no mark whole.
 func TestFeedFollowsTheBlogsChoice(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	w.settle(t, ann, func(f *app.SettingsForm) { f.Signature = "With **love**" })
@@ -220,6 +223,7 @@ func TestFeedFollowsTheBlogsChoice(t *testing.T) {
 // its own blog's choice, whole or excerpt, and names its blog as its
 // source: the blog's title, its home and its feed's ID.
 func TestReaderFeedFollowsEachBlog(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -250,6 +254,7 @@ func TestReaderFeedFollowsEachBlog(t *testing.T) {
 // went public last first, so a post backdated by its writer sits where
 // it first went public, not at its date.
 func TestReaderFeedOrdersByFirstPublic(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -269,6 +274,7 @@ func TestReaderFeedOrdersByFirstPublic(t *testing.T) {
 // TestFeedLinksAreAbsolute: a feed's own address, its home, each entry's
 // link and every link inside its content are absolute addresses.
 func TestFeedLinksAreAbsolute(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -294,6 +300,7 @@ func TestFeedLinksAreAbsolute(t *testing.T) {
 // writer's username, with the blog's home, in a blog named otherwise
 // too; no feed holds an e-mail address.
 func TestFeedNamesTheWriterByUsernameAndNoEmail(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -330,6 +337,7 @@ func TestFeedNamesTheWriterByUsernameAndNoEmail(t *testing.T) {
 // post's slug does, or when it moves to another blog, though its link
 // does.
 func TestFeedIDsSurviveARenameAndAMove(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	id, _ := w.publish(t, ann, titled("Moving", "Plovers"))
@@ -359,6 +367,7 @@ func TestFeedIDsSurviveARenameAndAMove(t *testing.T) {
 // TestFeedHasMathML: a post's maths reaches its feed as MathML, as
 // stored.
 func TestFeedHasMathML(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	w.settle(t, ann, func(f *app.SettingsForm) { f.Maths = render.MathsOn })
@@ -374,6 +383,7 @@ func TestFeedHasMathML(t *testing.T) {
 // reader. An unlisted blog's feed is hidden from search engines, and a
 // public one's indexed.
 func TestNoFeedForPasswordPrivateOrMembersOnly(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	ctx := t.Context()
@@ -429,6 +439,7 @@ func TestNoFeedForPasswordPrivateOrMembersOnly(t *testing.T) {
 // with an ID of its own; a tag no published post has is *NotFound; the
 // reader's feed is *NotFound while the reader is off.
 func TestTagFeed(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	ann := w.blogOf(t, "ann", "blog")
 	w.publish(t, ann, titled("Tagged", "On the shore #Plovers"))
@@ -454,6 +465,7 @@ func TestTagFeed(t *testing.T) {
 
 // TestNewFeedsRefusesMissing: NewFeeds names each missing part.
 func TestNewFeedsRefusesMissing(t *testing.T) {
+	t.Parallel()
 	_, err := app.NewFeeds(app.FeedsDeps{Mode: site.Mode(9)})
 	for _, part := range []string{"Reading", "mode", "base URL", "read the rest", "reader's feed"} {
 		if err == nil || !strings.Contains(err.Error(), part) {

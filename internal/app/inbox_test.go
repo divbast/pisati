@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/fedtest"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/divbast/pisati/internal/storetest"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -719,19 +720,22 @@ func TestLikeAndUndoChangeTheCount(t *testing.T) {
 }
 
 // fill stores n accounts on filler.example and gives each the row that
-// insert makes of it, $1 being the account's row.
+// insert makes of it, $1 being the account's row. The accounts' IRIs, key
+// IDs and handles count up, zero-padded, so that each index on them grows
+// at its end as the rows go in, and both statements run through
+// storetest.Bulk.
 func fill(t *testing.T, w *inboxWorld, n int, insert string) {
 	t.Helper()
 	key, ok := federation.HostKey("filler.example")
 	if !ok {
 		t.Fatal("no host key")
 	}
-	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+	storetest.Bulk(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 		INSERT INTO remote_actors (iri, host, host_key, handle, inbox, key_id, public_key, fetched_at, used_at)
-		SELECT 'https://filler.example/users/u' || i, 'filler.example', ?, 'u' || i || '@filler.example',
-			'https://filler.example/users/u' || i || '/inbox', 'https://filler.example/users/u' || i || '#main-key', '', 1, 1 FROM n`,
+		SELECT 'https://filler.example/users/u' || format('%06d', i), 'filler.example', ?, 'u' || format('%06d', i) || '@filler.example',
+			'https://filler.example/users/u' || format('%06d', i) || '/inbox', 'https://filler.example/users/u' || format('%06d', i) || '#main-key', '', 1, 1 FROM n`,
 		n, key)
-	exec(t, w.s, insert)
+	storetest.Bulk(t, w.s, insert)
 }
 
 // TestFollowerCapRejects: a blog with 50,000 followers answers a new

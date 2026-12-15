@@ -84,8 +84,8 @@ func (c ceremony) String() string {
 // whether it has the field that names a new passkey, and what was wrong
 // with the name, "" for nothing; whether it has the field of the
 // account's current password, and what was wrong with it, "" for
-// nothing; and what was wrong with the ceremony it answers, "" for
-// nothing.
+// nothing; what was wrong with the ceremony it answers, "" for nothing;
+// and whether the browser leaves the check of its fields to the server.
 type passkeyView struct {
 	id, action, options string
 	ceremony            ceremony
@@ -96,6 +96,7 @@ type passkeyView struct {
 	current             bool
 	currentProblem      string
 	problem             string
+	noValidate          bool
 }
 
 // statusID returns the id of the paragraph beside the form's button that

@@ -113,7 +113,8 @@ func (PublishArgs) Kind() string { return "publish-post" }
 // which must be safe for concurrent use, as crypto/rand's Reader is,
 // and give the times of saves and the public IDs of new posts; and Base,
 // the site's address, which names the objects a change sends to other
-// servers.
+// servers. MailOn is whether the site sends mail: a post first made
+// public then has its newsletter queued, as Newsletter's settings say.
 type PostsDeps struct {
 	Store    *store.Store
 	Renderer *Renderer
@@ -123,6 +124,7 @@ type PostsDeps struct {
 	Clock    func() time.Time
 	Rand     io.Reader
 	Base     config.BaseURL
+	MailOn   bool
 }
 
 // Posts writes, saves, publishes, moves, reads and deletes a writer's
@@ -192,7 +194,7 @@ func NewPosts(d PostsDeps) (*Posts, error) {
 	}
 	return &Posts{
 		store: d.Store, renderer: d.Renderer, zones: d.Blogs.zones, shares: d.Shares, jobs: d.Jobs, clock: d.Clock,
-		rnd: d.Rand, send: newSender(d.Jobs, d.Base, d.Renderer),
+		rnd: d.Rand, send: newSender(d.Jobs, d.Base, d.Renderer, d.MailOn, d.Rand),
 	}, nil
 }
 
@@ -210,6 +212,7 @@ func (p *Posts) Made() error {
 // is overdue, scheduled for a time that has passed; whether its working
 // copy differs from the copy its readers see, or, scheduled, will see;
 // and whether its date is after now, so that publishing it schedules it.
+// Email is whether the pad links to the post's email page.
 // MathsFailed and DisplayTitle are what a render drew of it: how many
 // maths expressions it could not draw, and its display title, "" for
 // none. They come from the render kept of its working copy while that is
@@ -222,6 +225,7 @@ type PostView struct {
 	Overdue      bool
 	Changed      bool
 	Future       bool
+	Email        bool
 	MathsFailed  int
 	DisplayTitle string
 }
@@ -232,7 +236,8 @@ type PostView struct {
 // the writer's or, when it has none, when it first went public, the zero
 // time for none; when its working copy was last saved; its place in the
 // menu, a page's; whether it is overdue; and whether its working copy
-// differs from the copy its readers see, or, scheduled, will see.
+// differs from the copy its readers see, or, scheduled, will see; and
+// whether the list links to its email page.
 type PostItem struct {
 	PublicID account.PublicID
 	Kind     post.Kind
@@ -243,6 +248,7 @@ type PostItem struct {
 	Menu     post.MenuPlace
 	Overdue  bool
 	Changed  bool
+	Email    bool
 }
 
 // BlogPosts are a page of each group of a blog's posts and pages, as its

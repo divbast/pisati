@@ -253,6 +253,41 @@ func TestUserResetNow(t *testing.T) {
 	}
 }
 
+// TestUserResetNowMails: with an smtp section, --now queues the
+// admin-reset message to the account's address, naming what it reset,
+// for the next sweep of pisati serve to send; with none, nothing.
+func TestUserResetNowMails(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.mustRun(t, "migrate")
+	carl := makeAccount(t, s, "carl", account.RoleUser, account.StateActive)
+	execIn(t, s.state, `UPDATE users SET password_hash = '$argon2id$v=19$m=65536,t=2,p=1$c2FsdA$aGFzaA',
+		totp_secret = x'0102', enrolled_at = 1 WHERE id = ?`, carl.ID)
+	execIn(t, s.state, `INSERT INTO account_addresses (user_id, address, lookup, confirmed_at) VALUES (?, x'00', ?, 1)`,
+		carl.ID, make([]byte, 32))
+	queued := func() int {
+		t.Helper()
+		return query(t, s.state, `SELECT count(*) FROM mail_outbox WHERE user_id = ?`, carl.ID)
+	}
+	if r := s.run(t, "user", "reset", "carl", "--now"); r.code != 0 {
+		t.Fatalf("mail off: exit %d, stderr %q; want 0", r.code, r.stderr)
+	}
+	if n := queued(); n != 0 {
+		t.Errorf("mail off: %d messages queued for carl, want none", n)
+	}
+	s.env["PISATI_SMTP_HOST"] = "relay.example"
+	s.env["PISATI_SMTP_USERNAME"] = "pisati"
+	s.env["PISATI_SMTP_SENDER"] = "noreply@blog.example"
+	s.env["PISATI_SMTP_PASSWORD_FILE"] = writeSMTPPassword(t, smtpPasswordSeed+"\n", 0o400)
+	if r := s.run(t, "user", "reset", "carl", "--now", "--methods"); r.code != 0 {
+		t.Fatalf("mail on: exit %d, stderr %q; want 0", r.code, r.stderr)
+	}
+	if n := query(t, s.state, `SELECT count(*) FROM mail_outbox WHERE user_id = ? AND kind = 'admin-reset'
+		AND detail = 'methods'`, carl.ID); n != 1 || queued() != 1 {
+		t.Errorf("mail on: %d admin-reset messages of every method queued for carl, of %d; want the one", n, queued())
+	}
+}
+
 func TestUserResetRefused(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)

@@ -138,10 +138,24 @@ type site struct {
 	env              map[string]string
 }
 
-// newSite returns a site whose environment sets what every command needs:
-// the base URL, both listeners on loopback, the state directory, and an
-// empty configuration directory, so that no test reads /etc/pisati.
+// newSite returns a site as newEmptySite does, whose state directory holds
+// a database that pisati migrate has brought to Pisati's schema and
+// nothing has used since: a copy of templateDB's. Migrating an empty
+// database is most of what a command takes under the race detector; the
+// tests whose property is that migration, or the database's absence,
+// start from newEmptySite.
 func newSite(t *testing.T) *site {
+	t.Helper()
+	s := newEmptySite(t)
+	templateDB.Write(t, filepath.Join(s.state, "pisati.db"))
+	return s
+}
+
+// newEmptySite returns a site whose environment sets what every command
+// needs: the base URL, both listeners on loopback, the state directory,
+// empty, and an empty configuration directory, so that no test reads
+// /etc/pisati.
+func newEmptySite(t *testing.T) *site {
 	t.Helper()
 	ports := freePorts(t, 2)
 	s := &site{state: t.TempDir(), public: ports[0], internal: ports[1]}

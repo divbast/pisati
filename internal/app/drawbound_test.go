@@ -20,6 +20,7 @@ import (
 // limit but is cancelled once RerenderTryLimit has passed, as a rerender
 // job's try is, rather than run for as long as it takes.
 func TestReaderDrawsAreBounded(t *testing.T) {
+	t.Parallel()
 	w := newReadingWorld(t)
 	bw := w.blogOf(t, "alice", "blog")
 	w.settle(t, bw, func(f *app.SettingsForm) { f.Description = "A *short* line" })

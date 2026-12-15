@@ -1187,8 +1187,10 @@ func (s *SignIn) countChanged(ctx context.Context, acct account.Account, device 
 
 // proof is what a check of the current credential found before the
 // change it guards, which holdCurrent ends inside the change's
-// transaction: *passwordProof, *codeProof or *passkeyProof. Each is a
-// pointer type, so a value of the struct alone is no proof.
+// transaction: *passwordProof, *codeProof or *passkeyProof; or, for a
+// change that asks for the second factor alone (checkSecondFactor),
+// *factorCodeProof, a passkeyProof, or *stepUpProof. Each is a pointer
+// type, so a value of the struct alone is no proof.
 //
 //sumtype:decl
 type proof interface {
@@ -1218,15 +1220,33 @@ type passkeyProof struct {
 	check func(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account) (bool, error)
 }
 
-func (*passwordProof) proof() {}
-func (*codeProof) proof()     {}
-func (*passkeyProof) proof()  {}
+// factorCodeProof is a code typed as the account's second factor alone:
+// a code of its app or one of its recovery codes, as it parsed, a zero
+// TOTPCode for one of neither form, which matches nothing. Only the
+// change's transaction checks it, as it takes it, under the throttle, as
+// a codeProof is.
+type factorCodeProof struct {
+	code SecondCode
+}
+
+// stepUpProof is no credential at all: the proof of an account whose
+// sign-in proves its second factor elsewhere, at its OIDC provider, for
+// which the session's recent step-up stands, as sensitive asks for it.
+type stepUpProof struct{}
+
+func (*passwordProof) proof()   {}
+func (*codeProof) proof()       {}
+func (*passkeyProof) proof()    {}
+func (*factorCodeProof) proof() {}
+func (*stepUpProof) proof()     {}
 
 // Each variant is a proof as a pointer, and only as one.
 var (
 	_ proof = (*passwordProof)(nil)
 	_ proof = (*codeProof)(nil)
 	_ proof = (*passkeyProof)(nil)
+	_ proof = (*factorCodeProof)(nil)
+	_ proof = (*stepUpProof)(nil)
 )
 
 // wrongField returns the field whose answer is Wrong when pr, a proof
@@ -1239,7 +1259,7 @@ func wrongField(pr proof) Field {
 		return FieldPasskey
 	case *passwordProof:
 		return FieldCurrentPassword
-	case *codeProof:
+	case *codeProof, *factorCodeProof, *stepUpProof:
 		return FieldCurrentCode
 	}
 	return FieldCurrentCode
@@ -1356,6 +1376,16 @@ func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog
 			break
 		}
 		return pr.check(ctx, q, ops, acct)
+	case *factorCodeProof:
+		if pr == nil || pr.code == nil {
+			break
+		}
+		return s.holdFactorCode(ctx, q, ops, acct, pr.code, device)
+	case *stepUpProof:
+		if pr == nil {
+			break
+		}
+		return true, nil
 	}
 	return false, fmt.Errorf("a current credential's proof of the type %T is none that app.SignIn knows, %s", pr, bug)
 }

@@ -177,6 +177,7 @@ func must[T any](t *testing.T) func(T, error) T {
 // description and verification link, and the public half of its key
 // alone.
 func TestBlogActorServed(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -238,6 +239,7 @@ func TestBlogActorServed(t *testing.T) {
 // TestSiteActorServed: the site's actor is an Application at /actor,
 // served while federation is on and as a missing page while it is off.
 func TestSiteActorServed(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	_, err := w.docs.SiteActor(t.Context())
 	wantNotFound(t, "SiteActor with federation off", err)
@@ -255,6 +257,7 @@ func TestSiteActorServed(t *testing.T) {
 // never there get the same *NotFound from every document and every page
 // address of a blog.
 func TestHiddenAnswersAsMissingInTheApp(t *testing.T) {
+	t.Parallel()
 	type hide func(t *testing.T, w *fedDocsWorld, bw blogWriter)
 	visibility := func(v string) hide {
 		return func(t *testing.T, w *fedDocsWorld, bw blogWriter) {
@@ -349,6 +352,7 @@ func TestHiddenAnswersAsMissingInTheApp(t *testing.T) {
 // its collections, while federation is on; with federation off it is
 // missing like any address.
 func TestDepartedIsGone(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	gone := newPublicID(t)
 	exec(t, w.s, `INSERT INTO local_actors (public_id, made_at, departed_at) VALUES (?, 1, 2)`, gone.String())
@@ -377,6 +381,7 @@ func TestDepartedIsGone(t *testing.T) {
 // current number alone; an older or later number, another blog's address,
 // a draft, and a page are missing.
 func TestObjectNeedsTheCurrentNumber(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann, ben := w.blogOf(t, "ann", "blog"), w.blogOf(t, "ben", "blog")
@@ -414,6 +419,7 @@ func TestObjectNeedsTheCurrentNumber(t *testing.T) {
 // with the blog's signature, or up to its mark with a link to the rest;
 // its maths is TeX in code; and an untitled post is a Note.
 func TestObjectFollowsFeedContent(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -450,6 +456,7 @@ func TestObjectFollowsFeedContent(t *testing.T) {
 // is still served, its tag's address in ASCII with the name percent
 // encoded.
 func TestNonASCIIAddressesAreEncoded(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -479,6 +486,7 @@ func TestNonASCIIAddressesAreEncoded(t *testing.T) {
 // followers, the outbox its published posts but not its pages, and the
 // following collection is 0; none lists an item.
 func TestCollectionsGiveCounts(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -519,6 +527,7 @@ func TestCollectionsGiveCounts(t *testing.T) {
 // mode's root names its blog; hidden, missing and other-host resources
 // are missing.
 func TestWebFingerResources(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -622,6 +631,7 @@ func usage(t *testing.T, b []byte) (users, month, half, posts float64) {
 // its counts are 0 while nodeinfo-usage is off, and with it on are the
 // active accounts and public posts; it is worked out once in 30 minutes.
 func TestNodeInfoUsageSwitch(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -669,6 +679,7 @@ func TestNodeInfoUsageSwitch(t *testing.T) {
 // TestNodeInfoOffWithFederation: with federation off, NodeInfo and its
 // discovery are missing.
 func TestNodeInfoOffWithFederation(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	if _, err := w.docs.NodeInfo(t.Context()); !isNotFound(err) {
 		t.Errorf("NodeInfo: %v, want *app.NotFound", err)
@@ -681,6 +692,7 @@ func TestNodeInfoOffWithFederation(t *testing.T) {
 // TestBlogAndPostPages: the page a document sends a browser to is the
 // blog's, or the post's, as the site's readers see them.
 func TestBlogAndPostPages(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -710,6 +722,7 @@ func outboxRow(actor int64, kind app.OutboxKind) storedb.Outbox {
 // reject embedding the quote request, and an actor's update and deletion
 // from its row, which may have departed.
 func TestBodyOfEachKind(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann, ben := w.blogOf(t, "ann", "blog"), w.blogOf(t, "ben", "blog")
@@ -824,6 +837,7 @@ func TestBodyOfEachKind(t *testing.T) {
 
 // TestDocumentsParse: what the app serves, the library's decoder reads.
 func TestDocumentsParse(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")
@@ -844,6 +858,7 @@ func TestDocumentsParse(t *testing.T) {
 // site owner's first blog, as the page router does, even when another
 // account's blog was made before it.
 func TestSingleModeRootIsTheOwnersBlog(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	early := w.writer(t, "early", account.RoleUser)
@@ -868,6 +883,7 @@ func TestSingleModeRootIsTheOwnersBlog(t *testing.T) {
 // this site only while that blog is on the fediverse; once it is
 // unlisted, private, behind a password or disabled, the object has no mention of it and no copy to it.
 func TestHiddenLocalMentionsAreLeftOut(t *testing.T) {
+	t.Parallel()
 	type hide func(t *testing.T, w *fedDocsWorld, bw blogWriter)
 	visibility := func(v string) hide {
 		return func(t *testing.T, w *fedDocsWorld, bw blogWriter) {
@@ -909,6 +925,7 @@ func TestHiddenLocalMentionsAreLeftOut(t *testing.T) {
 // stops the counts at once, though the document was kept less than 30
 // minutes ago.
 func TestNodeInfoUsageOffTakesEffectAtOnce(t *testing.T) {
+	t.Parallel()
 	w := newFedDocsWorld(t)
 	w.on(t)
 	ann := w.blogOf(t, "ann", "blog")

@@ -19,6 +19,7 @@ import (
 )
 
 func TestNewRefusesInvalid(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	log, _ := newLogger()
 	good := jobs.Deps{
@@ -39,7 +40,7 @@ func TestNewRefusesInvalid(t *testing.T) {
 	}
 	for _, want := range []string{
 		"store", "workers", "clock", "random source", "logger",
-		"Workers", "DeliveryWorkers", "JobTimeout", "RescueAfter", "BackoffBase", "MaxAttempts", "Poll", "Drain", "Reserve",
+		"Workers", "DeliveryWorkers", "MailWorkers", "BulkWorkers", "JobTimeout", "RescueAfter", "BackoffBase", "MaxAttempts", "Poll", "Drain", "Reserve",
 		"KeepDone", "KeepDead",
 	} {
 		if !strings.Contains(err.Error(), want) {
@@ -61,6 +62,10 @@ func TestNewRefusesInvalid(t *testing.T) {
 		{"too many workers to run at once", func(d *jobs.Deps) { d.Options.Workers = 10_001 }, "Workers"},
 		{"no delivery workers", func(d *jobs.Deps) { d.Options.DeliveryWorkers = 0 }, "DeliveryWorkers"},
 		{"too many delivery workers", func(d *jobs.Deps) { d.Options.DeliveryWorkers = 10_001 }, "DeliveryWorkers"},
+		{"no mail workers", func(d *jobs.Deps) { d.Options.MailWorkers = 0 }, "MailWorkers"},
+		{"too many mail workers", func(d *jobs.Deps) { d.Options.MailWorkers = 10_001 }, "MailWorkers"},
+		{"no bulk mail workers", func(d *jobs.Deps) { d.Options.BulkWorkers = 0 }, "BulkWorkers"},
+		{"too many bulk mail workers", func(d *jobs.Deps) { d.Options.BulkWorkers = 10_001 }, "BulkWorkers"},
 		{"no job timeout", func(d *jobs.Deps) { d.Options.JobTimeout = 0 }, "JobTimeout"},
 		{"no rescue time", func(d *jobs.Deps) { d.Options.RescueAfter = 0 }, "RescueAfter"},
 		{"a rescue time no longer than the job timeout", func(d *jobs.Deps) {
@@ -93,6 +98,7 @@ func TestNewRefusesInvalid(t *testing.T) {
 }
 
 func TestInsertTxCommitsWithTheCaller(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 	ctx := t.Context()
@@ -122,6 +128,7 @@ func TestInsertTxCommitsWithTheCaller(t *testing.T) {
 }
 
 func TestInsertTxOnceByArgs(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 
@@ -142,6 +149,7 @@ func TestInsertTxOnceByArgs(t *testing.T) {
 }
 
 func TestInsertRefusesAnUnregisteredKind(t *testing.T) {
+	t.Parallel()
 	s := newStore(t)
 	c, _ := newClient(t, s, registry{}, jobs.DefaultOptions(), half)
 	ctx := t.Context()
@@ -189,6 +197,7 @@ func TestInsertRefusesAnUnregisteredKind(t *testing.T) {
 }
 
 func TestRiverReadsTheInjectedClock(t *testing.T) {
+	t.Parallel()
 	inBubble(t, func(t *testing.T, s *store.Store) {
 		// SQLite's own time, which River would write without the clock it is
 		// given, comes from time.Now through the SQLite driver, and so is the

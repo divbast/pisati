@@ -22,6 +22,7 @@ import (
 // again, saying so beside the field, and adds nothing; with it, the
 // browser goes on to the new recovery codes.
 func TestRecoveredPasskeyAsksThePassword(t *testing.T) {
+	t.Parallel()
 	l := msg.English
 	p := newPisati(t, options{})
 	alice := p.account("alice", account.RoleUser)

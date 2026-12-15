@@ -357,6 +357,7 @@ func hitsHold(hits []app.Hit, id account.PublicID) bool {
 // post, found by a word of its own, exactly when the table says.
 func TestEverySurfaceAgreesWithTheReadRule(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	surfacesAgree(t, func(ruleLine) bool { return true })
 }
 
@@ -365,6 +366,7 @@ func TestEverySurfaceAgreesWithTheReadRule(t *testing.T) {
 // writer, listed everywhere an open site allows, for each asker, and a
 // stranger on a members-only site, who is asked to sign in.
 func TestSurfacesAgreeWithTheReadRuleForAPublicBlog(t *testing.T) {
+	t.Parallel()
 	surfacesAgree(t, func(l ruleLine) bool {
 		return l.visibility == "public" && l.writer == "active" && l.lock == "locked" &&
 			(l.membersOnly == "off" || l.asker == "stranger")
@@ -446,6 +448,7 @@ func leavesNoSurface(t *testing.T, w *discoveryWorld, name string,
 // blog turns private, and after its writer is turned off, it is on none.
 func TestUnpublishLeavesNoSurface(t *testing.T) {
 	testtier.Slow(t)
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	leavesNoSurface(t, w, "ann", func(bw blogWriter, id account.PublicID, e app.Edit) {
@@ -471,6 +474,7 @@ func TestUnpublishLeavesNoSurface(t *testing.T) {
 // TestUnpublishLeavesNoSurfaceFast is the fast case of
 // TestUnpublishLeavesNoSurface: an unpublished post.
 func TestUnpublishLeavesNoSurfaceFast(t *testing.T) {
+	t.Parallel()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	leavesNoSurface(t, w, "ann", func(bw blogWriter, id account.PublicID, e app.Edit) {

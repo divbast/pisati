@@ -470,6 +470,8 @@ func TestDisableEnable(t *testing.T) {
 	insertDevice(t, w.store, erin.ID, "erin-phone")
 	insertDevice(t, w.store, erin.ID, "erin-laptop")
 	insertDevice(t, w.store, frank.ID, "frank-phone")
+	memberOf(t, w.store, frank.ID, erin.ID)
+	memberOf(t, w.store, erin.ID, frank.ID)
 
 	if err := w.accounts.Disable(ctx, app.ActorOperatorCLI, erin.Username); err != nil {
 		t.Fatalf("Disable: %v", err)
@@ -486,6 +488,12 @@ func TestDisableEnable(t *testing.T) {
 	}
 	if n := count(t, w.store, `SELECT count(*) FROM device_cookies WHERE user_id = ?`, frank.ID); n != 1 {
 		t.Errorf("%d device cookies of another account, want 1", n)
+	}
+	if n := memberSubscriptions(t, w.store, erin.ID); n != 0 {
+		t.Errorf("%d subscriptions of the disabled account, want none", n)
+	}
+	if n := memberSubscriptions(t, w.store, frank.ID); n != 1 {
+		t.Errorf("%d subscriptions of another account, want 1", n)
 	}
 	if e := w.wantKinds(t, erin.ID, app.EventDisabled, app.EventAccountCreated)[0]; e.Actor != app.ActorOperatorCLI {
 		t.Errorf("disabled by %v, want the operator", e.Actor)

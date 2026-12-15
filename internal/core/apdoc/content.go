@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // KeptElements are the HTML elements Content keeps, by name, separated by
@@ -334,55 +336,13 @@ func tableRows(n *html.Node, rows *[]*html.Node) {
 	}
 }
 
-// texEncoding is the encoding of a TeX annotation.
-const texEncoding = "application/x-tex"
-
 // maths writes the math element n as its TeX in code: in a pre too when
 // it is display maths where a block may stand.
 func maths(n, out *html.Node, s scope) {
+	tex, display := render.MathTeX(n)
 	where := out
-	if s.blocks && strings.EqualFold(attr(n, "display"), "block") {
+	if s.blocks && display {
 		where = writeNew(out, atom.Pre, nil)
 	}
-	tex, ok := annotation(n)
-	if !ok {
-		tex = mathText(n)
-	}
 	text(writeNew(where, atom.Code, nil), tex)
-}
-
-// annotation returns the text of the first TeX annotation in n.
-func annotation(n *html.Node) (string, bool) {
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type != html.ElementNode {
-			continue
-		}
-		if c.Data == "annotation" && strings.EqualFold(attr(c, "encoding"), texEncoding) {
-			return mathText(c), true
-		}
-		if tex, ok := annotation(c); ok {
-			return tex, true
-		}
-	}
-	return "", false
-}
-
-// mathText returns the text in n, leaving out annotations, which say
-// again what the rest draws.
-func mathText(n *html.Node) string {
-	var b strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			switch {
-			case c.Type == html.TextNode:
-				b.WriteString(c.Data)
-			case c.Type == html.ElementNode && (c.Data == "annotation" || c.Data == "annotation-xml"):
-			default:
-				walk(c)
-			}
-		}
-	}
-	walk(n)
-	return b.String()
 }

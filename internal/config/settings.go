@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"net/netip"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/mailkit"
 )
 
 // layer is what one source gives, still as text: each file decodes
@@ -25,6 +27,7 @@ type layer struct {
 	Keys      keysLayer      `toml:"keys"`
 	Setup     setupLayer     `toml:"setup"`
 	OIDC      oidcLayer      `toml:"oidc"`
+	SMTP      smtpLayer      `toml:"smtp"`
 	Auth      authLayer      `toml:"auth"`
 	Site      siteLayer      `toml:"site"`
 	Dev       devLayer       `toml:"dev"`
@@ -71,6 +74,18 @@ type oidcLayer struct {
 	Name             *string   `toml:"name"`
 	MFAAMR           *[]string `toml:"mfa_amr"`
 	MFAACR           *[]string `toml:"mfa_acr"`
+}
+
+type smtpLayer struct {
+	Host         *string `toml:"host"`
+	Port         *string `toml:"port"`
+	Security     *string `toml:"security"`
+	Username     *string `toml:"username"`
+	Password     *string `toml:"password"`
+	PasswordFile *string `toml:"password_file"`
+	Sender       *string `toml:"sender"`
+	Rate         *string `toml:"rate"`
+	CAFile       *string `toml:"ca_file"`
 }
 
 type authLayer struct {
@@ -154,6 +169,9 @@ type list struct {
 type refused struct {
 	field   func(*layer) **string
 	instead string
+	// said is what the refusal says, when it is not the usual: it never
+	// shows the value.
+	said string
 }
 
 func (text) isKind()    {}
@@ -171,6 +189,7 @@ func settings() []setting {
 	levels := oneOf(levelName, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError)
 	formats := oneOf(LogFormat.String, LogJSON, LogText)
 	switches := oneOf(Switch.String, Off, On)
+	securities := oneOf(Security.String, SecurityTLS, SecurityStartTLS)
 	passwords := oneOf(PasswordSignIn.String, PasswordSignInOn, PasswordSignInOff, PasswordSignInOffPasskeysOnly)
 	fullPath := `a full path, which starts with "/"`
 	return []setting{
@@ -384,6 +403,96 @@ func settings() []setting {
 			kind: list{
 				field: func(l *layer) **[]string { return &l.OIDC.MFAACR },
 				apply: applyTokens("an acr value", func(c *Config) *[]string { return &c.OIDC.MFAACR }),
+			},
+		},
+		{
+			key: "smtp.host",
+			value: "the mail relay's host name or IP address, with no scheme and no port; or nothing, for no mail, which " +
+				"is the default",
+			def: "",
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.Host },
+				apply: into(ParseSMTPHost, func(c *Config) *SMTPHost { return &c.SMTP.Host }),
+			},
+		},
+		{
+			// With none, Load gives the default of smtp.security.
+			key:    "smtp.port",
+			value:  "a port from 1 to 65535; 465 for tls and 587 for starttls by default",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.Port },
+				apply: into(parseSMTPPort, func(c *Config) *int { return &c.SMTP.Port }),
+			},
+		},
+		{
+			key:   "smtp.security",
+			value: "one of " + securities.spelling() + ": tls is implicit TLS, and starttls requires STARTTLS",
+			def:   SecurityTLS.String(),
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.Security },
+				apply: into(securities.parse, func(c *Config) *Security { return &c.SMTP.Security }),
+			},
+		},
+		{
+			// Required with a host, which Load checks.
+			key:    "smtp.username",
+			value:  "the user name the relay asks for, of 1 to 256 characters of printable ASCII",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.Username },
+				apply: into(parseSMTPUsername, func(c *Config) *string { return &c.SMTP.Username }),
+			},
+		},
+		{
+			key: "smtp.password",
+			value: "nothing: Pisati never takes the relay's password itself as a setting. Set smtp.password_file to the " +
+				"full path of the file that holds it",
+			kind: refused{
+				field:   func(l *layer) **string { return &l.SMTP.Password },
+				instead: "smtp.password_file",
+				said: "smtp.password is never taken as a setting, so it can't leak through a file or the environment. Put " +
+					"the password in a file of its own, readable only by the user that runs Pisati, and set " +
+					"smtp.password_file to its full path.",
+			},
+		},
+		{
+			// With none, Load looks for the credential; with neither, a host
+			// has none, which Load refuses.
+			key:    "smtp.password_file",
+			value:  "the full path of the file that holds the relay's password",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.PasswordFile },
+				apply: into(fileSource, func(c *Config) *SecretSource { return &c.SMTP.Password }),
+			},
+		},
+		{
+			// Required with a host, which Load checks.
+			key:    "smtp.sender",
+			value:  "the address the site's mail comes from, whose part before the @ has no letters outside English",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.Sender },
+				apply: into(parseSMTPSender, func(c *Config) *mailkit.Address { return &c.SMTP.Sender }),
+			},
+		},
+		{
+			key:   "smtp.rate",
+			value: "the most messages Pisati sends a minute, from 1 to 6000",
+			def:   strconv.Itoa(DefaultSMTPRate),
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.Rate },
+				apply: into(parseSMTPRate, func(c *Config) *int { return &c.SMTP.Rate }),
+			},
+		},
+		{
+			key:    "smtp.ca_file",
+			value:  "the full path of a file of PEM certificates that the relay's certificate may chain to, besides the system's",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.SMTP.CAFile },
+				apply: into(filePath, func(c *Config) *string { return &c.SMTP.CAFile }),
 			},
 		},
 		{

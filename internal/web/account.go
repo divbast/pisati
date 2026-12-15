@@ -77,8 +77,9 @@ type accountView struct {
 	sessions        []sessionView
 	log             []logLine
 	// invites is whether the account may make invites, and so the page
-	// links to its invites page.
-	invites bool
+	// links to its invites page; email whether the site sends mail, and
+	// so the page links to the account's email page.
+	invites, email bool
 	// passkeys is whether the page shows the account's passkeys, as it
 	// does while the site offers them; keys are its passkeys; prompt
 	// whether it asks for a second one, as it does when one passkey is all
@@ -219,6 +220,7 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		codesLow:  left <= app.RecoveryCodesLow,
 		asks:      app.Asks(a),
 		invites:   invites,
+		email:     s.mail,
 	}
 	// Through a short name: the secret scanner takes a field named for a
 	// password, given a long value, for a password.

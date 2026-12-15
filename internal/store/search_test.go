@@ -6,6 +6,7 @@ package store_test
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -54,6 +55,7 @@ type searchKinds struct {
 // blogs of active accounts; the writer's, the writer's documents of all
 // their blogs; and every search does so in both indexes.
 func TestSearchesKeepToTheirDocuments(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	mustInsert(t, s, "blogs", blogRow(2, 1, "blog2").with(row{"visibility": "unlisted"}))
@@ -146,6 +148,7 @@ func TestSearchesKeepToTheirDocuments(t *testing.T) {
 // than in its tags, and in its tags for more than in its text, in both
 // indexes.
 func TestTitleOutranksText(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	// The same words in each document, so that only where the word is
@@ -182,6 +185,7 @@ func TestTitleOutranksText(t *testing.T) {
 // side, so that a search cut to a page by a limit, as a later page is,
 // returns each exactly once.
 func TestTiedHitsComeNewestFirst(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	const tied = 12
@@ -227,6 +231,7 @@ func TestTiedHitsComeNewestFirst(t *testing.T) {
 // between the marks, in both indexes; a document gone since is "", and
 // misuse is an error.
 func TestSnippetCarriesTheMarks(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	mustInsert(t, s, "posts", postRow(1, 1, "p1"))
@@ -278,6 +283,7 @@ func TestSnippetCarriesTheMarks(t *testing.T) {
 // Only the two snippet queries draw one, each for the one document it is
 // given by its rowid.
 func TestSearchesDrawNoSnippets(t *testing.T) {
+	t.Parallel()
 	queries := searchQueries(t)
 	for _, name := range []string{"SnippetOfWords", "SnippetOfSubstrings"} {
 		query, ok := queries[name]
@@ -301,6 +307,7 @@ func TestSearchesDrawNoSnippets(t *testing.T) {
 // newer than the public one, which only its writer has seen; the
 // writer's results hold it.
 func TestHitsOfAReadersSearchHoldNoUnpublishedTitle(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	mustInsert(t, s, "posts", postRow(1, 1, "p1").with(row{"state": "published", "first_public_at": 1}))
@@ -325,6 +332,7 @@ func TestHitsOfAReadersSearchHoldNoUnpublishedTitle(t *testing.T) {
 // document and a private blog's public one, and reads only the documents
 // that match.
 func TestSearchEverythingFindsDraftsAndPrivateBlogs(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	addAuthor(t, s, 2, 2, "private")
@@ -442,6 +450,7 @@ func isASCII(s string) bool {
 // runs as a MATCH on both indexes without an error, and each hit holds
 // every word of every term, so that no term was read as an operator.
 func TestHostileQueriesRunInFTS5(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	texts := map[int64]string{}
@@ -497,6 +506,7 @@ func TestHostileQueriesRunInFTS5(t *testing.T) {
 // *IndexError holding SQLite's result code and none of its message, which
 // can quote what was searched for, nor the index's name.
 func TestSearchErrorQuotesNothing(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	addAuthor(t, s, 1, 1, "public")
 	exec(t, s, `DROP TABLE search_trigram`)
@@ -517,7 +527,23 @@ func TestSearchErrorQuotesNothing(t *testing.T) {
 func TestKeptTermsAreWhatTheIndexHolds(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
-	for r := rune(0); r <= unicode.MaxRune; r++ {
+	// Every rune, in slices that run side by side.
+	const parts = 16
+	per := (unicode.MaxRune + parts) / parts
+	for from := rune(0); from <= unicode.MaxRune; from += per {
+		to := min(from+per-1, unicode.MaxRune)
+		t.Run(fmt.Sprintf("%U-%U", from, to), func(t *testing.T) {
+			t.Parallel()
+			keptTermsAreWhatTheIndexHolds(t, from, to)
+		})
+	}
+}
+
+// keptTermsAreWhatTheIndexHolds is TestKeptTermsAreWhatTheIndexHolds for
+// each rune from from to to.
+func keptTermsAreWhatTheIndexHolds(t *testing.T, from, to rune) {
+	t.Helper()
+	for r := from; r <= to; r++ {
 		if !utf8.ValidRune(r) {
 			continue
 		}

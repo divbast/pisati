@@ -79,6 +79,7 @@ func main() {
 		EnvNames: envNames(os.Environ()),
 		Clock:    time.Now,
 		Rand:     rand.Reader,
+		Stdin:    os.Stdin,
 		Stdout:   os.Stdout,
 		Stderr:   os.Stderr,
 		Halt:     halt,

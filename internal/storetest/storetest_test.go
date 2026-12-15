@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -163,5 +164,87 @@ func TestOpenWritesAtThePath(t *testing.T) {
 	// The state directory holds the lock file, as one Migrate ran in does.
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "pisati.lock")); errors.Is(err, fs.ErrNotExist) {
 		t.Error("no pisati.lock beside the copy")
+	}
+}
+
+// TestWriteLeavesTheCopyClosed: Write leaves only the copy and the lock
+// file in the state directory, nothing holding either, and the copy opens
+// at Pisati's schema.
+func TestWriteLeavesTheCopyClosed(t *testing.T) {
+	t.Parallel()
+	var tmpl storetest.Template
+	dir := t.TempDir()
+	path := filepath.Join(dir, "pisati.db")
+	tmpl.Write(t, path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{"pisati.db", "pisati.lock"}) {
+		t.Errorf("the state directory holds %v, want the copy and the lock file alone", names)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the copy's mode = %v, want -rw-------", mode)
+	}
+	state, err := config.ParseStateDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := store.AcquireLock(t.Context(), state)
+	if err != nil {
+		t.Fatalf("the lock is still held once Write returned: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := lock.Release(); err != nil {
+			t.Error(err)
+		}
+	})
+	s, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := s.CheckSchema(t.Context()); err != nil {
+		t.Errorf("CheckSchema of the copy: %v", err)
+	}
+}
+
+func TestBulkPutsTheCacheBack(t *testing.T) {
+	t.Parallel()
+	var tmpl storetest.Template
+	s, _ := tmpl.Store(t)
+	c, err := s.DB().Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var was int64
+	if err := c.QueryRowContext(t.Context(), "PRAGMA cache_size").Scan(&was); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Bulk(t, s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3)
+		INSERT INTO embed_hosts (host) SELECT 'bulk' || i || '.example' FROM n`)
+	if n := rows(t, s, `SELECT count(*) FROM embed_hosts WHERE host LIKE 'bulk%'`); len(n) != 1 || n[0] != "3" {
+		t.Errorf("Bulk stored %v rows, want 3", n)
+	}
+	if st := s.DB().Stats(); st.OpenConnections != 1 {
+		t.Fatalf("%d connections open, want the one Bulk used", st.OpenConnections)
+	}
+	if got := rows(t, s, `PRAGMA cache_size`); len(got) != 1 || got[0] != strconv.FormatInt(was, 10) {
+		t.Errorf("the cache size after Bulk is %v, want %d as before", got, was)
 	}
 }

@@ -45,7 +45,7 @@ func TestServeAndShutdown(t *testing.T) {
 	}))
 	t.Cleanup(collector.Close)
 
-	s := newSite(t)
+	s := newEmptySite(t)
 	s.env["PISATI_TELEMETRY_OTLP_ENDPOINT"] = collector.URL
 	s.mustRun(t, "migrate")
 	session := expiredSession(t, s.state)
@@ -135,6 +135,26 @@ func TestServeAndShutdown(t *testing.T) {
 		t.Error("serve sent no traces to the collector before it stopped")
 	}
 	mustOwnerOnly(t, s.state, "pisati.db", "pisati.lock", filepath.Join("keys", "main.key"))
+}
+
+// TestServeMakesTheDatabase: on a state directory nothing has used yet,
+// serve creates the database and migrates it before it serves, and every
+// file it makes is its own user's alone, under a umask that would leave
+// them readable by everyone.
+func TestServeMakesTheDatabase(t *testing.T) {
+	testtier.Slow(t)
+	withUmask(t, 0o022)
+	s := newEmptySite(t)
+	v := s.serve(t)
+	mustOwnerOnly(t, s.state, "pisati.db", "pisati.db-wal", "pisati.db-shm", "pisati.lock", "keys", filepath.Join("keys", "main.key"))
+	if code := v.stop(); code != 0 {
+		t.Fatalf("serve exited %d:\n%s", code, v.stderr.String())
+	}
+	mustOwnerOnly(t, s.state, "pisati.db", "pisati.lock", filepath.Join("keys", "main.key"))
+	if r := s.run(t, "migrate"); r.code != 0 || r.stdout != "schema 6 -> 6\n" {
+		t.Errorf("pisati migrate after serve's first start = %d, %q, %q; want 0 and %q", r.code, r.stdout, r.stderr,
+			"schema 6 -> 6\n")
+	}
 }
 
 // stalledRequest opens a connection to s's public listener and sends a
@@ -249,7 +269,7 @@ func TestServeDrainsWithinDeadline(t *testing.T) {
 
 func TestServeStoppedDuringStart(t *testing.T) {
 	testtier.Slow(t)
-	s := newSite(t)
+	s := newEmptySite(t)
 	h, stdout, stderr := s.host("serve")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -273,7 +293,7 @@ const (
 func TestServeRefusesUnwritableState(t *testing.T) {
 	testtier.Slow(t)
 	t.Run("missing", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		missing := filepath.Join(t.TempDir(), "absent")
 		s.env["PISATI_STORAGE_STATE_DIR"] = missing
 		holdPorts(t, s)
@@ -289,7 +309,7 @@ func TestServeRefusesUnwritableState(t *testing.T) {
 		mustNotHaveStarted(t, r)
 	})
 	t.Run("not a directory", func(t *testing.T) {
-		s := newSite(t)
+		s := newEmptySite(t)
 		file := filepath.Join(t.TempDir(), "state")
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
@@ -307,7 +327,7 @@ func TestServeRefusesUnwritableState(t *testing.T) {
 		if os.Geteuid() == 0 {
 			t.Skip("root writes to any directory, whatever its mode")
 		}
-		s := newSite(t)
+		s := newEmptySite(t)
 		// No write and no search: either refuses the test file.
 		if err := os.Chmod(s.state, 0o400); err != nil {
 			t.Fatal(err)
@@ -585,7 +605,7 @@ func TestServeRefusesSameAddress(t *testing.T) {
 		{"every IPv4 address and an IPv6 one", "0.0.0.0:%d", "[::1]:%d", "0.0.0.0:%[1]d stands for every IPv4 address of this machine."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := newSite(t)
+			s := newEmptySite(t)
 			public, internal := fmt.Sprintf(tc.public, s.public), fmt.Sprintf(tc.internal, s.public)
 			s.env["PISATI_SERVER_LISTEN"] = public
 			s.env["PISATI_SERVER_INTERNAL_LISTEN"] = internal
@@ -645,7 +665,10 @@ func TestServeNamesItsOwnListener(t *testing.T) {
 
 func TestHealthzReadsTheDatabase(t *testing.T) {
 	testtier.Slow(t)
-	s := newSite(t)
+	// Empty, so that the files overwritten are the ones serve's own
+	// migration left: which reason SQLite gives depends on their layout,
+	// and a copy of the template's database is laid out otherwise.
+	s := newEmptySite(t)
 	v := s.serve(t)
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
 

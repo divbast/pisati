@@ -28,6 +28,7 @@ import (
 // reads only the documents it is asked for when the step shows a MATCH
 // or a lookup by rowid.
 func TestNoQueryScans(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	files, err := fs.Glob(os.DirFS("queries"), "*.sql")
 	if err != nil || len(files) == 0 {
@@ -36,6 +37,13 @@ func TestNoQueryScans(t *testing.T) {
 	all := map[string]map[string]string{"search.go": searchQueries(t)}
 	for _, file := range files {
 		all[file] = queriesIn(t, file)
+	}
+	// Mail's queries, every one of which later work names, are planned
+	// here with the rest.
+	for _, file := range []string{"mail.sql", "subscribers.sql", "mailings.sql", "addresses.sql"} {
+		if _, ok := all[file]; !ok {
+			t.Errorf("no query file %s", file)
+		}
 	}
 	for file, queries := range all {
 		if len(queries) == 0 {
@@ -98,6 +106,7 @@ func searchQueries(t *testing.T) map[string]string {
 // index read with no MATCH and no rowid, which reads every document, and
 // a LIKE, which may; it accepts a MATCH and a rowid.
 func TestFullScanOfAnIndexIsRefused(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	for query, refused := range map[string]bool{
 		"SELECT rowid FROM search_words":                                true,
@@ -125,6 +134,9 @@ var scansAllowed = map[string][]string{
 	// The names whose last failure is oldest are dropped first: the scan
 	// reads the time index from its oldest end, and stops at the LIMIT.
 	"DropOldestNames": {"SCAN old USING COVERING INDEX name_failures_by_time"},
+	// The earliest message waiting to be sent: the scan reads the time
+	// index from its earliest end, and stops at the LIMIT of 1.
+	"NextMailOutbox": {"SCAN mail_outbox USING COVERING INDEX mail_outbox_by_next"},
 	// The embed-host list is read whole, for it is the whole table, of
 	// at most 50 rows: the key's order is the list's.
 	"EmbedHosts": {"SCAN embed_hosts"},
@@ -160,6 +172,7 @@ var scansAllowed = map[string][]string{
 // row that matches; and the write transaction's re-reads take one row by
 // its key.
 func TestCursorQueriesNeverSort(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	queries := queriesIn(t, "renders.sql")
 	for _, name := range []string{
@@ -184,6 +197,7 @@ func TestCursorQueriesNeverSort(t *testing.T) {
 // so that a page reads its own rows and sorts none, however many posts the
 // blog has. A tag's pages sort the posts with that tag alone.
 func TestBlogOrderNeverSorts(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	queries := queriesIn(t, "reading.sql")
 	for _, name := range []string{
@@ -209,6 +223,7 @@ func TestBlogOrderNeverSorts(t *testing.T) {
 // TestOldSlugsNeverSort: a post's old slugs are read, oldest first and by
 // slug among those made at one time, in the order of an index.
 func TestOldSlugsNeverSort(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	query, ok := queriesIn(t, "slugs.sql")["OldSlugsOfPost"]
 	if !ok {
@@ -229,6 +244,7 @@ func TestOldSlugsNeverSort(t *testing.T) {
 // the sitemap each public blog and its posts, each by an index, so that
 // none sorts every row it might read.
 func TestReadingWalksNeverSort(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	for file, names := range map[string][]string{
 		"reader.sql":  {"ReaderPosts", "ReaderFeedPosts", "FeedPostsOfBlog"},
@@ -286,6 +302,7 @@ func TestPostsListQueriesReadTheSameColumns(t *testing.T) {
 // each server that shares one; a reaction is found by its activity and the
 // account that made it; the sweeps leave what a row names.
 func TestFederationQueries(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	q := s.Queries()
 	must := func(n int64, err error) int64 {
@@ -928,6 +945,7 @@ func mustCount(n int64, err error) int64 {
 // The query files are read by TestNoQueryScans whole, which this names
 // the queries of.
 func TestFederationQueryPlans(t *testing.T) {
+	t.Parallel()
 	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
 	for file, want := range map[string]map[string]string{
 		"remote.sql": {

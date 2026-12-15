@@ -203,6 +203,9 @@ type Site struct {
 	// sign-up page's and an invite's; and inviteLimit the form's that
 	// makes an invite.
 	reports, signInLimit, setupLimit, newAccountLimit, inviteLimit httpx.Middleware
+	// resetLimit is the limiter of the form that asks for a password reset
+	// link.
+	resetLimit httpx.Middleware
 	// previewLimit is the limiter of the writer's previews, shareLimit
 	// that of the views of share links, and autosaveLimit that of the
 	// pad's saves as the writer types; unlockLimit that of the tries at a
@@ -216,6 +219,8 @@ type Site struct {
 	// server.
 	inboxLimit, documentLimit, webFingerLimit, followLimit httpx.Middleware
 	inboxHosts                                             *httpx.Limiter
+	// subscribeLimit is the limiter of the subscribe form's posts.
+	subscribeLimit httpx.Middleware
 	// fed says whether federation is on; docs builds the documents the
 	// federation's routes serve; verifier checks the signature of a
 	// request for one; and inbox receives activities, nil for a site that
@@ -255,6 +260,20 @@ type Site struct {
 	posts       *app.Posts
 	shares      *app.Shares
 	unlocks     *app.Unlocks
+	// addresses keeps the account's email address, resets resets a
+	// password by a mailed link, and mail is whether the site sends mail.
+	addresses *app.Addresses
+	resets    *app.Resets
+	news      *app.Newsletter
+	// postEmail is a post's email page.
+	postEmail *app.PostEmail
+	replyTo   *app.ReplyTo
+	subs      *app.Subscriptions
+	// subscribers is a blog's subscribers page, and unsub the newsletter's
+	// unsubscribe link.
+	subscribers *app.Subscribers
+	unsub       *app.Unsubscribe
+	mail        bool
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -313,6 +332,9 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Limiters.Setup == nil {
 		missing("Limiters.Setup", "the limiter of the setup page")
 	}
+	if d.Limiters.Reset == nil {
+		missing("Limiters.Reset", "the limiter of the form that asks for a password reset link")
+	}
 	if d.Limiters.Invites == nil {
 		missing("Limiters.Invites", "the limiter of the form that makes an invite")
 	}
@@ -330,6 +352,9 @@ func NewSite(d Deps) (*Site, error) {
 	}
 	if d.Limiters.Search == nil {
 		missing("Limiters.Search", "the limiter of searches")
+	}
+	if d.Limiters.Subscribe == nil {
+		missing("Limiters.Subscribe", "the limiter of the subscribe form")
 	}
 	for field, l := range map[string]*httpx.Limiter{
 		"Inbox": d.Limiters.Inbox, "InboxHost": d.Limiters.InboxHost, "Documents": d.Limiters.Documents,
@@ -438,6 +463,54 @@ func NewSite(d Deps) (*Site, error) {
 	if d.Search.Made() != nil {
 		missing("Search", "Search that app.NewSearch made")
 	}
+	if d.Addresses.Made() != nil {
+		missing("Addresses", "Addresses that app.NewAddresses made")
+	} else if d.Addresses.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Addresses was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Addresses.MailOn()))
+	}
+	if d.Resets.Made() != nil {
+		missing("Resets", "Resets that app.NewResets made")
+	} else if d.Resets.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Resets was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Resets.MailOn()))
+	}
+	if d.Newsletter.Made() != nil {
+		missing("Newsletter", "Newsletter that app.NewNewsletter made")
+	} else if d.Newsletter.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Newsletter was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Newsletter.MailOn()))
+	}
+	if d.PostEmail.Made() != nil {
+		missing("PostEmail", "PostEmail that app.NewPostEmail made")
+	} else if d.PostEmail.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.PostEmail was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.PostEmail.MailOn()))
+	}
+	if d.ReplyTo.Made() != nil {
+		missing("ReplyTo", "ReplyTo that app.NewReplyTo made")
+	} else if d.ReplyTo.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.ReplyTo was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.ReplyTo.MailOn()))
+	}
+	if d.Subscriptions.Made() != nil {
+		missing("Subscriptions", "Subscriptions that app.NewSubscriptions made")
+	} else if d.Subscriptions.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscriptions was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Subscriptions.MailOn()))
+	}
+	if d.Subscribers.Made() != nil {
+		missing("Subscribers", "Subscribers that app.NewSubscribers made")
+	} else if d.Subscribers.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscribers was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Subscribers.MailOn()))
+	}
+	if d.Unsubscribe.Made() != nil {
+		missing("Unsubscribe", "Unsubscribe that app.NewUnsubscribe made")
+	} else if d.Unsubscribe.MailOn() != d.Mail {
+		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Unsubscribe was made with MailOn %t, "+
+			"which is a bug in Pisati", d.Mail, d.Unsubscribe.MailOn()))
+	}
 	if d.Mode.String() == "" {
 		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
 			"in Pisati", d.Mode))
@@ -460,18 +533,20 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
 	s.setupLimit, s.newAccountLimit = d.Limiters.Setup.Middleware(d.IP, s), d.Limiters.NewAccount.Middleware(d.IP, s)
+	s.resetLimit = d.Limiters.Reset.Middleware(d.IP, s)
 	s.inviteLimit = d.Limiters.Invites.Middleware(d.IP, s)
 	s.previewLimit, s.shareLimit = d.Limiters.Preview.Middleware(d.IP, s), d.Limiters.Share.Middleware(d.IP, s)
 	s.autosaveLimit = d.Limiters.Autosave.Middleware(d.IP, s)
 	s.unlockLimit, s.searchLimit = d.Limiters.Unlock.Middleware(d.IP, s), d.Limiters.Search.Middleware(d.IP, s)
 	s.inboxLimit, s.documentLimit = d.Limiters.Inbox.Middleware(d.IP, s), d.Limiters.Documents.Middleware(d.IP, s)
 	s.webFingerLimit, s.followLimit = d.Limiters.WebFinger.Middleware(d.IP, s), d.Limiters.Follow.Middleware(d.IP, s)
+	s.subscribeLimit = d.Limiters.Subscribe.Middleware(d.IP, subscribeRefuser{s: s})
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
@@ -617,6 +692,68 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))
 	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.revokeInvite)))
+	// The email page is a full session's, and only while the site sends
+	// mail. Its forms check the second factor, a code among them, so they
+	// pass the sign-in's limiter, as a sign-in's code does. The pages of
+	// the links its messages carry are anyone's, as the link is all its
+	// visitor has, and are there with mail off too, saying the link no
+	// longer works; Route hides the token of each. Only their buttons act.
+	if s.mail {
+		s.Route(mux, "GET "+accountEmailPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.emailPage)))
+		s.Route(mux, "POST "+accountEmailPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+			s.signInLimit(storeNothing(http.HandlerFunc(s.changeEmail))))
+		s.Route(mux, "POST "+accountEmailRemovePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+			s.signInLimit(storeNothing(http.HandlerFunc(s.removeEmail))))
+	}
+	// The page that asks for a password reset link is there only while
+	// the site sends mail and lets an account sign in with a password,
+	// which is what a reset sets; its form passes a limiter of its own. A
+	// reset link's page is anyone's, as the link is all its visitor has,
+	// and is there otherwise too, saying the link no longer works; Route
+	// hides its token. Its posts, the passkey's options and the form that checks
+	// the second factor, pass the sign-in's limiter, as a sign-in's code
+	// does.
+	if s.mail && s.ways.Passwords.Allows() {
+		s.Route(mux, "GET "+resetPath, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetPage))
+		s.Route(mux, "POST "+resetPath, &Public{}, httpx.Isolated, httpx.FormLimit,
+			s.resetLimit(storeNothing(http.HandlerFunc(s.resetPost))))
+	}
+	// The reply-to link's page and button are anyone's, as the other mailed
+	// links are: showing it changes nothing.
+	s.Route(mux, "GET "+replyToPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.replyToPage))
+	s.Route(mux, "POST "+replyToPattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.replyToPost)))
+	// The subscribe form on a blog's pages is anyone's, and there only
+	// while the site sends mail: its answer depends on what the reader
+	// typed, so no cache keeps it, and it passes the subscribe limiter,
+	// beside the page limiter. The page it sends every address to is
+	// anyone's too. The subscription link's page and button are anyone's,
+	// as the other mailed links are, and are there with mail off too,
+	// saying the link no longer works: showing it changes nothing.
+	if s.mail {
+		s.Route(mux, "POST "+subscribePattern, &Public{}, httpx.NotIsolated, httpx.FormLimit,
+			storeNothing(s.subscribeLimit(http.HandlerFunc(s.subscribePost))))
+		s.Route(mux, "GET "+subscribeSentPattern, &Public{}, httpx.Isolated, noBody,
+			storeNothing(http.HandlerFunc(s.subscribeSentPage)))
+	}
+	s.Route(mux, "GET "+subscriptionPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.subscriptionPage))
+	s.Route(mux, "POST "+subscriptionPattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.subscriptionPost)))
+	// A newsletter's unsubscribe link is anyone's, as the other mailed
+	// links are. Its POST takes the page's button and a mail client's
+	// one-click POST (RFC 8058), which serve's cross-origin check lets
+	// through with neither Sec-Fetch-Site nor Origin, and which still
+	// meets the page limiter.
+	s.Route(mux, "GET "+unsubscribePattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.unsubscribePage))
+	s.Route(mux, "POST "+unsubscribePattern, &Public{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.unsubscribePost)))
+	s.Route(mux, "GET "+resetPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.resetLinkPage))
+	s.Route(mux, "POST "+resetPattern, &Public{}, httpx.Isolated, httpx.PasskeyLimit,
+		s.signInLimit(storeNothing(http.HandlerFunc(s.resetLinkPost))))
+	s.Route(mux, "GET "+emailConfirmPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.emailConfirmPage))
+	s.Route(mux, "POST "+emailConfirmPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.emailConfirmPost))
+	s.Route(mux, "GET "+emailReportPattern, &Public{}, httpx.Isolated, noBody, http.HandlerFunc(s.emailReportPage))
+	s.Route(mux, "POST "+emailReportPattern, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.emailReportPost))
 	// The sign-in with the OIDC provider. Its start and its callback pass
 	// the sign-in's limiter, as every step of a sign-in does, and the form
 	// that makes an account with it the new-account limiter, as the
@@ -667,6 +804,30 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.blogSettingsPage)))
 	s.Route(mux, "POST "+blogSettingsPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogSettings)))
+	// A blog's newsletter page: with the site sending no mail, its use
+	// case finds nothing, and the page is the site's 404.
+	s.Route(mux, "GET "+newsletterPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.newsletterPage)))
+	s.Route(mux, "POST "+newsletterPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveNewsletter)))
+	// A post's email page and its two forms, the writer's alone: with the
+	// site sending no mail, their use case finds nothing, and each is the
+	// site's 404.
+	s.Route(mux, "GET "+postEmailPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.postEmailPage)))
+	s.Route(mux, "POST "+postEmailSkipPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.saveSkip)))
+	s.Route(mux, "POST "+postEmailTestPattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.sendTest)))
+	// A blog's subscribers page, the form that removes one, and the
+	// export of them all, for its owner: with the site sending no mail,
+	// their use case finds nothing, and each is the site's 404.
+	s.Route(mux, "GET "+subscribersPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.subscribersPage)))
+	s.Route(mux, "POST "+subscriberRemovePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.removeSubscriber)))
+	s.Route(mux, "GET "+subscribersExportPath, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.exportSubscribers)))
 	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
 	// A blog's followers page, and the forms that remove and block a
@@ -938,10 +1099,16 @@ const (
 // page returns what the layout shows around the answer to r, with the
 // site's name and whether it is in Chorus from its settings
 // (siteSettings): titled heading, the page's own name, with the site's
-// name after it, or the site's name alone for an empty heading.
+// name after it, or the site's name alone for an empty heading. Its
+// theme form comes back to the page r asks for; for a post, which no GET
+// of its path shows again, to the page the post came from, as
+// returnPage gives it, or the home page.
 func (s *Site) page(r *http.Request, heading string) page {
 	// A path refused is the zero localPath: the home page.
 	next, _ := parseLocalPath(r.URL.RequestURI())
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		next = s.returnPage(r, localPath{})
+	}
 	_, signedIn := SessionFrom(r.Context())
 	set := s.siteSettings(r)
 	l := msg.English

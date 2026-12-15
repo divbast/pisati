@@ -20,7 +20,8 @@ templ blogPage(l msg.Lang, v blogView) {
 // into, and the area holds the blog's header, then children. The area
 // carries the blog's language and direction, so nothing in it takes the
 // page's, and nothing in it says anything of the reader but the scheme a
-// reader with no theme of their own sees.
+// reader with no theme of their own sees, and the subscribe form its
+// footer shows, which a member's page shows by their account.
 templ blogFrame(l msg.Lang, f frameView) {
 	<div class="blog-frame">
 		<div
@@ -33,6 +34,11 @@ templ blogFrame(l msg.Lang, f frameView) {
 		>
 			@blogHeader(l, f)
 			{ children... }
+			if f.subscribe.form != subscribeNone {
+				<footer class="blog-footer">
+					@subscribeForm(l, f.subscribe)
+				</footer>
+			}
 		</div>
 	</div>
 }
@@ -109,6 +115,10 @@ templ postArticle(l msg.Lang, v postView) {
 		} else {
 			<div class="post-body">
 				@storedHTML(v.body)
+				if v.inPost.form != subscribeNone {
+					@subscribeForm(l, v.inPost)
+					@storedHTML(v.after)
+				}
 			</div>
 		}
 		if !v.signature.IsZero() {
