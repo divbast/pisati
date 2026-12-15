@@ -71,6 +71,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current|InboxAnswer|FollowAnswer|RelayConn|AddressAnswer|ResetAnswer|SubscribeAnswer)$'
         - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
+        - 'github\.com/divbast/pisati/internal/gopher\.Ask$'
     iface:
       enable:
         - identical
@@ -416,6 +417,50 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/mailkit$
+            - go.uber.org/goleak
+        # internal/gopher, the Gopher protocol, becomes a library of its
+        # own too, and these three rules hold it as outbound and
+        # outbound-tests hold internal/outbound: the standard library alone,
+        # and of it nothing that takes a context, reaches the network or
+        # the files, or logs, as it does no I/O. internal/gopher/gophertest,
+        # the strict reader of Gopher answers, takes the standard library
+        # alone and never internal/gopher, so that it shares no code with
+        # the writer it checks. Their tests may import both, and goleak. The
+        # shell and tests rules also match these files; a file must pass
+        # every rule that matches it, so the stricter one decides.
+        gopher:
+          list-mode: strict
+          files:
+            - "**/internal/gopher/**"
+            - "!**/internal/gopher/gophertest/**"
+            - "!$test"
+          allow:
+            - $gostd
+          deny:
+            - pkg: context
+              desc: the protocol takes no context
+            - pkg: log
+              desc: the protocol does not log
+            - pkg: net
+              desc: the protocol does no I/O
+            - pkg: os
+              desc: the protocol does no I/O
+        gophertest:
+          list-mode: strict
+          files:
+            - "**/internal/gopher/gophertest/**"
+            - "!$test"
+          allow:
+            - $gostd
+        gopher-tests:
+          list-mode: strict
+          files:
+            - "**/internal/gopher/*_test.go"
+            - "**/internal/gopher/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/gopher$
+            - github.com/divbast/pisati/internal/gopher/gophertest$
             - go.uber.org/goleak
         shell:
           list-mode: strict
