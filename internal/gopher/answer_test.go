@@ -176,6 +176,7 @@ func TestEncodeRefuses(t *testing.T) {
 		{"no plain message", gopher.Failure{Code: gopher.CodeUnavailable}, gopher.Plain{}},
 		{"unknown code", gopher.Failure{Code: 4, Message: "x"}, gopher.Fetch{}},
 		{"moved without a place", gopher.Failure{Code: gopher.CodeMoved, Message: "x"}, gopher.Fetch{}},
+		{"moved, no contact, a message led by <", gopher.Failure{Code: gopher.CodeMoved, Message: "<a@b>", MovedTo: good}, gopher.Fetch{}},
 		{"a place but not moved", gopher.Failure{Code: gopher.CodeUnavailable, Message: "x", MovedTo: good}, gopher.Fetch{}},
 		{"contact in brackets", gopher.Failure{Code: gopher.CodeUnavailable, Contact: "<a@b>", Message: "x"}, gopher.Fetch{}},
 		{"message with a tab", gopher.Failure{Code: gopher.CodeUnavailable, Message: "a\tb"}, gopher.Fetch{}},

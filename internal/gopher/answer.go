@@ -53,12 +53,12 @@ type Document struct {
 // AttributeList is the attribute blocks of one item, the answer to
 // ItemAttributes, or of every item in a menu, the answer to AllAttributes.
 type AttributeList struct {
-	// Of holds the items' attributes, one for ItemAttributes.
+	// Of holds the items' attributes, one for ItemAttributes. Encode
+	// writes the blocks the request named: "+INFO" always, first, and
+	// the others in the Gopher+ grammar's order, a name no block has
+	// being ignored, as Gopher+ says. A request that names none gets
+	// every block.
 	Of []Attributes
-	// Blocks are the blocks to write, by name, as the request named them;
-	// "+INFO" is always written, first, and a name no block has is
-	// ignored, as Gopher+ says. None: every block.
-	Blocks []string
 }
 
 // Failure is an error answer.
@@ -128,15 +128,16 @@ const (
 // other asks take every answer but an AttributeList.
 func Encode(a Answer, ask Ask) ([]byte, error) {
 	var f framing
-	switch ask.(type) {
+	var blocks []string
+	switch ask := ask.(type) {
 	case Plain:
 		f = framePlain
 	case Fetch:
 		f = frameFetch
 	case ItemAttributes:
-		f = frameOne
+		f, blocks = frameOne, ask.Blocks
 	case AllAttributes:
-		f = frameAll
+		f, blocks = frameAll, ask.Blocks
 	case nil:
 		return nil, refuse("no ask")
 	default:
@@ -150,7 +151,7 @@ func Encode(a Answer, ask Ask) ([]byte, error) {
 	case Document:
 		return encodeDocument(a, f)
 	case AttributeList:
-		return encodeAttributes(a, f)
+		return encodeAttributes(a, f, blocks)
 	case Failure:
 		return encodeFailure(a, f)
 	case nil:
@@ -268,8 +269,9 @@ func encodeDocument(d Document, f framing) ([]byte, error) {
 	return nil, refuse("unknown framing %d", f)
 }
 
-// encodeAttributes writes attribute blocks framed by f.
-func encodeAttributes(l AttributeList, f framing) ([]byte, error) {
+// encodeAttributes writes attribute blocks framed by f: those named in
+// blocks, or every one when blocks is empty.
+func encodeAttributes(l AttributeList, f framing, blocks []string) ([]byte, error) {
 	switch f {
 	case framePlain, frameFetch:
 		return nil, refuse("attributes to a request for the item itself")
@@ -283,7 +285,7 @@ func encodeAttributes(l AttributeList, f framing) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	for i, at := range l.Of {
-		if err := at.write(&b, l.Blocks); err != nil {
+		if err := at.write(&b, blocks); err != nil {
 			return nil, fmt.Errorf("item %d: %w", i+1, err)
 		}
 	}
@@ -331,6 +333,11 @@ func encodeFailure(e Failure, f framing) ([]byte, error) {
 	b.WriteString("--1\r\n")
 	b.WriteString(strconv.Itoa(int(e.Code)))
 	if e.Code == CodeMoved {
+		// The line after the new place is where the contact goes, so a
+		// message line there that looks like one cannot be told apart.
+		if e.Contact == "" && strings.HasPrefix(ls[0], "<") {
+			return nil, refuse("a moved error with no contact, whose message starts with <")
+		}
 		b.WriteString(" " + e.MovedTo.line() + "\r\n")
 		if e.Contact != "" {
 			b.WriteString("<" + e.Contact + ">\r\n")

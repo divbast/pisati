@@ -49,6 +49,8 @@ func FuzzEncode(f *testing.F) {
 	f.Add(uint8(3), uint8(3), "", "+VIEWS +ADMIN", "me@example.org", int64(1797243300), 0)
 	f.Add(uint8(4), uint8(1), "There is nothing at this address.", "me@example.org", "", int64(0), 1)
 	f.Add(uint8(4), uint8(0), "This post has moved.", "", "", int64(0), 3)
+	f.Add(uint8(4), uint8(0), "<a@b>", "", "", int64(0), 3)
+	f.Add(uint8(4), uint8(1), "<a@b>", "", "", int64(0), 3)
 	f.Fuzz(func(t *testing.T, kind, ask uint8, s1, s2, s3 string, secs int64, n int) {
 		asks := []gopher.Ask{gopher.Plain{}, gopher.Fetch{}, gopher.ItemAttributes{}, gopher.AllAttributes{}}
 		q := asks[int(ask)%len(asks)]
@@ -67,9 +69,14 @@ func FuzzEncode(f *testing.F) {
 				Views:    []gopher.View{{Type: s3, Lang: s2, Size: n}, {Type: "Text/plain"}},
 				Abstract: s1,
 			}
-			a = gopher.AttributeList{Of: []gopher.Attributes{at}, Blocks: strings.Fields(s2)}
-			if _, all := q.(gopher.AllAttributes); all {
-				a = gopher.AttributeList{Of: []gopher.Attributes{at, at}, Blocks: strings.Fields(s2)}
+			a = gopher.AttributeList{Of: []gopher.Attributes{at}}
+			switch q.(type) {
+			case gopher.ItemAttributes:
+				q = gopher.ItemAttributes{Blocks: strings.Fields(s2)}
+			case gopher.AllAttributes:
+				q = gopher.AllAttributes{Blocks: strings.Fields(s2)}
+				a = gopher.AttributeList{Of: []gopher.Attributes{at, at}}
+			case gopher.Plain, gopher.Fetch:
 			}
 		default:
 			a = gopher.Failure{
@@ -126,7 +133,7 @@ func check(t *testing.T, a gopher.Answer, q gopher.Ask, b []byte) {
 		if err != nil || len(sets) != len(a.Of) {
 			t.Fatalf("attributes encoded as %q read as %v, %v", b, sets, err)
 		}
-		if len(a.Blocks) == 0 {
+		if named(q) == 0 {
 			if _, err := gophertest.ReadAttributes(b); err != nil {
 				t.Fatalf("every attribute encoded as %q refused: %v", b, err)
 			}
@@ -146,6 +153,19 @@ func check(t *testing.T, a gopher.Answer, q gopher.Ask, b []byte) {
 	default:
 		t.Fatalf("unknown answer %#v", a)
 	}
+}
+
+// named is how many blocks q asks for by name.
+func named(q gopher.Ask) int {
+	switch q := q.(type) {
+	case gopher.ItemAttributes:
+		return len(q.Blocks)
+	case gopher.AllAttributes:
+		return len(q.Blocks)
+	case gopher.Plain, gopher.Fetch:
+		return 0
+	}
+	return 0
 }
 
 // plusOf is the Gopher+ answer b, failing the test when the reader

@@ -48,8 +48,10 @@ type Attributes struct {
 	Abstract string
 }
 
-// write writes the item's blocks to b: +INFO, then +ADMIN, +VIEWS and
-// +ABSTRACT, those of them in blocks, or every one when blocks is empty.
+// write writes the item's blocks to b in the order the Gopher+ grammar
+// gives (AttrBlocks: InfoBlock ViewBlock {AttrBlock}): +INFO, then
+// +VIEWS, +ADMIN and +ABSTRACT, those of them in blocks, or every one when
+// blocks is empty.
 // Each block is checked, whether it is written or not.
 func (at Attributes) write(b *bytes.Buffer, blocks []string) error {
 	if !at.Item.valid() {
@@ -78,11 +80,11 @@ func (at Attributes) write(b *bytes.Buffer, blocks []string) error {
 		return len(blocks) == 0 || slices.Contains(blocks, name)
 	}
 	b.WriteString("+INFO: " + at.Item.line() + "\r\n")
-	if want("+ADMIN") {
-		block(b, "+ADMIN", adm)
-	}
 	if len(views) > 0 && want("+VIEWS") {
 		block(b, "+VIEWS", views)
+	}
+	if want("+ADMIN") {
+		block(b, "+ADMIN", adm)
 	}
 	if len(abstract) > 0 && want("+ABSTRACT") {
 		block(b, "+ABSTRACT", abstract)
@@ -90,9 +92,11 @@ func (at Attributes) write(b *bytes.Buffer, blocks []string) error {
 	return nil
 }
 
-// block writes the block name, then each line led by a space.
+// block writes the block name with the colon and space the grammar gives
+// it (Attrblock: Blockname ' ' [G+Direntry]), then each line led by a
+// space.
 func block(b *bytes.Buffer, name string, ls []string) {
-	b.WriteString(name + ":\r\n")
+	b.WriteString(name + ": \r\n")
 	for _, l := range ls {
 		b.WriteString(" " + l + "\r\n")
 	}

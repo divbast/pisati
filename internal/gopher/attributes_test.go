@@ -42,12 +42,12 @@ func TestEncodeAttributes(t *testing.T) {
 			gopher.AttributeList{Of: []gopher.Attributes{full}},
 			gopher.ItemAttributes{},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ADMIN:\r\n" +
+				"+VIEWS: \r\n" +
+				" Text/plain En_AU: <1k>\r\n" +
+				"+ADMIN: \r\n" +
 				" Admin: <me@example.org>\r\n" +
 				" Mod-Date: <20261214101500>\r\n" +
-				"+VIEWS:\r\n" +
-				" Text/plain En_AU: <1k>\r\n" +
-				"+ABSTRACT:\r\n" +
+				"+ABSTRACT: \r\n" +
 				" A keeper writes letters.\r\n" +
 				" \r\n" +
 				" To nobody.\r\n",
@@ -59,18 +59,18 @@ func TestEncodeAttributes(t *testing.T) {
 			}}},
 			gopher.AllAttributes{},
 			"+INFO: 1Tags\t/mia/tags\texample.org\t70\t+\r\n" +
-				"+ADMIN:\r\n" +
+				"+VIEWS: \r\n" +
+				" application/gopher-menu: \r\n" +
+				"+ADMIN: \r\n" +
 				" Admin: Mia Operator <me@example.org>\r\n" +
-				" Mod-Date: <20261214101500>\r\n" +
-				"+VIEWS:\r\n" +
-				" application/gopher-menu: \r\n",
+				" Mod-Date: <20261214101500>\r\n",
 		},
 		{
 			"named blocks: +INFO first, an unknown name ignored",
-			gopher.AttributeList{Of: []gopher.Attributes{full}, Blocks: []string{"+ABSTRACT", "+SMELL"}},
+			gopher.AttributeList{Of: []gopher.Attributes{full}},
 			gopher.ItemAttributes{Blocks: []string{"+ABSTRACT", "+SMELL"}},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ABSTRACT:\r\n" +
+				"+ABSTRACT: \r\n" +
 				" A keeper writes letters.\r\n" +
 				" \r\n" +
 				" To nobody.\r\n",
@@ -79,27 +79,27 @@ func TestEncodeAttributes(t *testing.T) {
 			"a size of 1025 bytes is 2k, a view of no language",
 			gopher.AttributeList{Of: []gopher.Attributes{{
 				Item: post, Admin: admin(), Views: []gopher.View{{Type: "Text/plain", Size: 1025}},
-			}}, Blocks: []string{"+VIEWS"}},
-			gopher.ItemAttributes{},
+			}}},
+			gopher.ItemAttributes{Blocks: []string{"+VIEWS"}},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+VIEWS:\r\n" +
+				"+VIEWS: \r\n" +
 				" Text/plain: <2k>\r\n",
 		},
 		{
 			"+ADMIN by name, for $",
-			gopher.AttributeList{Of: []gopher.Attributes{full}, Blocks: []string{"+ADMIN"}},
+			gopher.AttributeList{Of: []gopher.Attributes{full}},
 			gopher.AllAttributes{Blocks: []string{"+ADMIN"}},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ADMIN:\r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
+				"+ADMIN: \r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
 		},
 		{
 			"two items for $",
 			gopher.AttributeList{Of: []gopher.Attributes{{Item: post, Admin: admin()}, {Item: menu, Admin: admin()}}},
 			gopher.AllAttributes{},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ADMIN:\r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n" +
+				"+ADMIN: \r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n" +
 				"+INFO: 1Tags\t/mia/tags\texample.org\t70\t+\r\n" +
-				"+ADMIN:\r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
+				"+ADMIN: \r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
 		},
 		{"an empty menu's $", gopher.AttributeList{}, gopher.AllAttributes{}, ""},
 	}

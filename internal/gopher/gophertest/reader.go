@@ -189,9 +189,11 @@ func (p Plus) Menu() ([]Line, error) {
 }
 
 // Attributes reads a success's data as attribute blocks: those of one or
-// more items, each starting with a one-line +INFO block naming the item.
-// Every other block's name starts with "+" and ends with a colon, may be
-// followed by an item, and its lines start with a space. +ADMIN, when
+// more items, each starting with a one-line +INFO block naming the item,
+// "+INFO: " and its descriptor. The blocks after it are +VIEWS, +ADMIN and
+// +ABSTRACT, each at most once and in that order, as the Gopher+ grammar
+// has it; each header is the name, a colon and a space, as the grammar's
+// Attrblock is, and each line starts with a space. +ADMIN, when
 // present, holds Admin and Mod-Date lines, and +VIEWS lines are views.
 func (p Plus) Attributes() ([]Set, error) {
 	ls, err := p.lines()
@@ -217,14 +219,16 @@ func (p Plus) Attributes() ([]Set, error) {
 			if len(sets) == 0 {
 				return nil, refuse("line %d: a block before +INFO", i+1)
 			}
-			if rest != "" && rest != " " {
-				if _, err := descriptor(strings.TrimPrefix(rest, " ")); err != nil || !strings.HasPrefix(rest, " ") {
-					return nil, refuse("line %d: text after the block name that is not an item", i+1)
-				}
+			if rest != " " {
+				return nil, refuse("line %d: block header %q is not the name, a colon and a space", i+1, l)
 			}
 			s := &sets[len(sets)-1]
-			if _, dup := s.Block(name); dup {
-				return nil, refuse("line %d: %s twice", i+1, name)
+			rank := blockRank(name)
+			if rank < 0 {
+				return nil, refuse("line %d: block %s, which this server never sends", i+1, name)
+			}
+			if n := len(s.Blocks); n > 0 && blockRank(s.Blocks[n-1].Name) >= rank {
+				return nil, refuse("line %d: %s out of the grammar's order, or twice", i+1, name)
 			}
 			s.Blocks = append(s.Blocks, Block{Name: name})
 		case strings.HasPrefix(l, " "):
@@ -246,6 +250,13 @@ func (p Plus) Attributes() ([]Set, error) {
 		}
 	}
 	return sets, nil
+}
+
+// blockRank is the place of a block after +INFO, in the order the Gopher+
+// grammar gives (AttrBlocks: InfoBlock ViewBlock {AttrBlock}) and the
+// writer sends, or -1 for a block the writer never sends.
+func blockRank(name string) int {
+	return slices.Index([]string{"+VIEWS", "+ADMIN", "+ABSTRACT"}, name)
 }
 
 // lines splits a success's data into its lines, each ended by CRLF.
