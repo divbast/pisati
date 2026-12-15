@@ -1,0 +1,22 @@
+The Coast
+1 December 2026
+
+The coast, a heading long enough that it has to wrap onto a second
+line
+
+First line
+second line, and #harbour [1].
+
+* * *
+
+Write to https://harbour.example/ [2].
+
+The keeper climbs the stairs every evening to light the great old
+lamp [3] again.
+
+Mia, from the coast [4], and harbour [2].
+
+[1] https://blog.example/mia/tag/harbour
+[2] https://harbour.example/
+[3] https://lamp.example/
+[4] https://blog.example/mia/

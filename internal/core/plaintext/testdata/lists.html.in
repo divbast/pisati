@@ -1,0 +1,34 @@
+<ul>
+<li>bread</li>
+<li>a much longer item that runs past the end of the line, so it has to wrap under itself</li>
+<li>fish
+<ul>
+<li>cod</li>
+<li>hake
+<ol>
+<li>fresh</li>
+<li>salted</li>
+</ol>
+</li>
+</ul>
+</li>
+</ul>
+<ol start="9">
+<li>nine</li>
+<li>ten, with enough words after it to need a second line under its own number</li>
+</ol>
+<ol reversed="">
+<li>three</li>
+<li value="7">seven</li>
+<li>six</li>
+</ol>
+<ul>
+<li><span class="task">☐</span> to do</li>
+<li><span class="task done">☑</span> done</li>
+</ul>
+<ul>
+<li>
+<p>loose</p>
+<p>with a paragraph</p>
+</li>
+</ul>

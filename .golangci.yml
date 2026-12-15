@@ -177,6 +177,7 @@ linters:
             - golang.org/x/crypto/argon2 # pure: bytes in, a key out, and its goroutines end before it returns
             - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
             - golang.org/x/text/cases$ # pure: Unicode case folding, for tag keys
+            - golang.org/x/text/width$ # pure: which characters take two columns, for plain text
             # The render core's libraries, each pure: bytes in, bytes out
             - github.com/yuin/goldmark/v2/ast$ # Markdown's tree, which the core walks and changes
             - github.com/yuin/goldmark/v2/parser$ # the Markdown parser, and the inline parsers of hashtags and mentions

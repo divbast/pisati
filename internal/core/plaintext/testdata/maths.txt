@@ -1,0 +1,8 @@
+Inline `a < b`, display
+
+    \sum x
+
+in a line, a failure `fail`, and a fence:
+
+    e^{i\pi}
+      + 1 = 0
