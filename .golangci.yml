@@ -71,7 +71,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current|InboxAnswer|FollowAnswer|RelayConn|AddressAnswer|ResetAnswer|SubscribeAnswer)$'
         - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
-        - 'github\.com/divbast/pisati/internal/gopher\.Ask$'
+        - 'github\.com/divbast/pisati/internal/gopher\.(Ask|Answer)$'
     iface:
       enable:
         - identical
@@ -433,6 +433,7 @@ linters:
           files:
             - "**/internal/gopher/**"
             - "!**/internal/gopher/gophertest/**"
+            - "!**/internal/gopher/gopherserver/**"
             - "!$test"
           allow:
             - $gostd
@@ -457,9 +458,36 @@ linters:
           files:
             - "**/internal/gopher/*_test.go"
             - "**/internal/gopher/**/*_test.go"
+            - "!**/internal/gopher/gopherserver/**"
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/gopher$
+            - github.com/divbast/pisati/internal/gopher/gophertest$
+            - go.uber.org/goleak
+        # internal/gopher/gopherserver, the server's connections, deadlines
+        # and caps, goes with internal/gopher into its own repository: the
+        # standard library and internal/gopher alone, and nothing that logs,
+        # as it tells an Observer instead. Its tests may also import the
+        # strict reader and goleak.
+        gopherserver:
+          list-mode: strict
+          files:
+            - "**/internal/gopher/gopherserver/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/gopher$
+          deny:
+            - pkg: log
+              desc: the server does not log
+        gopherserver-tests:
+          list-mode: strict
+          files:
+            - "**/internal/gopher/gopherserver/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/gopher$
+            - github.com/divbast/pisati/internal/gopher/gopherserver$
             - github.com/divbast/pisati/internal/gopher/gophertest$
             - go.uber.org/goleak
         shell:
