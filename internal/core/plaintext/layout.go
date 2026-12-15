@@ -35,6 +35,10 @@ const (
 	quoteMark = ">"
 	// ruleLine stands for a thematic break.
 	ruleLine = "* * *"
+	// maxListNumber is the largest start or value of a list that counts:
+	// the cleaning policy keeps six digits, and a list counting from
+	// there never overflows.
+	maxListNumber = 999_999
 	// imageOfMark is where Labels.ImageOf takes a picture's description.
 	imageOfMark = "%s"
 )
@@ -111,7 +115,7 @@ func Layout(d Document, l Labels) (string, error) {
 // blocksOf returns the blocks of p's HTML, without the subscribe form,
 // numbering its links in lk.
 func blocksOf(p Part, l Labels, lk *links) ([]block, error) {
-	h := strings.ToValidUTF8(render.RemoveSubscribe(p.HTML), "�")
+	h := strings.ToValidUTF8(render.RemoveSubscribe(p.HTML), "\uFFFD")
 	ctx := &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body}
 	nodes, err := html.ParseFragment(strings.NewReader(h), ctx)
 	if err != nil {
@@ -402,7 +406,7 @@ func plain(s string) string {
 // isSpace reports whether r separates words: a space, but a no-break
 // space.
 func isSpace(r rune) bool {
-	return unicode.IsSpace(r) && r != ' ' && r != ' ' && r != ' '
+	return unicode.IsSpace(r) && r != '\u00A0' && r != '\u2007' && r != '\u202F'
 }
 
 // flow turns HTML into blocks. A flat flow, for a table's cell, turns it
@@ -812,9 +816,9 @@ func attrOK(n *html.Node, key string) (string, bool) {
 	return "", false
 }
 
-// numberOf returns n's attribute key as an integer, and whether it is
-// one.
+// numberOf returns n's attribute key as a list number, and whether it
+// is one: a whole number from 0 to maxListNumber.
 func numberOf(n *html.Node, key string) (int, bool) {
 	i, err := strconv.Atoi(strings.TrimSpace(attr(n, key)))
-	return i, err == nil
+	return i, err == nil && i >= 0 && i <= maxListNumber
 }

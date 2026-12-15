@@ -57,9 +57,9 @@ func (l *links) lines() []string {
 	return lines
 }
 
-// escape returns addr with each control character and space in it
-// percent-encoded, so that an address is one word that never moves the
-// terminal's cursor. url.URL writes its query as it was given.
+// escape returns addr with each control character, space and format
+// character in it percent-encoded, so that an address is one word that
+// never moves the terminal's cursor or reorders its line. url.URL writes its query as it was given.
 func escape(addr string) string {
 	if strings.IndexFunc(addr, needsEscape) < 0 {
 		return addr
@@ -77,7 +77,9 @@ func escape(addr string) string {
 	return b.String()
 }
 
-// needsEscape reports whether r is a control character or a space.
+// needsEscape reports whether r is a control character, a space or a
+// format character: an address needs no direction control, and one
+// would reorder the line that shows it.
 func needsEscape(r rune) bool {
-	return unicode.IsControl(r) || unicode.IsSpace(r)
+	return unicode.IsControl(r) || unicode.IsSpace(r) || unicode.Is(unicode.Cf, r)
 }

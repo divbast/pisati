@@ -23,6 +23,9 @@ const (
 	// modifiers, which change the emoji before them.
 	modifierFirst = '\U0001F3FB'
 	modifierLast  = '\U0001F3FF'
+	// emojiStyle, variation selector 16, asks for the character before
+	// it drawn as an emoji: two columns wide.
+	emojiStyle = '\uFE0F'
 	// regionalFirst and regionalLast bound the regional indicators, two
 	// of which show as one flag.
 	regionalFirst = '\U0001F1E6'
@@ -33,7 +36,8 @@ const (
 // or fullwidth character, such as Japanese, none for a combining mark, a
 // joiner or another invisible format character, and one for each other
 // character. An emoji sequence joined by zero-width joiners, and a flag,
-// count as the first character of it.
+// count as the first character of it, and a character asked for as an
+// emoji, with variation selector 16, as two.
 func Columns(s string) int {
 	cols := 0
 	for i := 0; i < len(s); {
@@ -82,6 +86,9 @@ func cluster(s string) (n, cols int) {
 		switch {
 		case extends(next):
 			joined = next == zwj
+			if next == emojiStyle && cols > 0 {
+				cols = 2
+			}
 		case joined:
 			joined = false
 		case regional && isRegional(next):

@@ -87,7 +87,7 @@ func TestLayoutGolden(t *testing.T) {
 			if got != string(want) {
 				t.Errorf("Layout differs from %s:\n got:\n%s\nwant:\n%s", path, got, want)
 			}
-			checkText(t, string(body)+string(sig), got)
+			checkText(t, got, string(body), string(sig))
 		})
 	}
 	if cases == 0 {
@@ -155,6 +155,13 @@ func TestLayoutDropsControls(t *testing.T) {
 			want: "x [1]\n\n[1] https://e.org/?q=a%C2%9Bb%20c\n",
 		},
 		{
+			name: "format characters in addresses",
+			d: plaintext.Document{Body: plaintext.Part{
+				HTML: `<a href="https://e.org/?q=a&#x202e;gpj.exe">x</a> <a href="mailto:a&#x2066;b@e.org">y</a>`,
+			}},
+			want: "x [1] y [2]\n\n[1] https://e.org/?q=a%E2%80%AEgpj.exe\n[2] mailto:a%E2%81%A6b@e.org\n",
+		},
+		{
 			name: "directional marks stay",
 			d:    plaintext.Document{Body: plaintext.Part{HTML: "a\u202eb\u2066c\u2069"}},
 			want: "a\u202eb\u2066c\u2069\n",
@@ -218,5 +225,31 @@ func TestLayoutTooDeep(t *testing.T) {
 		if _, err := plaintext.Layout(d, labels); !errors.Is(err, plaintext.ErrTooDeep) {
 			t.Errorf("Layout of 600 nested divs = %v, want ErrTooDeep", err)
 		}
+	}
+}
+
+// TestListNumbers: an ordered list counts from its start, or from an
+// item's value, only when the number has at most six digits, as the
+// cleaning policy keeps them; a larger one is ignored, so the count
+// never overflows.
+func TestListNumbers(t *testing.T) {
+	tests := []struct {
+		name, body, want string
+	}{
+		{"six digits", `<ol start="999999"><li>a</li><li>b</li></ol>`, "999999. a\n1000000. b\n"},
+		{"too large a start", `<ol start="9223372036854775807"><li>a</li><li>b</li></ol>`, "1. a\n2. b\n"},
+		{"too large a value", `<ol><li value="1000000">a</li><li>b</li></ol>`, "1. a\n2. b\n"},
+		{"negative", `<ol start="-3"><li>a</li></ol>`, "1. a\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := plaintext.Layout(plaintext.Document{Body: plaintext.Part{HTML: tt.body}}, labels)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("Layout = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

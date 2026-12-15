@@ -19,7 +19,10 @@ const (
 	// flagAU is two regional indicators, which show as one flag.
 	flagAU = "\U0001F1E6\U0001F1FA"
 	// eAcute is e and a combining acute accent.
-	eAcute = "é"
+	eAcute = "e\u0301"
+	// heart is a heart with the variation selector that asks for it
+	// drawn as an emoji, two columns wide.
+	heart = "\u2764\uFE0F"
 	// thumb is a thumbs-up with a skin tone modifier.
 	thumb = "\U0001F44D\U0001F3FD"
 )
@@ -35,14 +38,15 @@ func TestColumns(t *testing.T) {
 		{"日本", 4},
 		{"ｱ", 1},
 		{eAcute, 1},
-		{"́", 0},
+		{"\u0301", 0},
 		{family, 2},
 		{flagAU, 2},
 		{flagAU + "\U0001F1E6", 4},
 		{thumb, 2},
-		{"❤️", 1},
+		{"\u2764\uFE0F", 2},
+		{"1\uFE0F\u20E3", 2},
 		{"a\u200Fb", 2},
-		{"مَرْحَبًا", 5},
+		{"\u0645\u064E\u0631\u0652\u062D\u064E\u0628\u064B\u0627", 5},
 		{"…", 1},
 	}
 	for _, tt := range tests {
@@ -69,7 +73,8 @@ func TestClip(t *testing.T) {
 		{"families", strings.Repeat(family, 40), 69, strings.Repeat(family, 9) + "…"},
 		{"flags", strings.Repeat(flagAU, 40), 69, strings.Repeat(flagAU, 34) + "…"},
 		{"combining marks", strings.Repeat(eAcute, 80), 69, strings.Repeat(eAcute, 34) + "…"},
-		{"a mark too many for the room", "ab" + "c" + strings.Repeat("́", 80), 10, "ab…"},
+		{"a mark too many for the room", "ab" + "c" + strings.Repeat("\u0301", 80), 10, "ab…"},
+		{"emoji drawn as emoji", strings.Repeat(heart, 3), 5, heart + heart + "…"},
 		{"space before the cut", "hello world", 7, "hello…"},
 		{"one", "hello", 1, "…"},
 		{"none", "hello", 0, ""},
