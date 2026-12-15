@@ -25,6 +25,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -32,7 +33,8 @@ import (
 )
 
 // Handler answers one request. The context ends at the exchange's
-// deadline, or when Shutdown's context ends.
+// deadline, or when Shutdown's context ends. A handler must return soon
+// after it ends: Shutdown does not return while one is running.
 type Handler interface {
 	ServeGopher(ctx context.Context, r gopher.Request) gopher.Answer
 }
@@ -65,8 +67,9 @@ const (
 
 // Exchange is one connection's request and how it was answered.
 type Exchange struct {
-	// Request is the request read. It is the zero Request when none was
-	// read, or the request was Malformed: the line is never passed on.
+	// Request is the request read, without its search words, which are
+	// never passed on. It is the zero Request when none was read, or the
+	// request was Malformed: the line is never passed on either.
 	Request gopher.Request
 	// Outcome is how the exchange ended.
 	Outcome Outcome
@@ -77,6 +80,9 @@ type Exchange struct {
 	// Took is the time from accepting the connection to the end of the
 	// answer, or of the attempt.
 	Took time.Duration
+	// Panic is the stack of the goroutine where the handler panicked, or
+	// nil. It never holds the panic's value, which may hold the request.
+	Panic []byte
 }
 
 // Observer is told of each connection and exchange, from the goroutine
@@ -123,7 +129,8 @@ type Options struct {
 	RequestTimeout time.Duration
 	// ExchangeTimeout is the time the whole exchange may take.
 	ExchangeTimeout time.Duration
-	// Now is the clock.
+	// Now is the wall clock, such as time.Now: connections' deadlines
+	// are set from it.
 	Now func() time.Time
 }
 
@@ -138,10 +145,18 @@ type Server struct {
 	stopping  bool
 	stopped   chan struct{}
 	listeners map[net.Listener]struct{}
-	// conns holds each open connection and the function that ends its
-	// handler's context.
-	conns map[net.Conn]context.CancelFunc
-	open  sync.WaitGroup
+	// conns holds each open connection.
+	conns map[net.Conn]*open
+	wg    sync.WaitGroup
+}
+
+// open is an open connection's state.
+type open struct {
+	// cancel ends its handler's context.
+	cancel context.CancelFunc
+	// answered is whether its answer is written whole: Shutdown need not
+	// wait for it.
+	answered bool
 }
 
 // New returns a server with o. It returns an error naming each field of o
@@ -195,7 +210,7 @@ func New(o Options) (*Server, error) {
 		faultPlus:  fault[1],
 		stopped:    make(chan struct{}),
 		listeners:  map[net.Listener]struct{}{},
-		conns:      map[net.Conn]context.CancelFunc{},
+		conns:      map[net.Conn]*open{},
 	}, nil
 }
 
@@ -208,9 +223,9 @@ const (
 
 // Serve accepts connections on ln and serves each in a goroutine of its
 // own, until ln is closed. It returns nil once Shutdown has begun, ln
-// closed, and otherwise the error that closed ln. Any other accept error,
-// such as running out of file descriptors, passes: Serve waits a short,
-// growing time and accepts again.
+// closed, and otherwise the error that closed ln. Any accept error other
+// than net.ErrClosed, such as running out of file descriptors, passes:
+// Serve waits a short, growing time and accepts again, until Shutdown.
 func (s *Server) Serve(ln net.Listener) error {
 	s.mu.Lock()
 	if s.stopping {
@@ -281,12 +296,12 @@ func (s *Server) start(conn net.Conn) {
 		conn.Close() //nolint:errcheck // nothing was read or written, and the client sees the close either way
 		return
 	}
-	s.conns[conn] = cancel
-	s.open.Add(1)
+	s.conns[conn] = &open{cancel: cancel}
+	s.wg.Add(1)
 	s.mu.Unlock()
 	s.o.Observer.Opened()
 	go func() {
-		defer s.open.Done()
+		defer s.wg.Done()
 		e := s.exchange(ctx, conn, began)
 		cancel()
 		if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) && e.Outcome == Answered {
@@ -295,6 +310,7 @@ func (s *Server) start(conn net.Conn) {
 		s.mu.Lock()
 		delete(s.conns, conn)
 		s.mu.Unlock()
+		e.Request.Words = ""
 		s.o.Observer.Done(context.WithoutCancel(ctx), e)
 		<-s.slots
 		s.o.Observer.Closed()
@@ -358,10 +374,10 @@ func (s *Server) answer(ctx context.Context, line string, e *Exchange) []byte {
 		return s.malformed
 	}
 	e.Request = r
-	b, failure, ok := s.serve(ctx, r)
+	b, failure, stack, ok := s.serve(ctx, r)
 	switch {
 	case !ok:
-		e.Outcome, e.Code = Failed, gopher.CodeTryLater
+		e.Outcome, e.Code, e.Panic = Failed, gopher.CodeTryLater, stack
 		if _, plain := r.Ask.(gopher.Plain); plain {
 			return s.faultPlain
 		}
@@ -376,28 +392,29 @@ func (s *Server) answer(ctx context.Context, line string, e *Exchange) []byte {
 
 // serve asks the handler for its answer to r, and encodes it. It returns
 // the answer's Failure code, if it is one, and false when the handler
-// panicked or its answer cannot be written.
-func (s *Server) serve(ctx context.Context, r gopher.Request) (b []byte, failure gopher.Code, ok bool) {
+// panicked, with its stack, or its answer cannot be written.
+func (s *Server) serve(ctx context.Context, r gopher.Request) (b []byte, failure gopher.Code, stack []byte, ok bool) {
 	defer func() {
-		// One request's panic must not stop the server.
+		// One request's panic must not stop the server. Its value is
+		// dropped: it may hold the request.
 		if recover() != nil {
-			b, failure, ok = nil, 0, false
+			b, failure, stack, ok = nil, 0, debug.Stack(), false
 		}
 	}()
 	a := s.o.Handler.ServeGopher(ctx, r)
 	b, err := gopher.Encode(a, r.Ask)
 	if err != nil {
-		return nil, 0, false
+		return nil, 0, nil, false
 	}
 	if f, isFailure := a.(gopher.Failure); isFailure {
-		return b, f.Code, true
+		return b, f.Code, nil, true
 	}
-	return b, 0, true
+	return b, 0, nil, true
 }
 
 // drain closes conn's writing half, where it can be, and reads what the
 // client sent after its request, up to MaxRequestBytes more, until the
-// client closes or the exchange's deadline. Closing
+// client closes, the exchange's deadline or Shutdown. Closing
 // with bytes unread would reset the connection, and a client may lose an
 // answer it has not read yet: a web browser sends headers after the
 // line.
@@ -409,12 +426,20 @@ func (s *Server) drain(conn net.Conn, br *bufio.Reader, limit *io.LimitedReader,
 	if conn.SetReadDeadline(end) != nil {
 		return
 	}
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+		return
+	}
+	s.conns[conn].answered = true
+	s.mu.Unlock()
 	limit.N = int64(s.o.MaxRequestBytes)
 	io.Copy(io.Discard, br) //nolint:errcheck // the answer is written; what the client sent after is thrown away, however reading it ends
 }
 
 // Shutdown stops accepting connections, closing every listener Serve
-// accepts on, and waits for the exchanges under way. When ctx ends first,
+// accepts on, closes the connections whose answers are written whole,
+// and waits for the exchanges under way. When ctx ends first,
 // it ends their handlers' contexts, closes their connections, waits for
 // them to stop and returns ctx's error.
 func (s *Server) Shutdown(ctx context.Context) error {
@@ -426,11 +451,17 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		for ln := range s.listeners {
 			errs = append(errs, closeListener(ln))
 		}
+		// An answered connection only waits for the client to close.
+		for conn, c := range s.conns {
+			if c.answered {
+				conn.Close() //nolint:errcheck // its answer is written whole: its own goroutine reports how it ended
+			}
+		}
 	}
 	s.mu.Unlock()
 	idle := make(chan struct{})
 	go func() {
-		s.open.Wait()
+		s.wg.Wait()
 		close(idle)
 	}()
 	select {
@@ -439,8 +470,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 	s.mu.Lock()
-	for conn, cancel := range s.conns {
-		cancel()
+	for conn, c := range s.conns {
+		c.cancel()
 		conn.Close() //nolint:errcheck // the exchange is being cut: its own goroutine reports how it ended
 	}
 	s.mu.Unlock()

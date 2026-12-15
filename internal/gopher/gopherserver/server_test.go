@@ -4,6 +4,7 @@
 package gopherserver_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -94,7 +95,13 @@ func (o *observer) exchanges() []gopherserver.Exchange {
 // wantExchanges fails the test unless the observer saw exactly want.
 func (o *observer) wantExchanges(t *testing.T, want ...gopherserver.Exchange) {
 	t.Helper()
-	if got := o.exchanges(); !reflect.DeepEqual(got, want) {
+	wantExchanges(t, o.exchanges(), want...)
+}
+
+// wantExchanges fails the test unless got is exactly want.
+func wantExchanges(t *testing.T, got []gopherserver.Exchange, want ...gopherserver.Exchange) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("exchanges = %+v, want %+v", got, want)
 	}
 }
@@ -282,15 +289,14 @@ func TestServesOneRequestThenCloses(t *testing.T) {
 	if len(ex) != 2 {
 		t.Fatalf("exchanges = %+v, want 2", ex)
 	}
-	for i, want := range []struct {
-		r     gopher.Request
-		bytes int
-	}{{reqA, len(plain)}, {reqB, len(plus)}} {
-		e := ex[i]
-		if !reflect.DeepEqual(e.Request, want.r) || e.Outcome != gopherserver.Answered || e.Code != 0 ||
-			e.Bytes != want.bytes || e.Took < 0 {
-			t.Errorf("exchange %d = %+v, want %+v answered in %d bytes", i, e, want.r, want.bytes)
+	// The two connections end on their own goroutines, in either order.
+	size := map[string]int{"/a": len(plain), "/b": len(plus)}
+	for _, e := range ex {
+		want, ok := size[e.Request.Selector]
+		if !ok || e.Outcome != gopherserver.Answered || e.Code != 0 || e.Bytes != want || e.Took < 0 {
+			t.Errorf("exchange %+v, want /a or /b answered in its bytes", e)
 		}
+		delete(size, e.Request.Selector)
 	}
 }
 
@@ -306,6 +312,24 @@ func TestBareLFAccepted(t *testing.T) {
 		if r := <-got; r.Selector != "/a" {
 			t.Errorf("selector = %q, want /a", r.Selector)
 		}
+	})
+}
+
+func TestObserverNeverSeesSearchWords(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		got := make(chan gopher.Request, 1)
+		obs := &observer{}
+		ln := newPipeListener()
+		start(t, options(text("hello\n", got), obs), ln)
+		b := ask(t, ln.dial(t), "/search\tharbour\r\n")
+		if r := <-got; r.Words != "harbour" {
+			t.Errorf("the handler got words %q, want harbour", r.Words)
+		}
+		synctest.Wait()
+		obs.wantExchanges(t, gopherserver.Exchange{
+			Request: gopher.Request{Selector: "/search", Ask: gopher.Plain{}},
+			Outcome: gopherserver.Answered, Bytes: len(b),
+		})
 	})
 }
 
@@ -528,6 +552,8 @@ func TestShutdownWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
 		ln := newPipeListener()
+		// A connection answered after Shutdown began is closed without a drain.
+		ln.halfClose = true
 		s, served := start(t, options(handlerFunc(func(context.Context, gopher.Request) gopher.Answer {
 			<-release
 			return gopher.Text{Body: "hello\n"}
@@ -561,6 +587,39 @@ func TestShutdownWaits(t *testing.T) {
 		if err := s.Serve(newPipeListener()); err != nil {
 			t.Errorf("Serve after Shutdown = %v, want nil", err)
 		}
+	})
+}
+
+func TestShutdownClosesAnsweredConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		obs := &observer{}
+		ln := newPipeListener()
+		ln.halfClose = true
+		s, _ := start(t, options(text("hello\n", nil), obs), ln)
+		c := ln.dial(t)
+		if _, err := io.WriteString(c, "/a\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		// The client reads its answer and never closes: the server waits
+		// in its drain.
+		want := "hello\r\n.\r\n"
+		b := make([]byte, len(want))
+		if _, err := io.ReadFull(c, b); err != nil || string(b) != want {
+			t.Fatalf("answer = %q, %v", b, err)
+		}
+		synctest.Wait()
+
+		began := time.Now()
+		if err := s.Shutdown(stopContext(t, 8*time.Second)); err != nil {
+			t.Errorf("Shutdown = %v, want nil", err)
+		}
+		if took := time.Since(began); took != 0 {
+			t.Errorf("Shutdown took %v, want no wait", took)
+		}
+		obs.wantExchanges(t, gopherserver.Exchange{
+			Request: gopher.Request{Selector: "/a", Ask: gopher.Plain{}},
+			Outcome: gopherserver.Answered, Bytes: len(want),
+		})
 	})
 }
 
@@ -607,7 +666,7 @@ func TestHandlerPanic(t *testing.T) {
 		ln := newPipeListener()
 		start(t, options(handlerFunc(func(_ context.Context, r gopher.Request) gopher.Answer {
 			if r.Selector == "/panic" {
-				panic("handler failed")
+				panic("handler failed on harbour")
 			}
 			return gopher.Text{Body: "hello\n"}
 		}), obs), ln)
@@ -625,7 +684,17 @@ func TestHandlerPanic(t *testing.T) {
 			t.Errorf("after the panics the answer = %q, %v", body, err)
 		}
 		synctest.Wait()
-		obs.wantExchanges(t,
+		ex := obs.exchanges()
+		for i, e := range ex {
+			switch {
+			case e.Outcome == gopherserver.Failed && (len(e.Panic) == 0 || !bytes.Contains(e.Panic, []byte("ServeGopher"))):
+				t.Errorf("exchange %d: Panic = %q, want the handler's stack", i, e.Panic)
+			case bytes.Contains(e.Panic, []byte("harbour")):
+				t.Errorf("exchange %d: Panic holds the panic's value: %s", i, e.Panic)
+			}
+			ex[i].Panic = nil
+		}
+		wantExchanges(t, ex,
 			gopherserver.Exchange{
 				Request: gopher.Request{Selector: "/panic", Ask: gopher.Plain{}},
 				Outcome: gopherserver.Failed, Code: gopher.CodeTryLater, Bytes: len(plain),
@@ -745,6 +814,9 @@ type pipeListener struct {
 	conns  chan net.Conn
 	closed chan struct{}
 	once   sync.Once
+	// halfClose gives the server's end a CloseWrite, as a TCP
+	// connection has, that sends nothing: the client sees no end.
+	halfClose bool
 }
 
 func newPipeListener() *pipeListener {
@@ -774,6 +846,9 @@ func (*pipeListener) Addr() net.Addr {
 func (l *pipeListener) dial(t *testing.T) net.Conn {
 	t.Helper()
 	client, server := net.Pipe()
+	if l.halfClose {
+		server = halfConn{server}
+	}
 	select {
 	case l.conns <- server:
 	case <-l.closed:
@@ -786,6 +861,13 @@ func (l *pipeListener) dial(t *testing.T) net.Conn {
 	})
 	return client
 }
+
+// halfConn is a pipe with a CloseWrite that does nothing.
+type halfConn struct {
+	net.Conn
+}
+
+func (halfConn) CloseWrite() error { return nil }
 
 // pipeAddr is a pipeListener's address.
 type pipeAddr struct{}
