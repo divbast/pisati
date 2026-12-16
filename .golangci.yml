@@ -22,6 +22,7 @@ linters:
     - gochecknoglobals
     - gochecknoinits
     - gochecksumtype
+    - gocyclo
     - gomoddirectives
     - gosec
     - govet
@@ -40,6 +41,8 @@ linters:
     - testpackage
     - usetesting
   settings:
+    gocyclo:
+      min-complexity: 15
     govet:
       enable:
         - nilness
@@ -707,6 +710,13 @@ linters:
       require-specific: true
   exclusions:
     rules:
+      # gocyclo holds production code to 15 and tests to 30. golangci-lint
+      # takes one limit per linter, so the limit is 15 and this rule drops
+      # a test's findings from 16 to 30.
+      - path: _test\.go$
+        linters:
+          - gocyclo
+        text: '^cyclomatic complexity (1[6-9]|2[0-9]|30) of func '
       # The commands' main packages, where main wires everything once, and
       # the tests. A package under a command, as cmd/genicons/internal/,
       # is linted like any other.
