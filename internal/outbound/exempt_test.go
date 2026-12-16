@@ -181,9 +181,34 @@ func TestNewExemptHost(t *testing.T) {
 
 func TestGuardedHTTPClient(t *testing.T) {
 	t.Parallel()
+	f := newGuardedHTTPClient(t)
+	t.Run("it sends as Do does", f.caseItSendsAsDoDoes)
+	f.runRefusedAddresses(t)
+	t.Run("a redirect is checked", f.caseARedirectIsChecked)
+	t.Run("redirects are held to MaxRedirects", f.caseRedirectsAreHeldToMaxredirects)
+	t.Run("the body is held to MaxBody", f.caseTheBodyIsHeldToMaxbody)
+	t.Run("a caller's Accept-Encoding is refused", f.caseACallerSAcceptEncodingIs)
+	t.Run("a body the transport did not decode is refused", f.caseABodyTheTransportDidNot)
+	t.Run("the exempt host is exempt here too", f.caseTheExemptHostIsExemptHere)
+	t.Run("a request refused has its body closed", f.caseARequestRefusedHasItsBody)
+	t.Run("the zero Client's is refused", f.caseTheZeroClientSIsRefused)
+}
 
-	const limit = 1024
-	opts := outbound.Options{Timeout: 10 * time.Second, MaxBody: limit, MaxRedirects: 1}
+// guardedHTTPClientBody is the body limit of the cases of TestGuardedHTTPClient.
+const guardedHTTPClientBody = 1024
+
+// guardedHTTPClient is what the cases of TestGuardedHTTPClient share.
+type guardedHTTPClient struct {
+	opts outbound.Options
+	over func(t *testing.T, o outbound.Options, redirects ...string) (*http.Client, *fakeNet)
+	get  func(t *testing.T, c *http.Client, raw string) (int, string, error)
+}
+
+// newGuardedHTTPClient makes the fixture of TestGuardedHTTPClient.
+func newGuardedHTTPClient(t *testing.T) *guardedHTTPClient {
+	t.Helper()
+
+	opts := outbound.Options{Timeout: 10 * time.Second, MaxBody: guardedHTTPClientBody, MaxRedirects: 1}
 	over := func(t *testing.T, o outbound.Options, redirects ...string) (*http.Client, *fakeNet) {
 		t.Helper()
 		srv := serve(t, origin(t, redirects...))
@@ -204,18 +229,28 @@ func TestGuardedHTTPClient(t *testing.T) {
 		}
 		return resp.StatusCode, string(body), err
 	}
+	return &guardedHTTPClient{opts: opts, over: over, get: get}
+}
 
-	t.Run("it sends as Do does", func(t *testing.T) {
-		t.Parallel()
+// caseItSendsAsDoDoes runs the case "it sends as Do does".
+func (f *guardedHTTPClient) caseItSendsAsDoDoes(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
 
-		c, _ := over(t, opts)
-		if status, body, err := get(t, c, "http://public.example/hop/1"); err != nil || status != http.StatusOK || body != "done" {
-			t.Errorf("GET = %d %q, %v; want 200 done", status, body, err)
-		}
-		if c.Timeout != opts.Timeout {
-			t.Errorf("its Timeout is %v, want %v", c.Timeout, opts.Timeout)
-		}
-	})
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	if status, body, err := get(t, c, "http://public.example/hop/1"); err != nil || status != http.StatusOK || body != "done" {
+		t.Errorf("GET = %d %q, %v; want 200 done", status, body, err)
+	}
+	if c.Timeout != opts.Timeout {
+		t.Errorf("its Timeout is %v, want %v", c.Timeout, opts.Timeout)
+	}
+}
+
+// runRefusedAddresses runs, in parallel, the cases of addresses a guarded
+// client refuses.
+func (f *guardedHTTPClient) runRefusedAddresses(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
 
 	for _, tt := range []struct{ name, url string }{
 		{"a private host is refused", "http://private.example/"},
@@ -231,122 +266,144 @@ func TestGuardedHTTPClient(t *testing.T) {
 			}
 		})
 	}
+}
 
-	t.Run("a redirect is checked", func(t *testing.T) {
-		t.Parallel()
+// caseARedirectIsChecked runs the case "a redirect is checked".
+func (f *guardedHTTPClient) caseARedirectIsChecked(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
 
-		c, _ := over(t, opts, "http://private.example/")
-		if _, _, err := get(t, c, "http://public.example/to/0"); !errors.Is(err, outbound.ErrAddressRefused) {
-			t.Errorf("a redirect to a private host: %v, want an error wrapping ErrAddressRefused", err)
+	t.Parallel()
+
+	c, _ := over(t, opts, "http://private.example/")
+	if _, _, err := get(t, c, "http://public.example/to/0"); !errors.Is(err, outbound.ErrAddressRefused) {
+		t.Errorf("a redirect to a private host: %v, want an error wrapping ErrAddressRefused", err)
+	}
+}
+
+// caseRedirectsAreHeldToMaxredirects runs the case "redirects are held to MaxRedirects".
+func (f *guardedHTTPClient) caseRedirectsAreHeldToMaxredirects(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	if _, _, err := get(t, c, "http://public.example/hop/2"); !errors.Is(err, outbound.ErrTooManyRedirects) {
+		t.Errorf("two redirects with MaxRedirects 1: %v, want an error wrapping ErrTooManyRedirects", err)
+	}
+}
+
+// caseTheBodyIsHeldToMaxbody runs the case "the body is held to MaxBody".
+func (f *guardedHTTPClient) caseTheBodyIsHeldToMaxbody(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	for _, kind := range []string{"bytes", "chunked", "gzip"} {
+		raw := "http://public.example/" + kind + "/" + strconv.Itoa(guardedHTTPClientBody+1)
+		if _, body, err := get(t, c, raw); !errors.Is(err, outbound.ErrTooLarge) || len(body) != guardedHTTPClientBody {
+			t.Errorf("GET %s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", raw, len(body), err, guardedHTTPClientBody)
 		}
-	})
-
-	t.Run("redirects are held to MaxRedirects", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := over(t, opts)
-		if _, _, err := get(t, c, "http://public.example/hop/2"); !errors.Is(err, outbound.ErrTooManyRedirects) {
-			t.Errorf("two redirects with MaxRedirects 1: %v, want an error wrapping ErrTooManyRedirects", err)
+		raw = "http://public.example/" + kind + "/" + strconv.Itoa(guardedHTTPClientBody)
+		if _, body, err := get(t, c, raw); err != nil || len(body) != guardedHTTPClientBody {
+			t.Errorf("GET %s read %d bytes, %v; want all %d", raw, len(body), err, guardedHTTPClientBody)
 		}
-	})
+	}
+}
 
-	t.Run("the body is held to MaxBody", func(t *testing.T) {
-		t.Parallel()
+// caseACallerSAcceptEncodingIs runs the case "a caller's Accept-Encoding is refused".
+func (f *guardedHTTPClient) caseACallerSAcceptEncodingIs(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		c, _ := over(t, opts)
-		for _, kind := range []string{"bytes", "chunked", "gzip"} {
-			raw := "http://public.example/" + kind + "/" + strconv.Itoa(limit+1)
-			if _, body, err := get(t, c, raw); !errors.Is(err, outbound.ErrTooLarge) || len(body) != limit {
-				t.Errorf("GET %s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", raw, len(body), err, limit)
+	t.Parallel()
+
+	c, n := over(t, opts)
+	req := getRequest(t.Context(), t, "http://public.example/gzip/16")
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := c.Do(req)
+	if err == nil {
+		if cerr := resp.Body.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}
+	if !errors.Is(err, outbound.ErrInvalid) {
+		t.Errorf("a request with Accept-Encoding: %v, want an error wrapping ErrInvalid", err)
+	}
+	if lookups, _ := n.seen(); len(lookups) != 0 {
+		t.Errorf("looked up %q, want nothing", lookups)
+	}
+}
+
+// caseABodyTheTransportDidNot runs the case "a body the transport did not decode is refused".
+func (f *guardedHTTPClient) caseABodyTheTransportDidNot(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	if _, _, err := get(t, c, "http://public.example/encoded/br"); !errors.Is(err, outbound.ErrInvalid) {
+		t.Errorf("GET a br-encoded body: %v, want an error wrapping ErrInvalid", err)
+	}
+}
+
+// caseTheExemptHostIsExemptHere runs the case "the exempt host is exempt here too".
+func (f *guardedHTTPClient) caseTheExemptHostIsExemptHere(t *testing.T) {
+	opts, over, get := f.opts, f.over, f.get
+
+	t.Parallel()
+
+	o := opts
+	o.Exempt = exempt(t, "http://idp.example")
+	c, _ := over(t, o)
+	if status, _, err := get(t, c, "http://idp.example/hop/0"); err != nil || status != http.StatusOK {
+		t.Errorf("GET the exempt host = %d, %v; want 200", status, err)
+	}
+	if _, _, err := get(t, c, "http://private.example/"); !errors.Is(err, outbound.ErrAddressRefused) {
+		t.Errorf("GET a private host beside the exempt one: %v, want an error wrapping ErrAddressRefused", err)
+	}
+}
+
+// caseARequestRefusedHasItsBody runs the case "a request refused has its body closed".
+func (f *guardedHTTPClient) caseARequestRefusedHasItsBody(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	var zero outbound.Client
+	for name, rt := range map[string]http.RoundTripper{"the guard": c.Transport, "the zero Client": zero.HTTPClient().Transport} {
+		for _, raw := range []string{"http://private.example/", "ftp://public.example/"} {
+			body := &closeCount{Reader: strings.NewReader("form=1")}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, raw, body)
+			if err != nil {
+				t.Fatal(err)
 			}
-			raw = "http://public.example/" + kind + "/" + strconv.Itoa(limit)
-			if _, body, err := get(t, c, raw); err != nil || len(body) != limit {
-				t.Errorf("GET %s read %d bytes, %v; want all %d", raw, len(body), err, limit)
-			}
-		}
-	})
-
-	t.Run("a caller's Accept-Encoding is refused", func(t *testing.T) {
-		t.Parallel()
-
-		c, n := over(t, opts)
-		req := getRequest(t.Context(), t, "http://public.example/gzip/16")
-		req.Header.Set("Accept-Encoding", "gzip")
-		resp, err := c.Do(req)
-		if err == nil {
-			if cerr := resp.Body.Close(); cerr != nil {
-				t.Error(cerr)
-			}
-		}
-		if !errors.Is(err, outbound.ErrInvalid) {
-			t.Errorf("a request with Accept-Encoding: %v, want an error wrapping ErrInvalid", err)
-		}
-		if lookups, _ := n.seen(); len(lookups) != 0 {
-			t.Errorf("looked up %q, want nothing", lookups)
-		}
-	})
-
-	t.Run("a body the transport did not decode is refused", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := over(t, opts)
-		if _, _, err := get(t, c, "http://public.example/encoded/br"); !errors.Is(err, outbound.ErrInvalid) {
-			t.Errorf("GET a br-encoded body: %v, want an error wrapping ErrInvalid", err)
-		}
-	})
-
-	t.Run("the exempt host is exempt here too", func(t *testing.T) {
-		t.Parallel()
-
-		o := opts
-		o.Exempt = exempt(t, "http://idp.example")
-		c, _ := over(t, o)
-		if status, _, err := get(t, c, "http://idp.example/hop/0"); err != nil || status != http.StatusOK {
-			t.Errorf("GET the exempt host = %d, %v; want 200", status, err)
-		}
-		if _, _, err := get(t, c, "http://private.example/"); !errors.Is(err, outbound.ErrAddressRefused) {
-			t.Errorf("GET a private host beside the exempt one: %v, want an error wrapping ErrAddressRefused", err)
-		}
-	})
-
-	t.Run("a request refused has its body closed", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := over(t, opts)
-		var zero outbound.Client
-		for name, rt := range map[string]http.RoundTripper{"the guard": c.Transport, "the zero Client": zero.HTTPClient().Transport} {
-			for _, raw := range []string{"http://private.example/", "ftp://public.example/"} {
-				body := &closeCount{Reader: strings.NewReader("form=1")}
-				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, raw, body)
-				if err != nil {
-					t.Fatal(err)
+			resp, err := rt.RoundTrip(req)
+			if err == nil {
+				if cerr := resp.Body.Close(); cerr != nil {
+					t.Error(cerr)
 				}
-				resp, err := rt.RoundTrip(req)
-				if err == nil {
-					if cerr := resp.Body.Close(); cerr != nil {
-						t.Error(cerr)
-					}
-					t.Fatalf("%s sent POST %s, want it refused", name, raw)
-				}
-				if body.closed != 1 {
-					t.Errorf("%s refused POST %s, and closed its body %d times, want once", name, raw, body.closed)
-				}
+				t.Fatalf("%s sent POST %s, want it refused", name, raw)
+			}
+			if body.closed != 1 {
+				t.Errorf("%s refused POST %s, and closed its body %d times, want once", name, raw, body.closed)
 			}
 		}
-	})
+	}
+}
 
-	t.Run("the zero Client's is refused", func(t *testing.T) {
-		t.Parallel()
+// caseTheZeroClientSIsRefused runs the case "the zero Client's is refused".
+func (f *guardedHTTPClient) caseTheZeroClientSIsRefused(t *testing.T) {
+	t.Parallel()
 
-		var zero outbound.Client
-		resp, err := zero.HTTPClient().Do(getRequest(t.Context(), t, "http://public.example/"))
-		if err == nil {
-			if cerr := resp.Body.Close(); cerr != nil {
-				t.Error(cerr)
-			}
-			t.Error("the zero Client's HTTPClient sent a request, want an error")
+	var zero outbound.Client
+	resp, err := zero.HTTPClient().Do(getRequest(t.Context(), t, "http://public.example/"))
+	if err == nil {
+		if cerr := resp.Body.Close(); cerr != nil {
+			t.Error(cerr)
 		}
-	})
+		t.Error("the zero Client's HTTPClient sent a request, want an error")
+	}
 }
 
 // closeCount is a request's body that counts how often it is closed, as

@@ -311,7 +311,7 @@ func TestFederationQueries(t *testing.T) {
 	f := newFederationQueries(t)
 	t.Run("the settings and the lists", f.caseTheSettingsAndTheLists)
 	t.Run("an actor is made with no key, given one once, and departs holding none", f.caseAnActorIsMadeWithNo)
-	f.casePrepare1(t)
+	f.makeRemoteActors(t)
 	t.Run("a remote account is stored again as it is fetched", f.caseARemoteAccountIsStoredAgain)
 	t.Run("followers are paged, replaced and removed", f.caseFollowersArePagedReplacedAndRemoved)
 	t.Run("the recipients are the followers, the mentioned and the likers, one inbox for each shared one", f.caseTheRecipientsAreTheFollowersThe)
@@ -555,22 +555,15 @@ func (f *federationQueries) actorsThatNeverSigned(t *testing.T) {
 	exec(t, s, `DELETE FROM local_actors WHERE public_id = 'site'`)
 }
 
-// casePrepare1 makes what the cases after it use.
-func (f *federationQueries) casePrepare1(t *testing.T) {
+// makeRemoteActors makes the remote accounts a1 to a7, which the cases after it use.
+func (f *federationQueries) makeRemoteActors(t *testing.T) {
 	remote := f.remote
-
 	f.a1 = remote("far.example", "a1", "https://far.example/inbox")
-
 	f.a2 = remote("far.example", "a2", "https://far.example/inbox")
-
 	f.a3 = remote("near.example", "a3", "")
-
 	f.a4 = remote("mentioned.example", "a4", "")
-
 	f.a5 = remote("liked.example", "a5", "")
-
 	f.a6 = remote("liked.example", "a6", "")
-
 	f.a7 = remote("quiet.example", "a7", "")
 }
 

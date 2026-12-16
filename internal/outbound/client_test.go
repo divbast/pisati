@@ -673,9 +673,39 @@ func (l *pipeListener) connect(ctx context.Context, _ netip.AddrPort) (net.Conn,
 
 func TestClientLimits(t *testing.T) {
 	t.Parallel()
+	f := newClientLimits(t)
+	t.Run("only http and https", f.caseOnlyHttpAndHttps)
+	t.Run("the body is held to MaxBody", f.caseTheBodyIsHeldToMaxbody)
+	t.Run("a gzipped body is held to MaxBody once decoded", f.caseAGzippedBodyIsHeldTo)
+	t.Run("a caller's Accept-Encoding is refused", f.caseACallerSAcceptEncodingIs)
+	t.Run("a body the transport did not decode is refused", f.caseABodyTheTransportDidNot)
+	t.Run("a MaxBody as large as an int64", f.caseAMaxbodyAsLargeAsAn)
+	t.Run("a response header is held to 64 KiB", f.caseAResponseHeaderIsHeldTo)
+	t.Run("reading past the limit keeps failing", f.caseReadingPastTheLimitKeepsFailing)
+	t.Run("a body closed unread", f.caseABodyClosedUnread)
+	t.Run("each refusal is a sentence that names no program", f.caseEachRefusalIsASentenceThat)
+	t.Run("MaxRedirects", f.caseMaxredirects)
+	t.Run("every redirect is checked", f.caseEveryRedirectIsChecked)
+	t.Run("a redirect to a new host connects to its address", f.caseARedirectToANewHost)
+	t.Run("Do sends with its own context", f.caseDoSendsWithItsOwnContext)
+	t.Run("the timeout bounds the whole exchange", f.caseTheTimeoutBoundsTheWholeExchange)
+	t.Run("an address that never connects leaves time for the next", f.caseAnAddressThatNeverConnectsLeaves)
+}
 
-	const limit = 1024
-	opts := outbound.Options{Timeout: 10 * time.Second, MaxBody: limit, MaxRedirects: 3}
+// clientLimitsBody is the body limit of the cases of TestClientLimits.
+const clientLimitsBody = 1024
+
+// clientLimits is what the cases of TestClientLimits share.
+type clientLimits struct {
+	opts outbound.Options
+	over func(t *testing.T, o outbound.Options, redirects ...string) (*outbound.Client, *fakeNet)
+}
+
+// newClientLimits makes the fixture of TestClientLimits.
+func newClientLimits(t *testing.T) *clientLimits {
+	t.Helper()
+
+	opts := outbound.Options{Timeout: 10 * time.Second, MaxBody: clientLimitsBody, MaxRedirects: 3}
 	// over serves origin, redirecting /to/{i} to redirects[i], over
 	// loopback, which the client reaches by any name public resolves.
 	over := func(t *testing.T, o outbound.Options, redirects ...string) (*outbound.Client, *fakeNet) {
@@ -684,359 +714,408 @@ func TestClientLimits(t *testing.T) {
 		n := &fakeNet{names: public(), connect: toLoopback(srv)}
 		return guarded(t, o, n), n
 	}
+	return &clientLimits{opts: opts, over: over}
+}
 
-	t.Run("only http and https", func(t *testing.T) {
-		t.Parallel()
+// caseOnlyHttpAndHttps runs the case "only http and https".
+func (f *clientLimits) caseOnlyHttpAndHttps(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		c, n := over(t, opts)
-		for _, url := range []string{"ftp://public.example/", "file:///etc/hostname", "gopher://public.example/", "ws://public.example/"} {
-			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
-				t.Errorf("%s: %v, want an error wrapping ErrAddressRefused", url, err)
-			}
+	t.Parallel()
+
+	c, n := over(t, opts)
+	for _, url := range []string{"ftp://public.example/", "file:///etc/hostname", "gopher://public.example/", "ws://public.example/"} {
+		if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
+			t.Errorf("%s: %v, want an error wrapping ErrAddressRefused", url, err)
 		}
-		if lookups, dialled := n.seen(); len(lookups) != 0 || len(dialled) != 0 {
-			t.Errorf("looked up %q and connected to %v, want nothing", lookups, dialled)
-		}
-		if status, body, err := fetch(t.Context(), t, c, "HTTP://public.example/hop/0"); err != nil || status != http.StatusOK || body != "done" {
-			t.Errorf("HTTP://public.example/hop/0 = %d %q, %v; want 200 done", status, body, err)
-		}
-	})
+	}
+	if lookups, dialled := n.seen(); len(lookups) != 0 || len(dialled) != 0 {
+		t.Errorf("looked up %q and connected to %v, want nothing", lookups, dialled)
+	}
+	if status, body, err := fetch(t.Context(), t, c, "HTTP://public.example/hop/0"); err != nil || status != http.StatusOK || body != "done" {
+		t.Errorf("HTTP://public.example/hop/0 = %d %q, %v; want 200 done", status, body, err)
+	}
+}
 
-	t.Run("the body is held to MaxBody", func(t *testing.T) {
-		t.Parallel()
+// caseTheBodyIsHeldToMaxbody runs the case "the body is held to MaxBody".
+func (f *clientLimits) caseTheBodyIsHeldToMaxbody(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		c, _ := over(t, opts)
-		for _, kind := range []string{"bytes", "chunked"} {
-			for _, tt := range []struct {
-				size int
-				ok   bool
-			}{{0, true}, {limit - 1, true}, {limit, true}, {limit + 1, false}, {4 * limit, false}} {
-				url := "http://public.example/" + kind + "/" + strconv.Itoa(tt.size)
-				status, body, err := fetch(t.Context(), t, c, url)
-				switch {
-				case status != http.StatusOK:
-					t.Errorf("%s = %d, %v; want 200", url, status, err)
-				case tt.ok && (err != nil || len(body) != tt.size):
-					t.Errorf("%s read %d bytes, %v; want all %d", url, len(body), err, tt.size)
-				case !tt.ok && (!errors.Is(err, outbound.ErrTooLarge) || len(body) != limit):
-					t.Errorf("%s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", url, len(body), err, limit)
-				}
-			}
-		}
-	})
+	t.Parallel()
 
-	t.Run("a gzipped body is held to MaxBody once decoded", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := over(t, opts)
+	c, _ := over(t, opts)
+	for _, kind := range []string{"bytes", "chunked"} {
 		for _, tt := range []struct {
 			size int
 			ok   bool
-		}{{limit, true}, {limit + 1, false}, {1 << 20, false}} {
-			url := "http://public.example/gzip/" + strconv.Itoa(tt.size)
+		}{{0, true}, {clientLimitsBody - 1, true}, {clientLimitsBody, true}, {clientLimitsBody + 1, false}, {4 * clientLimitsBody, false}} {
+			url := "http://public.example/" + kind + "/" + strconv.Itoa(tt.size)
 			status, body, err := fetch(t.Context(), t, c, url)
 			switch {
 			case status != http.StatusOK:
-				t.Errorf("%s = %d, %v; want 200, gzipped", url, status, err)
+				t.Errorf("%s = %d, %v; want 200", url, status, err)
 			case tt.ok && (err != nil || len(body) != tt.size):
 				t.Errorf("%s read %d bytes, %v; want all %d", url, len(body), err, tt.size)
-			case !tt.ok && (!errors.Is(err, outbound.ErrTooLarge) || len(body) != limit):
-				t.Errorf("%s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", url, len(body), err, limit)
+			case !tt.ok && (!errors.Is(err, outbound.ErrTooLarge) || len(body) != clientLimitsBody):
+				t.Errorf("%s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", url, len(body), err, clientLimitsBody)
 			}
 		}
-	})
+	}
+}
 
-	t.Run("a caller's Accept-Encoding is refused", func(t *testing.T) {
-		t.Parallel()
+// caseAGzippedBodyIsHeldTo runs the case "a gzipped body is held to MaxBody once decoded".
+func (f *clientLimits) caseAGzippedBodyIsHeldTo(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		c, n := over(t, opts)
-		for _, value := range []string{"gzip", "identity", "br, gzip"} {
-			req := getRequest(t.Context(), t, "http://public.example/gzip/16")
-			req.Header.Set("Accept-Encoding", value)
-			resp, err := c.Do(t.Context(), req)
-			if err == nil {
-				if cerr := resp.Body.Close(); cerr != nil {
-					t.Error(cerr)
-				}
-			}
-			if !errors.Is(err, outbound.ErrInvalid) {
-				t.Errorf("Accept-Encoding: %s: %v, want an error wrapping ErrInvalid", value, err)
-			}
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	for _, tt := range []struct {
+		size int
+		ok   bool
+	}{{clientLimitsBody, true}, {clientLimitsBody + 1, false}, {1 << 20, false}} {
+		url := "http://public.example/gzip/" + strconv.Itoa(tt.size)
+		status, body, err := fetch(t.Context(), t, c, url)
+		switch {
+		case status != http.StatusOK:
+			t.Errorf("%s = %d, %v; want 200, gzipped", url, status, err)
+		case tt.ok && (err != nil || len(body) != tt.size):
+			t.Errorf("%s read %d bytes, %v; want all %d", url, len(body), err, tt.size)
+		case !tt.ok && (!errors.Is(err, outbound.ErrTooLarge) || len(body) != clientLimitsBody):
+			t.Errorf("%s read %d bytes, %v; want %d and an error wrapping ErrTooLarge", url, len(body), err, clientLimitsBody)
 		}
-		for _, key := range []string{"accept-encoding", "ACCEPT-ENCODING", "Accept-encoding"} {
-			req := getRequest(t.Context(), t, "http://public.example/gzip/16")
-			// Set under the key as given, as a caller writing to the map
-			// might, rather than canonicalised as Header.Set would.
-			req.Header[key] = []string{"gzip"}
-			resp, err := c.Do(t.Context(), req)
-			if err == nil {
-				if cerr := resp.Body.Close(); cerr != nil {
-					t.Error(cerr)
-				}
-			}
-			if !errors.Is(err, outbound.ErrInvalid) {
-				t.Errorf("%s: gzip, under that key: %v, want an error wrapping ErrInvalid", key, err)
-			}
-		}
-		if lookups, dialled := n.seen(); len(lookups) != 0 || len(dialled) != 0 {
-			t.Errorf("looked up %q and connected to %v, want nothing", lookups, dialled)
-		}
-	})
+	}
+}
 
-	t.Run("a body the transport did not decode is refused", func(t *testing.T) {
-		t.Parallel()
+// caseACallerSAcceptEncodingIs runs the case "a caller's Accept-Encoding is refused".
+func (f *clientLimits) caseACallerSAcceptEncodingIs(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		c, _ := over(t, opts)
-		for _, tt := range []struct {
-			name    string
-			method  string
-			coding  string
-			ranged  bool
-			refused bool
-		}{
-			{name: "an encoding the transport does not decode", method: http.MethodGet, coding: "br", refused: true},
-			{name: "a list with one", method: http.MethodGet, coding: "identity, br", refused: true},
-			{name: "gzip for a Range request, which asks for none", method: http.MethodGet, coding: "gzip", ranged: true, refused: true},
-			{name: "identity", method: http.MethodGet, coding: "identity"},
-			{name: "identity, in capitals", method: http.MethodGet, coding: "IDENTITY"},
-			{name: "a HEAD, which has no body", method: http.MethodHead, coding: "br"},
-		} {
-			req, err := http.NewRequestWithContext(t.Context(), tt.method, "http://public.example/encoded/"+tt.coding, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.ranged {
-				req.Header.Set("Range", "bytes=0-7")
-			}
-			resp, err := c.Do(t.Context(), req)
-			if err == nil {
-				if cerr := resp.Body.Close(); cerr != nil {
-					t.Error(cerr)
-				}
-			}
-			if refused := errors.Is(err, outbound.ErrInvalid); refused != tt.refused || (!refused && err != nil) {
-				t.Errorf("%s: %v; want refused: %t", tt.name, err, tt.refused)
-			}
-		}
-	})
+	t.Parallel()
 
-	t.Run("a MaxBody as large as an int64", func(t *testing.T) {
-		t.Parallel()
-
-		o := opts
-		o.MaxBody = math.MaxInt64
-		c, _ := over(t, o)
-		for _, kind := range []string{"bytes", "chunked"} {
-			url := "http://public.example/" + kind + "/100"
-			if status, body, err := fetch(t.Context(), t, c, url); err != nil || status != http.StatusOK || len(body) != 100 {
-				t.Errorf("%s = %d, %d bytes, %v; want 200 and 100 bytes", url, status, len(body), err)
-			}
-		}
-	})
-
-	t.Run("a response header is held to 64 KiB", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := over(t, opts)
-		url := "http://public.example/header/" + strconv.Itoa(60<<10)
-		if status, body, err := fetch(t.Context(), t, c, url); err != nil || status != http.StatusOK || body != "done" {
-			t.Errorf("a 60 KiB header: %d %q, %v; want 200 done", status, body, err)
-		}
-		url = "http://public.example/header/" + strconv.Itoa(64<<10)
-		if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrTooLarge) {
-			t.Errorf("a 64 KiB header: %v, want an error wrapping ErrTooLarge", err)
-		}
-	})
-
-	t.Run("reading past the limit keeps failing", func(t *testing.T) {
-		t.Parallel()
-
-		// One byte over: the body's own reader is at its end once the
-		// limit is passed, and must not be what a later Read reports.
-		c, _ := over(t, opts)
-		req := getRequest(t.Context(), t, "http://public.example/bytes/"+strconv.Itoa(limit+1))
+	c, n := over(t, opts)
+	for _, value := range []string{"gzip", "identity", "br, gzip"} {
+		req := getRequest(t.Context(), t, "http://public.example/gzip/16")
+		req.Header.Set("Accept-Encoding", value)
 		resp, err := c.Do(t.Context(), req)
+		if err == nil {
+			if cerr := resp.Body.Close(); cerr != nil {
+				t.Error(cerr)
+			}
+		}
+		if !errors.Is(err, outbound.ErrInvalid) {
+			t.Errorf("Accept-Encoding: %s: %v, want an error wrapping ErrInvalid", value, err)
+		}
+	}
+	for _, key := range []string{"accept-encoding", "ACCEPT-ENCODING", "Accept-encoding"} {
+		req := getRequest(t.Context(), t, "http://public.example/gzip/16")
+		// Set under the key as given, as a caller writing to the map
+		// might, rather than canonicalised as Header.Set would.
+		req.Header[key] = []string{"gzip"}
+		resp, err := c.Do(t.Context(), req)
+		if err == nil {
+			if cerr := resp.Body.Close(); cerr != nil {
+				t.Error(cerr)
+			}
+		}
+		if !errors.Is(err, outbound.ErrInvalid) {
+			t.Errorf("%s: gzip, under that key: %v, want an error wrapping ErrInvalid", key, err)
+		}
+	}
+	if lookups, dialled := n.seen(); len(lookups) != 0 || len(dialled) != 0 {
+		t.Errorf("looked up %q and connected to %v, want nothing", lookups, dialled)
+	}
+}
+
+// caseABodyTheTransportDidNot runs the case "a body the transport did not decode is refused".
+func (f *clientLimits) caseABodyTheTransportDidNot(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	for _, tt := range []struct {
+		name    string
+		method  string
+		coding  string
+		ranged  bool
+		refused bool
+	}{
+		{name: "an encoding the transport does not decode", method: http.MethodGet, coding: "br", refused: true},
+		{name: "a list with one", method: http.MethodGet, coding: "identity, br", refused: true},
+		{name: "gzip for a Range request, which asks for none", method: http.MethodGet, coding: "gzip", ranged: true, refused: true},
+		{name: "identity", method: http.MethodGet, coding: "identity"},
+		{name: "identity, in capitals", method: http.MethodGet, coding: "IDENTITY"},
+		{name: "a HEAD, which has no body", method: http.MethodHead, coding: "br"},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), tt.method, "http://public.example/encoded/"+tt.coding, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.ReadAll(resp.Body); !errors.Is(err, outbound.ErrTooLarge) {
-			t.Errorf("ReadAll: %v, want an error wrapping ErrTooLarge", err)
+		if tt.ranged {
+			req.Header.Set("Range", "bytes=0-7")
 		}
-		if n, err := resp.Body.Read(make([]byte, 16)); n != 0 || !errors.Is(err, outbound.ErrTooLarge) {
-			t.Errorf("Read after the limit = %d, %v; want 0 and an error wrapping ErrTooLarge", n, err)
-		}
-		if err := resp.Body.Close(); err != nil {
-			t.Errorf("Close: %v", err)
-		}
-	})
-
-	t.Run("a body closed unread", func(t *testing.T) {
-		t.Parallel()
-
-		c, _ := over(t, opts)
-		req := getRequest(t.Context(), t, "http://public.example/bytes/2048")
 		resp, err := c.Do(t.Context(), req)
-		if err != nil {
-			t.Fatal(err)
+		if err == nil {
+			if cerr := resp.Body.Close(); cerr != nil {
+				t.Error(cerr)
+			}
 		}
-		if err := resp.Body.Close(); err != nil {
-			t.Errorf("Close: %v", err)
+		if refused := errors.Is(err, outbound.ErrInvalid); refused != tt.refused || (!refused && err != nil) {
+			t.Errorf("%s: %v; want refused: %t", tt.name, err, tt.refused)
 		}
-	})
+	}
+}
 
-	t.Run("each refusal is a sentence that names no program", func(t *testing.T) {
-		t.Parallel()
+// caseAMaxbodyAsLargeAsAn runs the case "a MaxBody as large as an int64".
+func (f *clientLimits) caseAMaxbodyAsLargeAsAn(t *testing.T) {
+	opts, over := f.opts, f.over
 
+	t.Parallel()
+
+	o := opts
+	o.MaxBody = math.MaxInt64
+	c, _ := over(t, o)
+	for _, kind := range []string{"bytes", "chunked"} {
+		url := "http://public.example/" + kind + "/100"
+		if status, body, err := fetch(t.Context(), t, c, url); err != nil || status != http.StatusOK || len(body) != 100 {
+			t.Errorf("%s = %d, %d bytes, %v; want 200 and 100 bytes", url, status, len(body), err)
+		}
+	}
+}
+
+// caseAResponseHeaderIsHeldTo runs the case "a response header is held to 64 KiB".
+func (f *clientLimits) caseAResponseHeaderIsHeldTo(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	url := "http://public.example/header/" + strconv.Itoa(60<<10)
+	if status, body, err := fetch(t.Context(), t, c, url); err != nil || status != http.StatusOK || body != "done" {
+		t.Errorf("a 60 KiB header: %d %q, %v; want 200 done", status, body, err)
+	}
+	url = "http://public.example/header/" + strconv.Itoa(64<<10)
+	if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrTooLarge) {
+		t.Errorf("a 64 KiB header: %v, want an error wrapping ErrTooLarge", err)
+	}
+}
+
+// caseReadingPastTheLimitKeepsFailing runs the case "reading past the limit keeps failing".
+func (f *clientLimits) caseReadingPastTheLimitKeepsFailing(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	// One byte over: the body's own reader is at its end once the
+	// limit is passed, and must not be what a later Read reports.
+	c, _ := over(t, opts)
+	req := getRequest(t.Context(), t, "http://public.example/bytes/"+strconv.Itoa(clientLimitsBody+1))
+	resp, err := c.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(resp.Body); !errors.Is(err, outbound.ErrTooLarge) {
+		t.Errorf("ReadAll: %v, want an error wrapping ErrTooLarge", err)
+	}
+	if n, err := resp.Body.Read(make([]byte, 16)); n != 0 || !errors.Is(err, outbound.ErrTooLarge) {
+		t.Errorf("Read after the limit = %d, %v; want 0 and an error wrapping ErrTooLarge", n, err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+// caseABodyClosedUnread runs the case "a body closed unread".
+func (f *clientLimits) caseABodyClosedUnread(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	req := getRequest(t.Context(), t, "http://public.example/bytes/2048")
+	resp, err := c.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+// caseEachRefusalIsASentenceThat runs the case "each refusal is a sentence that names no program".
+func (f *clientLimits) caseEachRefusalIsASentenceThat(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	o := opts
+	o.MaxRedirects = 1
+	c, _ := over(t, o)
+	for _, tt := range []struct{ url, want string }{
+		{"ftp://public.example/", `the guard sends requests only to http and https URLs, and not to one that starts with "ftp:"`},
+		{"http://10.0.0.1/", "the guard does not send requests to 10.0.0.1, because it is a private or reserved address"},
+		{"http://public.example/bytes/" + strconv.Itoa(clientLimitsBody+1), "the server's answer has a body of more than 1,024 bytes, which is more than the guard reads"},
+		{"http://public.example/header/" + strconv.Itoa(64<<10), "the server's answer has a header of more than 65,536 bytes, which is more than the guard reads"},
+		{"http://public.example/hop/2", "the request was redirected more than 1 time: each answer told the guard to ask another URL instead, and the guard follows no more than 1 such answer"},
+	} {
+		_, _, err := fetch(t.Context(), t, c, tt.url)
+		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "Pisati") {
+			t.Errorf("%s: %v, want a message with %q and no product name", tt.url, err, tt.want)
+		}
+	}
+}
+
+// caseMaxredirects runs the case "MaxRedirects".
+func (f *clientLimits) caseMaxredirects(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	for _, tt := range []struct {
+		max, hops int
+		ok        bool
+	}{{3, 0, true}, {3, 3, true}, {3, 4, false}, {0, 0, true}, {0, 1, false}, {1, 1, true}, {1, 2, false}} {
 		o := opts
-		o.MaxRedirects = 1
+		o.MaxRedirects = tt.max
 		c, _ := over(t, o)
-		for _, tt := range []struct{ url, want string }{
-			{"ftp://public.example/", `the guard sends requests only to http and https URLs, and not to one that starts with "ftp:"`},
-			{"http://10.0.0.1/", "the guard does not send requests to 10.0.0.1, because it is a private or reserved address"},
-			{"http://public.example/bytes/" + strconv.Itoa(limit+1), "the server's answer has a body of more than 1,024 bytes, which is more than the guard reads"},
-			{"http://public.example/header/" + strconv.Itoa(64<<10), "the server's answer has a header of more than 65,536 bytes, which is more than the guard reads"},
-			{"http://public.example/hop/2", "the request was redirected more than 1 time: each answer told the guard to ask another URL instead, and the guard follows no more than 1 such answer"},
-		} {
-			_, _, err := fetch(t.Context(), t, c, tt.url)
-			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "Pisati") {
-				t.Errorf("%s: %v, want a message with %q and no product name", tt.url, err, tt.want)
-			}
+		url := "http://public.example/hop/" + strconv.Itoa(tt.hops)
+		status, body, err := fetch(t.Context(), t, c, url)
+		if tt.ok && (err != nil || status != http.StatusOK || body != "done") {
+			t.Errorf("%s with MaxRedirects %d = %d %q, %v; want 200 done", url, tt.max, status, body, err)
 		}
-	})
-
-	t.Run("MaxRedirects", func(t *testing.T) {
-		t.Parallel()
-
-		for _, tt := range []struct {
-			max, hops int
-			ok        bool
-		}{{3, 0, true}, {3, 3, true}, {3, 4, false}, {0, 0, true}, {0, 1, false}, {1, 1, true}, {1, 2, false}} {
-			o := opts
-			o.MaxRedirects = tt.max
-			c, _ := over(t, o)
-			url := "http://public.example/hop/" + strconv.Itoa(tt.hops)
-			status, body, err := fetch(t.Context(), t, c, url)
-			if tt.ok && (err != nil || status != http.StatusOK || body != "done") {
-				t.Errorf("%s with MaxRedirects %d = %d %q, %v; want 200 done", url, tt.max, status, body, err)
-			}
-			if !tt.ok && !errors.Is(err, outbound.ErrTooManyRedirects) {
-				t.Errorf("%s with MaxRedirects %d: %v, want an error wrapping ErrTooManyRedirects", url, tt.max, err)
-			}
+		if !tt.ok && !errors.Is(err, outbound.ErrTooManyRedirects) {
+			t.Errorf("%s with MaxRedirects %d: %v, want an error wrapping ErrTooManyRedirects", url, tt.max, err)
 		}
-	})
+	}
+}
 
-	t.Run("every redirect is checked", func(t *testing.T) {
-		t.Parallel()
+// caseEveryRedirectIsChecked runs the case "every redirect is checked".
+func (f *clientLimits) caseEveryRedirectIsChecked(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		for _, to := range []string{
-			"http://10.0.0.1/", "http://[::1]:8080/", "http://private.example/", "http://mapped.example/",
-			"ftp://public.example/", "file:///etc/hostname",
-		} {
-			c, n := over(t, opts, to)
-			url := "http://public.example/to/0"
-			if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
-				t.Errorf("a redirect to %s: %v, want an error wrapping ErrAddressRefused", to, err)
-			}
-			if _, dialled := n.seen(); !slices.Equal(dialled, []netip.AddrPort{netip.MustParseAddrPort("1.2.3.4:80")}) {
-				t.Errorf("a redirect to %s connected to %v, want 1.2.3.4:80 alone", to, dialled)
-			}
-		}
-	})
+	t.Parallel()
 
-	t.Run("a redirect to a new host connects to its address", func(t *testing.T) {
-		t.Parallel()
-
-		c, n := over(t, opts, "http://other.example:8080/hop/0")
+	for _, to := range []string{
+		"http://10.0.0.1/", "http://[::1]:8080/", "http://private.example/", "http://mapped.example/",
+		"ftp://public.example/", "file:///etc/hostname",
+	} {
+		c, n := over(t, opts, to)
 		url := "http://public.example/to/0"
-		if status, body, err := fetch(t.Context(), t, c, url); err != nil || status != http.StatusOK || body != "done" {
-			t.Errorf("%s = %d %q, %v; want 200 done", url, status, body, err)
+		if _, _, err := fetch(t.Context(), t, c, url); !errors.Is(err, outbound.ErrAddressRefused) {
+			t.Errorf("a redirect to %s: %v, want an error wrapping ErrAddressRefused", to, err)
 		}
-		want := []netip.AddrPort{netip.MustParseAddrPort("1.2.3.4:80"), netip.MustParseAddrPort("[2a00:1450:4001::1]:8080")}
-		if _, dialled := n.seen(); !slices.Equal(dialled, want) {
-			t.Errorf("connected to %v, want %v", dialled, want)
+		if _, dialled := n.seen(); !slices.Equal(dialled, []netip.AddrPort{netip.MustParseAddrPort("1.2.3.4:80")}) {
+			t.Errorf("a redirect to %s connected to %v, want 1.2.3.4:80 alone", to, dialled)
 		}
-	})
+	}
+}
 
-	t.Run("Do sends with its own context", func(t *testing.T) {
-		t.Parallel()
+// caseARedirectToANewHost runs the case "a redirect to a new host connects to its address".
+func (f *clientLimits) caseARedirectToANewHost(t *testing.T) {
+	opts, over := f.opts, f.over
 
-		c, _ := over(t, opts)
-		done, cancel := context.WithCancel(t.Context())
-		cancel()
-		req := getRequest(done, t, "http://public.example/hop/0")
-		resp, err := c.Do(t.Context(), req)
-		if err != nil {
-			t.Fatalf("Do with a live context and a request whose own has ended: %v", err)
-		}
-		if err := resp.Body.Close(); err != nil {
-			t.Error(err)
-		}
-		if _, _, err := fetch(done, t, c, "http://public.example/hop/0"); !errors.Is(err, context.Canceled) {
-			t.Errorf("Do with an ended context: %v, want context.Canceled", err)
-		}
-	})
+	t.Parallel()
 
-	t.Run("the timeout bounds the whole exchange", func(t *testing.T) {
-		t.Parallel()
+	c, n := over(t, opts, "http://other.example:8080/hop/0")
+	url := "http://public.example/to/0"
+	if status, body, err := fetch(t.Context(), t, c, url); err != nil || status != http.StatusOK || body != "done" {
+		t.Errorf("%s = %d %q, %v; want 200 done", url, status, body, err)
+	}
+	want := []netip.AddrPort{netip.MustParseAddrPort("1.2.3.4:80"), netip.MustParseAddrPort("[2a00:1450:4001::1]:8080")}
+	if _, dialled := n.seen(); !slices.Equal(dialled, want) {
+		t.Errorf("connected to %v, want %v", dialled, want)
+	}
+}
 
-		for _, tt := range []struct {
-			name string
-			h    http.HandlerFunc
-		}{
-			{name: "no answer", h: func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }},
-			{name: "a stalled body", h: func(w http.ResponseWriter, r *http.Request) {
-				if _, err := io.WriteString(w, "partial"); err != nil {
-					t.Errorf("writing: %v", err)
+// caseDoSendsWithItsOwnContext runs the case "Do sends with its own context".
+func (f *clientLimits) caseDoSendsWithItsOwnContext(t *testing.T) {
+	opts, over := f.opts, f.over
+
+	t.Parallel()
+
+	c, _ := over(t, opts)
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := getRequest(done, t, "http://public.example/hop/0")
+	resp, err := c.Do(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Do with a live context and a request whose own has ended: %v", err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Error(err)
+	}
+	if _, _, err := fetch(done, t, c, "http://public.example/hop/0"); !errors.Is(err, context.Canceled) {
+		t.Errorf("Do with an ended context: %v, want context.Canceled", err)
+	}
+}
+
+// caseTheTimeoutBoundsTheWholeExchange runs the case "the timeout bounds the whole exchange".
+func (f *clientLimits) caseTheTimeoutBoundsTheWholeExchange(t *testing.T) {
+	opts := f.opts
+
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		h    http.HandlerFunc
+	}{
+		{name: "no answer", h: func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }},
+		{name: "a stalled body", h: func(w http.ResponseWriter, r *http.Request) {
+			if _, err := io.WriteString(w, "partial"); err != nil {
+				t.Errorf("writing: %v", err)
+			}
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				t.Errorf("flushing: %v", err)
+			}
+			<-r.Context().Done()
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				ln := servePipe(t, &http.Server{Handler: tt.h, ReadHeaderTimeout: time.Minute})
+				c := guarded(t, opts, &fakeNet{names: public(), connect: ln.connect})
+				start := time.Now()
+				_, _, err := fetch(t.Context(), t, c, "http://public.example/")
+				if elapsed := time.Since(start); err == nil || elapsed != opts.Timeout {
+					t.Errorf("after %v: %v; want an error at %v", elapsed, err, opts.Timeout)
 				}
-				if err := http.NewResponseController(w).Flush(); err != nil {
-					t.Errorf("flushing: %v", err)
-				}
-				<-r.Context().Done()
-			}},
-		} {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				synctest.Test(t, func(t *testing.T) {
-					ln := servePipe(t, &http.Server{Handler: tt.h, ReadHeaderTimeout: time.Minute})
-					c := guarded(t, opts, &fakeNet{names: public(), connect: ln.connect})
-					start := time.Now()
-					_, _, err := fetch(t.Context(), t, c, "http://public.example/")
-					if elapsed := time.Since(start); err == nil || elapsed != opts.Timeout {
-						t.Errorf("after %v: %v; want an error at %v", elapsed, err, opts.Timeout)
-					}
-				})
 			})
-		}
-	})
-
-	t.Run("an address that never connects leaves time for the next", func(t *testing.T) {
-		t.Parallel()
-
-		synctest.Test(t, func(t *testing.T) {
-			ln := servePipe(t, &http.Server{Handler: origin(t), ReadHeaderTimeout: time.Minute})
-			stuck := netip.MustParseAddr("2a00:1450:4001::1")
-			n := &fakeNet{
-				names: map[string][]netip.Addr{"public.example": {stuck, netip.MustParseAddr("1.2.3.4")}},
-				connect: func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
-					if to.Addr() == stuck {
-						<-ctx.Done()
-						return nil, ctx.Err()
-					}
-					return ln.connect(ctx, to)
-				},
-			}
-			c := guarded(t, opts, n)
-			start := time.Now()
-			status, body, err := fetch(t.Context(), t, c, "http://public.example/hop/0")
-			if err != nil || status != http.StatusOK || body != "done" {
-				t.Errorf("= %d %q, %v; want 200 done", status, body, err)
-			}
-			// Two addresses share the timeout.
-			if elapsed := time.Since(start); elapsed != opts.Timeout/2 {
-				t.Errorf("answered after %v, want %v", elapsed, opts.Timeout/2)
-			}
 		})
+	}
+}
+
+// caseAnAddressThatNeverConnectsLeaves runs the case "an address that never connects leaves time for the next".
+func (f *clientLimits) caseAnAddressThatNeverConnectsLeaves(t *testing.T) {
+	opts := f.opts
+
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ln := servePipe(t, &http.Server{Handler: origin(t), ReadHeaderTimeout: time.Minute})
+		stuck := netip.MustParseAddr("2a00:1450:4001::1")
+		n := &fakeNet{
+			names: map[string][]netip.Addr{"public.example": {stuck, netip.MustParseAddr("1.2.3.4")}},
+			connect: func(ctx context.Context, to netip.AddrPort) (net.Conn, error) {
+				if to.Addr() == stuck {
+					<-ctx.Done()
+					return nil, ctx.Err()
+				}
+				return ln.connect(ctx, to)
+			},
+		}
+		c := guarded(t, opts, n)
+		start := time.Now()
+		status, body, err := fetch(t.Context(), t, c, "http://public.example/hop/0")
+		if err != nil || status != http.StatusOK || body != "done" {
+			t.Errorf("= %d %q, %v; want 200 done", status, body, err)
+		}
+		// Two addresses share the timeout.
+		if elapsed := time.Since(start); elapsed != opts.Timeout/2 {
+			t.Errorf("answered after %v, want %v", elapsed, opts.Timeout/2)
+		}
 	})
 }
 

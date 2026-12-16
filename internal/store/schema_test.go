@@ -718,7 +718,7 @@ func TestFederationSchema(t *testing.T) {
 	f := newFederationSchema(t)
 	t.Run("the site's federation settings start off", f.caseTheSiteSFederationSettingsStart)
 	t.Run("every table is strict and no column holds an address of a visitor", f.caseEveryTableIsStrictAndNo)
-	f.casePrepare1(t)
+	f.makeUsersBlogsAndPosts(t)
 	t.Run("a post keeps the number of its object, and when it went public", f.caseAPostKeepsTheNumberOf)
 	t.Run("a domain is on one list once", f.caseADomainIsOnOneList)
 	t.Run("a local actor has a public ID, at most one blog, and a key pair or none", f.caseALocalActorHasAPublic)
@@ -794,24 +794,19 @@ func (f *federationSchema) caseEveryTableIsStrictAndNo(t *testing.T) {
 	}
 }
 
-// casePrepare1 makes what the cases after it use.
-func (f *federationSchema) casePrepare1(t *testing.T) {
+// makeUsersBlogsAndPosts makes two users, a blog of each, and a post in each blog.
+func (f *federationSchema) makeUsersBlogsAndPosts(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
 		t.Fatal(err)
 	}
-
 	if err := insertUser(t, s, 2, "bob", "user"); err != nil {
 		t.Fatal(err)
 	}
-
 	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
-
 	mustInsert(t, s, "blogs", blogRow(2, 2, "other"))
-
 	mustInsert(t, s, "posts", postRow(1, 1, "first"))
-
 	mustInsert(t, s, "posts", postRow(2, 2, "second"))
 }
 
@@ -1159,23 +1154,23 @@ func TestMailSchema(t *testing.T) {
 	t.Parallel()
 	f := newMailSchema(t)
 	t.Run("a dismissal outlives the migration", f.caseADismissalOutlivesTheMigration)
-	f.casePrepare1(t)
+	f.openMigratedStore(t)
 	t.Run("the site offers subscriptions, and each blog starts with its newsletter off", f.caseTheSiteOffersSubscriptionsAndEach)
-	f.casePrepare2(t)
+	f.makeUsersBlogsAndPosts(t)
 	t.Run("a blog's newsletter settings and a post's skip start as the defaults", f.caseABlogSNewsletterSettingsAnd)
 	t.Run("the log and the notices take the kinds mail adds", f.caseTheLogAndTheNoticesTake)
 	t.Run("every table is strict, and the keyed ones have no rowid", f.caseEveryTableIsStrictAndThe)
 	t.Run("the mail key is one row", f.caseTheMailKeyIsOneRow)
-	f.casePrepare3(t)
+	f.makeKeyBuilders(t)
 	t.Run("an account has one address, and an address one account", f.caseAnAccountHasOneAddressAnd)
-	f.casePrepare4(t)
+	f.makeChangeRows(t)
 	t.Run("an address change is an add, a change or a removal, one pending at a time", f.caseAnAddressChangeIsAnAdd)
 	t.Run("an account has one reset token", f.caseAnAccountHasOneResetToken)
-	f.casePrepare5(t)
+	f.makeSubscriberRows(t)
 	t.Run("a subscriber is an address or a member, once a blog", f.caseASubscriberIsAnAddressOr)
 	t.Run("a blog has one reply-to address, with a token only until confirmed", f.caseABlogHasOneReplyTo)
 	t.Run("a window counts one value for one purpose", f.caseAWindowCountsOneValueFor)
-	f.casePrepare6(t)
+	f.makeMailingRows(t)
 	t.Run("a mailing is a post's newsletter or an admin message, with its counts", f.caseAMailingIsAPostS)
 	t.Run("a recipient is a subscriber or an account, once a mailing", f.caseARecipientIsASubscriberOr)
 	t.Run("an outbox row is account or blog mail, with what it is about", f.caseAnOutboxRowIsAccountOr)
@@ -1247,8 +1242,8 @@ func (f *mailSchema) caseADismissalOutlivesTheMigration(t *testing.T) {
 	}
 }
 
-// casePrepare1 makes what the cases after it use.
-func (f *mailSchema) casePrepare1(t *testing.T) {
+// openMigratedStore opens a migrated store.
+func (f *mailSchema) openMigratedStore(t *testing.T) {
 	f.s = migratedStore(t, dbPath(t))
 }
 
@@ -1264,8 +1259,8 @@ func (f *mailSchema) caseTheSiteOffersSubscriptionsAndEach(t *testing.T) {
 	exec(t, s, `UPDATE site_settings SET subscriptions = 1`)
 }
 
-// casePrepare2 makes what the cases after it use.
-func (f *mailSchema) casePrepare2(t *testing.T) {
+// makeUsersBlogsAndPosts makes three users, two blogs and three posts.
+func (f *mailSchema) makeUsersBlogsAndPosts(t *testing.T) {
 	s := f.s
 
 	for id, name := range map[int64]string{1: "alice", 2: "bob", 3: "carol"} {
@@ -1273,15 +1268,10 @@ func (f *mailSchema) casePrepare2(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-
 	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
-
 	mustInsert(t, s, "blogs", blogRow(2, 2, "other"))
-
 	mustInsert(t, s, "posts", postRow(1, 1, "first"))
-
 	mustInsert(t, s, "posts", postRow(2, 1, "second"))
-
 	mustInsert(t, s, "posts", postRow(3, 2, "third"))
 }
 
@@ -1370,10 +1360,9 @@ func (f *mailSchema) caseTheMailKeyIsOneRow(t *testing.T) {
 		`UPDATE mail_key SET sealed = NULL`)
 }
 
-// casePrepare3 makes what the cases after it use.
-func (f *mailSchema) casePrepare3(t *testing.T) {
+// makeKeyBuilders makes the functions that build a lookup and a hash.
+func (f *mailSchema) makeKeyBuilders(t *testing.T) {
 	f.lookup = func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
-
 	f.hash = func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
 }
 
@@ -1397,8 +1386,8 @@ func (f *mailSchema) caseAnAccountHasOneAddressAnd(t *testing.T) {
 	}
 }
 
-// casePrepare4 makes what the cases after it use.
-func (f *mailSchema) casePrepare4(t *testing.T) {
+// makeChangeRows makes the function that builds an address change's row.
+func (f *mailSchema) makeChangeRows(t *testing.T) {
 	lookup := f.lookup
 
 	f.change = func(id int64, user int64, kind string, over row) row {
@@ -1463,8 +1452,8 @@ func (f *mailSchema) caseAnAccountHasOneResetToken(t *testing.T) {
 		`INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (99, zeroblob(32), 1, 2)`)
 }
 
-// casePrepare5 makes what the cases after it use.
-func (f *mailSchema) casePrepare5(t *testing.T) {
+// makeSubscriberRows makes the functions that build the rows of a subscriber.
+func (f *mailSchema) makeSubscriberRows(t *testing.T) {
 	lookup := f.lookup
 
 	f.pending = func(id, blog int64, b byte) row {
@@ -1473,11 +1462,9 @@ func (f *mailSchema) casePrepare5(t *testing.T) {
 			"lookup": lookup(b), "created_at": 1, "expires_at": 9,
 		}
 	}
-
 	f.confirmed = func(id, blog int64, b byte) row {
 		return f.pending(id, blog, b).with(row{"expires_at": nil, "confirmed_at": 2, "nonce": bytes.Repeat([]byte{b}, 16)})
 	}
-
 	f.member = func(id, blog, user int64) row {
 		return row{
 			"id": id, "public_id": "s" + strconv.FormatInt(id, 10), "blog_id": blog, "user_id": user,
@@ -1587,8 +1574,8 @@ func (f *mailSchema) caseAWindowCountsOneValueFor(t *testing.T) {
 		`INSERT INTO mail_windows (lookup, purpose, count, window_start, last_at) VALUES (zeroblob(32), 'reset', -1, 1, 1)`)
 }
 
-// casePrepare6 makes what the cases after it use.
-func (f *mailSchema) casePrepare6(t *testing.T) {
+// makeMailingRows makes the function that builds a mailing's row.
+func (f *mailSchema) makeMailingRows(t *testing.T) {
 	f.mailing = func(id int64, kind string, over row) row {
 		r := row{"id": id, "public_id": "m" + strconv.FormatInt(id, 10), "kind": kind, "due_at": 1, "cutoff_at": 2}
 		return r.with(over)
