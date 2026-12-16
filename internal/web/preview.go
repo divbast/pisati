@@ -153,49 +153,30 @@ type shownTexts struct {
 // render holds that httpx.ParseSourceOrigin refuses is an error, as
 // render writes none.
 func widenForAll(r *http.Request, t shownTexts) error {
-	var styles, httpsFrames, httpsMedia bool
-	var frameList, exactFrames, exactMedia []string
-	for _, rd := range t.renders {
-		frameList = slices.Concat(frameList, rd.Frames)
-		if rd.Trust == render.TrustRich {
-			styles = styles || rd.Styles
-			httpsFrames = httpsFrames || len(rd.Frames) > 0
-			httpsMedia = httpsMedia || len(rd.Media) > 0
-			continue
-		}
-		exactFrames = slices.Concat(exactFrames, rd.Frames)
-		exactMedia = slices.Concat(exactMedia, rd.Media)
-	}
-	styles = styles || t.blog.DescriptionStyles
-	if t.signature {
-		styles = styles || t.blog.SignatureStyles
-		frameList = slices.Concat(frameList, t.blog.SignatureFrames)
-		exactFrames = slices.Concat(exactFrames, t.blog.SignatureFrames)
-		exactMedia = slices.Concat(exactMedia, t.blog.SignatureMedia)
-	}
-	delegated, err := sourceOrigins(dedupe(frameList))
+	need := shownTextsNeeds(t)
+	delegated, err := sourceOrigins(dedupe(need.frameList))
 	if err != nil {
 		return err
 	}
-	frames, err := sourceOrigins(dedupe(exactFrames))
+	frames, err := sourceOrigins(dedupe(need.exactFrames))
 	if err != nil {
 		return err
 	}
-	media, err := sourceOrigins(dedupe(exactMedia))
+	media, err := sourceOrigins(dedupe(need.exactMedia))
 	if err != nil {
 		return err
 	}
 	httpx.WithCSP(r.Context(), func(c *httpx.CSP) {
 		c.AllowHTTPSImages()
-		if styles {
+		if need.styles {
 			c.AllowStyleAttributes()
 		}
-		if httpsFrames {
+		if need.httpsFrames {
 			c.AllowHTTPSFrames()
 		} else {
 			c.AllowFrameSources(frames)
 		}
-		if httpsMedia {
+		if need.httpsMedia {
 			c.AllowHTTPSMedia()
 		} else {
 			c.AllowMediaSources(media)
@@ -208,6 +189,42 @@ func widenForAll(r *http.Request, t shownTexts) error {
 		httpx.WithPermissions(r.Context(), func(p *httpx.Permissions) { p.DelegateToFrames(delegated) })
 	}
 	return nil
+}
+
+// shownNeeds is what everything a page shows together needs of the
+// policies, as widenForAll widens them: style attributes, frames and media
+// from any https origin, the origins of every frame, to delegate frame
+// features to, and the exact origins of the frames and media of the
+// renders that may not load from any https origin.
+type shownNeeds struct {
+	styles, httpsFrames, httpsMedia    bool
+	frameList, exactFrames, exactMedia []string
+}
+
+// shownTextsNeeds returns what t needs of the policies: the union of what
+// each render needs, and the blog's description's and, when the page shows
+// it, its signature's, as widenForAll says.
+func shownTextsNeeds(t shownTexts) shownNeeds {
+	var n shownNeeds
+	for _, rd := range t.renders {
+		n.frameList = slices.Concat(n.frameList, rd.Frames)
+		if rd.Trust == render.TrustRich {
+			n.styles = n.styles || rd.Styles
+			n.httpsFrames = n.httpsFrames || len(rd.Frames) > 0
+			n.httpsMedia = n.httpsMedia || len(rd.Media) > 0
+			continue
+		}
+		n.exactFrames = slices.Concat(n.exactFrames, rd.Frames)
+		n.exactMedia = slices.Concat(n.exactMedia, rd.Media)
+	}
+	n.styles = n.styles || t.blog.DescriptionStyles
+	if t.signature {
+		n.styles = n.styles || t.blog.SignatureStyles
+		n.frameList = slices.Concat(n.frameList, t.blog.SignatureFrames)
+		n.exactFrames = slices.Concat(n.exactFrames, t.blog.SignatureFrames)
+		n.exactMedia = slices.Concat(n.exactMedia, t.blog.SignatureMedia)
+	}
+	return n
 }
 
 // dedupe returns list sorted, each value once.
