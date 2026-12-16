@@ -18,7 +18,7 @@ require (
 	github.com/emersion/go-smtp v0.26.0 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )
 
 // The harness and the contract suite, from the checkout of divbast/ci that
