@@ -73,7 +73,7 @@ func TestSettingsShowSet(t *testing.T) {
 // starterShow is what pisati settings show writes of a new site's
 // settings.
 const starterShow = "signup-mode: closed\ninvites: admins\nblogs-per-account: 1\ndefault-visibility: unlisted\n" +
-	starterSite + starterFederation + starterMail + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
+	starterSite + starterFederation + starterMail + starterGopher + "site.mode: multi (the default)\n" + "embed-hosts: open.spotify.com, player.vimeo.com, w.soundcloud.com, www.youtube-nocookie.com\n"
 
 // TestSettingsBlogs: pisati settings sets how many blogs an account may
 // have and the visibility a new one starts with, shows them, and refuses
@@ -168,6 +168,10 @@ const starterFederation = "federation: off\nfederation-mode: open\nnodeinfo-usag
 // starterMail is what pisati settings show writes of a new site's mail:
 // its switch for subscriptions, on, and that no smtp section is set.
 const starterMail = "subscriptions: on\nmail: off (no smtp section)\n"
+
+// starterGopher is what pisati settings show writes of a new site's Gopher:
+// that no gopher section is set.
+const starterGopher = "gopher: off (no gopher section)\n"
 
 // settingsListed is how a refusal lists the settings pisati settings set
 // changes.
@@ -288,5 +292,27 @@ func TestSiteSwitch(t *testing.T) {
 	r = s.mustRun(t, "settings", "show")
 	if want := "mail: on (relay [2001:db8::25]:2525, starttls)\n"; !strings.Contains(r.stdout, want) {
 		t.Errorf("settings show with an IPv6 relay wrote %q, want it to hold %q", r.stdout, want)
+	}
+}
+
+// TestSettingsShowGopher: with a gopher section, show names the address
+// readers use and the public contact; the standard port is left out of
+// the address, and any other is shown.
+func TestSettingsShowGopher(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	s.env["PISATI_GOPHER_LISTEN"] = ":7070"
+	s.env["PISATI_GOPHER_HOST"] = "example.org"
+	s.env["PISATI_GOPHER_PORT"] = "70"
+	s.env["PISATI_GOPHER_CONTACT"] = "me@example.org"
+	want := "gopher: on (gopher://example.org, contact me@example.org)\n"
+	if r := s.mustRun(t, "settings", "show"); !strings.Contains(r.stdout, "\n"+want) {
+		t.Errorf("settings show with a gopher section wrote %q, want it to hold %q", r.stdout, want)
+	}
+	s.env["PISATI_GOPHER_PORT"] = "7070"
+	want = "gopher: on (gopher://example.org:7070, contact me@example.org)\n"
+	if r := s.mustRun(t, "settings", "show"); !strings.Contains(r.stdout, "\n"+want) {
+		t.Errorf("settings show with port 7070 wrote %q, want it to hold %q", r.stdout, want)
 	}
 }

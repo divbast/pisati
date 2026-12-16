@@ -28,6 +28,7 @@ type layer struct {
 	Setup     setupLayer     `toml:"setup"`
 	OIDC      oidcLayer      `toml:"oidc"`
 	SMTP      smtpLayer      `toml:"smtp"`
+	Gopher    gopherLayer    `toml:"gopher"`
 	Auth      authLayer      `toml:"auth"`
 	Site      siteLayer      `toml:"site"`
 	Dev       devLayer       `toml:"dev"`
@@ -86,6 +87,13 @@ type smtpLayer struct {
 	Sender       *string `toml:"sender"`
 	Rate         *string `toml:"rate"`
 	CAFile       *string `toml:"ca_file"`
+}
+
+type gopherLayer struct {
+	Listen  *string `toml:"listen"`
+	Host    *string `toml:"host"`
+	Port    *string `toml:"port"`
+	Contact *string `toml:"contact"`
 }
 
 type authLayer struct {
@@ -493,6 +501,44 @@ func settings() []setting {
 			kind: text{
 				field: func(l *layer) **string { return &l.SMTP.CAFile },
 				apply: into(filePath, func(c *Config) *string { return &c.SMTP.CAFile }),
+			},
+		},
+		{
+			// The four turn Gopher on together, which Load checks.
+			key:    "gopher.listen",
+			value:  "The address and port Pisati listens on for Gopher, such as :7070. Set all four gopher settings to turn Gopher on.",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.Gopher.Listen },
+				apply: into(ParseListenAddr, func(c *Config) *ListenAddr { return &c.Gopher.Listen }),
+			},
+		},
+		{
+			key:    "gopher.host",
+			value:  "The host name Gopher readers connect to, such as example.org.",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.Gopher.Host },
+				apply: into(ParseGopherHost, func(c *Config) *GopherHost { return &c.Gopher.Host }),
+			},
+		},
+		{
+			// The variable has a service link's shape, as smtp.port's has.
+			key:    "gopher.port",
+			value:  "The port Gopher readers connect to. The standard port is 70.",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.Gopher.Port },
+				apply: into(parseGopherPort, func(c *Config) *int { return &c.Gopher.Port }),
+			},
+		},
+		{
+			key:    "gopher.contact",
+			value:  "An email address for questions about this server. It is public: Gopher shows it to everyone who asks.",
+			absent: leaveToRules,
+			kind: text{
+				field: func(l *layer) **string { return &l.Gopher.Contact },
+				apply: into(parseGopherContact, func(c *Config) *mailkit.Address { return &c.Gopher.Contact }),
 			},
 		},
 		{

@@ -95,6 +95,9 @@ type Sources struct {
 // while server.base_url's host is an IP address, where no passkey is
 // made.
 //
+// The four gopher settings turn Gopher on together: given some but not
+// all, each one missing is reported. None has a default.
+//
 // An https dev.vite_url needs dev.vite_cert_file and dev.vite_key_file
 // both, which are reported missing without it; with an http dev.vite_url,
 // or none, Load accepts them and nothing uses them.
@@ -165,6 +168,7 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 	if len(files.unread) == 0 {
 		errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, files.otherCase)...)
 		errs = append(errs, missingRelay(merged.SMTP, cfg.SMTP, files.otherCase)...)
+		errs = append(errs, missingGopher(merged.Gopher, files.otherCase)...)
 		if err := passwordsWithoutProvider(cfg.Auth, merged.OIDC.Issuer); err != nil {
 			errs = append(errs, err)
 		}

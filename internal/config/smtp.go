@@ -119,24 +119,34 @@ const smtpHostHidden = "an address pasted as a URL may hold a password"
 // nothing. It returns an error wrapping ErrInvalid when s is neither a host
 // name nor an IP address.
 func ParseSMTPHost(s string) (SMTPHost, error) {
+	name, err := parseHost(s, smtpHostHidden, smtpHostFix, "a relay's address", "smtp://")
+	return SMTPHost{name: name}, err
+}
+
+// parseHost returns s as a host: an IP address in its shortest form, or a
+// host name in lower case, or "" for an empty s. An error it returns is
+// about the value, which hidden gives the reason for not showing; whose
+// says whose address never has a zone, scheme is an example of a scheme,
+// and fix says what to do.
+func parseHost(s, hidden, fix, whose, scheme string) (string, error) {
 	if s == "" {
-		return SMTPHost{}, nil
+		return "", nil
 	}
 	if addr, err := netip.ParseAddr(s); err == nil {
 		if addr.Zone() != "" {
-			return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "has a zone in it, which a relay's address never has", fix: smtpHostFix}
+			return "", &badValue{value: s, hidden: hidden, why: "has a zone in it, which " + whose + " never has", fix: fix}
 		}
-		return SMTPHost{name: addr.String()}, nil
+		return addr.String(), nil
 	}
 	switch {
 	case strings.Contains(s, "://"):
-		return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "starts with a scheme, such as smtp://", fix: smtpHostFix}
+		return "", &badValue{value: s, hidden: hidden, why: "starts with a scheme, such as " + scheme, fix: fix}
 	case strings.ContainsAny(s, ":[]"):
-		return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "has a port or brackets in it", fix: smtpHostFix}
+		return "", &badValue{value: s, hidden: hidden, why: "has a port or brackets in it", fix: fix}
 	case !hostName(s):
-		return SMTPHost{}, &badValue{hidden: smtpHostHidden, why: "is neither a host name nor an IP address", fix: smtpHostFix}
+		return "", &badValue{value: s, hidden: hidden, why: "is neither a host name nor an IP address", fix: fix}
 	}
-	return SMTPHost{name: strings.ToLower(s)}, nil
+	return strings.ToLower(s), nil
 }
 
 // parseSMTPPort returns s as a port from 1 to 65535.
