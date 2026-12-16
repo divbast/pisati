@@ -195,15 +195,7 @@ func TestInviteMake(t *testing.T) {
 	if n := count(t, w.s, `SELECT count(*) FROM invites WHERE instr(public_id || hex(token_hash), ?) > 0`, tok.Reveal()); n != 0 {
 		t.Error("the invite's token is stored as it is")
 	}
-	for uses, ok := range map[int]bool{0: false, 1: true, 100: true, 101: false, -1: false} {
-		_, _, err := w.invites.Make(t.Context(), by, app.InviteSpec{Expiry: app.Expiry1Day, Uses: uses})
-		if ok && err != nil {
-			t.Errorf("Make of %d uses: %v", uses, err)
-		}
-		if !ok {
-			wantInvalid(t, err, app.FieldUses, app.NotAllowed)
-		}
-	}
+	inviteMakeCheckUses(t, w, by)
 	_, _, err := w.invites.Make(t.Context(), by, app.InviteSpec{Expiry: 200, Uses: 1})
 	if _, isAppError := errors.AsType[app.Error](err); err == nil || isAppError {
 		t.Errorf("Make of an expiry no constant names = %v, want an error that is a bug's", err)
@@ -274,7 +266,29 @@ func TestInviteMake(t *testing.T) {
 		t.Errorf("%d invites by the operator, want %d", n, app.InvitesPerAccount+1)
 	}
 
-	logged := w.inviteLogs.String()
+	inviteMakeCheckLog(t, w.inviteLogs.String(), tok, userInvite, ada, ula)
+}
+
+// inviteMakeCheckUses checks that Make takes 1 to 100 uses, and refuses
+// any other number as *Invalid of FieldUses with NotAllowed.
+func inviteMakeCheckUses(t *testing.T, w *signupWorld, by app.InviteMaker) {
+	t.Helper()
+	for uses, ok := range map[int]bool{0: false, 1: true, 100: true, 101: false, -1: false} {
+		_, _, err := w.invites.Make(t.Context(), by, app.InviteSpec{Expiry: app.Expiry1Day, Uses: uses})
+		if ok && err != nil {
+			t.Errorf("Make of %d uses: %v", uses, err)
+		}
+		if !ok {
+			wantInvalid(t, err, app.FieldUses, app.NotAllowed)
+		}
+	}
+}
+
+// inviteMakeCheckLog checks logged, the operator's log after
+// TestInviteMake: one record of each invite made, naming ada's and ula's
+// public IDs and that of userInvite, and never tok.
+func inviteMakeCheckLog(t *testing.T, logged string, tok auth.Token, userInvite app.Invite, ada, ula account.Account) {
+	t.Helper()
 	if got, want := strings.Count(logged, `"msg":"invite made on the invites page"`), app.InvitesPerAccount+2; got != want {
 		t.Errorf("%d records of an invite made, want %d, one an invite an account made:\n%s", got, want, logged)
 	}

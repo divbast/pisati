@@ -534,16 +534,10 @@ func (i *Invites) Step(ctx context.Context, s Session, flow auth.Token) (InviteS
 	}
 	var step InviteStep
 	err = inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
-		if d := flow.Digest(); d != (auth.Digest{}) {
-			sf, ok, err := i.flows.read(ctx, q, d, FlowInvite)
-			if err != nil {
-				return err
-			}
-			if st, mine := inviteStepOf(sf.flow, user); ok && !sf.flow.Spent && mine {
-				step.made = st.Made
-			}
-		}
 		var err error
+		if step.made, err = i.inviteStepMade(ctx, q, flow, user); err != nil {
+			return err
+		}
 		step.Flow, err = i.flows.start(ctx, q, ops, flow, FlowInvite, ForUser(user), s.Agent(), &InviteState{})
 		if errors.Is(err, ErrAccountGone) {
 			return &Unauthenticated{}
@@ -554,6 +548,27 @@ func (i *Invites) Step(ctx context.Context, s Session, flow auth.Token) (InviteS
 		return InviteStep{}, err
 	}
 	return step, nil
+}
+
+// inviteStepMade returns, through q, the token of the invite that flow's
+// step of the invites page of user has made, for Step to show once; the
+// zero Token when flow names no unspent step of user, or its form has
+// made nothing.
+func (i *Invites) inviteStepMade(ctx context.Context, q *storedb.Queries, flow auth.Token, user auth.UserID) (
+	auth.Token, error,
+) {
+	d := flow.Digest()
+	if d == (auth.Digest{}) {
+		return auth.Token{}, nil
+	}
+	sf, ok, err := i.flows.read(ctx, q, d, FlowInvite)
+	if err != nil {
+		return auth.Token{}, err
+	}
+	if st, mine := inviteStepOf(sf.flow, user); ok && !sf.flow.Spent && mine {
+		return st.Made, nil
+	}
+	return auth.Token{}, nil
 }
 
 // inviteStepOf returns f's state as a step of the invites page of user,
