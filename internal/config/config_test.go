@@ -2794,7 +2794,17 @@ func localhost(host string) bool {
 func valid(t *testing.T, c config.Config) {
 	t.Helper()
 
-	base := c.Server.BaseURL
+	bu := validBaseURL(t, c.Server.BaseURL)
+	validServer(t, c)
+	validConstants(t, c)
+	validDev(t, c, bu)
+	validSecretSources(t, c)
+}
+
+// validBaseURL fails t for every rule base breaks, and returns it parsed.
+func validBaseURL(t *testing.T, base config.BaseURL) *url.URL {
+	t.Helper()
+
 	if again, err := config.ParseBaseURL(base.String()); err != nil || again != base {
 		t.Errorf("base URL %q does not parse back to itself: %v, %v", base, again, err)
 	}
@@ -2814,6 +2824,13 @@ func valid(t *testing.T, c config.Config) {
 	if h := base.Hostname(); h == "" || h != bu.Hostname() || h != strings.ToLower(h) {
 		t.Errorf("base URL %q: Hostname = %q, want its host in lower case without the port, %q", base, h, bu.Hostname())
 	}
+	return bu
+}
+
+// validServer fails t for every rule c's listen addresses and trusted
+// proxies break.
+func validServer(t *testing.T, c config.Config) {
+	t.Helper()
 
 	for _, a := range []config.ListenAddr{c.Server.Listen, c.Server.InternalListen} {
 		if again, err := config.ParseListenAddr(a.String()); err != nil || again != a || a.Port() == 0 {
@@ -2825,6 +2842,14 @@ func valid(t *testing.T, c config.Config) {
 			t.Errorf("trusted proxy %v is not a masked prefix", p)
 		}
 	}
+}
+
+// validConstants fails t for every setting of c that is not one of its
+// type's constants, and for a state directory that is not absolute and
+// clean.
+func validConstants(t *testing.T, c config.Config) {
+	t.Helper()
+
 	switch c.Server.HSTS {
 	case config.HSTSHostOnly, config.HSTSIncludeSubdomains, config.HSTSPreload:
 	default:
@@ -2848,6 +2873,14 @@ func valid(t *testing.T, c config.Config) {
 	default:
 		t.Errorf("pprof switch %d is not one of the constants", c.Telemetry.Pprof)
 	}
+}
+
+// validDev fails t for every rule c's telemetry and Vite settings break;
+// bu is c's base URL, parsed.
+func validDev(t *testing.T, c config.Config, bu *url.URL) {
+	t.Helper()
+
+	base := c.Server.BaseURL
 	for _, o := range []config.OptionalURL{c.Telemetry.OTLPEndpoint, c.Dev.ViteURL} {
 		u, ok := o.Get()
 		if !ok {
@@ -2869,6 +2902,13 @@ func valid(t *testing.T, c config.Config) {
 			t.Errorf("Vite certificate or key file %q is not absolute and clean", p)
 		}
 	}
+}
+
+// validSecretSources fails t for every rule c's main key and setup token
+// sources break.
+func validSecretSources(t *testing.T, c config.Config) {
+	t.Helper()
+
 	switch s := c.Keys.MainKey.(type) {
 	case config.FromFile:
 		if !filepath.IsAbs(s.Path) || filepath.Clean(s.Path) != s.Path {
