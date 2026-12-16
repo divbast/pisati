@@ -97,8 +97,8 @@ func TestGopherRecordsExchanges(t *testing.T) {
 	want := []map[string]any{
 		{"msg": "gopher request answered", "kind": "menu", "outcome": "answered", "selector": "/mia/", "bytes": 120.0, "duration": "30ms"},
 		{"msg": "gopher handler panicked", "stack": "goroutine 7 [running]:"},
-		{"msg": "gopher request answered", "kind": "search", "outcome": "failed", "selector": "/search", "bytes": 40.0, "duration": "2s"},
-		{"msg": "gopher request answered", "kind": "none", "outcome": "malformed", "bytes": 50.0, "duration": "0s"},
+		{"msg": "gopher request answered", "kind": "search", "outcome": "failed", "selector": "/search", "code": 2.0, "bytes": 40.0, "duration": "2s"},
+		{"msg": "gopher request answered", "kind": "none", "outcome": "malformed", "code": 1.0, "bytes": 50.0, "duration": "0s"},
 		{"msg": "gopher request answered", "kind": "none", "outcome": "timed_out", "bytes": 0.0, "duration": "10s"},
 	}
 	if len(records) != len(want) {

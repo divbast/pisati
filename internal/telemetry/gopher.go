@@ -129,8 +129,9 @@ func (g Gopher) Busy() {
 	g.refusals.Add(context.Background(), 1, g.bySearches)
 }
 
-// Done records the exchange e: it counts and times it, logs it, and logs
-// the stack of a handler that panicked, without the request. An outcome
+// Done records the exchange e: it counts and times it, logs it with its
+// failure's code, if any, and logs the stack of a handler that panicked,
+// without the request. An outcome
 // the server does not report is a bug, and Done panics on it.
 func (g Gopher) Done(ctx context.Context, e gopherserver.Exchange) {
 	outcome := outcomeName(e.Outcome)
@@ -145,10 +146,15 @@ func (g Gopher) Done(ctx context.Context, e gopherserver.Exchange) {
 	if e.Panic != nil {
 		g.log.ErrorContext(ctx, "gopher handler panicked", "stack", string(e.Panic))
 	}
-	args := make([]any, 0, 10)
+	args := make([]any, 0, 12)
 	args = append(args, "kind", kind, "outcome", outcome)
 	if read {
 		args = append(args, "selector", e.Request.Selector)
+	}
+	// The code tells a failure apart from another: not found from an
+	// answer that could not be written, say.
+	if e.Code != 0 {
+		args = append(args, "code", int(e.Code))
 	}
 	args = append(args, "bytes", e.Bytes, "duration", e.Took.String())
 	g.log.InfoContext(ctx, "gopher request answered", args...)
