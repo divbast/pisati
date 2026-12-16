@@ -143,6 +143,11 @@ func (h *Handler) moved(ctx context.Context, ask gopher.Ask, to address.Address)
 		return nil, fmt.Errorf("a post moved to %T, which is no post's address, %s", to, bug)
 	}
 	page, err := h.reading.Post(ctx, stranger(), a.Blog, a.Slug)
+	if _, again := errors.AsType[*app.Moved](err); again {
+		// Renamed again since the first read: not found, rather than a
+		// fault, and never followed further.
+		return nil, &app.NotFound{}
+	}
 	if err != nil {
 		return nil, err
 	}

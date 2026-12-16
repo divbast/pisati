@@ -112,6 +112,9 @@ func TestMenusGolden(t *testing.T) {
 		w.publish(note, dated("Second thought", "Hm hm.", "2026-10-02"))
 		w.writer("emp", "Empty", "blog")
 		golden(t, "top-reader-off", w.ask(""))
+		if got, want := w.ask("/blogs/page/2"), w.ask("/nobody/"); !bytes.Equal(got, want) {
+			t.Errorf("a later top page with the reader off = %q, want not found, %q", got, want)
+		}
 		w.readerOn()
 		for name, sel := range map[string]string{
 			"top-reader-on": "",

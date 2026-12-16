@@ -197,18 +197,25 @@ func TestDollarDrawsNoPost(t *testing.T) {
 }
 
 // TestWebLinkPage: a URL: selector gets the page that leads to its
-// address, which holds no control character but its line breaks.
+// address, which holds no control character but its line breaks; one
+// whose address holds a raw control character is not found, and the
+// answer does not repeat it.
 func TestWebLinkPage(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
-	for _, line := range []string{"URL:https://example.org/a?b=%1B%5B31m", "URL:https://example.org/a\t+"} {
+	for line, page := range map[string]bool{
+		"URL:https://example.org/a?b=%1B%5B31m": true,
+		"URL:https://example.org/a\t+":          true,
+		"URL:https://example.org/\u009b31m":     false,
+	} {
 		b := w.ask(line)
-		if bytes.ContainsFunc(b, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\r' }) {
+		if bytes.ContainsFunc(b, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' }) {
 			t.Errorf("%q holds a control character:\n%q", line, b)
 		}
-		if !bytes.Contains(b, []byte("This link leads to a web page:")) || !bytes.Contains(b, []byte("<title>Web link</title>")) {
-			t.Errorf("%q = %q, want the web link page", line, b)
+		got := bytes.Contains(b, []byte("This link leads to a web page:")) && bytes.Contains(b, []byte("<title>Web link</title>"))
+		if got != page || (!page && !bytes.Contains(b, []byte("There is nothing at this address."))) {
+			t.Errorf("%q = %q, want the web link page: %v", line, b, page)
 		}
 	}
 }
