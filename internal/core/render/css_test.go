@@ -766,23 +766,7 @@ func checkSelectors(t *testing.T, out string, list []css.Token, here sheetPlace)
 func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) bool {
 	t.Helper()
 	item = splitStar(item)
-	first, last, depth, start := -1, -1, 0, 0
-	for i, tk := range item {
-		anchor := tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
-			here.kind == sheetScoped && tk.TokenType == css.ColonToken && i+1 < len(item) &&
-				strings.EqualFold(render.UnescapeCSSForTest(string(item[i+1].Data)), "scope") &&
-				(i == 0 || item[i-1].TokenType != css.ColonToken)
-		if _, ok := combinator(tk); ok && depth == 0 {
-			start = i + 1
-		}
-		if anchor && depth == 0 {
-			if first < 0 {
-				first = start
-			}
-			last = i
-		}
-		depth += tokenDepth(tk)
-	}
+	first, last := anchorBounds(item, here)
 	if last < 0 {
 		t.Fatalf("selector %q has no anchor outside a function in %q", tokensText(item), out)
 	}
@@ -805,7 +789,45 @@ func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) 
 	// The first run of combinators after the anchor's compound decides:
 	// a sibling one leaves the anchor's element; a descendant or child
 	// one stays inside it; none leaves the subject that compound.
-	depth = 0
+	if sibling, found := siblingAfterAnchor(item, last); found {
+		if sibling && here.area {
+			t.Fatalf("selector %q reaches a sibling of the area in %q", tokensText(item), out)
+		}
+		return false
+	}
+	return here.area
+}
+
+// anchorBounds returns the index of the first token of the compound that
+// holds item's first anchor outside every function, and the index of its
+// last such anchor, or -1 for both when it has none.
+func anchorBounds(item []css.Token, here sheetPlace) (first, last int) {
+	first, last = -1, -1
+	depth, start := 0, 0
+	for i, tk := range item {
+		anchor := tk.TokenType == css.DelimToken && strings.Contains(string(tk.Data), "&") ||
+			here.kind == sheetScoped && tk.TokenType == css.ColonToken && i+1 < len(item) &&
+				strings.EqualFold(render.UnescapeCSSForTest(string(item[i+1].Data)), "scope") &&
+				(i == 0 || item[i-1].TokenType != css.ColonToken)
+		if _, ok := combinator(tk); ok && depth == 0 {
+			start = i + 1
+		}
+		if anchor && depth == 0 {
+			if first < 0 {
+				first = start
+			}
+			last = i
+		}
+		depth += tokenDepth(tk)
+	}
+	return first, last
+}
+
+// siblingAfterAnchor reads the first run of combinators after the token
+// last of item, outside every function. found is whether there is one,
+// and sibling whether it holds a sibling combinator.
+func siblingAfterAnchor(item []css.Token, last int) (sibling, found bool) {
+	depth := 0
 	for i := last + 1; i < len(item); i++ {
 		if _, ok := combinator(item[i]); ok && depth == 0 {
 			for ; i < len(item); i++ {
@@ -814,17 +836,14 @@ func checkRelative(t *testing.T, out string, item []css.Token, here sheetPlace) 
 					break
 				}
 				if comb == "+" || comb == "~" || comb == "||" {
-					if here.area {
-						t.Fatalf("selector %q reaches a sibling of the area in %q", tokensText(item), out)
-					}
-					break
+					return true, true
 				}
 			}
-			return false
+			return false, true
 		}
 		depth += tokenDepth(item[i])
 	}
-	return here.area
+	return false, false
 }
 
 // splitStar undoes tdewolff's parser's old-IE hack, which joins a
