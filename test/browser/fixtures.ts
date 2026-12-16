@@ -17,6 +17,7 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
+import { gopherEnvironment } from "./ports.ts";
 import { shooting, shot, violationsOf, watchViolations } from "./cspwatch.ts";
 
 import { retryHungNavigation } from "./navigation.ts";
@@ -58,6 +59,7 @@ export const test = base.extend<
     providerUser: ProviderUser | null;
     provider: Provider | null;
     environment: Readonly<Record<string, string>>;
+    gopher: boolean;
     origin: string;
     front: Front | null;
     newContext: (options?: ContextWish) => Promise<BrowserContext>;
@@ -72,6 +74,8 @@ export const test = base.extend<
   // Settings of the test's Pisati, as environment variables, besides the
   // ones every test's has: a test of single mode sets PISATI_SITE_MODE.
   environment: [{}, { option: true }],
+  // Whether the test's Pisati serves Gopher, as example.org, on a free loopback port.
+  gopher: [false, { option: true }],
   // The https address a test's Pisati is set to be at and the browser visits,
   // "" for none: a site that federates must be at a name over https with no
   // port, which no listener of the suite is (reach.ts).
@@ -91,7 +95,7 @@ export const test = base.extend<
     }
   },
   pisati: async (
-    { pisatiBinary, seedBinary, users, setUp, host, provider, environment, origin, mail },
+    { pisatiBinary, seedBinary, users, setUp, host, provider, environment, gopher, origin, mail },
     use,
     testInfo,
   ) => {
@@ -114,6 +118,7 @@ export const test = base.extend<
           environment: {
             ...(origin === "" ? {} : { PISATI_SERVER_BASE_URL: origin }),
             ...mail?.environment,
+            ...(gopher ? await gopherEnvironment() : {}),
             ...environment,
           },
         },

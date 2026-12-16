@@ -40,3 +40,18 @@ export async function freePorts(): Promise<[number, number]> {
   );
   return ports;
 }
+
+/**
+ * The settings that turn Gopher on, as environment variables: listening
+ * on a loopback port that was free a moment ago, as readers are told to
+ * reach it at example.org, on port 70, with a contact address.
+ */
+export async function gopherEnvironment(): Promise<Readonly<Record<string, string>>> {
+  const [port] = await freePorts();
+  return {
+    PISATI_GOPHER_LISTEN: `127.0.0.1:${port}`,
+    PISATI_GOPHER_HOST: "example.org",
+    PISATI_GOPHER_PORT: "70",
+    PISATI_GOPHER_CONTACT: "me@example.org",
+  };
+}
