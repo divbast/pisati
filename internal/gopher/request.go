@@ -101,16 +101,7 @@ func ParseRequest(line string) (Request, error) {
 	case len(f) == 1:
 		return r, nil
 	case len(f) == 2:
-		// A field the Gopher+ grammar refuses cannot be Gopher+, so it
-		// is search words a plain client sent, such as "$100".
-		if isPlus(f[1]) {
-			if ask, ok := parsePlus(f[1]); ok {
-				r.Ask = ask
-				return r, nil
-			}
-		}
-		r.Words = f[1]
-		return r, nil
+		return twoFieldRequest(r, f[1]), nil
 	case len(f) == 3 && isPlus(f[2]):
 		r.Words, plus = f[1], f[2]
 	case len(f) == 3 && strings.HasPrefix(f[1], "+"):
@@ -120,12 +111,8 @@ func ParseRequest(line string) (Request, error) {
 	default:
 		return Request{}, ErrMalformed
 	}
-	switch flag {
-	case "", "0":
-	case "1":
-		return Request{}, ErrData
-	default:
-		return Request{}, ErrMalformed
+	if err := checkDataFlag(flag); err != nil {
+		return Request{}, err
 	}
 	ask, ok := parsePlus(plus)
 	if !ok {
@@ -133,6 +120,33 @@ func ParseRequest(line string) (Request, error) {
 	}
 	r.Ask = ask
 	return r, nil
+}
+
+// twoFieldRequest returns r with its second field, field: Gopher+ when
+// the Gopher+ grammar accepts it, else the search words a plain client
+// sent, such as "$100".
+func twoFieldRequest(r Request, field string) Request {
+	if isPlus(field) {
+		if ask, ok := parsePlus(field); ok {
+			r.Ask = ask
+			return r
+		}
+	}
+	r.Words = field
+	return r
+}
+
+// checkDataFlag returns nil for no flag or "0", ErrData for "1", data to
+// follow, and ErrMalformed for any other flag.
+func checkDataFlag(flag string) error {
+	switch flag {
+	case "", "0":
+		return nil
+	case "1":
+		return ErrData
+	default:
+		return ErrMalformed
+	}
 }
 
 // isPlus reports whether a request's field is a Gopher+ field.

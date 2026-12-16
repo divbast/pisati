@@ -204,42 +204,13 @@ func (p Plus) Attributes() ([]Set, error) {
 	for i, l := range ls {
 		switch {
 		case strings.HasPrefix(l, "+"):
-			name, rest, ok := strings.Cut(l, ":")
-			if !ok || len(name) < 2 || strings.ContainsAny(name[1:], "+ ") || !lineOK(name) {
-				return nil, refuse("line %d: block name %q", i+1, l)
+			if sets, err = addBlockHeader(sets, i, l); err != nil {
+				return nil, err
 			}
-			if name == "+INFO" {
-				it, err := descriptor(strings.TrimPrefix(rest, " "))
-				if err != nil || !strings.HasPrefix(rest, " ") {
-					return nil, refuse("line %d: +INFO does not name an item", i+1)
-				}
-				sets = append(sets, Set{Info: it})
-				continue
-			}
-			if len(sets) == 0 {
-				return nil, refuse("line %d: a block before +INFO", i+1)
-			}
-			if rest != "" {
-				return nil, refuse("line %d: block header %q is not the name and a colon", i+1, l)
-			}
-			s := &sets[len(sets)-1]
-			rank := blockRank(name)
-			if rank < 0 {
-				return nil, refuse("line %d: block %s, which this server never sends", i+1, name)
-			}
-			if n := len(s.Blocks); n > 0 && blockRank(s.Blocks[n-1].Name) >= rank {
-				return nil, refuse("line %d: %s out of the grammar's order, or twice", i+1, name)
-			}
-			s.Blocks = append(s.Blocks, Block{Name: name})
 		case strings.HasPrefix(l, " "):
-			if len(sets) == 0 || len(sets[len(sets)-1].Blocks) == 0 {
-				return nil, refuse("line %d: a line outside a block", i+1)
+			if err := addBlockLine(sets, i, l); err != nil {
+				return nil, err
 			}
-			if !lineOK(l) {
-				return nil, refuse("line %d holds a control character", i+1)
-			}
-			bs := sets[len(sets)-1].Blocks
-			bs[len(bs)-1].Lines = append(bs[len(bs)-1].Lines, l[1:])
 		default:
 			return nil, refuse("line %d is neither a block name nor led by a space", i+1)
 		}
@@ -250,6 +221,53 @@ func (p Plus) Attributes() ([]Set, error) {
 		}
 	}
 	return sets, nil
+}
+
+// addBlockHeader reads l, line i+1 of the data, a line that starts with
+// "+": the +INFO line of a new item, which it adds to sets, or the header
+// of the next block of the last item.
+func addBlockHeader(sets []Set, i int, l string) ([]Set, error) {
+	name, rest, ok := strings.Cut(l, ":")
+	if !ok || len(name) < 2 || strings.ContainsAny(name[1:], "+ ") || !lineOK(name) {
+		return nil, refuse("line %d: block name %q", i+1, l)
+	}
+	if name == "+INFO" {
+		it, err := descriptor(strings.TrimPrefix(rest, " "))
+		if err != nil || !strings.HasPrefix(rest, " ") {
+			return nil, refuse("line %d: +INFO does not name an item", i+1)
+		}
+		return append(sets, Set{Info: it}), nil
+	}
+	if len(sets) == 0 {
+		return nil, refuse("line %d: a block before +INFO", i+1)
+	}
+	if rest != "" {
+		return nil, refuse("line %d: block header %q is not the name and a colon", i+1, l)
+	}
+	s := &sets[len(sets)-1]
+	rank := blockRank(name)
+	if rank < 0 {
+		return nil, refuse("line %d: block %s, which this server never sends", i+1, name)
+	}
+	if n := len(s.Blocks); n > 0 && blockRank(s.Blocks[n-1].Name) >= rank {
+		return nil, refuse("line %d: %s out of the grammar's order, or twice", i+1, name)
+	}
+	s.Blocks = append(s.Blocks, Block{Name: name})
+	return sets, nil
+}
+
+// addBlockLine adds l, line i+1 of the data, a line that starts with a
+// space, to the last block of the last item in sets.
+func addBlockLine(sets []Set, i int, l string) error {
+	if len(sets) == 0 || len(sets[len(sets)-1].Blocks) == 0 {
+		return refuse("line %d: a line outside a block", i+1)
+	}
+	if !lineOK(l) {
+		return refuse("line %d holds a control character", i+1)
+	}
+	bs := sets[len(sets)-1].Blocks
+	bs[len(bs)-1].Lines = append(bs[len(bs)-1].Lines, l[1:])
+	return nil
 }
 
 // blockRank is the place of a block after +INFO, in the order the Gopher+
@@ -278,25 +296,8 @@ func (p Plus) lines() ([]string, error) {
 // check checks the contents of the set's +ADMIN and +VIEWS blocks.
 func (s Set) check() error {
 	if b, ok := s.Block("+ADMIN"); ok {
-		var admin, date bool
-		for _, l := range b.Lines {
-			switch {
-			case strings.HasPrefix(l, "Admin:"):
-				v, ok := bracketed(l)
-				if !ok || v == "" {
-					return refuse("Admin line %q has no address in angle brackets", l)
-				}
-				admin = true
-			case strings.HasPrefix(l, "Mod-Date:"):
-				v, ok := bracketed(l)
-				if _, err := time.Parse("20060102150405", v); !ok || len(v) != 14 || !digits(v) || err != nil {
-					return refuse("Mod-Date line %q has no <YYYYMMDDhhmmss>", l)
-				}
-				date = true
-			}
-		}
-		if !admin || !date {
-			return refuse("+ADMIN without both Admin and Mod-Date")
+		if err := checkAdminBlock(b); err != nil {
+			return err
 		}
 	}
 	if b, ok := s.Block("+VIEWS"); ok {
@@ -305,6 +306,32 @@ func (s Set) check() error {
 				return refuse("view %q", l)
 			}
 		}
+	}
+	return nil
+}
+
+// checkAdminBlock checks that b, a +ADMIN block, holds an Admin line and
+// a Mod-Date line, each well formed.
+func checkAdminBlock(b Block) error {
+	var admin, date bool
+	for _, l := range b.Lines {
+		switch {
+		case strings.HasPrefix(l, "Admin:"):
+			v, ok := bracketed(l)
+			if !ok || v == "" {
+				return refuse("Admin line %q has no address in angle brackets", l)
+			}
+			admin = true
+		case strings.HasPrefix(l, "Mod-Date:"):
+			v, ok := bracketed(l)
+			if _, err := time.Parse("20060102150405", v); !ok || len(v) != 14 || !digits(v) || err != nil {
+				return refuse("Mod-Date line %q has no <YYYYMMDDhhmmss>", l)
+			}
+			date = true
+		}
+	}
+	if !admin || !date {
+		return refuse("+ADMIN without both Admin and Mod-Date")
 	}
 	return nil
 }
@@ -359,24 +386,14 @@ func readFailure(rest string) (Failure, error) {
 	case "1", "2":
 		f.Code = int(code[0] - '0')
 		if spaced {
-			v, ok := bracketed(after)
-			if !ok || v == "" || after != "<"+v+">" || !lineOK(v) {
-				return Failure{}, refuse("first line %q has text other than an address in angle brackets", after)
+			if f.Contact, err = failureContact(after); err != nil {
+				return Failure{}, err
 			}
-			f.Contact = v
 		}
 	case "3":
 		f.Code = 3
-		it, err := descriptor(after)
-		if err != nil {
-			return Failure{}, refuse("error 3 does not name the item's new place: %v", err)
-		}
-		f.MovedTo = it
-		if len(ls) > 0 {
-			if v, ok := bracketed(ls[0]); ok && ls[0] == "<"+v+">" && v != "" && lineOK(v) {
-				f.Contact = v
-				ls = ls[1:]
-			}
+		if ls, err = readMoved(&f, after, ls); err != nil {
+			return Failure{}, err
 		}
 	default:
 		return Failure{}, refuse("error code %q", code)
@@ -391,6 +408,35 @@ func readFailure(rest string) (Failure, error) {
 	}
 	f.Message = ls
 	return f, nil
+}
+
+// failureContact reads the first line of an error 1 or 2 after its code,
+// after: an address in angle brackets alone.
+func failureContact(after string) (string, error) {
+	v, ok := bracketed(after)
+	if !ok || v == "" || after != "<"+v+">" || !lineOK(v) {
+		return "", refuse("first line %q has text other than an address in angle brackets", after)
+	}
+	return v, nil
+}
+
+// readMoved reads an error 3 into f: the new place of the item, which is
+// after the code, and the contact, which is the first of the lines ls
+// when it is an address in angle brackets alone. It returns the lines
+// that remain.
+func readMoved(f *Failure, after string, ls []string) ([]string, error) {
+	it, err := descriptor(after)
+	if err != nil {
+		return nil, refuse("error 3 does not name the item's new place: %v", err)
+	}
+	f.MovedTo = it
+	if len(ls) > 0 {
+		if v, ok := bracketed(ls[0]); ok && ls[0] == "<"+v+">" && v != "" && lineOK(v) {
+			f.Contact = v
+			ls = ls[1:]
+		}
+	}
+	return ls, nil
 }
 
 // dotLines splits a period-ended answer into its lines, undoing each
