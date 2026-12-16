@@ -623,6 +623,38 @@ func TestShutdownClosesAnsweredConnections(t *testing.T) {
 	})
 }
 
+func TestShutdownClosesWaitingConnections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		got := make(chan gopher.Request, 1)
+		obs := &observer{}
+		ln := newPipeListener()
+		s, _ := start(t, options(text("hello\n", got), obs), ln)
+		silent := ln.dial(t)
+		half := ln.dial(t)
+		if _, err := io.WriteString(half, "/a"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+
+		began := time.Now()
+		if err := s.Shutdown(stopContext(t, 8*time.Second)); err != nil {
+			t.Errorf("Shutdown = %v, want nil", err)
+		}
+		if took := time.Since(began); took != 0 {
+			t.Errorf("Shutdown took %v, want no wait", took)
+		}
+		for _, c := range []net.Conn{silent, half} {
+			if b, err := io.ReadAll(c); err != nil || len(b) != 0 {
+				t.Errorf("the client read %q, %v; want nothing", b, err)
+			}
+		}
+		if len(got) != 0 {
+			t.Error("the handler was called")
+		}
+		obs.wantExchanges(t, gopherserver.Exchange{Outcome: gopherserver.Cut}, gopherserver.Exchange{Outcome: gopherserver.Cut})
+	})
+}
+
 func TestShutdownCutsAtDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ended := make(chan error, 1)

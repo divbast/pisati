@@ -8,9 +8,9 @@
 //
 // It caps the connections open at once, closing one over the cap before
 // reading a byte from it. It answers a request it cannot read itself, and
-// a handler's panic, without stopping. Shutdown stops accepting, waits
-// for the exchanges under way, and cuts those still open when its context
-// ends.
+// a handler's panic, without stopping. Shutdown stops accepting, closes
+// the connections that have not sent their request, waits for the
+// exchanges under way, and cuts those still open when its context ends.
 //
 // The package imports the standard library and package gopher alone. It
 // does not log and reads no clock but Options.Now: an Observer is told of
@@ -154,10 +154,24 @@ type Server struct {
 type open struct {
 	// cancel ends its handler's context.
 	cancel context.CancelFunc
-	// answered is whether its answer is written whole: Shutdown need not
-	// wait for it.
-	answered bool
+	// phase is how far its exchange has come.
+	phase phase
 }
+
+// phase is how far a connection's exchange has come. Shutdown waits only
+// for a connection whose request is being served.
+type phase uint8
+
+const (
+	// waiting is a connection whose request is not read yet.
+	waiting phase = iota
+	// serving is a connection whose request is read, and not yet
+	// answered.
+	serving
+	// answered is a connection whose answer is written whole, waiting for
+	// the client to close.
+	answered
+)
 
 // New returns a server with o. It returns an error naming each field of o
 // that is missing or out of range.
@@ -335,10 +349,12 @@ func (s *Server) exchange(ctx context.Context, conn net.Conn, began time.Time) E
 	br := bufio.NewReader(limit)
 	line, err := br.ReadString('\n')
 	var answer []byte
+	// A request read after Shutdown began is not served: Shutdown has
+	// closed the connection, as it closes every one still waiting.
 	switch {
-	case err == nil:
+	case err == nil && s.advance(conn, serving):
 		answer = s.answer(ctx, line, &e)
-	case errors.Is(err, io.EOF) && limit.N == 0:
+	case errors.Is(err, io.EOF) && limit.N == 0 && s.advance(conn, serving):
 		answer, e.Outcome, e.Code = s.malformed, Malformed, gopher.CodeUnavailable
 	default:
 		if errors.Is(err, os.ErrDeadlineExceeded) {
@@ -423,25 +439,31 @@ func (s *Server) drain(conn net.Conn, br *bufio.Reader, limit *io.LimitedReader,
 	if !ok || cw.CloseWrite() != nil {
 		return
 	}
-	if conn.SetReadDeadline(end) != nil {
+	if conn.SetReadDeadline(end) != nil || !s.advance(conn, answered) {
 		return
 	}
-	s.mu.Lock()
-	if s.stopping {
-		s.mu.Unlock()
-		return
-	}
-	s.conns[conn].answered = true
-	s.mu.Unlock()
 	limit.N = int64(s.o.MaxRequestBytes)
 	io.Copy(io.Discard, br) //nolint:errcheck // the answer is written; what the client sent after is thrown away, however reading it ends
 }
 
+// advance moves conn's exchange to p, and reports true, unless Shutdown
+// has begun.
+func (s *Server) advance(conn net.Conn, p phase) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping {
+		return false
+	}
+	s.conns[conn].phase = p
+	return true
+}
+
 // Shutdown stops accepting connections, closing every listener Serve
-// accepts on, closes the connections whose answers are written whole,
-// and waits for the exchanges under way. When ctx ends first,
-// it ends their handlers' contexts, closes their connections, waits for
-// them to stop and returns ctx's error.
+// accepts on, closes the connections still waiting for their request and
+// those whose answers are written whole, and waits for the exchanges
+// under way. When ctx ends first, it ends their handlers' contexts,
+// closes their connections, waits for them to stop and returns ctx's
+// error.
 func (s *Server) Shutdown(ctx context.Context) error {
 	var errs []error
 	s.mu.Lock()
@@ -451,10 +473,11 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		for ln := range s.listeners {
 			errs = append(errs, closeListener(ln))
 		}
-		// An answered connection only waits for the client to close.
+		// No work is under way for a connection waiting for its request,
+		// or for the client to close after its answer.
 		for conn, c := range s.conns {
-			if c.answered {
-				conn.Close() //nolint:errcheck // its answer is written whole: its own goroutine reports how it ended
+			if c.phase != serving {
+				conn.Close() //nolint:errcheck // nothing is being served on it: its own goroutine reports how it ended
 			}
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,8 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/gopher"
+	"github.com/divbast/pisati/internal/gopher/gopherserver"
 	"github.com/divbast/pisati/internal/gopher/gophertest"
 	"github.com/divbast/pisati/internal/testtier"
 )
@@ -321,17 +324,17 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	gopherPosts(t, s)
 	longPost(t, s)
 	// The server sets each connection's deadlines from serve's clock, as
-	// it accepts it: an hour ahead while the readers connect, so that only
-	// the stop, on the clock set right again, can end their exchanges.
+	// it accepts it: an hour ahead while the reader connects, so that only
+	// the stop, on the clock set right again, can end its exchange.
 	var ahead atomic.Int64
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	v := s.serve(t)
 
 	// A reader that asks for the long post and reads nothing of it. Where
 	// the sockets between them hold less than the post, the server's write
-	// waits on it; where they hold it all, its answer is written whole. So a
-	// second reader, which has sent half its request, keeps an exchange
-	// under way on every system.
+	// waits on it until the stop deadline cuts it; where they hold it all,
+	// as on macOS and Linux, its answer is written whole and the stop
+	// closes it at once.
 	ahead.Store(int64(time.Hour))
 	var d net.Dialer
 	reader, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
@@ -339,19 +342,12 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer closeAndSettle(t, reader)
-	half, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
-	if err != nil {
+	if _, err := io.WriteString(reader, "/pat/long\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	defer closeAndSettle(t, half)
-	for conn, line := range map[net.Conn]string{reader: "/pat/long\r\n", half: "/pat/lo"} {
-		if _, err := io.WriteString(conn, line); err != nil {
-			t.Fatal(err)
-		}
-	}
-	within(t, "both readers are connected", func() bool {
+	within(t, "the reader is connected", func() bool {
 		v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_connections")
-		return v == "2"
+		return v == "1"
 	})
 	ahead.Store(0)
 
@@ -359,18 +355,80 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	code := v.stop()
 	took := time.Since(stopping)
 	if code != 0 {
-		t.Errorf("serve exited %d with readers open, want 0:\n%s", code, v.stderr.String())
+		t.Errorf("serve exited %d with a reader open, want 0:\n%s", code, v.stderr.String())
 	}
-	// The readers hold the stop until the deadline, and no longer.
-	if took < drain || took >= drain+time.Second {
-		t.Errorf("serve took %v to stop with readers open, want at least the drain, %v, and under %v", took, drain,
-			drain+time.Second)
-	}
-	if cut := v.stdout.logged(t, "connections still open at the stop deadline were closed"); len(cut) != 1 ||
-		cut[0]["listener"] != "gopher.listen (PISATI_GOPHER_LISTEN)" || cut[0]["waited"] != "8s" {
-		t.Errorf("serve logged %v, want one record of the Gopher listener's connections closed after 8 s", cut)
+	if took >= drain+time.Second {
+		t.Errorf("serve took %v to stop with a reader open, want under %v", took, drain+time.Second)
 	}
 }
+
+func TestShutdownGopherAtDeadline(t *testing.T) {
+	serving := make(chan struct{})
+	srv, err := gopherserver.New(gopherserver.Options{
+		Handler: gopherFunc(func(ctx context.Context, _ gopher.Request) gopher.Answer {
+			close(serving)
+			<-ctx.Done()
+			return gopher.Text{Body: "late\n"}
+		}),
+		Observer:        quietObserver{},
+		Contact:         gopherContact,
+		Messages:        gopherserver.Messages{Malformed: "malformed", Data: "data", Fault: "fault"},
+		MaxConns:        1,
+		MaxRequestBytes: 64,
+		RequestTimeout:  time.Minute,
+		ExchangeTimeout: time.Minute,
+		Now:             time.Now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+	var d net.Dialer
+	conn, err := d.DialContext(t.Context(), "tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAndSettle(t, conn)
+	if _, err := io.WriteString(conn, "/a\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	<-serving
+
+	// The deadline has passed: the exchange under way is cut at once.
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now())
+	defer cancel()
+	var logged strings.Builder
+	if err := shutdownGopher(ctx, srv, slog.New(slog.NewJSONHandler(&logged, nil))); err != nil {
+		t.Errorf("shutdownGopher = %v, want nil when the deadline cuts an exchange", err)
+	}
+	if err := <-served; err != nil {
+		t.Errorf("Serve = %v, want nil", err)
+	}
+	want := `"msg":"connections still open at the stop deadline were closed","listener":"gopher.listen (PISATI_GOPHER_LISTEN)","waited":"8s"`
+	if !strings.Contains(logged.String(), want) {
+		t.Errorf("shutdownGopher logged %q, want one record of the Gopher listener's connections closed after 8 s", logged.String())
+	}
+}
+
+// gopherFunc is a gopherserver.Handler made of a function.
+type gopherFunc func(ctx context.Context, r gopher.Request) gopher.Answer
+
+func (f gopherFunc) ServeGopher(ctx context.Context, r gopher.Request) gopher.Answer {
+	return f(ctx, r)
+}
+
+// quietObserver is a gopherserver.Observer that keeps nothing.
+type quietObserver struct{}
+
+func (quietObserver) Opened()                                     {}
+func (quietObserver) Closed()                                     {}
+func (quietObserver) Refused()                                    {}
+func (quietObserver) Done(context.Context, gopherserver.Exchange) {}
 
 // otlpCollector is a stand-in OTLP/HTTP collector: it keeps the body of
 // every export serve sends it.
