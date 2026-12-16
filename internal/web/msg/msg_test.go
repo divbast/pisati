@@ -1391,6 +1391,56 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 	}
 }
 
+// TestGopherTextsApproved: what Gopher shows a reader, in the approved
+// words.
+func TestGopherTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"GopherVisitWeb":      {msg.GopherVisitWeb(en), "Visit this site on the web"},
+		"GopherSearchAll":     {msg.GopherSearchAll(en), "Search all blogs"},
+		"GopherBlogs":         {msg.GopherBlogs(en), "Blogs"},
+		"GopherMoreBlogs":     {msg.GopherMoreBlogs(en), "More blogs"},
+		"GopherPreviousBlogs": {msg.GopherPreviousBlogs(en), "Previous blogs"},
+		"GopherNoBlogs":       {msg.GopherNoBlogs(en), "No blogs are listed here yet."},
+		"GopherNoBlogYet":     {msg.GopherNoBlogYet(en), "There is no blog here yet."},
+		"GopherTags":          {msg.GopherTags(en), "Tags"},
+		"GopherSearchBlog":    {msg.GopherSearchBlog(en), "Search this blog"},
+		"GopherReadOnWeb":     {msg.GopherReadOnWeb(en), "Read this blog on the web"},
+		"GopherTagCount":      {msg.GopherTagCount(en, "harbour", 3), "harbour (3)"},
+		"GopherMoreTags":      {msg.GopherMoreTags(en), "More tags"},
+		"GopherPreviousTags":  {msg.GopherPreviousTags(en), "Previous tags"},
+		"GopherNoTags":        {msg.GopherNoTags(en), "This blog has no tags yet."},
+		"GopherTagHeading":    {msg.GopherTagHeading(en, "harbour"), "Posts tagged harbour"},
+		"GopherNoResults":     {msg.GopherNoResults(en), "No posts match your search."},
+		"GopherMoreResults":   {msg.GopherMoreResults(en), "There are more results. Add a word to narrow the search."},
+		"GopherNotFound":      {msg.GopherNotFound(en), "There is nothing at this address."},
+		"GopherMembersOnly":   {msg.GopherMembersOnly(en), "This site is for members only. It is not available over Gopher."},
+		"GopherBusy":          {msg.GopherBusy(en), "The server is busy. Try again in a minute."},
+		"GopherFault":         {msg.GopherFault(en), "Something went wrong. Try again later."},
+		"GopherMovedPlain":    {msg.GopherMovedPlain(en), "This post has moved. Its new address is:"},
+		"GopherMoved":         {msg.GopherMoved(en), "This post has moved."},
+		"GopherUnknownView":   {msg.GopherUnknownView(en), "This item is not available in that form."},
+		"GopherData":          {msg.GopherData(en), "This server does not accept data."},
+		"GopherMalformed":     {msg.GopherMalformed(en), "The server did not understand the request."},
+		"GopherWebLinkTitle":  {msg.GopherWebLinkTitle(en), "Web link"},
+		"GopherWebLinkLead":   {msg.GopherWebLinkLead(en), "This link leads to a web page:"},
+		"GopherImage":         {msg.GopherImage(en), "Image"},
+		"GopherImageOf":       {msg.GopherImageOf(en, "the harbour at dusk"), "Image: the harbour at dusk"},
+		"GopherVideo":         {msg.GopherVideo(en), "Video"},
+		"GopherAudio":         {msg.GopherAudio(en), "Audio"},
+		"GopherEmbed":         {msg.GopherEmbed(en), "Embedded page"},
+		"GopherDate": {
+			msg.GopherDate(en, time.Date(2026, time.December, 14, 23, 30, 0, 0, time.UTC)), "14 December 2026",
+		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
 // TestMailRelayTestTextApproved: the message pisati mail test sends, in
 // the approved words.
 func TestMailRelayTestTextApproved(t *testing.T) {
