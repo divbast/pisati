@@ -25,13 +25,19 @@ function portOf(server: Server): number {
 }
 
 /**
- * Two loopback ports that were free a moment ago, and are not the same:
- * both are held while the other is found. Pisati's configuration takes
- * no port 0, so the suite picks its own, as the Go tests do.
+ * Three loopback ports that were free a moment ago, none the same as
+ * another: all are held while the others are found. Pisati's
+ * configuration takes no port 0, so the suite picks its own, as the Go
+ * tests do: the public and internal listeners', and Gopher's, when it is
+ * on.
  */
-export async function freePorts(): Promise<[number, number]> {
-  const servers = [await listen(), await listen()] as const;
-  const ports: [number, number] = [portOf(servers[0]), portOf(servers[1])];
+export async function freePorts(): Promise<[number, number, number]> {
+  const servers = [await listen(), await listen(), await listen()] as const;
+  const ports: [number, number, number] = [
+    portOf(servers[0]),
+    portOf(servers[1]),
+    portOf(servers[2]),
+  ];
   await Promise.all(
     servers.map(async (server) => {
       server.close();
@@ -43,11 +49,10 @@ export async function freePorts(): Promise<[number, number]> {
 
 /**
  * The settings that turn Gopher on, as environment variables: listening
- * on a loopback port that was free a moment ago, as readers are told to
- * reach it at example.org, on port 70, with a contact address.
+ * on the loopback port given, as readers are told to reach it at
+ * example.org, on port 70, with a contact address.
  */
-export async function gopherEnvironment(): Promise<Readonly<Record<string, string>>> {
-  const [port] = await freePorts();
+export function gopherEnvironment(port: number): Readonly<Record<string, string>> {
   return {
     PISATI_GOPHER_LISTEN: `127.0.0.1:${port}`,
     PISATI_GOPHER_HOST: "example.org",

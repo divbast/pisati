@@ -17,7 +17,6 @@ import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
-import { gopherEnvironment } from "./ports.ts";
 import { shooting, shot, violationsOf, watchViolations } from "./cspwatch.ts";
 
 import { retryHungNavigation } from "./navigation.ts";
@@ -115,10 +114,10 @@ export const test = base.extend<
           setUp,
           host,
           oidc: provider,
+          gopher,
           environment: {
             ...(origin === "" ? {} : { PISATI_SERVER_BASE_URL: origin }),
             ...mail?.environment,
-            ...(gopher ? await gopherEnvironment() : {}),
             ...environment,
           },
         },

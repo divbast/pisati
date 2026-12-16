@@ -13,7 +13,7 @@ import { mkdir, open, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { providerOf, type OIDC } from "./oidc.ts";
-import { freePorts } from "./ports.ts";
+import { freePorts, gopherEnvironment } from "./ports.ts";
 import { run, seed, type Ran, type User } from "./users.ts";
 
 /**
@@ -207,14 +207,15 @@ function served(url: string, token: string, binary: string, env: Env, dir: strin
 /**
  * What a test asks of its Pisati: its users, whether it is given a setup
  * token, the host its base URL names, the OIDC provider it signs in with,
- * if any, and settings of its own, as environment variables, such as
- * PISATI_SITE_MODE.
+ * if any, whether Gopher is on, and settings of its own, as environment
+ * variables, such as PISATI_SITE_MODE.
  */
 export type Given = Readonly<{
   users: readonly User[];
   setUp: SetUp;
   host: Host;
   oidc: OIDC | null;
+  gopher: boolean;
   environment: Env;
 }>;
 
@@ -224,11 +225,12 @@ export type Given = Readonly<{
  * listeners on loopback, the state directory, an empty configuration
  * directory, so that it reads nothing from /etc/pisati or the suite's
  * own environment, the setup token setUp gives it, if any, and the OIDC
- * provider oidc names, if any, and the settings environment gives, such
- * as PISATI_SITE_MODE. Its base
- * URL names host, and it listens on 127.0.0.1 whatever host is. What it
- * logs goes to pisati.log in dir. It starts with users, which seed writes
- * into its database first, with browserseed from seeder.
+ * provider oidc names, if any, Gopher on a third loopback port, drawn
+ * with the other two, when gopher is set, and the settings environment
+ * gives, such as PISATI_SITE_MODE. Its base URL names host, and it
+ * listens on 127.0.0.1 whatever host is. What it logs goes to pisati.log
+ * in dir. It starts with users, which seed writes into its database
+ * first, with browserseed from seeder.
  */
 export async function serve(
   binary: string,
@@ -237,10 +239,9 @@ export async function serve(
   given: Given,
   use: (p: Pisati) => Promise<void>,
 ): Promise<void> {
-  const [publicPort, internalPort] = await freePorts();
+  const [publicPort, internalPort, gopherPort] = await freePorts();
   const url = `http://${given.host}:${publicPort}`;
-  const state = join(dir, "state");
-  const configuration = join(dir, "configuration");
+  const [state, configuration] = [join(dir, "state"), join(dir, "configuration")];
   await Promise.all([state, configuration].map((each) => mkdir(each, { mode: 0o700 })));
   const setup = await setupTokenOf(given.setUp, dir);
   const provider = await providerOf(given.oidc, dir);
@@ -254,6 +255,7 @@ export async function serve(
       PISATI_STORAGE_STATE_DIR: state,
       ...setup.env,
       ...provider,
+      ...(given.gopher ? gopherEnvironment(gopherPort) : {}),
       ...given.environment,
     };
     await seed(binary, seeder, env, state, given.users);

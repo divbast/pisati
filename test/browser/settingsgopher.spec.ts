@@ -30,8 +30,8 @@ test.describe("a blog's Gopher switch, on a site that serves Gopher", () => {
     const { blog } = await signedInWriter(page);
     await page.goto(`/blogs/${blog}/settings`);
     await expect(page.getByRole("group", { name: "Gopher" })).toBeVisible();
-    // Not getByLabel: before Firefox 163, Playwright's read of a label
-    // made axe-core crash the page (Mozilla bug 2090055).
+    // Not getByLabel: before Playwright 1.66, its read of a label made
+    // axe-core crash the page in Firefox (Mozilla bug 2090055).
     await expect(page.locator("#gopher")).toBeChecked();
     await expect(page.getByText(gopherHint)).toBeVisible();
     await expect(page.getByText(gopherAddress)).toBeVisible();

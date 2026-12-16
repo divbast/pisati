@@ -110,6 +110,7 @@ test("a test's user that Pisati refuses stops the test at once", async ({
           setUp: "token",
           host: "127.0.0.1",
           oidc: null,
+          gopher: false,
           environment: {},
         },
         async () => {
