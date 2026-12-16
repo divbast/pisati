@@ -549,13 +549,15 @@ func TestGopherMetrics(t *testing.T) {
 }
 
 // The load the Gopher server is held at while the website is asked for
-// its pages.
+// its pages, and how long each page has: 5 s, which a CI runner under
+// the race detector meets, and less than the 10 s the idle connections
+// hold their slots, so that a page that waited for a slot still fails.
 const (
 	idleGopherConns = 30
 	gopherSearchers = 2
 	gopherAttempts  = 200
 	webPages        = 50
-	pageWithin      = 2 * time.Second
+	pageWithin      = 5 * time.Second
 )
 
 func TestWebsiteAnswersAtGopherCaps(t *testing.T) {
