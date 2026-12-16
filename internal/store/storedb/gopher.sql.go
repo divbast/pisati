@@ -11,9 +11,9 @@ import (
 
 const gopherBlogs = `-- name: GopherBlogs :many
 SELECT b.name, b.title, b.description, b.lang, CAST(max(b.changed_at, coalesce((
-    SELECT max(r.saved_at) FROM posts AS p
+    SELECT max(max(r.saved_at, r.rendered_at)) FROM posts AS p
     CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
-    WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published'
+    WHERE p.blog_id = b.id AND p.kind IN ('post', 'page') AND p.state = 'published'
 ), 0)) AS INTEGER) AS changed_at
 FROM blogs AS b INDEXED BY blogs_for_gopher
 CROSS JOIN users AS u ON u.id = b.user_id
@@ -40,9 +40,9 @@ type GopherBlogsRow struct {
 // is on, A to Z by title ignoring case, which folds ASCII letters alone,
 // then by ID. Each row holds the blog's name, title, description as its
 // writer wrote it, and language, and when what readers see of it last
-// changed: the blog itself, or the newest public revision of its
-// published posts saved. It walks blogs_for_gopher in its order, so that
-// no page sorts every blog.
+// changed, as its own menu has it: the blog itself, or the newest public
+// revision of its published posts and pages saved or drawn again. It
+// walks blogs_for_gopher in its order, so that no page sorts every blog.
 func (q *Queries) GopherBlogs(ctx context.Context, arg GopherBlogsParams) ([]GopherBlogsRow, error) {
 	rows, err := q.db.QueryContext(ctx, gopherBlogs, arg.Skip, arg.Most)
 	if err != nil {

@@ -445,8 +445,9 @@ func (s *Search) found(ctx context.Context, q search.Query, p address.PageNumber
 // then those of parts that words did not find. parts runs only when every
 // term of q is long enough for the trigram index: one shorter term would
 // drop out of parts' MATCH, which would then find posts without it,
-// though every term must match. An index's error is errSearchIndex,
-// which quotes nothing, and the context's own error as it is.
+// though every term must match. An index's error quotes nothing of q:
+// the store turns SQLite's into a *store.IndexError, which holds its
+// code alone. The context's own error is returned as it is.
 func ranked(ctx context.Context, q search.Query, depth int, words, parts searchPass) ([]store.SearchHit, error) {
 	hits, err := words(ctx, q, depth)
 	if err != nil {

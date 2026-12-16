@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/access"
@@ -89,6 +90,24 @@ func TestBlogsAlphabetical(t *testing.T) {
 	}
 	if l.Older != app.NoMore || l.Site.Reader != site.On || l.Changed.IsZero() {
 		t.Errorf("the list's Older %v, reader %v, Changed %v; want no more, on, a time", l.Older, l.Site.Reader, l.Changed)
+	}
+}
+
+// TestBlogsChangedAsTheBlogsMenu: a blog's entry last changed when its
+// own menu did, a post drawn again included.
+func TestBlogsChangedAsTheBlogsMenu(t *testing.T) {
+	t.Parallel()
+	w := newGopherWorld(t)
+	w.readerOn(t)
+	bw := w.blogTitled(t, "amy", "Apple")
+	id, _ := w.publish(t, bw, titled("Post", "Text"))
+	drawn := w.clock.now().Add(time.Minute)
+	exec(t, w.s, `UPDATE revisions SET rendered_at = ? WHERE post_id = ? AND role = 'public'`, drawn.UnixMilli(), w.row(t, id).id)
+	if got := w.home(t, stranger(), bw, 1).Changed; !got.Equal(drawn) {
+		t.Fatalf("the blog's menu changed at %v, want %v, when its post was drawn again", got, drawn)
+	}
+	if l := w.listed(t, 1); len(l.Blogs) != 1 || !l.Blogs[0].Changed.Equal(drawn) {
+		t.Errorf("Blogs = %+v, want amy's entry changed at %v, as its menu", l.Blogs, drawn)
 	}
 }
 
