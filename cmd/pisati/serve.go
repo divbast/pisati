@@ -825,11 +825,13 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 			return nil, err
 		}
 	}
-	logGopher(ctx, cfg.Gopher, log)
 	lns, err := listenAll(ctx, listeners(cfg))
 	if err != nil {
 		return nil, err
 	}
+	// Once its listener is open, so that a refused port is not first
+	// logged as on.
+	logGopher(ctx, cfg.Gopher, log)
 	publicLn, internalLn := lns[0], lns[1]
 	var gopherLn net.Listener
 	if gopherSrv != nil {
@@ -1248,10 +1250,7 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 			// An ended context: Shutdown cuts every exchange at once.
 			now, cancel := context.WithCancel(context.WithoutCancel(ctx))
 			cancel()
-			if err := r.gopher.Shutdown(now); !errors.Is(err, context.Canceled) {
-				return err
-			}
-			return nil
+			return withoutCanceled(r.gopher.Shutdown(now))
 		})
 	}
 	l.opened(func() error {

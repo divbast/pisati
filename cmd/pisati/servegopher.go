@@ -119,3 +119,23 @@ func shutdownGopher(ctx context.Context, srv *gopherserver.Server, log *slog.Log
 		"waited", drain.String())
 	return nil
 }
+
+// withoutCanceled returns err without context.Canceled, which a Shutdown
+// on an ended context always returns: nil when nothing else is left, and
+// otherwise the rest, such as a listener that failed to close.
+func withoutCanceled(err error) error {
+	var joined interface{ Unwrap() []error }
+	if !errors.As(err, &joined) {
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	}
+	var rest []error
+	for _, e := range joined.Unwrap() {
+		if !errors.Is(e, context.Canceled) {
+			rest = append(rest, e)
+		}
+	}
+	return errors.Join(rest...)
+}

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -289,6 +290,9 @@ func TestGopherPortInUse(t *testing.T) {
 	if got := r.lines(t); r.code != 1 || !slices.Equal(got, []string{want}) {
 		t.Errorf("serve with the Gopher port taken = %d, %q; want 1 and %q", r.code, got, want)
 	}
+	if strings.Contains(r.stdout, "gopher is on") {
+		t.Errorf("serve logged that Gopher is on, though it could not listen:\n%s", r.stdout)
+	}
 	mustNotHaveStarted(t, r)
 }
 
@@ -316,6 +320,11 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	s, port := newGopherSite(t)
 	gopherPosts(t, s)
 	longPost(t, s)
+	// The server sets each connection's deadlines from serve's clock, as
+	// it accepts it: an hour ahead while the readers connect, so that only
+	// the stop, on the clock set right again, can end their exchanges.
+	var ahead atomic.Int64
+	s.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	v := s.serve(t)
 
 	// A reader that asks for the long post and reads nothing of it. Where
@@ -323,6 +332,7 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	// waits on it; where they hold it all, its answer is written whole. So a
 	// second reader, which has sent half its request, keeps an exchange
 	// under way on every system.
+	ahead.Store(int64(time.Hour))
 	var d net.Dialer
 	reader, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
 	if err != nil {
@@ -343,6 +353,7 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 		v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_connections")
 		return v == "2"
 	})
+	ahead.Store(0)
 
 	stopping := time.Now()
 	code := v.stop()

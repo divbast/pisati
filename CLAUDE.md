@@ -115,9 +115,10 @@ breaking change.
   `TestMetricsOnlyInternal` fails on `/metrics` answering on 8080, or not
   on 8081; the contract's `health-port-only` check fails on `/healthz`
   answering on 8080, or `/` or `/login` answering on 8081
-- **Nothing listens but 8080 and 8081.** The contract suite reads the
-  kernel's socket tables and fails on any other TCP port a process in the
-  container listens on, and on any UDP socket one holds
+- **Nothing listens but 8080 and 8081** by default, and one more TCP port,
+  for Gopher, when the operator sets the gopher section. The contract
+  suite reads the kernel's socket tables and fails on any other TCP port
+  a process in the container listens on, and on any UDP socket one holds
 - **One process, always, and it stops when told.** The app is the
   ENTRYPOINT, so it is PID 1. Nothing runs before it: Pisati reads its
   settings and checks its state directory itself as it starts, and exits
