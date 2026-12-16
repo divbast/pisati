@@ -266,30 +266,50 @@ func Classify(a activitypub.Activity, addrs Addresses) Intent {
 	case activitypub.Announce:
 		return classifyReact(a, addrs, Boost)
 	case activitypub.Block:
-		if b, ok := addrs.ParseActor(linked(a.Object)); ok {
-			return BlockBlog{Blog: b}
-		}
-		return NotOurs{Why: whyObject}
+		return classifyBlock(a, addrs)
 	case activitypub.Delete:
-		if deletesSelf(a) {
-			return AccountGone{}
-		}
-		return NotOurs{Why: whyNotSelf}
+		return classifyDelete(a)
 	case activitypub.Update:
-		if updatesSelf(a) {
-			return AccountChanged{}
-		}
-		return NotOurs{Why: whyNotSelf}
+		return classifyUpdate(a)
 	case activitypub.FlagActivity:
 		return classifyReport(a, addrs)
 	case activitypub.QuoteRequest:
-		if o, ok := addrs.ParseObject(linked(a.Object)); ok {
-			return QuoteAsked{Object: o, ID: a.ID.String()}
-		}
-		return NotOurs{Why: whyObject}
+		return classifyQuoteRequest(a, addrs)
 	case activitypub.Create, activitypub.Accept, activitypub.Reject:
 	}
 	return NotOurs{Why: whyType}
+}
+
+// classifyBlock reads a Block of a blog.
+func classifyBlock(a activitypub.Activity, addrs Addresses) Intent {
+	if b, ok := addrs.ParseActor(linked(a.Object)); ok {
+		return BlockBlog{Blog: b}
+	}
+	return NotOurs{Why: whyObject}
+}
+
+// classifyDelete reads a Delete of the actor's own account.
+func classifyDelete(a activitypub.Activity) Intent {
+	if deletesSelf(a) {
+		return AccountGone{}
+	}
+	return NotOurs{Why: whyNotSelf}
+}
+
+// classifyUpdate reads an Update of the actor's own account.
+func classifyUpdate(a activitypub.Activity) Intent {
+	if updatesSelf(a) {
+		return AccountChanged{}
+	}
+	return NotOurs{Why: whyNotSelf}
+}
+
+// classifyQuoteRequest reads a QuoteRequest of a post's object.
+func classifyQuoteRequest(a activitypub.Activity, addrs Addresses) Intent {
+	if o, ok := addrs.ParseObject(linked(a.Object)); ok {
+		return QuoteAsked{Object: o, ID: a.ID.String()}
+	}
+	return NotOurs{Why: whyObject}
 }
 
 // classifyFollow reads a Follow of a blog or of the site's actor.
@@ -440,13 +460,7 @@ func updatesSelf(a activitypub.Activity) bool {
 func Decide(in Intent, f Facts) Decision {
 	switch in := in.(type) {
 	case FollowBlog:
-		switch {
-		case !f.BlogFederates:
-			return Drop{Why: whyHidden}
-		case f.Blocked || f.Followers >= MaxFollowers:
-			return RefuseFollower(in)
-		}
-		return AddFollower(in)
+		return decideFollowBlog(in, f)
 	case FollowSite:
 		return RefuseFollower{FollowID: in.FollowID}
 	case Unfollow:
@@ -454,44 +468,69 @@ func Decide(in Intent, f Facts) Decision {
 	case BlockBlog:
 		return RemoveFollower{Blog: in.Blog}
 	case React:
-		switch {
-		case in.Object.Blog != f.PostBlog:
-			return Drop{Why: whyOtherBlog}
-		case !f.BlogFederates:
-			return Drop{Why: whyHidden}
-		case in.Object.Number != f.Number:
-			return Drop{Why: whyOldNumber}
-		case f.Blocked:
-			return Drop{Why: whyBlocked}
-		}
-		return AddReaction(in)
+		return decideReact(in, f)
 	case Unreact:
 		return RemoveReaction(in)
 	case AccountGone:
-		if !f.Known {
-			return Drop{Why: whyUnknown}
-		}
-		return ForgetAccount{}
+		return decideKnownAccount(f, ForgetAccount{})
 	case AccountChanged:
-		if !f.Known {
-			return Drop{Why: whyUnknown}
-		}
-		return RefetchAccount{}
+		return decideKnownAccount(f, RefetchAccount{})
 	case Report:
 		return LogReport{Blogs: slices.Clone(in.Blogs)}
 	case QuoteAsked:
-		switch {
-		case in.Object.Blog != f.PostBlog:
-			return Drop{Why: whyOtherBlog}
-		case !f.BlogFederates:
-			return Drop{Why: whyHidden}
-		}
-		return RefuseQuote(in)
+		return decideQuoteAsked(in, f)
 	case NotOurs:
 		return Drop(in)
 	case nil:
 	}
 	return Drop{Why: whyUnknownInput}
+}
+
+// decideFollowBlog decides a follow of a blog: it is dropped when the blog
+// does not federate, and refused for a blocked actor or a full list.
+func decideFollowBlog(in FollowBlog, f Facts) Decision {
+	switch {
+	case !f.BlogFederates:
+		return Drop{Why: whyHidden}
+	case f.Blocked || f.Followers >= MaxFollowers:
+		return RefuseFollower(in)
+	}
+	return AddFollower(in)
+}
+
+// decideReact decides a like or a boost of a post's object.
+func decideReact(in React, f Facts) Decision {
+	switch {
+	case in.Object.Blog != f.PostBlog:
+		return Drop{Why: whyOtherBlog}
+	case !f.BlogFederates:
+		return Drop{Why: whyHidden}
+	case in.Object.Number != f.Number:
+		return Drop{Why: whyOldNumber}
+	case f.Blocked:
+		return Drop{Why: whyBlocked}
+	}
+	return AddReaction(in)
+}
+
+// decideQuoteAsked decides a quote request of a post's object.
+func decideQuoteAsked(in QuoteAsked, f Facts) Decision {
+	switch {
+	case in.Object.Blog != f.PostBlog:
+		return Drop{Why: whyOtherBlog}
+	case !f.BlogFederates:
+		return Drop{Why: whyHidden}
+	}
+	return RefuseQuote(in)
+}
+
+// decideKnownAccount returns d when the site holds the account, and a
+// Drop when it does not.
+func decideKnownAccount(f Facts, d Decision) Decision {
+	if !f.Known {
+		return Drop{Why: whyUnknown}
+	}
+	return d
 }
 
 // DropsWithoutFetch reports whether a can be dropped before its key is
