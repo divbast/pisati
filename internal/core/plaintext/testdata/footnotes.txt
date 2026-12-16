@@ -1,0 +1,8 @@
+A claim[^1] and another[^2], and the first again[^1]. See the start.
+
+* * *
+
+1. The first note.
+2. The second, with a link [1].
+
+[1] https://e.org

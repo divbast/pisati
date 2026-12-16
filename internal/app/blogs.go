@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/access"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
@@ -236,6 +237,14 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 	note(err)
 	if s.Feed, ok = blog.ParseFeedContent(row.FeedContent); !ok {
 		note(errors.New("its feed content is not one"))
+	}
+	switch row.GopherOn {
+	case 0:
+		s.Gopher = blog.GopherOff
+	case 1:
+		s.Gopher = blog.GopherOn
+	default:
+		note(errors.New("its Gopher switch is not one"))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return blog.Blog{}, fmt.Errorf("a blog in the database cannot be read: %w", err)
@@ -491,7 +500,8 @@ func roleOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.
 // trust the writer's CSS is rewritten for now; how many posts and pages
 // it has, together and the pages alone; whether it is the blog named
 // after its account, which goes only with the account; how many accounts
-// follow it; and whether it is on the fediverse, and if not, why.
+// follow it; whether it is on the fediverse, and if not, why; and
+// whether the read rule lets Gopher serve it with its switch on.
 type BlogView struct {
 	Blog        blog.Blog
 	PasswordSet bool
@@ -502,6 +512,35 @@ type BlogView struct {
 	AccountBlog bool
 	Followers   int
 	Fediverse   FediverseState
+	Gopher      GopherReach
+}
+
+// GopherReach says whether Gopher may serve a blog with its switch on, by
+// access.ReadGopher, so that its settings page and Gopher never disagree.
+// The zero GopherReach is none, which no blog has.
+type GopherReach uint8
+
+// The answers.
+const (
+	// GopherOpen is a blog the read rule lets Gopher serve: public or
+	// unlisted, by an active writer, on a site that is not members-only.
+	GopherOpen GopherReach = iota + 1
+	// GopherClosed is any other blog: not everyone may read it.
+	GopherClosed
+)
+
+// gopherReachOf returns whether Gopher may serve the blog b of an account
+// in state writer, on a site of own, were its switch on.
+func gopherReachOf(own site.Settings, b blog.Blog, writer account.State) GopherReach {
+	w := access.WriterOff
+	if writer == account.StateActive {
+		w = access.WriterActive
+	}
+	facts := access.Blog{Owner: b.Owner, Writer: w, Visibility: b.Settings.Visibility, Gopher: blog.GopherOn}
+	if _, ok := access.ReadGopher(own, facts).(access.Allowed); ok {
+		return GopherOpen
+	}
+	return GopherClosed
 }
 
 // Get returns the blog id of the account of s, as its settings page shows
@@ -552,6 +591,7 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 			return err
 		}
 		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, acct.State)
+		v.Gopher = gopherReachOf(own, v.Blog, acct.State)
 		return nil
 	})
 	if err != nil {

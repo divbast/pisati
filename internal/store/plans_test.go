@@ -123,8 +123,8 @@ func TestFullScanOfAnIndexIsRefused(t *testing.T) {
 			t.Errorf("%s, planned as %q: refused %t, want %t", query, plan, got, refused)
 		}
 	}
-	if n := len(searchQueries(t)); n != 10 {
-		t.Errorf("search.go holds %d queries, want 10: 8 searches and 2 snippets", n)
+	if n := len(searchQueries(t)); n != 12 {
+		t.Errorf("search.go holds %d queries, want 12: 10 searches and 2 snippets", n)
 	}
 }
 
@@ -165,6 +165,10 @@ var scansAllowed = map[string][]string{
 	// bounds it where few posts are listed.
 	"ReaderPosts":     {"SCAN p USING INDEX posts_by_first_public"},
 	"ReaderFeedPosts": {"SCAN p USING INDEX posts_by_first_public"},
+	// Gopher's list of blogs walks blogs_for_gopher, which holds only the
+	// blogs it may list, from A, and stops at the LIMIT past the OFFSET of
+	// its page; the writer's state is the one filter the index leaves.
+	"GopherBlogs": {"SCAN b USING INDEX blogs_for_gopher"},
 }
 
 // TestCursorQueriesNeverSort: each query a rerender job walks its rows

@@ -52,7 +52,10 @@ var ErrSearchSlow = errors.New("the search did not end in time")
 // writer's list of posts shows it, its newest revision's display title,
 // "" for none; the page shows "" as Untitled; its date, the writer's or else when
 // it first went public, in its blog's time zone, the zero time for
-// neither; and a snippet of its plain text, the matched words marked.
+// neither; a snippet of its plain text, the matched words marked; and,
+// for a reader's search, its public revision's summary and when that was
+// saved or its render last drawn again, "" and the zero time for the
+// writer's.
 type Hit struct {
 	Post      account.PublicID
 	Blog      blog.Name
@@ -65,6 +68,8 @@ type Hit struct {
 	Title     string
 	Date      time.Time
 	Snippet   []search.Segment
+	Summary   string
+	Changed   time.Time
 }
 
 // Results are a page of a search's results: the blog's frame, for a
@@ -144,32 +149,92 @@ func (s *Search) InBlog(ctx context.Context, a Asking, b blog.Name, q search.Que
 	}
 	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
 	defer cancel()
-	res, err := s.inBlog(limit, a, b, q, p)
+	res, err := s.inBlog(limit, a, b, q, s.page(p))
 	if err != nil {
 		return Results{}, searchError(ctx, limit, err)
 	}
 	return res, nil
 }
 
-// inBlog is InBlog under its limit, ctx. The read decision, both
-// passes over the indexes and the read of the hits see one snapshot, so
-// that a blog made private meanwhile shows nothing of what it held.
-func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Query, p address.PageNumber) (Results,
-	error,
-) {
+// BestInBlog returns the best most results of q in the blog named b, for
+// a, with Older HasMore when there are more: InBlog's results in one
+// list, the page Gopher shows. It answers as InBlog does, through
+// Reading's frame, whose read rule Via SurfaceGopher is
+// access.ReadGopher. A most below 1 or above SearchDepth is a bug, and
+// gets an error.
+func (s *Search) BestInBlog(ctx context.Context, a Asking, b blog.Name, q search.Query, most int) (Results, error) {
+	if err := s.Made(); err != nil {
+		return Results{}, err
+	}
+	pick, err := s.best(most)
+	if err != nil {
+		return Results{}, err
+	}
+	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
+	defer cancel()
+	res, err := s.inBlog(limit, a, b, q, pick)
+	if err != nil {
+		return Results{}, searchError(ctx, limit, err)
+	}
+	return res, nil
+}
+
+// picker returns the hits of q a search shows, of those its two passes
+// find, and records in res whether more follow and which page it is.
+type picker func(ctx context.Context, q search.Query, res *Results, words, parts searchPass) ([]store.SearchHit,
+	error)
+
+// page is the picker of the page p of a search's results.
+func (s *Search) page(p address.PageNumber) picker {
+	return func(ctx context.Context, q search.Query, res *Results, words, parts searchPass) ([]store.SearchHit, error) {
+		res.Page = p
+		return s.found(ctx, q, p, res, words, parts)
+	}
+}
+
+// best is the picker of the best most hits of a search, or an error for
+// a most below 1 or above SearchDepth, which is a bug. The zero Query
+// finds nothing, and reads no index.
+func (s *Search) best(most int) (picker, error) {
+	if most < 1 || most > SearchDepth {
+		return nil, fmt.Errorf("a search was asked for its best %d hits, which is a bug in Pisati: it needs 1 to %d",
+			most, SearchDepth)
+	}
+	return func(ctx context.Context, q search.Query, res *Results, words, parts searchPass) ([]store.SearchHit, error) {
+		if q.Words() == "" {
+			return nil, nil
+		}
+		hits, err := ranked(ctx, q, most+1, words, parts)
+		if err != nil {
+			return nil, err
+		}
+		hits, res.Older = moreOf(hits, most)
+		return hits, nil
+	}, nil
+}
+
+// inBlog is InBlog under its limit, ctx, its hits those pick picks. The
+// read decision, both passes over the indexes and the read of the hits
+// see one snapshot, so that a blog made private meanwhile shows nothing
+// of what it held.
+func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Query, pick picker) (Results, error) {
 	var res Results
 	_, err := s.reading.frameOfTx(ctx, ctx, a, b, func(tx *sql.Tx, dbq *storedb.Queries, f readerFrame) error {
 		// The frame's answer is ReadBlog's; a search of the blog is
 		// SearchBlog's, which no shared cache keeps.
-		allowed, ok := access.SearchBlog(f.Site, f.Facts, a.Who).(access.Allowed)
+		who, err := a.asker()
+		if err != nil {
+			return err
+		}
+		allowed, ok := access.SearchBlog(f.Site, f.Facts, who).(access.Allowed)
 		if !ok {
 			return errors.New("the read rule lets a reader read a blog it does not let them search, " + bug)
 		}
 		f.Allowed = allowed
-		res = Results{Frame: f.Frame, Query: q, Page: p}
+		res = Results{Frame: f.Frame, Query: q}
 		id := f.rb.row.Blog.ID
 		searches := store.SearchesIn(tx)
-		hits, err := s.found(ctx, q, p, &res,
+		hits, err := pick(ctx, q, &res,
 			func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
 				return searches.SearchWordsInBlog(ctx, q, id, most)
 			},
@@ -203,15 +268,59 @@ func (s *Search) Site(ctx context.Context, who access.Asker, q search.Query, p a
 	}
 	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
 	defer cancel()
-	res, err := s.site(limit, who, q, p)
+	res, err := s.site(limit, who, q, listedPasses, s.page(p))
 	if err != nil {
 		return Results{}, searchError(ctx, limit, err)
 	}
 	return res, nil
 }
 
-// site is Site under its limit, ctx, in one snapshot, as inBlog is.
-func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, p address.PageNumber) (Results, error) {
+// BestInSite returns the best most results of q across the site, for a,
+// which must ask Via SurfaceGopher, with Older HasMore when there are
+// more: those of Site, but of only the blogs whose Gopher switch is on,
+// left out in the searches themselves, so that a blog switched off never
+// uses up most. It answers as Site does, for a Stranger, whoever a names.
+// A most below 1 or above SearchDepth, and a asking from another surface,
+// are bugs, and get an error.
+func (s *Search) BestInSite(ctx context.Context, a Asking, q search.Query, most int) (Results, error) {
+	if err := s.Made(); err != nil {
+		return Results{}, err
+	}
+	if a.Via != SurfaceGopher {
+		return Results{}, fmt.Errorf("a site-wide search for Gopher was asked from surface %d, %s", a.Via, bug)
+	}
+	pick, err := s.best(most)
+	if err != nil {
+		return Results{}, err
+	}
+	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
+	defer cancel()
+	res, err := s.site(limit, access.Stranger{}, q, gopherPasses, pick)
+	if err != nil {
+		return Results{}, searchError(ctx, limit, err)
+	}
+	return res, nil
+}
+
+// sitePasses returns the two passes of a site-wide search, run through
+// searches.
+type sitePasses func(searches store.Searches) (words, parts searchPass)
+
+// listedPasses are the web's site-wide search's: every listed blog.
+func listedPasses(searches store.Searches) (words, parts searchPass) {
+	return searches.SearchWordsListed, searches.SearchSubstringsListed
+}
+
+// gopherPasses are Gopher's: every listed blog whose switch is on.
+func gopherPasses(searches store.Searches) (words, parts searchPass) {
+	return searches.SearchWordsGopher, searches.SearchSubstringsGopher
+}
+
+// site is Site under its limit, ctx, for who, over the passes passes,
+// its hits those pick picks, in one snapshot, as inBlog is.
+func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, passes sitePasses, pick picker) (Results,
+	error,
+) {
 	var res Results
 	err := s.reading.store.InReadSQLTx(ctx, func(tx *sql.Tx, dbq *storedb.Queries) error {
 		set, _, err := siteReadingIn(ctx, dbq)
@@ -228,9 +337,10 @@ func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, p a
 		if s.mode == site.ModeSingle || set.Reader != site.On {
 			return &NotFound{}
 		}
-		res = Results{Query: q, Page: p}
+		res = Results{Query: q}
 		searches := store.SearchesIn(tx)
-		hits, err := s.found(ctx, q, p, &res, searches.SearchWordsListed, searches.SearchSubstringsListed)
+		words, parts := passes(searches)
+		hits, err := pick(ctx, q, &res, words, parts)
 		if err != nil {
 			return err
 		}
@@ -259,10 +369,11 @@ func (s *Search) Own(ctx context.Context, sess Session, q search.Query, p addres
 	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
 	defer cancel()
 	user := int64(acct.ID)
-	res := Results{Query: q, Page: p}
+	res := Results{Query: q}
+	pick := s.page(p)
 	err = s.reading.store.InReadSQLTx(limit, func(tx *sql.Tx, dbq *storedb.Queries) error {
 		searches := store.SearchesIn(tx)
-		hits, err := s.found(limit, q, p, &res,
+		hits, err := pick(limit, q, &res,
 			func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error) {
 				return searches.SearchWordsOwn(ctx, q, user, most)
 			},
@@ -312,7 +423,7 @@ func (s *Search) found(ctx context.Context, q search.Query, p address.PageNumber
 	if q.Words() == "" {
 		return nil, nil
 	}
-	hits, err := ranked(ctx, q, words, parts)
+	hits, err := ranked(ctx, q, SearchDepth, words, parts)
 	if err != nil {
 		return nil, err
 	}
@@ -330,14 +441,15 @@ func (s *Search) found(ctx context.Context, q search.Query, p address.PageNumber
 	return hits[start:end], nil
 }
 
-// ranked returns q's hits, SearchDepth at most: words' hits, best first,
+// ranked returns q's hits, depth at most: words' hits, best first,
 // then those of parts that words did not find. parts runs only when every
 // term of q is long enough for the trigram index: one shorter term would
 // drop out of parts' MATCH, which would then find posts without it,
-// though every term must match. An index's error is errSearchIndex,
-// which quotes nothing, and the context's own error as it is.
-func ranked(ctx context.Context, q search.Query, words, parts searchPass) ([]store.SearchHit, error) {
-	hits, err := words(ctx, q, SearchDepth)
+// though every term must match. An index's error quotes nothing of q:
+// the store turns SQLite's into a *store.IndexError, which holds its
+// code alone. The context's own error is returned as it is.
+func ranked(ctx context.Context, q search.Query, depth int, words, parts searchPass) ([]store.SearchHit, error) {
+	hits, err := words(ctx, q, depth)
 	if err != nil {
 		return nil, indexError(ctx, err)
 	}
@@ -345,10 +457,10 @@ func ranked(ctx context.Context, q search.Query, words, parts searchPass) ([]sto
 	// short for the trigram index, so the two differ exactly when q holds
 	// one.
 	sub, ok := q.Substrings()
-	if !ok || sub != q.Words() || len(hits) >= SearchDepth {
+	if !ok || sub != q.Words() || len(hits) >= depth {
 		return hits, nil
 	}
-	more, err := parts(ctx, q, SearchDepth)
+	more, err := parts(ctx, q, depth)
 	if err != nil {
 		return nil, indexError(ctx, err)
 	}
@@ -357,7 +469,7 @@ func ranked(ctx context.Context, q search.Query, words, parts searchPass) ([]sto
 		listed[h.PostID] = true
 	}
 	for _, h := range more {
-		if len(hits) == SearchDepth {
+		if len(hits) == depth {
 			break
 		}
 		if !listed[h.PostID] {
@@ -446,7 +558,10 @@ func (s *Search) hitOf(aud audience, r storedb.SearchHitsOfRow, snippet string) 
 	}
 	hit := Hit{
 		Post: p.PublicID, Blog: name, BlogTitle: r.BlogTitle, Slug: p.Slug, Kind: p.Kind, State: p.State,
-		Lang: r.Lang, Dir: dir, Title: r.Title, Snippet: search.Segments(snippet),
+		Lang: r.Lang, Dir: dir, Title: r.Title, Snippet: search.Segments(snippet), Summary: r.Summary,
+	}
+	if r.PublicChangedAt != 0 {
+		hit.Changed = millisUTC(r.PublicChangedAt)
 	}
 	if aud == audienceWriter {
 		hit.Title = titleOr(r.Title, r.NewestDisplayTitle)

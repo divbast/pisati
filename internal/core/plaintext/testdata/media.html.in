@@ -1,0 +1,7 @@
+<p>A photo: <img referrerpolicy="no-referrer" src="https://img.example/a.jpg" alt="  a boat,
+ at rest "/> and one with none: <img referrerpolicy="no-referrer" src="https://img.example/b.jpg" alt=""/>.</p>
+<p><a href="https://boats.example/" rel="ugc nofollow"><img referrerpolicy="no-referrer" src="https://img.example/c.jpg" alt="linked"/></a></p>
+<iframe src="https://www.youtube-nocookie.com/embed/x" width="560" height="315" title="video" sandbox="allow-scripts"></iframe>
+<p><audio src="https://w.soundcloud.com/a.mp3" controls="">Your browser has no audio.</audio></p>
+<p><video controls=""><source src="https://open.spotify.com/v.webm" type="video/webm"/></video></p>
+<p><video controls=""></video></p>

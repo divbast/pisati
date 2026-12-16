@@ -364,6 +364,10 @@ func cutRefused(v string) string {
 // mail, which only the smtp section sets.
 const mailSetting = "mail"
 
+// gopherSetting is how pisati settings show names whether the site serves
+// Gopher.
+const gopherSetting = "gopher"
+
 // subscriptionsOff is what pisati settings set says once it turns the
 // site's email subscriptions off.
 const subscriptionsOff = "Email subscriptions are off on this site. Subscribers are kept, and nothing is sent until they " +
@@ -406,7 +410,7 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 				return err
 			}
 		}
-		if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", mailSetting, st.mail); err != nil {
+		if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n%s: %s\n", mailSetting, st.mail, gopherSetting, st.gopher); err != nil {
 			return err
 		}
 		var source string
@@ -613,4 +617,24 @@ func mailLine(smtp config.SMTP) string {
 		return "off (no smtp section)"
 	}
 	return fmt.Sprintf("on (relay %s, %s)", net.JoinHostPort(host, strconv.Itoa(int(smtp.Port))), smtp.Security)
+}
+
+// standardGopherPort is the port a gopher:// address leaves out.
+const standardGopherPort = 70
+
+// gopherLine returns gopher as pisati settings show words it: on, naming
+// the address readers use and the public contact, or off when no gopher
+// section is set.
+func gopherLine(gopher config.Gopher) string {
+	host, on := gopher.Host.Get()
+	if !on {
+		return "off (no gopher section)"
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if gopher.Port != standardGopherPort {
+		host += ":" + strconv.Itoa(gopher.Port)
+	}
+	return fmt.Sprintf("on (gopher://%s, contact %s)", host, gopher.Contact)
 }

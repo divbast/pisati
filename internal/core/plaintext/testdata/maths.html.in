@@ -1,0 +1,3 @@
+<p>Inline <span class="math-box"><math display="inline"><semantics><mi>a</mi><annotation encoding="application/x-tex">a &lt; b</annotation></semantics></math></span>, display <span class="math-box" role="group" tabindex="0"><math display="block"><mtext>\sum x</mtext></math></span> in a line, a failure <code class="math-failed">fail</code>, and a fence:</p>
+<div class="math-box" role="group" tabindex="0"><math display="block"><semantics><mrow><mi>e</mi></mrow><annotation encoding="application/x-tex">e^{i\pi}
+  + 1 = 0</annotation></semantics></math></div>

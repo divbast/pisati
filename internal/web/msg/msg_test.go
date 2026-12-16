@@ -196,6 +196,11 @@ var messages = map[string]func(msg.Lang) string{
 	"FollowersNewer":         msg.FollowersNewer,
 	"FollowersOlder":         msg.FollowersOlder,
 	"FediverseHeading":       msg.FediverseHeading,
+	"GopherHeading":          msg.GopherHeading,
+	"GopherLabel":            msg.GopherLabel,
+	"GopherHint":             msg.GopherHint,
+	"GopherNotSetUp":         msg.GopherNotSetUp,
+	"GopherNotServed":        msg.GopherNotServed,
 	"FediverseOffSite":       msg.FediverseOffSite,
 	"FediverseOffVisibility": msg.FediverseOffVisibility,
 	"FediverseHidden":        msg.FediverseHidden,
@@ -1321,8 +1326,8 @@ func TestSearchTextsApproved(t *testing.T) {
 }
 
 // TestTextIsTheApprovedTable: the followers page's lines, and the
-// fediverse lines of a blog's settings and the blogs list, as the approved
-// table words them.
+// fediverse and Gopher lines of a blog's settings and the blogs list, as
+// the approved table words them.
 func TestTextIsTheApprovedTable(t *testing.T) {
 	t.Parallel()
 
@@ -1351,6 +1356,12 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"FollowersNewer":         {msg.FollowersNewer(en), "Newer"},
 		"FollowersOlder":         {msg.FollowersOlder(en), "Older"},
 		"FediverseHeading":       {msg.FediverseHeading(en), "Fediverse"},
+		"GopherHeading":          {msg.GopherHeading(en), "Gopher"},
+		"GopherLabel":            {msg.GopherLabel(en), "Offer this blog over Gopher"},
+		"GopherHint":             {msg.GopherHint(en), "Gopher is an older, text-only way to read. It is not encrypted."},
+		"GopherAddress":          {msg.GopherAddress(en, "gopher://example.org/1/mia/"), "Gopher address: gopher://example.org/1/mia/"},
+		"GopherNotSetUp":         {msg.GopherNotSetUp(en), "Gopher is not set up on this site, so this has no effect yet."},
+		"GopherNotServed":        {msg.GopherNotServed(en), "This blog is not available over Gopher, because not everyone may read it."},
 		"FediverseAddress":       {msg.FediverseAddress(en, "@notes@blog.example"), "This blog's fediverse address is @notes@blog.example. People can follow it from Mastodon and other servers."},
 		"FediverseOffSite":       {msg.FediverseOffSite(en), "This blog is not on the fediverse: federation is off on this site."},
 		"FediverseOffVisibility": {msg.FediverseOffVisibility(en), "This blog is not on the fediverse: only public blogs are."},
@@ -1373,6 +1384,56 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"LikesCount(2)":          {msg.LikesCount(en, 2), "2 likes"},
 		"BoostsCount(1)":         {msg.BoostsCount(en, 1), "1 boost"},
 		"BoostsCount(3)":         {msg.BoostsCount(en, 3), "3 boosts"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestGopherTextsApproved: what Gopher shows a reader, in the approved
+// words.
+func TestGopherTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"GopherVisitWeb":      {msg.GopherVisitWeb(en), "Visit this site on the web"},
+		"GopherSearchAll":     {msg.GopherSearchAll(en), "Search all blogs"},
+		"GopherBlogs":         {msg.GopherBlogs(en), "Blogs"},
+		"GopherMoreBlogs":     {msg.GopherMoreBlogs(en), "More blogs"},
+		"GopherPreviousBlogs": {msg.GopherPreviousBlogs(en), "Previous blogs"},
+		"GopherNoBlogs":       {msg.GopherNoBlogs(en), "No blogs are listed here yet."},
+		"GopherNoBlogYet":     {msg.GopherNoBlogYet(en), "There is no blog here yet."},
+		"GopherTags":          {msg.GopherTags(en), "Tags"},
+		"GopherSearchBlog":    {msg.GopherSearchBlog(en), "Search this blog"},
+		"GopherReadOnWeb":     {msg.GopherReadOnWeb(en), "Read this blog on the web"},
+		"GopherTagCount":      {msg.GopherTagCount(en, "harbour", 3), "harbour (3)"},
+		"GopherMoreTags":      {msg.GopherMoreTags(en), "More tags"},
+		"GopherPreviousTags":  {msg.GopherPreviousTags(en), "Previous tags"},
+		"GopherNoTags":        {msg.GopherNoTags(en), "This blog has no tags yet."},
+		"GopherTagHeading":    {msg.GopherTagHeading(en, "harbour"), "Posts tagged harbour"},
+		"GopherNoResults":     {msg.GopherNoResults(en), "No posts match your search."},
+		"GopherMoreResults":   {msg.GopherMoreResults(en), "There are more results. Add a word to narrow the search."},
+		"GopherNotFound":      {msg.GopherNotFound(en), "There is nothing at this address."},
+		"GopherMembersOnly":   {msg.GopherMembersOnly(en), "This site is for members only. It is not available over Gopher."},
+		"GopherBusy":          {msg.GopherBusy(en), "The server is busy. Try again in a minute."},
+		"GopherFault":         {msg.GopherFault(en), "Something went wrong. Try again later."},
+		"GopherMovedPlain":    {msg.GopherMovedPlain(en), "This post has moved. Its new address is:"},
+		"GopherMoved":         {msg.GopherMoved(en), "This post has moved."},
+		"GopherUnknownView":   {msg.GopherUnknownView(en), "This item is not available in that form."},
+		"GopherData":          {msg.GopherData(en), "This server does not accept data."},
+		"GopherMalformed":     {msg.GopherMalformed(en), "The server did not understand the request."},
+		"GopherWebLinkTitle":  {msg.GopherWebLinkTitle(en), "Web link"},
+		"GopherWebLinkLead":   {msg.GopherWebLinkLead(en), "This link leads to a web page:"},
+		"GopherImage":         {msg.GopherImage(en), "Image"},
+		"GopherImageOf":       {msg.GopherImageOf(en, "the harbour at dusk"), "Image: the harbour at dusk"},
+		"GopherVideo":         {msg.GopherVideo(en), "Video"},
+		"GopherAudio":         {msg.GopherAudio(en), "Audio"},
+		"GopherEmbed":         {msg.GopherEmbed(en), "Embedded page"},
+		"GopherDate": {
+			msg.GopherDate(en, time.Date(2026, time.December, 14, 23, 30, 0, 0, time.UTC)), "14 December 2026",
+		},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

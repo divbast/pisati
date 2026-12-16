@@ -68,6 +68,8 @@ type Blog struct {
 	// Lock is whether the asker has unlocked the blog, for a password
 	// blog.
 	Lock Lock
+	// Gopher is the writer's Gopher switch, which only ReadGopher reads.
+	Gopher blog.GopherSwitch
 }
 
 // Decision is the rule's answer: Allowed, Missing, SignIn or Password.

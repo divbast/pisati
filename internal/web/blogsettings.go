@@ -10,18 +10,25 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/gophersite"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/gopher"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
-// mathsField is the settings form's box that has the blog draw maths:
-// sent as mathsOn when ticked, as a browser sends a ticked box with no
-// value, and absent when not.
-const mathsField app.Field = "maths"
+// mathsField is the settings form's box that has the blog draw maths,
+// and gopherField the one that offers it over Gopher: each sent as boxOn
+// when ticked, as a browser sends a ticked box with no value, and absent
+// when not.
+const (
+	mathsField  app.Field = "maths"
+	gopherField app.Field = "gopher"
+)
 
-// mathsOn is the value a ticked maths box sends.
-const mathsOn = "on"
+// boxOn is the value a ticked box sends.
+const boxOn = "on"
 
 // settingsFields returns the settings form's fields, which readForm may
 // name as malformed.
@@ -29,7 +36,7 @@ func settingsFields() []app.Field {
 	return []app.Field{
 		app.FieldTitle, app.FieldDescription, app.FieldVisibility, app.FieldBlogPassword, app.FieldFormat,
 		app.FieldLang, app.FieldDir, app.FieldZone, mathsField, app.FieldSignature, app.FieldAccent, app.FieldWidth,
-		app.FieldScheme, app.FieldVerification, app.FieldFeed,
+		app.FieldScheme, app.FieldVerification, app.FieldFeed, gopherField,
 	}
 }
 
@@ -41,6 +48,7 @@ type settingsValues struct {
 	maths                                                   bool
 	signature, accent, width, scheme, verification          string
 	feed                                                    string
+	gopher                                                  bool
 }
 
 // valuesOf returns s as the settings form shows it.
@@ -51,6 +59,7 @@ func valuesOf(s blog.Settings) settingsValues {
 		format: s.Format.String(), lang: s.Lang.String(), dir: s.Dir.String(), zone: s.Zone.Name(),
 		maths: s.Maths == render.MathsOn, signature: s.Signature.String(), accent: s.Look.Accent.String(),
 		width: s.Look.Width.String(), scheme: s.Look.Scheme.String(), verification: link, feed: s.Feed.String(),
+		gopher: s.Gopher == blog.GopherOn,
 	}
 }
 
@@ -60,9 +69,9 @@ func valuesFrom(form url.Values) settingsValues {
 	return settingsValues{
 		title: get(app.FieldTitle), description: get(app.FieldDescription), visibility: get(app.FieldVisibility),
 		format: get(app.FieldFormat), lang: get(app.FieldLang), dir: get(app.FieldDir), zone: get(app.FieldZone),
-		maths: get(mathsField) == mathsOn, signature: get(app.FieldSignature), accent: get(app.FieldAccent),
+		maths: get(mathsField) == boxOn, signature: get(app.FieldSignature), accent: get(app.FieldAccent),
 		width: get(app.FieldWidth), scheme: get(app.FieldScheme), verification: get(app.FieldVerification),
-		feed: get(app.FieldFeed),
+		feed: get(app.FieldFeed), gopher: get(gopherField) == boxOn,
 	}
 }
 
@@ -83,6 +92,9 @@ type settingsView struct {
 	fediverse fediverseView
 	// mail is whether the site sends mail, and so offers the newsletter page.
 	mail bool
+	// gopher is the blog's line about Gopher: its address, or why it has
+	// none.
+	gopher string
 }
 
 // fediverseView is a blog's settings about the fediverse: what it says of
@@ -113,6 +125,21 @@ func (s *Site) fediverseOf(l msg.Lang, b app.BlogView) fediverseView {
 		v.followersText, v.followersHref = msg.FollowersLink(l, b.Followers), blogHref(b.Blog.PublicID, "/followers")
 	}
 	return v
+}
+
+// gopherLine returns what the settings page of the blog b says of
+// Gopher, in l: that the site has not set Gopher up; that Gopher does not
+// serve the blog, as the read rule would not let it with the switch on;
+// or the blog's gopher:// address, the switch on or off.
+func (s *Site) gopherLine(l msg.Lang, b app.BlogView) string {
+	switch {
+	case s.gopher == (gophersite.Origin{}):
+		return msg.GopherNotSetUp(l)
+	case b.Gopher != app.GopherOpen:
+		return msg.GopherNotServed(l)
+	}
+	home := gophersite.Web{Address: address.BlogHome{Blog: b.Blog.Name}}
+	return msg.GopherAddress(l, s.gopher.URL(gopher.TypeMenu, gophersite.Selector(s.mode, home)))
 }
 
 // problem returns what was wrong with the field f, "" for nothing.
@@ -160,6 +187,7 @@ func (s *Site) showSettings(w http.ResponseWriter, r *http.Request, change func(
 	v := settingsOf(id, b)
 	v.mail = s.mail
 	v.fediverse = s.fediverseOf(l, b)
+	v.gopher = s.gopherLine(l, b)
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusOK, msg.BlogSettingsTitle(l, v.heading), settingsContent(l, v))
@@ -182,11 +210,19 @@ func (s *Site) saveBlogSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	maths := render.MathsOff
 	if form.Has(string(mathsField)) {
-		if form.Get(string(mathsField)) != mathsOn {
+		if form.Get(string(mathsField)) != boxOn {
 			s.WriteError(w, r, &app.Invalid{Field: mathsField, Reason: app.Malformed})
 			return
 		}
 		maths = render.MathsOn
+	}
+	gopherOn := blog.GopherOff
+	if form.Has(string(gopherField)) {
+		if form.Get(string(gopherField)) != boxOn {
+			s.WriteError(w, r, &app.Invalid{Field: gopherField, Reason: app.Malformed})
+			return
+		}
+		gopherOn = blog.GopherOn
 	}
 	get := func(f app.Field) string { return form.Get(string(f)) }
 	sess, _ := SessionFrom(r.Context())
@@ -195,7 +231,7 @@ func (s *Site) saveBlogSettings(w http.ResponseWriter, r *http.Request) {
 		Password: get(app.FieldBlogPassword), Format: get(app.FieldFormat), Lang: get(app.FieldLang),
 		Dir: get(app.FieldDir), Zone: get(app.FieldZone), Maths: maths, Signature: get(app.FieldSignature),
 		Accent: get(app.FieldAccent), Width: get(app.FieldWidth), Scheme: get(app.FieldScheme),
-		Verification: get(app.FieldVerification), Feed: get(app.FieldFeed),
+		Verification: get(app.FieldVerification), Feed: get(app.FieldFeed), Gopher: gopherOn,
 	})
 	if err == nil {
 		s.showSettings(w, r, func(v *settingsView) { v.saved = true })

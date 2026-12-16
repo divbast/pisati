@@ -649,7 +649,8 @@ var knownEnv = []string{
 	"PISATI_OIDC_CLIENT_SECRET", "PISATI_OIDC_CLIENT_SECRET_FILE", "PISATI_OIDC_SCOPES", "PISATI_OIDC_NAME",
 	"PISATI_OIDC_MFA_AMR", "PISATI_OIDC_MFA_ACR", "PISATI_SMTP_HOST", "PISATI_SMTP_PORT", "PISATI_SMTP_SECURITY",
 	"PISATI_SMTP_USERNAME", "PISATI_SMTP_PASSWORD", "PISATI_SMTP_PASSWORD_FILE", "PISATI_SMTP_SENDER",
-	"PISATI_SMTP_RATE", "PISATI_SMTP_CA_FILE", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_SITE_MODE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
+	"PISATI_SMTP_RATE", "PISATI_SMTP_CA_FILE", "PISATI_GOPHER_LISTEN", "PISATI_GOPHER_HOST", "PISATI_GOPHER_PORT",
+	"PISATI_GOPHER_CONTACT", "PISATI_AUTH_PASSWORD_SIGN_IN", "PISATI_SITE_MODE", "PISATI_DEV_VITE_URL", "PISATI_DEV_VITE_CERT_FILE",
 	"PISATI_DEV_VITE_KEY_FILE",
 }
 
@@ -772,8 +773,8 @@ func TestNoSettingIsShapedAsAServiceLink(t *testing.T) {
 		// smtp.port is the user's key (the stage 5 design), and its variable
 		// has a service link's shape: a Service named pisati-smtp would have
 		// Kubernetes write PISATI_SMTP_PORT=tcp://… over it, which the setting
-		// then refuses as no port, naming it.
-		if r.Key == "smtp.port" {
+		// then refuses as no port, naming it. gopher.port is the same.
+		if r.Key == "smtp.port" || r.Key == "gopher.port" {
 			continue
 		}
 		if serviceLinkShape.MatchString(r.Env) {

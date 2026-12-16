@@ -1,0 +1,10 @@
+<p>Run <code>go test ./...</code> first.</p>
+<pre><code>func main() {
+	fmt.Println(&#34;&lt;b&gt;not bold&lt;/b&gt;&#34;)   
+}
+
+// a comment that is far longer than seventy columns and must never be wrapped at all
+</code></pre>
+<pre class="chroma"><code><span class="line"><span class="cl"><span class="nx">fenced</span><span class="w"> </span><span class="p">&lt;</span><span class="nx">code</span><span class="p">&gt;</span><span class="w">
+</span></span></span></code></pre>
+<p>Done.</p>

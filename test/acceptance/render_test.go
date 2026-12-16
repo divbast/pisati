@@ -283,7 +283,7 @@ func TestMathsNeedsNoEgress(t *testing.T) {
 		return
 	}
 
-	cfg := contractOf(image, func(testing.TB) []harness.Mount { return []harness.Mount{state} })
+	cfg := contractOf(image, func(testing.TB) []harness.Mount { return []harness.Mount{state} }, pisatiEnv(), nil, "")
 	cfg.Scenario = "maths drawn"
 	cfg.ReadyProbe = func(ctx context.Context, _ *harness.Container, p *harness.Probe) error {
 		return drawnInside(ctx, t, checks, p, v, blog)

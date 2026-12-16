@@ -136,6 +136,8 @@ type site struct {
 	state            string
 	public, internal int
 	env              map[string]string
+	// clock is the clock its commands read: time.Now when nil.
+	clock func() time.Time
 }
 
 // newSite returns a site as newEmptySite does, whose state directory holds
@@ -227,6 +229,10 @@ func portOf(t *testing.T, ln net.Listener) int {
 func (s *site) host(args ...string) (Host, *stream, *stream) {
 	env := maps.Clone(s.env)
 	stdout, stderr := &stream{}, &stream{}
+	clock := s.clock
+	if clock == nil {
+		clock = time.Now
+	}
 	return Host{
 		Args: args,
 		Lookup: func(name string) (string, bool) {
@@ -234,7 +240,7 @@ func (s *site) host(args ...string) (Host, *stream, *stream) {
 			return v, ok
 		},
 		EnvNames: slices.Sorted(maps.Keys(env)),
-		Clock:    time.Now,
+		Clock:    clock,
 		Rand:     rand.Reader,
 		Stdout:   stdout,
 		Stderr:   stderr,

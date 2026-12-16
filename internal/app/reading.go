@@ -156,14 +156,17 @@ type readingBlogFields = struct {
 type readingBlogRow readingBlogFields
 
 // decideIn reads, through q, the site's settings and the blog named b,
-// and asks the read rule whether a may read it, in that order. A blog
-// that does not exist answers as a private one: ErrSignInNeeded for a
-// Stranger on a members-only site, else *NotFound. The rule's Missing is
-// *NotFound, SignIn ErrSignInNeeded and Password *Locked. A password
-// blog's unlock is looked up only once the rule asks for the password.
+// and asks the read rule whether a may read it, in that order: Via
+// SurfaceWeb access.ReadBlog, and Via SurfaceGopher access.ReadGopher,
+// which reads neither a's asker nor its unlock. A blog that does not
+// exist answers as a private one: ErrSignInNeeded for a Stranger on a
+// members-only site, else *NotFound. The rule's Missing is *NotFound,
+// SignIn ErrSignInNeeded and Password *Locked. A password blog's unlock
+// is looked up only once the rule asks for the password.
 func (r *Reading) decideIn(ctx context.Context, q *storedb.Queries, a Asking, b blog.Name) (readerBlog, error) {
-	if a.Who == nil {
-		return readerBlog{}, errors.New("a reader's request names no asker, " + bug)
+	who, err := a.asker()
+	if err != nil {
+		return readerBlog{}, err
 	}
 	set, changed, err := siteReadingIn(ctx, q)
 	if err != nil {
@@ -171,7 +174,7 @@ func (r *Reading) decideIn(ctx context.Context, q *storedb.Queries, a Asking, b 
 	}
 	row, err := q.ReadingBlogNamed(ctx, b.String())
 	if errors.Is(err, sql.ErrNoRows) {
-		switch access.ReadSite(set, a.Who).(type) {
+		switch access.ReadSite(set, who).(type) {
 		case access.SignIn:
 			return readerBlog{}, ErrSignInNeeded
 		case access.Allowed:
@@ -187,12 +190,12 @@ func (r *Reading) decideIn(ctx context.Context, q *storedb.Queries, a Asking, b 
 	if err != nil {
 		return readerBlog{}, err
 	}
-	d := access.ReadBlog(set, rb.facts, a.Who)
+	d := a.readBlog(set, rb.facts)
 	if _, ok := d.(access.Password); ok {
 		if rb.facts.Lock, err = r.unlocks.Holds(ctx, q, rb.blog.ID, a.Unlock); err != nil {
 			return readerBlog{}, err
 		}
-		d = access.ReadBlog(set, rb.facts, a.Who)
+		d = a.readBlog(set, rb.facts)
 	}
 	if rb.allowed, err = allowedOf(d, b); err != nil {
 		return readerBlog{}, err
@@ -221,8 +224,42 @@ func (r *Reading) readerBlogOf(row readingBlogRow, set site.Settings, changed ti
 	}
 	return readerBlog{
 		row: row, blog: b, role: role, site: set, siteChanged: changed,
-		facts: access.Blog{Owner: b.Owner, Writer: writer, Visibility: b.Settings.Visibility},
+		facts: access.Blog{Owner: b.Owner, Writer: writer, Visibility: b.Settings.Visibility, Gopher: b.Settings.Gopher},
 	}, nil
+}
+
+// asker returns who asks in a, as the read rule sees them: a Stranger
+// Via SurfaceGopher, whoever a names, else a's asker, which must be
+// named.
+func (a Asking) asker() (access.Asker, error) {
+	switch a.Via {
+	case SurfaceGopher:
+		return access.Stranger{}, nil
+	case SurfaceWeb:
+		if a.Who == nil {
+			return nil, errors.New("a reader's request names no asker, " + bug)
+		}
+		return a.Who, nil
+	}
+	return nil, fmt.Errorf("a reader's request comes from surface %d, which is none of them, %s", a.Via, bug)
+}
+
+// readBlog is the read rule for a blog with facts b on a site of set, as
+// a asks: access.ReadGopher Via SurfaceGopher, else access.ReadBlog for
+// a's asker, which decideIn has checked.
+func (a Asking) readBlog(set site.Settings, b access.Blog) access.Decision {
+	if a.Via == SurfaceGopher {
+		return access.ReadGopher(set, b)
+	}
+	return access.ReadBlog(set, b, a.Who)
+}
+
+// readPost is readBlog for a post of state st in the blog b.
+func (a Asking) readPost(set site.Settings, b access.Blog, st post.State) access.Decision {
+	if a.Via == SurfaceGopher {
+		return access.ReadGopherPost(set, b, st)
+	}
+	return access.ReadPost(set, b, st, a.Who)
 }
 
 // allowedOf returns d, the read rule's answer for the blog named b, as
@@ -347,6 +384,7 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 		},
 		Facts: rb.facts, Site: rb.site, Allowed: rb.allowed,
 		Modified: latest(r.started, rb.siteChanged, millisUTC(row.ChangedAt), changed),
+		Changed:  latest(rb.siteChanged, millisUTC(row.ChangedAt), changed),
 	}
 	return f, false, nil
 }
@@ -385,7 +423,11 @@ func (r *Reading) subscribingIn(ctx context.Context, q *storedb.Queries, a Askin
 		return out, nil
 	case mail.OfferToMembers:
 	}
-	m, ok := a.Who.(access.Member)
+	who, err := a.asker()
+	if err != nil {
+		return Subscribing{}, err
+	}
+	m, ok := who.(access.Member)
 	if !ok {
 		return Subscribing{}, nil
 	}
@@ -592,7 +634,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 		if sl.Current != 1 || sl.BlogID != f.rb.row.Blog.ID {
 			return r.moved(ctx, q, a, f.rb, sl)
 		}
-		if err := postReadable(f.rb, sl.State, a.Who); err != nil {
+		if err := postReadable(f.rb, sl.State, a); err != nil {
 			return err
 		}
 		if shown, err = onePost(q.PublicPostByID(ctx, sl.PostID)); err != nil {
@@ -621,7 +663,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 		return PostPage{}, err
 	}
 	posts[0].Likes, posts[0].Boosts, posts[0].Counted, posts[0].Object = counts.likes, counts.boosts, counts.at, counts.object
-	f.Modified = latest(f.Modified, counts.at)
+	f.Modified, f.Changed = latest(f.Modified, counts.at), latest(f.Changed, counts.at)
 	page := PostPage{Frame: f.Frame, Post: posts[0]}
 	if page.Previous, err = r.neighbour(ctx, limit, &f, before); err != nil {
 		return PostPage{}, err
@@ -633,11 +675,11 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	return page, nil
 }
 
-// postReadable returns nil when the read rule lets who read a post in
+// postReadable returns nil when the read rule lets a read a post in
 // state, as the database spells it, in the blog rb, and the error that
 // answers it otherwise. The rule needs only which state it is, so the
 // state's times are left out.
-func postReadable(rb readerBlog, state string, who access.Asker) error {
+func postReadable(rb readerBlog, state string, a Asking) error {
 	var st post.State
 	switch state {
 	case post.StateName(post.Draft{}):
@@ -649,7 +691,7 @@ func postReadable(rb readerBlog, state string, who access.Asker) error {
 	default:
 		return fmt.Errorf("a post's state in the database, %q, is none of the states", state)
 	}
-	_, err := allowedOf(access.ReadPost(rb.site, rb.facts, st, who), rb.blog.Name)
+	_, err := allowedOf(a.readPost(rb.site, rb.facts, st), rb.blog.Name)
 	return err
 }
 
@@ -670,7 +712,7 @@ func (r *Reading) moved(ctx context.Context, q *storedb.Queries, a Asking, rb re
 			return err
 		}
 	}
-	if err := postReadable(there, sl.State, a.Who); err != nil {
+	if err := postReadable(there, sl.State, a); err != nil {
 		return &NotFound{}
 	}
 	slug, err := post.ParseSlug(sl.Slug)

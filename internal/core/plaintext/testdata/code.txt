@@ -1,0 +1,11 @@
+Run `go test ./...` first.
+
+    func main() {
+    	fmt.Println("<b>not bold</b>")
+    }
+
+    // a comment that is far longer than seventy columns and must never be wrapped at all
+
+    fenced <code>
+
+Done.

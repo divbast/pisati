@@ -52,6 +52,17 @@ WHERE search_words MATCH ? AND d.audience = 'public' AND b.visibility = 'public'
 ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
+	searchWordsGopher = `-- name: SearchWordsGopher :many
+SELECT d.post_id, d.id, d.audience
+FROM search_words
+JOIN search_docs AS d ON d.id = search_words.rowid
+JOIN blogs AS b ON b.id = d.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE search_words MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND b.gopher_on = 1
+    AND u.state = 'active'
+ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
+LIMIT ?`
+
 	searchWordsOwn = `-- name: SearchWordsOwn :many
 SELECT d.post_id, d.id, d.audience
 FROM search_words
@@ -84,6 +95,17 @@ JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE search_trigram MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND u.state = 'active'
+ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
+LIMIT ?`
+
+	searchSubstringsGopher = `-- name: SearchSubstringsGopher :many
+SELECT d.post_id, d.id, d.audience
+FROM search_trigram
+JOIN search_docs AS d ON d.id = search_trigram.rowid
+JOIN blogs AS b ON b.id = d.blog_id
+JOIN users AS u ON u.id = b.user_id
+WHERE search_trigram MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND b.gopher_on = 1
+    AND u.state = 'active'
 ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
@@ -184,6 +206,13 @@ func (q Searches) SearchWordsListed(ctx context.Context, query search.Query, lim
 	return q.words(ctx, searchWordsListed, query, limit)
 }
 
+// SearchWordsGopher searches the public documents of every public blog
+// of an active account whose Gopher switch is on: Gopher's site-wide
+// search, which so leaves out a blog switched off before the limit.
+func (q Searches) SearchWordsGopher(ctx context.Context, query search.Query, limit int) ([]SearchHit, error) {
+	return q.words(ctx, searchWordsGopher, query, limit)
+}
+
 // SearchWordsOwn searches the writer's documents of every blog of the
 // account userID, whatever each post's state and each blog's visibility.
 func (q Searches) SearchWordsOwn(ctx context.Context, query search.Query, userID int64, limit int) ([]SearchHit, error) {
@@ -206,6 +235,11 @@ func (q Searches) SearchSubstringsInBlog(ctx context.Context, query search.Query
 // SearchSubstringsListed is SearchWordsListed over the trigram index.
 func (q Searches) SearchSubstringsListed(ctx context.Context, query search.Query, limit int) ([]SearchHit, error) {
 	return q.substrings(ctx, searchSubstringsListed, query, limit)
+}
+
+// SearchSubstringsGopher is SearchWordsGopher over the trigram index.
+func (q Searches) SearchSubstringsGopher(ctx context.Context, query search.Query, limit int) ([]SearchHit, error) {
+	return q.substrings(ctx, searchSubstringsGopher, query, limit)
 }
 
 // SearchSubstringsOwn is SearchWordsOwn over the trigram index.

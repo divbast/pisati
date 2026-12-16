@@ -183,6 +183,7 @@ func (r *Reading) shown(ctx, limit context.Context, f *readerFrame, rows []postR
 			return nil, err
 		}
 		f.Modified = latest(f.Modified, millisUTC(row.SavedAt), millisUTC(row.RenderedAt))
+		f.Changed = latest(f.Changed, millisUTC(row.SavedAt), millisUTC(row.RenderedAt))
 		out = append(out, p)
 	}
 	return out, nil
@@ -295,6 +296,7 @@ func (r *Reading) archiveYears(ctx, limit context.Context, f *readerFrame, rows 
 		last := &years[len(years)-1]
 		last.Items = append(last.Items, ArchiveItem{Title: title, Slug: slug, Lang: row.Lang, Dir: dir, Date: date})
 		f.Modified = latest(f.Modified, millisUTC(row.SavedAt), millisUTC(row.RenderedAt))
+		f.Changed = latest(f.Changed, millisUTC(row.SavedAt), millisUTC(row.RenderedAt))
 	}
 	return years, nil
 }

@@ -58,6 +58,7 @@ export const test = base.extend<
     providerUser: ProviderUser | null;
     provider: Provider | null;
     environment: Readonly<Record<string, string>>;
+    gopher: boolean;
     origin: string;
     front: Front | null;
     newContext: (options?: ContextWish) => Promise<BrowserContext>;
@@ -72,6 +73,8 @@ export const test = base.extend<
   // Settings of the test's Pisati, as environment variables, besides the
   // ones every test's has: a test of single mode sets PISATI_SITE_MODE.
   environment: [{}, { option: true }],
+  // Whether the test's Pisati serves Gopher, as example.org, on a free loopback port.
+  gopher: [false, { option: true }],
   // The https address a test's Pisati is set to be at and the browser visits,
   // "" for none: a site that federates must be at a name over https with no
   // port, which no listener of the suite is (reach.ts).
@@ -91,7 +94,7 @@ export const test = base.extend<
     }
   },
   pisati: async (
-    { pisatiBinary, seedBinary, users, setUp, host, provider, environment, origin, mail },
+    { pisatiBinary, seedBinary, users, setUp, host, provider, environment, gopher, origin, mail },
     use,
     testInfo,
   ) => {
@@ -111,6 +114,7 @@ export const test = base.extend<
           setUp,
           host,
           oidc: provider,
+          gopher,
           environment: {
             ...(origin === "" ? {} : { PISATI_SERVER_BASE_URL: origin }),
             ...mail?.environment,

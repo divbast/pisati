@@ -43,15 +43,21 @@ var healthCmd = []string{binary, "health"}
 func TestContract(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
-	contract.Run(t, contractOf(image, func(tb testing.TB) []harness.Mount {
+	mounts := func(tb testing.TB) []harness.Mount {
 		return []harness.Mount{stateMount(tb, e)}
-	}))
+	}
+	contract.Run(t, contractOf(image, mounts, pisatiEnv(), nil, ""))
+	// With the gopher section set, which is the one setting that adds a
+	// listener: exactly one more TCP port, and everything else as above.
+	contract.Run(t, contractOf(image, mounts, gopherEnv(gopherHost), []int{gopherPort}, "gopher on"))
 }
 
-// contractOf returns the contract of image, whose container under it is
-// given the mounts mounts returns: the state volume, which every serve
-// needs.
-func contractOf(image string, mounts func(testing.TB) []harness.Mount) *contract.Config {
+// contractOf returns the contract of image in the configuration scenario
+// names, whose container under it runs with env and listens on the extra
+// TCP ports besides the two, and is given the mounts mounts returns: the
+// state volume, which every serve needs.
+func contractOf(image string, mounts func(testing.TB) []harness.Mount, env map[string]string, extraPorts []int, scenario string,
+) *contract.Config {
 	return &contract.Config{
 		Image:      image,
 		AppPort:    appPort,
@@ -67,8 +73,10 @@ func contractOf(image string, mounts func(testing.TB) []harness.Mount) *contract
 			StartPeriod: 60 * time.Second,
 			Retries:     3,
 		},
-		Env:    pisatiEnv(),
-		Mounts: mounts,
+		Env:           env,
+		ExtraTCPPorts: extraPorts,
+		Scenario:      scenario,
+		Mounts:        mounts,
 		// The health port's root, and the site's sign-in page: neither may
 		// answer there
 		HealthOnly404: []string{"/", "/login"},

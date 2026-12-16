@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 6
+const newestVersion store.SchemaVersion = 7
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -238,6 +238,7 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"share_links_by_expiry":        "index",
 		"embed_hosts":                  "strict table",
 		"blogs_by_visibility":          "index",
+		"blogs_for_gopher":             "index",
 		"blog_unlocks":                 "strict table",
 		"blog_unlocks_by_blog":         "index",
 		"blog_unlocks_by_expiry":       "index",

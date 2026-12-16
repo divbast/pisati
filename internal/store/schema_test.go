@@ -1545,3 +1545,37 @@ func TestMailSchema(t *testing.T) {
 		}
 	})
 }
+
+// TestGopherSchema: each blog starts with its Gopher switch on, which
+// holds 0 or 1 alone, and Gopher's list of blogs walks an index of the
+// public blogs with the switch on, by title ignoring case, then ID.
+func TestGopherSchema(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, dbPath(t))
+	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
+		t.Fatal(err)
+	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
+	if n := countRows(t, s, `SELECT gopher_on FROM blogs WHERE id = 1`); n != 1 {
+		t.Errorf("a new blog's gopher_on = %d, want 1", n)
+	}
+	refusedBy(t, s, `UPDATE blogs SET gopher_on = 2 WHERE id = 1`, `UPDATE blogs SET gopher_on = NULL WHERE id = 1`)
+	exec(t, s, `UPDATE blogs SET gopher_on = 0 WHERE id = 1`)
+
+	var cols string
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT group_concat(name || ' ' || coll, ', ') FROM
+		(SELECT name, coll FROM pragma_index_xinfo('blogs_for_gopher') WHERE key = 1 ORDER BY seqno)`).Scan(&cols); err != nil {
+		t.Fatal(err)
+	}
+	if cols != "title NOCASE, id BINARY" {
+		t.Errorf("blogs_for_gopher holds %q, want title NOCASE, id BINARY", cols)
+	}
+	var where string
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT substr(sql, instr(sql, 'WHERE')) FROM sqlite_schema
+		WHERE type = 'index' AND name = 'blogs_for_gopher'`).Scan(&where); err != nil {
+		t.Fatal(err)
+	}
+	if where != "WHERE visibility = 'public' AND gopher_on = 1" {
+		t.Errorf("blogs_for_gopher holds the blogs %q, want the public ones with the switch on", where)
+	}
+}

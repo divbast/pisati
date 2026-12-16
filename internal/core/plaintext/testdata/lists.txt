@@ -1,0 +1,23 @@
+* bread
+* a much longer item that runs past the end of the line, so it has to
+  wrap under itself
+* fish
+  * cod
+  * hake
+    1. fresh
+    2. salted
+
+9. nine
+10. ten, with enough words after it to need a second line under its
+    own number
+
+3. three
+7. seven
+6. six
+
+* ☐ to do
+* ☑ done
+
+* loose
+
+  with a paragraph

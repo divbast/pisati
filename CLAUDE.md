@@ -69,7 +69,7 @@ breaking change.
 | User | uid/gid **65532**, never root |
 | Listen port | **8080** for the site — never 80 |
 | Internal port | **8081** — `/healthz` and `/metrics` only, never the site, meant to stay unpublished |
-| Other listeners | **none** |
+| Other listeners | **none** by default; one TCP port, for Gopher, when the operator sets the gopher section |
 | tmpfs required | exactly one: `/tmp`, at **16 MiB**, `noexec,nosuid,nodev` |
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
 | Volume | **one**, which the operator mounts at `/var/lib/pisati` for Pisati's state, `noexec,nosuid,nodev`; the image declares **no** `VOLUME` |
@@ -115,9 +115,10 @@ breaking change.
   `TestMetricsOnlyInternal` fails on `/metrics` answering on 8080, or not
   on 8081; the contract's `health-port-only` check fails on `/healthz`
   answering on 8080, or `/` or `/login` answering on 8081
-- **Nothing listens but 8080 and 8081.** The contract suite reads the
-  kernel's socket tables and fails on any other TCP port a process in the
-  container listens on, and on any UDP socket one holds
+- **Nothing listens but 8080 and 8081** by default, and one more TCP port,
+  for Gopher, when the operator sets the gopher section. The contract
+  suite reads the kernel's socket tables and fails on any other TCP port
+  a process in the container listens on, and on any UDP socket one holds
 - **One process, always, and it stops when told.** The app is the
   ENTRYPOINT, so it is PID 1. Nothing runs before it: Pisati reads its
   settings and checks its state directory itself as it starts, and exits

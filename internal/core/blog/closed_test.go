@@ -74,11 +74,14 @@ func TestClosedSetsRoundTrip(t *testing.T) {
 			{"system", blog.SchemeSystem}, {"light", blog.SchemeLight}, {"dark", blog.SchemeDark},
 		})
 	})
-	if blog.Format(0) != blog.FormatBlog || blog.Width(0) != blog.WidthMedium || blog.Scheme(0) != blog.SchemeSystem {
+	if blog.GopherOn.String() != "on" || blog.GopherOff.String() != "off" {
+		t.Errorf("the Gopher switch is spelt %q and %q, want on and off", blog.GopherOn, blog.GopherOff)
+	}
+	if blog.GopherSwitch(0) != blog.GopherOn || blog.Format(0) != blog.FormatBlog || blog.Width(0) != blog.WidthMedium || blog.Scheme(0) != blog.SchemeSystem {
 		t.Error("a closed set's zero value is not its default")
 	}
 	if blog.Visibility(9).String() != "" || blog.Format(9).String() != "" ||
-		blog.Width(9).String() != "" || blog.Scheme(9).String() != "" {
+		blog.Width(9).String() != "" || blog.Scheme(9).String() != "" || blog.GopherSwitch(9).String() != "" {
 		t.Error("a value past a closed set's last constant has a spelling")
 	}
 }

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The University of Minnesota's Gopher client, which the acceptance suite
+# drives through drive.py, to read the site as a person's client does.
+# The base is pinned by digest, which Renovate moves. The gopher client
+# and pexpect come from Debian at whatever version it holds that day:
+# they are used in tests alone.
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends gopher python3-pexpect \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY drive.py /usr/local/bin/drive.py

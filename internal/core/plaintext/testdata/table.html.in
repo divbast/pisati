@@ -1,0 +1,23 @@
+<p>Tides this week:</p>
+<table>
+<caption>High water</caption>
+<thead>
+<tr>
+<th align="left">day</th>
+<th align="center">time</th>
+<th align="right">metres</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td align="left">Monday</td>
+<td align="center"><code>06:12</code></td>
+<td align="right">4.1</td>
+</tr>
+<tr>
+<td align="left">Tuesday</td>
+<td align="center"><em>none</em></td>
+<td align="right"></td>
+</tr>
+</tbody>
+</table>

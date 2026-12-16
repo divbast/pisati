@@ -1729,6 +1729,149 @@ func FollowersNewer(l Lang) string { return l.text().followersNewer() }
 // it.
 func FollowersOlder(l Lang) string { return l.text().followersOlder() }
 
+// GopherHeading is the heading of a blog's settings about Gopher.
+func GopherHeading(l Lang) string { return l.text().gopherHeading() }
+
+// GopherLabel labels the box that offers a blog over Gopher.
+func GopherLabel(l Lang) string { return l.text().gopherLabel() }
+
+// GopherHint says what Gopher is, and that it is not encrypted.
+func GopherHint(l Lang) string { return l.text().gopherHint() }
+
+// GopherAddress gives the blog's Gopher address, address.
+func GopherAddress(l Lang, address string) string { return l.text().gopherAddress(address) }
+
+// GopherNotSetUp says the operator has not set Gopher up, so the box has
+// no effect yet.
+func GopherNotSetUp(l Lang) string { return l.text().gopherNotSetUp() }
+
+// GopherNotServed says Gopher does not serve the blog, as not everyone
+// may read it.
+func GopherNotServed(l Lang) string { return l.text().gopherNotServed() }
+
+// GopherVisitWeb is the line of Gopher's top menu that leads to the site
+// on the web.
+func GopherVisitWeb(l Lang) string { return l.text().gopherVisitWeb() }
+
+// GopherSearchAll is the line of Gopher's top menu that searches every
+// blog it lists.
+func GopherSearchAll(l Lang) string { return l.text().gopherSearchAll() }
+
+// GopherBlogs heads the blogs Gopher's top menu lists.
+func GopherBlogs(l Lang) string { return l.text().gopherBlogs() }
+
+// GopherMoreBlogs leads to the next page of Gopher's top menu.
+func GopherMoreBlogs(l Lang) string { return l.text().gopherMoreBlogs() }
+
+// GopherPreviousBlogs leads to the page of Gopher's top menu before.
+func GopherPreviousBlogs(l Lang) string { return l.text().gopherPreviousBlogs() }
+
+// GopherNoBlogs is Gopher's top menu while the site's reader is on and
+// it lists no blog.
+func GopherNoBlogs(l Lang) string { return l.text().gopherNoBlogs() }
+
+// GopherNoBlogYet is Gopher's top menu of a single-user site before its
+// blog exists.
+func GopherNoBlogYet(l Lang) string { return l.text().gopherNoBlogYet() }
+
+// GopherTags is the line of a blog's Gopher menu that leads to its tags,
+// and the heading of that menu.
+func GopherTags(l Lang) string { return l.text().gopherTags() }
+
+// GopherSearchBlog is the line of a blog's Gopher menu that searches it.
+func GopherSearchBlog(l Lang) string { return l.text().gopherSearchBlog() }
+
+// GopherReadOnWeb is the line of a blog's Gopher menu that leads to the
+// blog on the web.
+func GopherReadOnWeb(l Lang) string { return l.text().gopherReadOnWeb() }
+
+// GopherTagCount is a tag's line in a blog's Gopher tags menu: the tag
+// as written, and how many posts have it.
+func GopherTagCount(l Lang, tag string, posts int) string { return l.text().gopherTagCount(tag, posts) }
+
+// GopherMoreTags leads to the next page of a blog's Gopher tags menu.
+func GopherMoreTags(l Lang) string { return l.text().gopherMoreTags() }
+
+// GopherPreviousTags leads to the page of a blog's Gopher tags menu
+// before.
+func GopherPreviousTags(l Lang) string { return l.text().gopherPreviousTags() }
+
+// GopherNoTags is a blog's Gopher tags menu while no published post has
+// a tag.
+func GopherNoTags(l Lang) string { return l.text().gopherNoTags() }
+
+// GopherTagHeading heads the Gopher menu of a blog's posts tagged tag.
+func GopherTagHeading(l Lang, tag string) string { return l.text().gopherTagHeading(tag) }
+
+// GopherNoResults is a Gopher search that found nothing.
+func GopherNoResults(l Lang) string { return l.text().gopherNoResults() }
+
+// GopherMoreResults ends a Gopher search's results when it found more
+// than they show.
+func GopherMoreResults(l Lang) string { return l.text().gopherMoreResults() }
+
+// GopherNotFound answers a Gopher request for something that does not
+// exist, or that Gopher does not serve.
+func GopherNotFound(l Lang) string { return l.text().gopherNotFound() }
+
+// GopherMembersOnly answers every Gopher request on a site for members
+// only.
+func GopherMembersOnly(l Lang) string { return l.text().gopherMembersOnly() }
+
+// GopherBusy answers a Gopher request the server has no room for now.
+func GopherBusy(l Lang) string { return l.text().gopherBusy() }
+
+// GopherFault answers a Gopher request the server failed to answer.
+func GopherFault(l Lang) string { return l.text().gopherFault() }
+
+// GopherMovedPlain starts the text a plain Gopher request for a post's
+// old address gets, before the post's new gopher:// address.
+func GopherMovedPlain(l Lang) string { return l.text().gopherMovedPlain() }
+
+// GopherMoved is the Gopher+ error a request for a post's old address
+// gets, beside the post's new item.
+func GopherMoved(l Lang) string { return l.text().gopherMoved() }
+
+// GopherUnknownView answers a Gopher+ request for a view the item does
+// not have.
+func GopherUnknownView(l Lang) string { return l.text().gopherUnknownView() }
+
+// GopherData answers a Gopher+ request that sends data.
+func GopherData(l Lang) string { return l.text().gopherData() }
+
+// GopherMalformed answers a Gopher request the server cannot read.
+func GopherMalformed(l Lang) string { return l.text().gopherMalformed() }
+
+// GopherWebLinkTitle is the title of the page a Gopher URL: selector
+// answers with.
+func GopherWebLinkTitle(l Lang) string { return l.text().gopherWebLinkTitle() }
+
+// GopherWebLinkLead is the sentence before the address on the page a
+// Gopher URL: selector answers with.
+func GopherWebLinkLead(l Lang) string { return l.text().gopherWebLinkLead() }
+
+// GopherImage stands, in brackets, for a picture with no description in
+// a post's plain text.
+func GopherImage(l Lang) string { return l.text().gopherImage() }
+
+// GopherImageOf stands, in brackets, for a picture whose description is
+// description in a post's plain text.
+func GopherImageOf(l Lang, description string) string { return l.text().gopherImageOf(description) }
+
+// GopherVideo stands, in brackets, for a video in a post's plain text.
+func GopherVideo(l Lang) string { return l.text().gopherVideo() }
+
+// GopherAudio stands, in brackets, for a sound in a post's plain text.
+func GopherAudio(l Lang) string { return l.text().gopherAudio() }
+
+// GopherEmbed stands, in brackets, for an embedded page in a post's
+// plain text.
+func GopherEmbed(l Lang) string { return l.text().gopherEmbed() }
+
+// GopherDate is a post's date as its plain text gives it: the day, in
+// t's own zone.
+func GopherDate(l Lang, t time.Time) string { return l.text().gopherDate(t) }
+
 // FediverseHeading is the heading of a blog's settings about the
 // fediverse.
 func FediverseHeading(l Lang) string { return l.text().fediverseHeading() }

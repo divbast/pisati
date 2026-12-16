@@ -99,6 +99,7 @@ type Config struct {
 	Setup     Setup
 	OIDC      OIDC
 	SMTP      SMTP
+	Gopher    Gopher
 	Auth      Auth
 	Site      Site
 	Dev       Dev

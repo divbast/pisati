@@ -120,6 +120,8 @@ type exportBlog struct {
 	Created      time.Time `json:"created"`
 	// Feed is what the blog's feeds hold: full or excerpt.
 	Feed string `json:"feed_content"`
+	// Gopher is the writer's Gopher switch: on or off.
+	Gopher string `json:"gopher"`
 	// Handle is the blog's address on the fediverse as user@host, "" for
 	// a blog that is not on it; Followers and Blocked are the handles of
 	// the accounts that follow the blog, in the order they followed, and
@@ -435,11 +437,20 @@ func blogDocument(b storedb.ExportBlogsOfUserRow, fed exportFederation, news exp
 	default:
 		return nil, sw, errors.New("a blog in the database has a maths switch this Pisati never writes")
 	}
+	var gopher blog.GopherSwitch
+	switch b.GopherOn {
+	case 0:
+		gopher = blog.GopherOff
+	case 1:
+		gopher = blog.GopherOn
+	default:
+		return nil, sw, errors.New("a blog in the database has a Gopher switch this Pisati never writes")
+	}
 	doc := exportBlog{
 		Name: b.Name, PublicID: b.PublicID, Title: b.Title, Description: b.Description, Visibility: b.Visibility,
 		Format: b.Format, Lang: b.Lang, Dir: b.Dir, TimeZone: b.TimeZone, Maths: maths, Signature: b.Signature,
 		Accent: b.AccentHue, Width: b.Width, Scheme: b.Scheme, Verification: b.VerificationUrl.String,
-		Created: time.UnixMilli(b.CreatedAt).UTC(), Feed: b.FeedContent,
+		Created: time.UnixMilli(b.CreatedAt).UTC(), Feed: b.FeedContent, Gopher: gopher.String(),
 		Handle: fed.handle, Followers: fed.followers, Blocked: fed.blocked, Newsletter: news,
 	}
 	var buf bytes.Buffer

@@ -157,6 +157,7 @@ test("focus moves through a blog's settings", async ({ page, browserName }) => {
     chosen(page, "scheme"),
     page.locator("#verification"),
     chosen(page, "feed"),
+    page.locator("#gopher"),
     button(page, "Save settings"),
     page.locator("#css"),
     button(page, "Save CSS"),

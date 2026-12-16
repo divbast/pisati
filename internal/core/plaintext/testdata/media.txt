@@ -1,0 +1,19 @@
+A photo: [Image: a boat, at rest] [1] and one with none: [Image] [2].
+
+[Image: linked] [3] [4]
+
+[Embedded page] [5]
+
+[Audio] [6]
+
+[Video] [7]
+
+[Video]
+
+[1] https://img.example/a.jpg
+[2] https://img.example/b.jpg
+[3] https://img.example/c.jpg
+[4] https://boats.example/
+[5] https://www.youtube-nocookie.com/embed/x
+[6] https://w.soundcloud.com/a.mp3
+[7] https://open.spotify.com/v.webm

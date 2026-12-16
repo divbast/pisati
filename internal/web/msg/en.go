@@ -1090,6 +1090,75 @@ func (english) followersNewer() string   { return "Newer" }
 func (english) followersOlder() string   { return "Older" }
 func (english) fediverseHeading() string { return "Fediverse" }
 
+func (english) gopherHeading() string { return "Gopher" }
+func (english) gopherLabel() string   { return "Offer this blog over Gopher" }
+
+func (english) gopherHint() string {
+	return "Gopher is an older, text-only way to read. It is not encrypted."
+}
+
+func (english) gopherAddress(address string) string { return "Gopher address: " + address }
+
+func (english) gopherNotSetUp() string {
+	return "Gopher is not set up on this site, so this has no effect yet."
+}
+
+func (english) gopherNotServed() string {
+	return "This blog is not available over Gopher, because not everyone may read it."
+}
+
+func (english) gopherVisitWeb() string      { return "Visit this site on the web" }
+func (english) gopherSearchAll() string     { return "Search all blogs" }
+func (english) gopherBlogs() string         { return "Blogs" }
+func (english) gopherMoreBlogs() string     { return "More blogs" }
+func (english) gopherPreviousBlogs() string { return "Previous blogs" }
+func (english) gopherNoBlogs() string       { return "No blogs are listed here yet." }
+func (english) gopherNoBlogYet() string     { return "There is no blog here yet." }
+func (english) gopherTags() string          { return "Tags" }
+func (english) gopherSearchBlog() string    { return "Search this blog" }
+func (english) gopherReadOnWeb() string     { return "Read this blog on the web" }
+
+func (english) gopherTagCount(tag string, posts int) string {
+	return tag + " (" + strconv.Itoa(posts) + ")"
+}
+
+func (english) gopherMoreTags() string             { return "More tags" }
+func (english) gopherPreviousTags() string         { return "Previous tags" }
+func (english) gopherNoTags() string               { return "This blog has no tags yet." }
+func (english) gopherTagHeading(tag string) string { return "Posts tagged " + tag }
+func (english) gopherNoResults() string            { return "No posts match your search." }
+func (english) gopherNotFound() string             { return "There is nothing at this address." }
+
+func (english) gopherBusy() string { return "The server is busy. Try again in a minute." }
+
+func (english) gopherFault() string { return "Something went wrong. Try again later." }
+
+func (english) gopherMovedPlain() string  { return "This post has moved. Its new address is:" }
+func (english) gopherMoved() string       { return "This post has moved." }
+func (english) gopherUnknownView() string { return "This item is not available in that form." }
+
+func (english) gopherData() string { return "This server does not accept data." }
+
+func (english) gopherMalformed() string                 { return "The server did not understand the request." }
+func (english) gopherWebLinkTitle() string              { return "Web link" }
+func (english) gopherWebLinkLead() string               { return "This link leads to a web page:" }
+func (english) gopherImage() string                     { return "Image" }
+func (english) gopherImageOf(description string) string { return "Image: " + description }
+func (english) gopherVideo() string                     { return "Video" }
+func (english) gopherAudio() string                     { return "Audio" }
+func (english) gopherEmbed() string                     { return "Embedded page" }
+
+// gopherDate is GopherDate's form: 14 December 2026.
+func (english) gopherDate(t time.Time) string { return t.Format("2 January 2006") }
+
+func (english) gopherMoreResults() string {
+	return "There are more results. Add a word to narrow the search."
+}
+
+func (english) gopherMembersOnly() string {
+	return "This site is for members only. It is not available over Gopher."
+}
+
 func (english) fediverseAddress(handle string) string {
 	return "This blog's fediverse address is " + handle + ". People can follow it from Mastodon and other servers."
 }

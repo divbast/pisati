@@ -45,11 +45,13 @@ type Settings struct {
 	Verification Verification
 	// Feed is what the blog's feeds hold of each post.
 	Feed FeedContent
+	// Gopher is whether the writer offers the blog over Gopher.
+	Gopher GopherSwitch
 }
 
 // DefaultSettings returns the settings a blog named n starts with: its
 // name as its title, visibility v, the default accent hue, UTC, maths
-// off, and every other setting its zero value. A v that is not one of the
+// off, Gopher on, and every other setting its zero value. A v that is not one of the
 // constants, the zero Visibility among them, starts the blog unlisted, as
 // the site's default does when none is set.
 func DefaultSettings(n Name, v Visibility) Settings {
@@ -92,6 +94,32 @@ func (c FeedContent) String() string {
 // true, or the zero FeedContent and false for any other s, "" included.
 func ParseFeedContent(s string) (FeedContent, bool) {
 	return closed.Parse(s, FeedFull)
+}
+
+// GopherSwitch is whether a blog's writer offers it over Gopher. The zero
+// GopherSwitch is GopherOn, as every blog starts; String spells each as
+// the export writes it.
+type GopherSwitch uint8
+
+// The positions of the Gopher switch.
+const (
+	// GopherOn is the default: the read rule decides whether Gopher
+	// serves the blog.
+	GopherOn GopherSwitch = iota
+	// GopherOff keeps the blog off Gopher, whoever may read it on the web.
+	GopherOff
+)
+
+// String returns g as on or off; "" for any value that is not one of the
+// constants.
+func (g GopherSwitch) String() string {
+	switch g {
+	case GopherOn:
+		return "on"
+	case GopherOff:
+		return "off"
+	}
+	return ""
 }
 
 // The bounds of a blog's texts, in characters.

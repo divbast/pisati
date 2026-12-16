@@ -42,7 +42,7 @@ ORDER BY id;
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
 FROM blogs
 WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 
@@ -51,7 +51,7 @@ WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
 FROM blogs
 WHERE id = ?;
 
@@ -71,7 +71,8 @@ SET title = sqlc.arg(title), description = sqlc.arg(description), description_ht
     width = sqlc.arg(width), scheme = sqlc.arg(scheme), verification_url = sqlc.arg(verification_url),
     renderer_version = sqlc.arg(renderer_version), renderer_fingerprint = sqlc.arg(renderer_fingerprint),
     rendered_role = sqlc.arg(rendered_role),
-    render_stamp = sqlc.arg(render_stamp), feed_content = sqlc.arg(feed_content), changed_at = sqlc.arg(changed_at)
+    render_stamp = sqlc.arg(render_stamp), feed_content = sqlc.arg(feed_content), changed_at = sqlc.arg(changed_at),
+    gopher_on = sqlc.arg(gopher_on)
 WHERE id = sqlc.arg(id);
 
 -- name: SetBlogChangedAt :exec

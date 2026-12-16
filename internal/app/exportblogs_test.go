@@ -20,6 +20,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/testtier"
@@ -44,6 +45,8 @@ type exportedBlog struct {
 	Verification string    `json:"verification"`
 	Created      time.Time `json:"created"`
 	Feed         string    `json:"feed_content"`
+	// Gopher is what Gopher adds: the writer's switch, on or off.
+	Gopher string `json:"gopher"`
 	// Handle, Followers and Blocked are what federation adds: the blog's
 	// address on the fediverse, "" for a blog not on it, and the handles
 	// of the accounts that follow it and of those it blocked.
@@ -365,7 +368,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		Name: "notes", PublicID: notes.PublicID.String(), Title: settings.Title, Description: "A *short* line",
 		Visibility: "password", Format: "novel", Lang: "fa", Dir: "rtl", TimeZone: "Europe/Zagreb", Maths: "off",
 		Signature: "With **love**", Accent: 120, Width: "wide", Scheme: "dark",
-		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full",
+		Verification: "https://mastodon.example/@alice", Created: made, Feed: "full", Gopher: "on",
 		Followers: []string{}, Blocked: []string{},
 		Newsletter: exportedNewsletter{
 			On: true, Format: "text", Content: "excerpt", HoldMinutes: 30, Postal: "1 Example Road, Town",
@@ -702,6 +705,33 @@ func TestExportHoldsFeedContent(t *testing.T) {
 	}
 }
 
+// TestExportHoldsGopher: blog.json holds the writer's Gopher switch, on
+// for a new blog and off once they turn it off.
+func TestExportHoldsGopher(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	w.perAccount(t, "2")
+	alice := w.writer(t, "alice", account.RoleUser)
+	if _, err := w.blogs.Make(t.Context(), w.sess(t, alice), "notes"); err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	f := validForm()
+	f.Gopher = blog.GopherOff
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, f); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	e, err := w.accounts.Export(t.Context(), w.sess(t, alice))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	u := unzip(t, e)
+	for name, want := range map[string]string{"blogs/alice/blog.json": "off", "blogs/notes/blog.json": "on"} {
+		if got := u.blogOfZip(t, name).Gopher; got != want {
+			t.Errorf("%s's gopher is %q, want %s", name, got, want)
+		}
+	}
+}
+
 // stage3Stores are the tables stage 3's migration made, and why the
 // export holds none of them: a table that a later migration makes must
 // be named here, or in the export, so that none is forgotten.
@@ -773,9 +803,11 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	const siteName, siteDescription = "Marker site name", "Marker site description"
 	exec(t, w.s, `UPDATE site_settings SET site_name = '`+siteName+`', site_description = '`+siteDescription+`'`)
 
-	// Every table is named, or a later migration made one.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 6 {
-		t.Fatalf("the schema is at version %d, and this test knows stage 5's, 6: name each table of the later "+
+	// Every table is named, or a later migration made one. Stage 6's
+	// made none: it added the Gopher switch to blogs, which blog.json
+	// holds.
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 7 {
+		t.Fatalf("the schema is at version %d, and this test knows stage 6's, 7: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {

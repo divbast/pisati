@@ -32,6 +32,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/gophersite"
 	"github.com/divbast/pisati/internal/core/render"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
@@ -186,6 +187,9 @@ type options struct {
 	// no smtp section, unless a test turns it on. Its messages wait in
 	// the outbox, which no dispatcher sends.
 	mail bool
+	// gopher is where the site serves Gopher: the zero Origin, as with no
+	// gopher section, unless a test sets it.
+	gopher gophersite.Origin
 }
 
 // idExample returns the provider at https://id.example, named Example ID,
@@ -436,6 +440,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Gopher: o.gopher,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
 		t.Fatalf("NewSite: %v", err)
