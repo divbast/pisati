@@ -291,8 +291,12 @@ breaking change.
   any suppression but `//nolint`: another linter's own suppression
   comment, betterleaks' allow comment, or a betterleaks ignore file.
   `go-unit` runs the root module's tests under the race detector, in
-  random order; the acceptance module is not part of it. `vuln` runs
-  govulncheck over both modules. `secrets` runs betterleaks over the
+  random order; the acceptance module is not part of it. In `just lint`
+  (and so in CI), `go-unit` runs with `-short`, skipping the tests marked
+  `testtier.Slow`, whose time bounds a CI runner under the race detector
+  can miss; `just slow` runs it with every test. `coverage` runs every
+  test, without the race detector, as the module's floor needs them.
+  `vuln` runs govulncheck over both modules. `secrets` runs betterleaks over the
   history of every ref the clone holds: all of it locally, and in CI
   once the lint job checks out the full history
 - `just fe-check` — `fe-static`, `vp test` and `pnpm audit --prod`. `fe-static`
