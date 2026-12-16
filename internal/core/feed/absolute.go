@@ -114,7 +114,7 @@ func resolveSrcset(set string, page *url.URL) string {
 		}
 		resolved := resolve(addr, page)
 		changed = changed || resolved != addr
-		parts = append(parts, strings.TrimSpace(resolved+" "+descriptors))
+		parts = append(parts, strings.Trim(resolved+" "+descriptors, asciiSpace))
 	}
 	if !changed {
 		return set
