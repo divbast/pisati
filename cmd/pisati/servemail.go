@@ -156,42 +156,55 @@ type mailDeps struct {
 // use case offers a page.
 func newMailUses(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mailUses, error) {
 	if !d.opts.On {
-		addresses, err := app.NewAddresses(app.AddressesDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		resets, err := app.NewResets(app.ResetsDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		news, err := app.NewNewsletter(app.NewsletterDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		postEmail, err := app.NewPostEmail(app.PostEmailDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		replyTo, err := app.NewReplyTo(app.ReplyToDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		subs, err := app.NewSubscriptions(app.SubscriptionsDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		owner, err := app.NewSubscribers(app.SubscribersDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		unsub, err := app.NewUnsubscribe(app.UnsubscribeDeps{Store: d.db})
-		if err != nil {
-			return mailUses{}, err
-		}
-		return mailUses{
-			addresses: addresses, resets: resets, news: news, postEmail: postEmail, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
-		}, nil
+		return mailUsesOff(d)
 	}
+	return mailUsesOn(ctx, d, h, log)
+}
+
+// mailUsesOff returns the mail's use cases with mail off, which need no
+// keys and offer no page.
+func mailUsesOff(d mailDeps) (mailUses, error) {
+	addresses, err := app.NewAddresses(app.AddressesDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	resets, err := app.NewResets(app.ResetsDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	news, err := app.NewNewsletter(app.NewsletterDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	postEmail, err := app.NewPostEmail(app.PostEmailDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	replyTo, err := app.NewReplyTo(app.ReplyToDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	subs, err := app.NewSubscriptions(app.SubscriptionsDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	owner, err := app.NewSubscribers(app.SubscribersDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	unsub, err := app.NewUnsubscribe(app.UnsubscribeDeps{Store: d.db})
+	if err != nil {
+		return mailUses{}, err
+	}
+	return mailUses{
+		addresses: addresses, resets: resets, news: news, postEmail: postEmail, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
+	}, nil
+}
+
+// mailUsesOn returns the mail's use cases with mail on, loading the keys
+// an address's lookup is made under, made on the first start that sends
+// mail.
+func mailUsesOn(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mailUses, error) {
 	keys, err := app.LoadMailKeys(ctx, d.db, d.keyring, h.Rand)
 	if err != nil {
 		return mailUses{}, err
