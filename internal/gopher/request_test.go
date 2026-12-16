@@ -37,6 +37,9 @@ func TestParseRequest(t *testing.T) {
 		// Plain requests.
 		{"selector", "/a", gopher.Request{Selector: "/a", Ask: gopher.Plain{}}, nil},
 		{"search words", "/a\twords", gopher.Request{Selector: "/a", Words: "words", Ask: gopher.Plain{}}, nil},
+		{"words starting with $", "/a\t$100", gopher.Request{Selector: "/a", Words: "$100", Ask: gopher.Plain{}}, nil},
+		{"words starting with !", "/a\t!important", gopher.Request{Selector: "/a", Words: "!important", Ask: gopher.Plain{}}, nil},
+		{"words starting with +", "/a\t+a b c", gopher.Request{Selector: "/a", Words: "+a b c", Ask: gopher.Plain{}}, nil},
 		{"line end CRLF", "/a\r\n", gopher.Request{Selector: "/a", Ask: gopher.Plain{}}, nil},
 		{"line end LF", "/a\n", gopher.Request{Selector: "/a", Ask: gopher.Plain{}}, nil},
 		// Gopher+ requests.
@@ -72,11 +75,11 @@ func TestParseRequest(t *testing.T) {
 		{"third field not Gopher+", "/a\tb\tc", gopher.Request{}, gopher.ErrMalformed},
 		{"unknown data flag", "/a\t+\t2", gopher.Request{}, gopher.ErrMalformed},
 		{"data flag after !", "/a\t!\t0", gopher.Request{}, gopher.ErrMalformed},
-		{"view with a blank name", "/a\t+ En_AU", gopher.Request{}, gopher.ErrMalformed},
-		{"view with three words", "/a\t+Text/plain En_AU x", gopher.Request{}, gopher.ErrMalformed},
-		{"block without a plus", "/a\t!INFO", gopher.Request{}, gopher.ErrMalformed},
-		{"empty block name", "/a\t!+INFO+", gopher.Request{}, gopher.ErrMalformed},
-		{"two spaces between blocks", "/a\t!+INFO  +ADMIN", gopher.Request{}, gopher.ErrMalformed},
+		{"view with a blank name", "/a\tw\t+ En_AU", gopher.Request{}, gopher.ErrMalformed},
+		{"view with three words", "/a\tw\t+Text/plain En_AU x", gopher.Request{}, gopher.ErrMalformed},
+		{"block without a plus", "/a\tw\t!INFO", gopher.Request{}, gopher.ErrMalformed},
+		{"empty block name", "/a\tw\t!+INFO+", gopher.Request{}, gopher.ErrMalformed},
+		{"two spaces between blocks", "/a\tw\t!+INFO  +ADMIN", gopher.Request{}, gopher.ErrMalformed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

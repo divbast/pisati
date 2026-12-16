@@ -77,9 +77,11 @@ func (AllAttributes) ask()  {}
 //
 // Its fields are separated by tabs. A last field that starts with "+",
 // "!" or "$" is Gopher+, as the Gopher+ grammar has it; with three fields
-// the middle one is the search words. A "+" field may be followed by a
-// data flag: "0" is no data, and "1", data to follow, gives ErrData. A
-// search item's request may carry both: words, a "+" field and its flag.
+// the middle one is the search words. With two fields, a second field
+// the Gopher+ grammar refuses, such as "$100" or "!important", is the
+// search words. A "+" field may be followed by a data flag: "0" is no
+// data, and "1", data to follow, gives ErrData. A search item's request
+// may carry both: words, a "+" field and its flag.
 // Block names after "!" or "$" are written one after another, as Gopher+
 // shows them, or separated by single spaces, as RFC 4266 shows them.
 //
@@ -98,11 +100,17 @@ func ParseRequest(line string) (Request, error) {
 	switch {
 	case len(f) == 1:
 		return r, nil
-	case len(f) == 2 && !isPlus(f[1]):
+	case len(f) == 2:
+		// A field the Gopher+ grammar refuses cannot be Gopher+, so it
+		// is search words a plain client sent, such as "$100".
+		if isPlus(f[1]) {
+			if ask, ok := parsePlus(f[1]); ok {
+				r.Ask = ask
+				return r, nil
+			}
+		}
 		r.Words = f[1]
 		return r, nil
-	case len(f) == 2:
-		plus = f[1]
 	case len(f) == 3 && isPlus(f[2]):
 		r.Words, plus = f[1], f[2]
 	case len(f) == 3 && strings.HasPrefix(f[1], "+"):

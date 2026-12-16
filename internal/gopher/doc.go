@@ -15,9 +15,10 @@
 //
 // The package does no I/O and keeps no state: bytes in, values out, and
 // values in, bytes out. Every menu line it writes is marked as a Gopher+
-// item. No answer it writes holds a control character other than the
-// line breaks it writes itself and the tabs that separate an item's
-// fields or stand in text, so nothing a writer types can reach a reader's
-// terminal as a command. It imports the standard library alone, so that
-// it can be used by any program.
+// item. No answer it writes, but a Document, holds a control character
+// other than the line breaks it writes itself and the tabs that separate
+// an item's fields or stand in text, so nothing a writer types can reach
+// a reader's terminal as a command. A Document's bytes are written as
+// they are, so keeping them safe is the caller's task. It imports the
+// standard library alone, so that it can be used by any program.
 package gopher
