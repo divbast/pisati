@@ -45,8 +45,11 @@ type Entry struct {
 	Type gopher.Type
 	// Text is what the line shows. Tabs, line breaks and control and
 	// direction characters are left out of it, and it is cut to fit with
-	// the date. A line that leads somewhere and shows nothing visible
-	// shows the menu's Untitled instead; an info line may be blank.
+	// the date. A line that leads somewhere and shows nothing a reader
+	// can see (only whitespace, marks, format or other default-ignorable
+	// characters such as the Hangul fillers, or the blank Braille
+	// pattern) shows the menu's Untitled instead; an info line may be
+	// blank.
 	Text string
 	// Date, when it is not zero, is shown before the text as a day in its
 	// own time zone, which the caller sets to the blog's.
@@ -60,7 +63,8 @@ type Entry struct {
 	// Lang is a text item's language, as a BCP 47 tag such as "en-AU",
 	// which its +VIEWS line names as LangCode writes it. Empty: none.
 	Lang string
-	// Abstract is the item's +ABSTRACT, one or more lines. Empty: none.
+	// Abstract is the item's +ABSTRACT, one or more lines, with control
+	// and direction characters left out. Empty: none.
 	Abstract string
 	// Size is a text item's size in bytes. 0 or less: not stated.
 	Size int
@@ -131,7 +135,8 @@ func pathByte(c byte) bool {
 // have one +VIEWS line, Text/plain in the item's language, with its
 // size when it is known; other items have none, as Gopher+ allows when
 // an item's only view is its type's default. An entry's Abstract becomes
-// its +ABSTRACT, without control characters, tabs as spaces.
+// its +ABSTRACT, without control or direction characters, tabs as
+// spaces.
 //
 // Build returns an error wrapping ErrMenu when a line cannot be written:
 // no place for the menu or a line that leads somewhere, no date it last
@@ -158,9 +163,9 @@ func (o Origin) Build(m site.Mode, menu Menu) ([]gopher.Attributes, error) {
 func (o Origin) line(m site.Mode, menu Menu, here string, e Entry) (gopher.Attributes, error) {
 	info := e.Type == gopher.TypeInfo
 	text := oneLine(e.Text)
-	if !info && plaintext.Columns(text) == 0 {
+	if !info && !visible(text) {
 		text = oneLine(menu.Untitled)
-		if plaintext.Columns(text) == 0 {
+		if !visible(text) {
 			return gopher.Attributes{}, errors.New("no visible text and no Untitled")
 		}
 	}
@@ -224,6 +229,22 @@ func oneLine(s string) string {
 		return r
 	}, s)
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// brailleBlank is the Braille pattern with no dots, which draws as a
+// blank though Unicode counts it as a symbol.
+const brailleBlank = '\u2800'
+
+// visible reports whether s shows something a reader can see: a
+// character that is not whitespace, a control, a format or other
+// default-ignorable character such as the Hangul fillers, a mark with
+// nothing to mark, or the blank Braille pattern.
+func visible(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return r != brailleBlank && !unicode.IsControl(r) &&
+			!unicode.In(r, unicode.White_Space, unicode.Other_Default_Ignorable_Code_Point,
+				unicode.Variation_Selector, unicode.Cf, unicode.Mn, unicode.Me, unicode.Mc)
+	})
 }
 
 // isDirection reports whether r is a directional formatting character,

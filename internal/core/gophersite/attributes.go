@@ -64,8 +64,9 @@ func letters(s string, fewest, most int) bool {
 
 // abstract returns s as an +ABSTRACT block's text: text that is not
 // UTF-8 replaced with U+FFFD, each tab a space, every other control
-// character left out but the line breaks, each line without spaces at
-// its end, and no blank line at the start or end.
+// character but the line breaks left out, and every direction character,
+// so that no line can reorder itself; each line without spaces at its
+// end, and no blank line at the start or end.
 func abstract(s string) string {
 	s = strings.ToValidUTF8(s, "\uFFFD")
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
@@ -75,7 +76,7 @@ func abstract(s string) string {
 			switch {
 			case r == '\t':
 				return ' '
-			case unicode.IsControl(r):
+			case unicode.IsControl(r) || isDirection(r):
 				return -1
 			}
 			return r

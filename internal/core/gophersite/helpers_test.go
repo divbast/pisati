@@ -84,3 +84,14 @@ func hasDirection(s string) bool {
 			(r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069')
 	})
 }
+
+// looksBlank reports whether s shows nothing a reader can see: it holds
+// only whitespace, default-ignorable characters, format characters,
+// marks with nothing to mark, and characters drawn as blanks.
+func looksBlank(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return !unicode.In(r, unicode.White_Space, unicode.Other_Default_Ignorable_Code_Point,
+			unicode.Variation_Selector, unicode.Cf, unicode.Mn, unicode.Me, unicode.Mc) &&
+			r != '\u2800' && !unicode.IsControl(r)
+	})
+}

@@ -91,11 +91,14 @@ func FuzzBuild(f *testing.F) {
 			if hasDirection(l.Display) {
 				t.Errorf("line %d: display %q holds a direction character", i+1, l.Display)
 			}
-			if i > 0 && plaintext.Columns(l.Display) == 0 {
+			if i > 0 && looksBlank(l.Display) {
 				t.Errorf("line %d leads somewhere and shows nothing: %q", i+1, l.Display)
 			}
 		}
 		for _, a := range ats {
+			if hasDirection(a.Abstract) {
+				t.Errorf("abstract %q holds a direction character", a.Abstract)
+			}
 			one, err := gopher.Encode(gopher.AttributeList{Of: []gopher.Attributes{a}}, gopher.ItemAttributes{})
 			if err != nil {
 				t.Fatalf("Encode(!): %v", err)
