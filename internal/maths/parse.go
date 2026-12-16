@@ -129,21 +129,34 @@ func (s *span) read(raw []byte, i int) step {
 	case c == '\\':
 		s.escaped = true
 	case c == '$' && s.open == double:
-		if s.content > 0 && i+1 < len(raw) && raw[i+1] == '$' {
+		if s.content > 0 && byteAt(raw, i+1) == '$' {
 			return closed
 		}
 	case c == '$':
 		// The first unescaped "$" ends inline maths, or, after a space
 		// or before a digit, leaves its opener as text.
-		if s.spaceBefore || i+1 < len(raw) && '0' <= raw[i+1] && raw[i+1] <= '9' {
+		if next := byteAt(raw, i+1); s.spaceBefore || '0' <= next && next <= '9' {
 			return refused
 		}
 		return closed
 	default:
-		s.spaceBefore = c == ' ' || c == '\t' || c == '\n' || c == '\r'
+		s.spaceBefore = isSpaceByte(c)
 	}
 	s.content++
 	return next
+}
+
+// byteAt returns raw[i], or 0 past the end of raw.
+func byteAt(raw []byte, i int) byte {
+	if i < len(raw) {
+		return raw[i]
+	}
+	return 0
+}
+
+// isSpaceByte reports whether c is a space, a tab or a line break.
+func isSpaceByte(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
 // scan reads from the opener at the reader's position to its closer. On
