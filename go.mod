@@ -19,7 +19,7 @@ require (
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
 	github.com/emersion/go-smtp v0.26.0
 	github.com/go-webauthn/webauthn v0.18.2
-	github.com/k3a/html2text v1.5.2
+	github.com/k3a/html2text v1.5.3
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/pelletier/go-toml/v2 v2.4.3
