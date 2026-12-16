@@ -176,18 +176,7 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 	}
 	r := &chunkRun{w: w, m: m}
 	if !w.d.Mail.On {
-		// Each run with mail off counts a try, so that the chunk backs off
-		// as one the relay keeps failing would.
-		if _, err := q.RetryChunkRecipients(ctx, storedb.RetryChunkRecipientsParams{
-			MailingID: m.ID, Chunk: int64(job.Args.Chunk),
-		}); err != nil {
-			return fmt.Errorf("a chunk's recipients' tries cannot be counted in the database: %w", err)
-		}
-		r.left = int64(len(rows))
-		for _, row := range rows {
-			r.tries = max(r.tries, row.Tries+1)
-		}
-		return r.after(ctx)
+		return r.chunkMailOff(ctx, q, job.Args.Chunk, rows)
 	}
 	if len(rows) > 0 && m.Kind != mailingKindAdmin {
 		reason, addresses, ok, err := w.gateNow(ctx, q, m)
@@ -204,15 +193,43 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 			return err
 		}
 	}
+	return r.chunkSend(ctx, job.Args.Chunk, rows, start)
+}
+
+// chunkMailOff runs the chunk of r's mailing with mail off, its
+// recipients rows: each run with mail off counts a try, through q, so
+// that the chunk backs off as one the relay keeps failing would.
+func (r *chunkRun) chunkMailOff(ctx context.Context, q *storedb.Queries, chunk int,
+	rows []storedb.ChunkRecipientsRow,
+) error {
+	if _, err := q.RetryChunkRecipients(ctx, storedb.RetryChunkRecipientsParams{
+		MailingID: r.m.ID, Chunk: int64(chunk),
+	}); err != nil {
+		return fmt.Errorf("a chunk's recipients' tries cannot be counted in the database: %w", err)
+	}
+	r.left = int64(len(rows))
+	for _, row := range rows {
+		r.tries = max(r.tries, row.Tries+1)
+	}
+	return r.after(ctx)
+}
+
+// chunkSend sends the chunk's recipients rows in turn, within the
+// chunk's budget from start, and settles the run: it snoozes the job
+// when the budget runs out, cuts the chunk off once the mailing's cut-off
+// passes, and leaves the rest for a later run after a fault.
+func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.ChunkRecipientsRow,
+	start time.Time,
+) error {
 	for i, row := range rows {
-		if w.d.Clock().Sub(start) >= chunkBudget {
+		if r.w.d.Clock().Sub(start) >= chunkBudget {
 			r.close()
 			return river.JobSnooze(chunkPause)
 		}
 		err := r.one(ctx, row)
 		if errors.Is(err, errPastCutoff) {
 			r.close()
-			return errors.Join(append(r.errs, w.cutOff(ctx, m, job.Args.Chunk))...)
+			return errors.Join(append(r.errs, r.w.cutOff(ctx, r.m, chunk))...)
 		}
 		if err != nil {
 			r.close()
