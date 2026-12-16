@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
@@ -146,7 +147,10 @@ func TestMenusGolden(t *testing.T) {
 		w := newWorldWith(t, worldOptions{mode: site.ModeSingle})
 		golden(t, "single-no-blog", w.ask(""))
 		wantSameLines(t, w, "")
-		coast(w)
+		mia := coast(w)
+		// Older than the blog menu's first page; its tag is too long for a
+		// menu line with its count.
+		w.publish(mia, dated("Old note", "#"+strings.Repeat("longtag", 10), "2026-10-01"))
 		for name, sel := range map[string]string{"single": "", "single-tags": "/tags"} {
 			golden(t, name, w.ask(sel))
 			wantSameLines(t, w, sel)

@@ -7,11 +7,13 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/divbast/pisati/internal/core/plaintext"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/gopher"
@@ -196,8 +198,11 @@ func (h *Handler) tags(ctx context.Context, ask gopher.Ask, p gophersite.Tags) (
 	b := list.Blog.Blog.Name
 	entries := heading(msg.GopherTags(h.lang))
 	for _, t := range list.Tags {
+		// A long tag is cut, not its count: the count adds the same
+		// characters and columns to any tag.
+		room := gopher.MaxDisplay - utf8.RuneCountInString(msg.GopherTagCount(h.lang, "", t.Posts))
 		entries = append(entries, gophersite.Entry{
-			Type: gopher.TypeMenu, Text: msg.GopherTagCount(h.lang, t.Written, t.Posts),
+			Type: gopher.TypeMenu, Text: msg.GopherTagCount(h.lang, plaintext.Clip(t.Written, room), t.Posts),
 			To: gophersite.Web{Address: address.Tag{Blog: b, Tag: t.Key}}, Changed: t.Changed,
 		})
 	}
