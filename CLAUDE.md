@@ -17,8 +17,9 @@ wiring live in `divbast/infra`.
   slow group is the marked Go tests (a second or more, or one that runs
   `pisati serve` whole), fuzzing, the acceptance suite and the browser
   suite. Mark a slow test with `testtier.Slow(t)` as its first statement.
-  Browser and fuzz runs are dispatch-only workflows, and matching `just`
-  recipes run them locally.
+  Browser and fuzz runs, and every Go test with the slow ones
+  (`slow-tests.yml`, which runs `just go-unit`), are dispatch-only
+  workflows, and matching `just` recipes run them locally.
 - Generated files are committed, and a check fails when they drift from
   their source.
 

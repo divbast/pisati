@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# Every Go test, when dispatched: just go-unit, as just slow runs it
+# locally, under the race detector and with the tests marked
+# testtier.Slow, which just lint skips on each pull request.
+
+name: slow-tests
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One run at a time on each ref; a second waits for the first.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The mise release jdx/mise-action installs. Renovate moves it.
+  # renovate: datasource=github-releases depName=jdx/mise
+  MISE_VERSION: 2026.12.4
+
+jobs:
+  slow-tests:
+    name: slow tests
+    runs-on: ubuntu-26.04
+    # go-unit stops a test that hangs after 20 minutes; the job's limit
+    # leaves room for installing the tools and building.
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: ${{ env.MISE_VERSION }}
+
+      - run: just go-unit

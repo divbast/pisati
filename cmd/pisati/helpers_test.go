@@ -403,8 +403,10 @@ type serving struct {
 }
 
 // serve starts pisati serve for s, and returns once its internal listener
-// answers /healthz with 200. It fails the test if serve exits first. The
-// test's end stops it, if the test has not.
+// answers /healthz with 200, within 30 s: a CI runner under the race
+// detector, with other packages' tests beside it, has taken over 10 s
+// for a start that takes 2 s here. It fails the test if serve exits
+// first. The test's end stops it, if the test has not.
 func (s *site) serve(t *testing.T) *serving {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -418,7 +420,7 @@ func (s *site) serve(t *testing.T) *serving {
 	t.Cleanup(func() { v.stop() })
 
 	healthz := fmt.Sprintf("http://127.0.0.1:%d/healthz", s.internal)
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		select {
 		case <-v.done:
 			t.Fatalf("pisati serve exited %d before it served:\n%s", v.code, stderr.String())
@@ -428,7 +430,7 @@ func (s *site) serve(t *testing.T) *serving {
 			return v
 		}
 	}
-	t.Fatalf("pisati serve did not answer %s within 10 s:\n%s", healthz, stderr.String())
+	t.Fatalf("pisati serve did not answer %s within 30 s:\n%s", healthz, stderr.String())
 	return nil
 }
 
