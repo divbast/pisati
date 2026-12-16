@@ -65,6 +65,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/jobs\.Outcome$'
         - 'github\.com/divbast/pisati/internal/core/access\.(Asker|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/address\.Address$'
+        - 'github\.com/divbast/pisati/internal/core/gophersite\.Place$'
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
         - 'github\.com/divbast/pisati/internal/core/federation\.(Send|Intent|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/mail\.(Decision|Plan|Outcome)$'
@@ -178,6 +179,7 @@ linters:
             - golang.org/x/text/unicode/norm$ # pure: Unicode normalisation, for slugs and tag keys
             - golang.org/x/text/cases$ # pure: Unicode case folding, for tag keys
             - golang.org/x/text/width$ # pure: which characters take two columns, for plain text
+            - github.com/divbast/pisati/internal/gopher$ # the Gopher protocol, pure: values in, bytes out; menus are built as its items
             # The render core's libraries, each pure: bytes in, bytes out
             - github.com/yuin/goldmark/v2/ast$ # Markdown's tree, which the core walks and changes
             - github.com/yuin/goldmark/v2/parser$ # the Markdown parser, and the inline parsers of hashtags and mentions
