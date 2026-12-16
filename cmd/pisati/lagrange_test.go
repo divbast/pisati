@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -23,8 +24,8 @@ import (
 // lagrangeLimit is how long one page may take to be dumped.
 const lagrangeLimit = 30 * time.Second
 
-// lagrangePost adds a published post to blog, with the tags it is tagged
-// with, as the post's slug is looked up by.
+// lagrangePost adds a published post to blog, under slug, with title and
+// body and each of tags.
 func lagrangePost(t *testing.T, s *site, id byte, blog, slug, title, body string, tags ...string) {
 	t.Helper()
 	execIn(t, s.state, `INSERT INTO posts (public_id, blog_id, kind, state, slug, lang, dir, first_public_at,
@@ -95,7 +96,7 @@ func lagrangeRunning(t *testing.T) bool {
 	if err == nil {
 		return true
 	}
-	if _, ok := err.(*exec.ExitError); ok { //nolint:errorlint // pgrep's exit status 1 is the plain answer "none"
+	if _, ok := errors.AsType[*exec.ExitError](err); ok {
 		return false
 	}
 	t.Fatalf("pgrep: %v", err)
@@ -183,12 +184,12 @@ func TestLagrange(t *testing.T) {
 	after := lagrangeMTimes(t, userData)
 	for p, was := range before {
 		if now, ok := after[p]; !ok || !now.Equal(was) {
-			t.Errorf("%s changed while Lagrange was dumped pages", p)
+			t.Errorf("%s changed or went while Lagrange dumped the pages", p)
 		}
 	}
 	for p := range after {
 		if _, ok := before[p]; !ok {
-			t.Errorf("%s appeared while Lagrange was dumped pages", p)
+			t.Errorf("%s appeared while Lagrange dumped the pages", p)
 		}
 	}
 }
