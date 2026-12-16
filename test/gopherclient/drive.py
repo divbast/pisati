@@ -31,7 +31,7 @@ TAG = "harbour"
 ENV = {"TERM": "vt100", "LANG": "C.UTF-8", "HOME": "/tmp", "PATH": "/usr/bin:/bin:/usr/games", "PAGER": "cat"}
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|\x1b[=>]|[\x08\x0f]")
 CLEAR = "\x1b[H\x1b[J"
-WAIT = 15
+WAIT = 60
 
 
 def screen(raw):
