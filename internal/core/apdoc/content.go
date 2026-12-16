@@ -107,13 +107,7 @@ func children(n, out *html.Node, s scope) {
 // element writes what Content keeps of the element n into out.
 func element(n, out *html.Node, s scope) {
 	if n.Namespace != "" || dropped(n.Data) {
-		switch {
-		case dropped(n.Data):
-		case n.Namespace == "math" && n.Data == "math":
-			maths(n, out, s)
-		default:
-			children(n, out, s)
-		}
+		foreignElement(n, out, s)
 		return
 	}
 	switch n.Data {
@@ -137,6 +131,29 @@ func element(n, out *html.Node, s scope) {
 		children(n, write(out, n, spanAttrs(n)), s.inline())
 	case "em", "strong", "b", "i", "u", "s", "del", "code", "sup", "sub":
 		children(n, write(out, n, nil), s.inline())
+	default:
+		blockElement(n, out, s)
+	}
+}
+
+// foreignElement writes what Content keeps of the element n, which is in
+// a namespace or goes with its text, into out: nothing for a dropped
+// element, a math element's kept form, and the children of any other.
+func foreignElement(n, out *html.Node, s scope) {
+	switch {
+	case dropped(n.Data):
+	case n.Namespace == "math" && n.Data == "math":
+		maths(n, out, s)
+	default:
+		children(n, out, s)
+	}
+}
+
+// blockElement writes what Content keeps of the element n, a paragraph, a
+// heading, a quote or a list, into out. Where its kind is not allowed in s,
+// and for any other element, only n's children are kept.
+func blockElement(n, out *html.Node, s scope) {
+	switch n.Data {
 	case "p", "pre", "h1", "h2", "h3", "h4", "h5", "h6":
 		if !s.blocks {
 			children(n, out, s)
