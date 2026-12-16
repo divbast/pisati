@@ -182,7 +182,13 @@ func (p *webProvider) follow(t *testing.T, auth string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := &http.Client{
+		// The fake server's own transport: httptest.Server.Close closes the
+		// idle connections of http.DefaultTransport, which a parallel test's
+		// request may be about to use.
+		Transport:     p.srv.Client().Transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)

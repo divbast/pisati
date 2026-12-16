@@ -357,11 +357,6 @@ func (in *inline) kept(s string) {
 	in.joint = jointKept
 }
 
-// glued adds s to the current word.
-func (in *inline) glued(s string) {
-	in.cur.WriteString(s)
-}
-
 // lineBreak ends the current line.
 func (in *inline) lineBreak() {
 	in.end()
@@ -570,7 +565,7 @@ func (f *flow) link(n *html.Node) {
 		return
 	case "doc-noteref":
 		if t := plain(textOf(n)); t != "" {
-			f.in.glued("[^" + t + "]")
+			f.in.text("[^" + t + "]")
 		}
 		return
 	}

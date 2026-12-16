@@ -23,7 +23,8 @@ import { retryHungNavigation } from "./navigation.ts";
 import { startFront, type Front } from "./front.ts";
 import { attachLog, expectChainsHeld } from "./serverlog.ts";
 import { test as base, type MailOptions } from "./mailfixture.ts";
-import { serve, type Host, type Pisati, type SetUp } from "./pisati.ts";
+import { serve, type Host, type Pisati } from "./pisati.ts";
+import type { SetUp } from "./setuptoken.ts";
 import { startProvider, type Provider, type User as ProviderUser } from "./provider.ts";
 import type { User } from "./users.ts";
 
