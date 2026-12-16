@@ -57,8 +57,8 @@ const (
 )
 
 // SettingsForm is the blog settings form as a request gives it: each
-// field as it was typed or chosen, but Maths, which the page's checkbox
-// gives as on or off. SaveSettings parses each by its rule.
+// field as it was typed or chosen, but Maths and Gopher, which the page's
+// checkboxes give as on or off. SaveSettings parses each by its rule.
 type SettingsForm struct {
 	Title, Description, Visibility string
 	// Password is the password a password blog's readers type, as it was
@@ -69,6 +69,8 @@ type SettingsForm struct {
 	Signature, Accent, Width, Scheme, Verification string
 	// Feed is what the blog's feeds hold: full or excerpt.
 	Feed string
+	// Gopher is whether the writer offers the blog over Gopher.
+	Gopher blog.GopherSwitch
 }
 
 // parsedSettings are a SettingsForm's fields parsed: the settings, and
@@ -157,7 +159,19 @@ func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 	if s.Feed, ok = blog.ParseFeedContent(in.Feed); !ok {
 		refuse(FieldFeed, Malformed, errors.New("the feed content is not one of the choices"))
 	}
+	s.Gopher = in.Gopher
+	if s.Gopher.String() == "" {
+		errs = append(errs, fmt.Errorf("app.Blogs was given a Gopher switch that is none, %s", bug))
+	}
 	return p, errs
+}
+
+// gopherColumn returns g as the database holds it: 1 for on, 0 for off.
+func gopherColumn(g blog.GopherSwitch) int64 {
+	if g == blog.GopherOff {
+		return 0
+	}
+	return 1
 }
 
 // zoneNamed returns the time zone named name, loaded with zones, or
@@ -195,7 +209,8 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 // write transaction that saves them, stamped as drawn, with the time of
 // the save as when the blog changed, the CSS file is named again when the
 // accent hue changes, a new password or another visibility ends every
-// unlock of the blog, and a change of the maths
+// unlock of the blog, another visibility or Gopher switch marks the
+// site's pages changed, and a change of the maths
 // switch, or of the trust or embed hosts since the draw, queues the job
 // that draws the blog again (RerenderBlog). It returns ownedBlog's errors
 // too.
@@ -273,7 +288,7 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
 			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: fp.String(),
 			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), FeedContent: set.Feed.String(),
-			ChangedAt: now.UnixMilli(), ID: row.ID,
+			ChangedAt: now.UnixMilli(), GopherOn: gopherColumn(set.Gopher), ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
 		}
@@ -293,8 +308,9 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 			}
 		}
 		// Another visibility moves the blog onto or off the reader and the
-		// sitemap, whose posts' times cannot show it.
-		if set.Visibility.String() != row.Visibility {
+		// sitemap, and either visibility or the Gopher switch onto or off
+		// Gopher's list of blogs, whose posts' times cannot show it.
+		if set.Visibility.String() != row.Visibility || gopherColumn(set.Gopher) != row.GopherOn {
 			if err := siteChanged(ctx, q, b.clock()); err != nil {
 				return err
 			}

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# The Gopher read rule, from the design's "Who can read what": one line
+# for each site and blog state. Nobody is more than a stranger over
+# Gopher, so there is no asker and no lock. Tests read it; nothing
+# computes it.
+#
+# A line is six fields, split by spaces:
+#
+#   members-only  off | on                  the site's setting
+#   reader        off | on                  the site's reader, which
+#                                           decides lists alone
+#   visibility    public | unlisted | password | private
+#   writer        active | off              the owner's account
+#   gopher        on | off                  the writer's switch
+#   read          what ReadGopher answers: missing, sign-in, or
+#                 allowed/<cache>/<robots>, as a stranger's page is
+#
+# Lines starting with # and empty lines are skipped.
+
+# members-only off ----------------------------------------------------------
+off  off  public    active  on   allowed/shared/index
+off  off  public    active  off  missing
+off  off  public    off     on   missing
+off  off  public    off     off  missing
+off  off  unlisted  active  on   allowed/shared/hide
+off  off  unlisted  active  off  missing
+off  off  unlisted  off     on   missing
+off  off  unlisted  off     off  missing
+off  off  password  active  on   missing
+off  off  password  active  off  missing
+off  off  password  off     on   missing
+off  off  password  off     off  missing
+off  off  private   active  on   missing
+off  off  private   active  off  missing
+off  off  private   off     on   missing
+off  off  private   off     off  missing
+off  on   public    active  on   allowed/shared/index
+off  on   public    active  off  missing
+off  on   public    off     on   missing
+off  on   public    off     off  missing
+off  on   unlisted  active  on   allowed/shared/hide
+off  on   unlisted  active  off  missing
+off  on   unlisted  off     on   missing
+off  on   unlisted  off     off  missing
+off  on   password  active  on   missing
+off  on   password  active  off  missing
+off  on   password  off     on   missing
+off  on   password  off     off  missing
+off  on   private   active  on   missing
+off  on   private   active  off  missing
+off  on   private   off     on   missing
+off  on   private   off     off  missing
+
+# members-only on ----------------------------------------------------------
+on   off  public    active  on   sign-in
+on   off  public    active  off  sign-in
+on   off  public    off     on   sign-in
+on   off  public    off     off  sign-in
+on   off  unlisted  active  on   sign-in
+on   off  unlisted  active  off  sign-in
+on   off  unlisted  off     on   sign-in
+on   off  unlisted  off     off  sign-in
+on   off  password  active  on   sign-in
+on   off  password  active  off  sign-in
+on   off  password  off     on   sign-in
+on   off  password  off     off  sign-in
+on   off  private   active  on   sign-in
+on   off  private   active  off  sign-in
+on   off  private   off     on   sign-in
+on   off  private   off     off  sign-in
+on   on   public    active  on   sign-in
+on   on   public    active  off  sign-in
+on   on   public    off     on   sign-in
+on   on   public    off     off  sign-in
+on   on   unlisted  active  on   sign-in
+on   on   unlisted  active  off  sign-in
+on   on   unlisted  off     on   sign-in
+on   on   unlisted  off     off  sign-in
+on   on   password  active  on   sign-in
+on   on   password  active  off  sign-in
+on   on   password  off     on   sign-in
+on   on   password  off     off  sign-in
+on   on   private   active  on   sign-in
+on   on   private   active  off  sign-in
+on   on   private   off     on   sign-in
+on   on   private   off     off  sign-in

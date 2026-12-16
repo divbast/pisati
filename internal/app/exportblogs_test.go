@@ -773,9 +773,10 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	const siteName, siteDescription = "Marker site name", "Marker site description"
 	exec(t, w.s, `UPDATE site_settings SET site_name = '`+siteName+`', site_description = '`+siteDescription+`'`)
 
-	// Every table is named, or a later migration made one.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 6 {
-		t.Fatalf("the schema is at version %d, and this test knows stage 5's, 6: name each table of the later "+
+	// Every table is named, or a later migration made one. Stage 6's
+	// made none: it added a column to blogs.
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 7 {
+		t.Fatalf("the schema is at version %d, and this test knows stage 6's, 7: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {

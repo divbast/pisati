@@ -36,11 +36,27 @@ const (
 // on, and the page is served once it ends: the reader asks again later.
 var ErrRenderBusy = errors.New("the page's posts are being drawn again, and were not ready in time")
 
-// Asking is who asks to read a blog: Who, and the unlock token their
-// browser holds for that blog, the zero Token for none.
+// Surface is where a reader asks from. The zero Surface is SurfaceWeb.
+type Surface uint8
+
+// The surfaces.
+const (
+	// SurfaceWeb is the website, whose read rule is access.ReadBlog.
+	SurfaceWeb Surface = iota
+	// SurfaceGopher is the Gopher server, whose read rule is
+	// access.ReadGopher: nobody is more than a stranger there, and
+	// nothing is unlocked.
+	SurfaceGopher
+)
+
+// Asking is who asks to read a blog: Who, the unlock token their browser
+// holds for that blog, the zero Token for none, and Via, where they ask
+// from. Via SurfaceGopher, Who and Unlock are not read, and Who may be
+// nil.
 type Asking struct {
 	Who    access.Asker
 	Unlock auth.Token
+	Via    Surface
 }
 
 // Locked is a page of a password blog the asker has not unlocked: they
@@ -68,12 +84,15 @@ func (*Moved) Error() string { return "the page is at another address now" }
 // rule saw them, the site's settings, the rule's answer, and when any of
 // it last changed: the newest of the blog's settings, the site's, the
 // pages in its menu, what the page shows, and when this Pisati started.
+// Changed is Modified without when this Pisati started: when what the
+// page shows last changed.
 type Frame struct {
 	Blog     BlogPage
 	Facts    access.Blog
 	Site     site.Settings
 	Allowed  access.Allowed
 	Modified time.Time
+	Changed  time.Time
 }
 
 // SubscribeOffer is how a blog's pages offer subscriptions to the reader

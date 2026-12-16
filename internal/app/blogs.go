@@ -237,6 +237,14 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 	if s.Feed, ok = blog.ParseFeedContent(row.FeedContent); !ok {
 		note(errors.New("its feed content is not one"))
 	}
+	switch row.GopherOn {
+	case 0:
+		s.Gopher = blog.GopherOff
+	case 1:
+		s.Gopher = blog.GopherOn
+	default:
+		note(errors.New("its Gopher switch is not one"))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return blog.Blog{}, fmt.Errorf("a blog in the database cannot be read: %w", err)
 	}

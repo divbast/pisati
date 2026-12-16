@@ -76,6 +76,7 @@ type Blog struct {
 	MailLength             string
 	MailHoldMinutes        int64
 	MailPostal             string
+	GopherOn               int64
 }
 
 type BlogBlock struct {

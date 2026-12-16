@@ -881,7 +881,8 @@ func TestDemotedWritersRichRenderIsNeverShown(t *testing.T) {
 
 // TestModifiedFollowsEveryInput: a page's Modified is the latest of when
 // a post it shows was saved, or drawn again, when the blog's settings and
-// the site's last changed, and when Pisati started.
+// the site's last changed, and when Pisati started; its Changed is the
+// same without when Pisati started.
 func TestModifiedFollowsEveryInput(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
@@ -896,8 +897,8 @@ func TestModifiedFollowsEveryInput(t *testing.T) {
 		next := w.clock.now().Add(time.Minute)
 		w.clock.set(next)
 		change()
-		if got := modified(t); !got.Equal(next) {
-			t.Errorf("after %s, Modified = %v, want %v", what, got, next)
+		if h := w.home(t, stranger(), bw, 1); !h.Modified.Equal(next) || !h.Changed.Equal(next) {
+			t.Errorf("after %s, Modified, Changed = %v, %v; want %v", what, h.Modified, h.Changed, next)
 		}
 	}
 	var id account.PublicID
@@ -925,6 +926,9 @@ func TestModifiedFollowsEveryInput(t *testing.T) {
 	h, err := w.newReading(t, later).Home(ctx, stranger(), bw.blog.Name, address.PageNumber{})
 	if err != nil || !h.Modified.Equal(later) {
 		t.Errorf("Modified of a Pisati started after every change = %v, %v; want %v", h.Modified, err, later)
+	}
+	if !h.Changed.Equal(modified(t)) {
+		t.Errorf("Changed of a Pisati started after every change = %v, want the last change, %v", h.Changed, modified(t))
 	}
 }
 

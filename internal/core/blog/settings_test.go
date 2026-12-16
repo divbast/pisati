@@ -125,8 +125,10 @@ func TestDefaultSettings(t *testing.T) {
 	}
 	if s.Zone.Name() != "UTC" || s.Zone != (blog.TimeZone{}) || s.Maths != render.MathsOff ||
 		s.Lang != render.DefaultLang() || s.Dir != render.DirAuto || s.Format != blog.FormatBlog ||
-		s.Look.Accent.Degrees() != 250 || s.Look.Width != blog.WidthMedium || s.Look.Scheme != blog.SchemeSystem {
-		t.Errorf("DefaultSettings(alice, private) = %+v; want UTC, maths off, en, auto, blog, 250, medium, system", s)
+		s.Look.Accent.Degrees() != 250 || s.Look.Width != blog.WidthMedium || s.Look.Scheme != blog.SchemeSystem ||
+		s.Gopher != blog.GopherOn {
+		t.Errorf("DefaultSettings(alice, private) = %+v; want UTC, maths off, en, auto, blog, 250, medium, system, "+
+			"Gopher on", s)
 	}
 	if _, ok := s.Verification.URL(); ok || s.Description.String() != "" || s.Signature.String() != "" {
 		t.Errorf("DefaultSettings(alice, private) = %+v; want no description, signature or link", s)

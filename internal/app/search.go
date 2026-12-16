@@ -161,7 +161,11 @@ func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Que
 	_, err := s.reading.frameOfTx(ctx, ctx, a, b, func(tx *sql.Tx, dbq *storedb.Queries, f readerFrame) error {
 		// The frame's answer is ReadBlog's; a search of the blog is
 		// SearchBlog's, which no shared cache keeps.
-		allowed, ok := access.SearchBlog(f.Site, f.Facts, a.Who).(access.Allowed)
+		who, err := a.asker()
+		if err != nil {
+			return err
+		}
+		allowed, ok := access.SearchBlog(f.Site, f.Facts, who).(access.Allowed)
 		if !ok {
 			return errors.New("the read rule lets a reader read a blog it does not let them search, " + bug)
 		}

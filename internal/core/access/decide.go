@@ -88,7 +88,13 @@ func ReadBlog(s site.Settings, b Blog, a Asker) Decision {
 // post.Published, to the owner too, who has the preview instead. A nil st
 // is a bug in the caller, and ReadPost panics.
 func ReadPost(s site.Settings, b Blog, st post.State, a Asker) Decision {
-	d := ReadBlog(s, b, a)
+	return ofState(ReadBlog(s, b, a), st)
+}
+
+// ofState returns d, the answer for a post's blog, as the answer for the
+// post itself in state st: Missing wherever d is Allowed and st is not
+// post.Published. A nil st panics.
+func ofState(d Decision, st post.State) Decision {
 	switch st.(type) {
 	case post.Published:
 		return d
@@ -99,6 +105,43 @@ func ReadPost(s site.Settings, b Blog, st post.State, a Asker) Decision {
 		return d
 	}
 	panic("access: a post's State is nil or not one of post's states, which is a bug in Pisati")
+}
+
+// ReadGopher decides what Gopher may serve of b. Nobody is more than a
+// Stranger over Gopher, and nothing is ever unlocked, so b.Lock is not
+// read. In this order:
+//  1. on a members-only site, it is SignIn, whatever b is, so the answer
+//     says nothing about what exists;
+//  2. a blog whose writer turned the switch off is Missing;
+//  3. otherwise it is ReadBlog's answer for a Stranger to b locked, with
+//     Password read as Missing, since Gopher offers no unlock.
+//
+// So Gopher never allows what the web refuses a Stranger. Any value
+// outside its closed set, the switch's included, is a bug in the
+// caller, and ReadGopher panics.
+func ReadGopher(s site.Settings, b Blog) Decision {
+	on := gopherOn(b.Gopher)
+	b.Lock = Locked
+	switch d := ReadBlog(s, b, Stranger{}).(type) {
+	case SignIn:
+		return d
+	case Allowed:
+		if on {
+			return d
+		}
+		return Missing{}
+	case Missing, Password:
+		return Missing{}
+	}
+	panic("access: ReadBlog answered none of its decisions, which is a bug in Pisati")
+}
+
+// ReadGopherPost decides what Gopher may serve of a post of state st in
+// b: ReadGopher's answer, but Missing wherever that is Allowed and st is
+// not post.Published, as ReadPost decides on the web. A nil st is a bug
+// in the caller, and ReadGopherPost panics.
+func ReadGopherPost(s site.Settings, b Blog, st post.State) Decision {
+	return ofState(ReadGopher(s, b), st)
 }
 
 // SearchBlog decides who may search b: ReadBlog's answer, but kept by no
@@ -181,6 +224,17 @@ func cacheFor(a Asker) Cache {
 func owns(a Asker, owner auth.UserID) bool {
 	m, ok := a.(Member)
 	return ok && m.User == owner
+}
+
+// gopherOn reports whether g is blog.GopherOn.
+func gopherOn(g blog.GopherSwitch) bool {
+	switch g {
+	case blog.GopherOn:
+		return true
+	case blog.GopherOff:
+		return false
+	}
+	panic("access: a blog's Gopher switch is not one of blog's constants, which is a bug in Pisati")
 }
 
 // isActive reports whether w is WriterActive.

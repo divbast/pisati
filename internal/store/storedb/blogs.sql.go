@@ -14,7 +14,7 @@ const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
 FROM blogs
 WHERE id = ?
 `
@@ -60,6 +60,7 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.MailLength,
 		&i.MailHoldMinutes,
 		&i.MailPostal,
+		&i.GopherOn,
 	)
 	return i, err
 }
@@ -359,7 +360,7 @@ const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -412,6 +413,7 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.MailLength,
 		&i.MailHoldMinutes,
 		&i.MailPostal,
+		&i.GopherOn,
 	)
 	return i, err
 }
@@ -592,8 +594,9 @@ SET title = ?1, description = ?2, description_html = ?3,
     width = ?18, scheme = ?19, verification_url = ?20,
     renderer_version = ?21, renderer_fingerprint = ?22,
     rendered_role = ?23,
-    render_stamp = ?24, feed_content = ?25, changed_at = ?26
-WHERE id = ?27
+    render_stamp = ?24, feed_content = ?25, changed_at = ?26,
+    gopher_on = ?27
+WHERE id = ?28
 `
 
 type UpdateBlogSettingsParams struct {
@@ -623,6 +626,7 @@ type UpdateBlogSettingsParams struct {
 	RenderStamp            string
 	FeedContent            string
 	ChangedAt              int64
+	GopherOn               int64
 	ID                     int64
 }
 
@@ -657,6 +661,7 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 		arg.RenderStamp,
 		arg.FeedContent,
 		arg.ChangedAt,
+		arg.GopherOn,
 		arg.ID,
 	)
 	if err != nil {
