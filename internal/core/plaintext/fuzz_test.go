@@ -117,8 +117,10 @@ func FuzzLayout(f *testing.F) {
 }
 
 // addCodeLines adds to lines the lines of the code and display maths in
-// the HTML h, each without its control characters but tabs and without
-// the spaces at its start and end: the lines checkText lets run past the
+// the HTML h, each without its control characters but tabs, the spaces
+// and tabs at its end and the spaces at its start, as checkText reads a
+// line after the code indent: a tab that starts a line of code stays, as
+// the layout keeps it. These are the lines checkText lets run past the
 // width. A pre inside a table's cell is laid flat, so its lines are not
 // among them.
 func addCodeLines(lines map[string]bool, h string) {
@@ -135,7 +137,7 @@ func addCodeLines(lines map[string]bool, h string) {
 				}
 				return r
 			}, line)
-			lines[strings.Trim(line, " \t")] = true
+			lines[strings.TrimLeft(strings.TrimRight(line, " \t"), " ")] = true
 		}
 	}
 	var walk func(*xhtml.Node, bool)
