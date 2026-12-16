@@ -166,9 +166,8 @@ go-unit:
 LAGRANGE := "/Applications/Lagrange.app/Contents/MacOS/Lagrange"
 
 # Read the site's Gopher pages with Lagrange, which must be installed on this Mac
+[script("mise", "exec", "--", "bash", "-euo", "pipefail")]
 lagrange:
-    #!/usr/bin/env bash
-    set -euo pipefail
     if [[ ! -x "{{ LAGRANGE }}" ]]; then
         echo "lagrange: Lagrange is not installed at {{ LAGRANGE }}. Install it, then run this again." >&2
         exit 1
