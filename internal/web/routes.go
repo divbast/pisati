@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/gophersite"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
@@ -274,6 +275,9 @@ type Site struct {
 	subscribers *app.Subscribers
 	unsub       *app.Unsubscribe
 	mail        bool
+	// gopher is where the site serves Gopher, the zero Origin while it is
+	// off.
+	gopher gophersite.Origin
 	// maths are the files a page showing maths loads.
 	maths *mathsAssets
 	// oidc is the site's OIDC provider's use case: the zero OIDC, as serve
@@ -533,7 +537,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.

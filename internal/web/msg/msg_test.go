@@ -196,6 +196,11 @@ var messages = map[string]func(msg.Lang) string{
 	"FollowersNewer":         msg.FollowersNewer,
 	"FollowersOlder":         msg.FollowersOlder,
 	"FediverseHeading":       msg.FediverseHeading,
+	"GopherHeading":          msg.GopherHeading,
+	"GopherLabel":            msg.GopherLabel,
+	"GopherHint":             msg.GopherHint,
+	"GopherNotSetUp":         msg.GopherNotSetUp,
+	"GopherNotServed":        msg.GopherNotServed,
 	"FediverseOffSite":       msg.FediverseOffSite,
 	"FediverseOffVisibility": msg.FediverseOffVisibility,
 	"FediverseHidden":        msg.FediverseHidden,
@@ -1321,8 +1326,8 @@ func TestSearchTextsApproved(t *testing.T) {
 }
 
 // TestTextIsTheApprovedTable: the followers page's lines, and the
-// fediverse lines of a blog's settings and the blogs list, as the approved
-// table words them.
+// fediverse and Gopher lines of a blog's settings and the blogs list, as
+// the approved table words them.
 func TestTextIsTheApprovedTable(t *testing.T) {
 	t.Parallel()
 
@@ -1351,6 +1356,12 @@ func TestTextIsTheApprovedTable(t *testing.T) {
 		"FollowersNewer":         {msg.FollowersNewer(en), "Newer"},
 		"FollowersOlder":         {msg.FollowersOlder(en), "Older"},
 		"FediverseHeading":       {msg.FediverseHeading(en), "Fediverse"},
+		"GopherHeading":          {msg.GopherHeading(en), "Gopher"},
+		"GopherLabel":            {msg.GopherLabel(en), "Offer this blog over Gopher"},
+		"GopherHint":             {msg.GopherHint(en), "Gopher is an older, text-only way to read. It is not encrypted."},
+		"GopherAddress":          {msg.GopherAddress(en, "gopher://example.org/1/mia/"), "Gopher address: gopher://example.org/1/mia/"},
+		"GopherNotSetUp":         {msg.GopherNotSetUp(en), "Gopher is not set up on this site, so this has no effect yet."},
+		"GopherNotServed":        {msg.GopherNotServed(en), "This blog is not available over Gopher, because not everyone may read it."},
 		"FediverseAddress":       {msg.FediverseAddress(en, "@notes@blog.example"), "This blog's fediverse address is @notes@blog.example. People can follow it from Mastodon and other servers."},
 		"FediverseOffSite":       {msg.FediverseOffSite(en), "This blog is not on the fediverse: federation is off on this site."},
 		"FediverseOffVisibility": {msg.FediverseOffVisibility(en), "This blog is not on the fediverse: only public blogs are."},

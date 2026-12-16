@@ -1729,6 +1729,26 @@ func FollowersNewer(l Lang) string { return l.text().followersNewer() }
 // it.
 func FollowersOlder(l Lang) string { return l.text().followersOlder() }
 
+// GopherHeading is the heading of a blog's settings about Gopher.
+func GopherHeading(l Lang) string { return l.text().gopherHeading() }
+
+// GopherLabel labels the box that offers a blog over Gopher.
+func GopherLabel(l Lang) string { return l.text().gopherLabel() }
+
+// GopherHint says what Gopher is, and that it is not encrypted.
+func GopherHint(l Lang) string { return l.text().gopherHint() }
+
+// GopherAddress gives the blog's Gopher address, address.
+func GopherAddress(l Lang, address string) string { return l.text().gopherAddress(address) }
+
+// GopherNotSetUp says the operator has not set Gopher up, so the box has
+// no effect yet.
+func GopherNotSetUp(l Lang) string { return l.text().gopherNotSetUp() }
+
+// GopherNotServed says Gopher does not serve the blog, as not everyone
+// may read it.
+func GopherNotServed(l Lang) string { return l.text().gopherNotServed() }
+
 // FediverseHeading is the heading of a blog's settings about the
 // fediverse.
 func FediverseHeading(l Lang) string { return l.text().fediverseHeading() }

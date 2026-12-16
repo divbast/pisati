@@ -44,7 +44,8 @@ type choice struct {
 // blog's posts; what it says of the fediverse, with the link to its
 // followers page; the plain form of every setting, each field labelled,
 // with what was wrong with it beside it, as an alert it is described by
-// first, then its hints; then the form of its custom CSS, with its hint for the
+// first, then its hints, the Gopher box last, with the blog's Gopher
+// address or why it has none; then the form of its custom CSS, with its hint for the
 // writer's trust; last, the link to the page that deletes the blog.
 templ settingsContent(l msg.Lang, v settingsView) {
 	<h1>{ msg.BlogSettingsTitle(l, v.heading) }</h1>
@@ -144,6 +145,21 @@ templ settingsContent(l msg.Lang, v settingsView) {
 			{blog.FeedFull.String(), msg.FeedContentFull(l)},
 			{blog.FeedExcerpt.String(), msg.FeedContentExcerpt(l)},
 		}, hint{"feed-hint", msg.FeedContentHint(l)})
+		<fieldset>
+			<legend>{ msg.GopherHeading(l) }</legend>
+			<input
+				id={ string(gopherField) }
+				name={ string(gopherField) }
+				type="checkbox"
+				aria-describedby="gopher-hint gopher-state"
+				if v.values.gopher {
+					checked
+				}
+			/>
+			<label for={ string(gopherField) }>{ msg.GopherLabel(l) }</label>
+			<p id="gopher-hint">{ msg.GopherHint(l) }</p>
+			<p id="gopher-state">{ v.gopher }</p>
+		</fieldset>
 		<button type="submit">{ msg.SaveSettingsButton(l) }</button>
 	</form>
 	<section aria-labelledby="css-heading">

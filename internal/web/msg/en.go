@@ -1090,6 +1090,23 @@ func (english) followersNewer() string   { return "Newer" }
 func (english) followersOlder() string   { return "Older" }
 func (english) fediverseHeading() string { return "Fediverse" }
 
+func (english) gopherHeading() string { return "Gopher" }
+func (english) gopherLabel() string   { return "Offer this blog over Gopher" }
+
+func (english) gopherHint() string {
+	return "Gopher is an older, text-only way to read. It is not encrypted."
+}
+
+func (english) gopherAddress(address string) string { return "Gopher address: " + address }
+
+func (english) gopherNotSetUp() string {
+	return "Gopher is not set up on this site, so this has no effect yet."
+}
+
+func (english) gopherNotServed() string {
+	return "This blog is not available over Gopher, because not everyone may read it."
+}
+
 func (english) fediverseAddress(handle string) string {
 	return "This blog's fediverse address is " + handle + ". People can follow it from Mastodon and other servers."
 }

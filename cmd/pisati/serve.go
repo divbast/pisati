@@ -29,6 +29,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/divbast/pisati/internal/core/gophersite"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/httpx"
@@ -1011,6 +1012,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
+		Gopher: gopherOrigin(cfg.Gopher),
 	})
 	if err != nil {
 		return nil, err
@@ -1035,6 +1037,16 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		pages.MiddlewareSkipping(clientIP, site, web.FederationRoute),
 		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
 	), nil
+}
+
+// gopherOrigin returns where g has Pisati serve Gopher, as its items and
+// gopher:// addresses name it: the public host and port, and the contact
+// address; the zero Origin while Gopher is off.
+func gopherOrigin(g config.Gopher) gophersite.Origin {
+	if !g.On() {
+		return gophersite.Origin{}
+	}
+	return gophersite.Origin{Host: g.Host.String(), Port: g.Port, Contact: g.Contact.String()}
 }
 
 // accountLimiters returns the site's own limiters, each made with its
