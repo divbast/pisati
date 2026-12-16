@@ -48,42 +48,7 @@ func plainText(n ast.Node, source []byte, b *strings.Builder, m plainMode) {
 	if m == forIndex {
 		end = '\n'
 	}
-	switch n := n.(type) {
-	case *ast.Text:
-		b.WriteString(n.Value.Value(source))
-		if n.SoftLineBreak() || n.HardLineBreak() {
-			b.WriteByte(' ')
-		}
-		return
-	case *ast.CodeSpan:
-		b.WriteString(n.Value.Value(source))
-		return
-	case *ast.AutoLink:
-		b.WriteString(n.Label.Value(source))
-		return
-	case *hashtag:
-		b.WriteString("#" + n.written)
-		return
-	case *mention:
-		b.WriteString(n.written)
-		return
-	case mathsNode:
-		b.WriteString(n.MathTeX())
-		if _, block := n.(ast.BlockNode); block {
-			b.WriteByte(end)
-		}
-		return
-	case *ast.CodeBlock:
-		if m == forIndex {
-			b.WriteString(n.Value.Str(source))
-			b.WriteByte(end)
-		}
-		return
-	case *east.FootnoteDefinition:
-		if m == forSummary {
-			return
-		}
-	case *ast.HTMLBlock, *ast.RawHTML, *east.FootnoteReference:
+	if plainLeaf(n, source, b, m, end) {
 		return
 	}
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
@@ -92,6 +57,50 @@ func plainText(n ast.Node, source []byte, b *strings.Builder, m plainMode) {
 	if _, block := n.(ast.BlockNode); block {
 		b.WriteByte(end)
 	}
+}
+
+// plainLeaf writes the text of n to b when plainText takes it whole, with
+// end after a block of it: a text, a code span, a link, a hashtag, a
+// mention, maths, a code block, or what plainText leaves out. It returns
+// false for a node that plainText reads through its children.
+func plainLeaf(n ast.Node, source []byte, b *strings.Builder, m plainMode, end byte) bool {
+	switch n := n.(type) {
+	case *ast.Text:
+		b.WriteString(n.Value.Value(source))
+		if n.SoftLineBreak() || n.HardLineBreak() {
+			b.WriteByte(' ')
+		}
+		return true
+	case *ast.CodeSpan:
+		b.WriteString(n.Value.Value(source))
+		return true
+	case *ast.AutoLink:
+		b.WriteString(n.Label.Value(source))
+		return true
+	case *hashtag:
+		b.WriteString("#" + n.written)
+		return true
+	case *mention:
+		b.WriteString(n.written)
+		return true
+	case mathsNode:
+		b.WriteString(n.MathTeX())
+		if _, block := n.(ast.BlockNode); block {
+			b.WriteByte(end)
+		}
+		return true
+	case *ast.CodeBlock:
+		if m == forIndex {
+			b.WriteString(n.Value.Str(source))
+			b.WriteByte(end)
+		}
+		return true
+	case *east.FootnoteDefinition:
+		return m == forSummary
+	case *ast.HTMLBlock, *ast.RawHTML, *east.FootnoteReference:
+		return true
+	}
+	return false
 }
 
 // tidy returns s as one line: each run of white space one space, with
