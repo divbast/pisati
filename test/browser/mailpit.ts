@@ -23,7 +23,7 @@ import { run } from "./users.ts";
  * the acceptance suite reads it from here.
  */
 export const mailpitImage =
-  "axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d";
+  "axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721";
 
 /** The engine that runs the container: ENGINE, docker unless it says podman. */
 export type Engine = "docker" | "podman";
