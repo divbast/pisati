@@ -157,10 +157,19 @@ _one-suppression:
 # The timeout is 20 minutes, about twice what the slowest package takes
 # on CI under the race detector, so that it stops a test that hangs
 # rather than one on a slow runner.
+# lint runs go-unit with SHORT set to -short, so that it skips the tests
+# marked testtier.Slow: under the race detector, their time bounds are
+# ones a CI runner, slower and running packages side by side, can miss.
+# just slow runs go-unit with every test, before every push. coverage
+# runs every test, without the race detector: the module's floor needs
+# the slow tests.
+
+# Whether go-unit skips the tests marked slow: lint sets -short
+SHORT := ""
 
 # The unit tests, under the race detector and in random order
 go-unit:
-    go test -race -shuffle=on -vet=off -count=1 -timeout 20m ./...
+    go test {{ SHORT }} -race -shuffle=on -vet=off -count=1 -timeout 20m ./...
 
 # Lagrange, the Gopher browser, where the Mac installs it. No CI job runs this.
 LAGRANGE := "/Applications/Lagrange.app/Contents/MacOS/Lagrange"
@@ -680,7 +689,7 @@ slow TIME="30s":
 
 # Every lint gate. Needs a running Docker daemon, for docker build --check
 lint:
-    {{ just_executable() }} ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates go-unit coverage vuln secrets fe-check reuse-lint app-lint
+    {{ just_executable() }} SHORT=-short ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates go-unit coverage vuln secrets fe-check reuse-lint app-lint
 
 # Every gate. Run before pushing
 ci:
