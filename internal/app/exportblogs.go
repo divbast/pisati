@@ -166,64 +166,84 @@ func streamBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, r *r
 		return fmt.Errorf("the account's blogs cannot be read from the database: %w", err)
 	}
 	for _, b := range blogs {
-		name, err := blog.ParseName(b.Name)
-		if err != nil || name.String() != b.Name || !pathPart(b.Name) {
-			return errors.New("a blog in the database has a name this Pisati never writes, so its export cannot " +
-				"name its folder")
-		}
-		dir := exportBlogsDir + windowsSafe(b.Name) + "/"
-		fed, err := federationOfBlog(ctx, q, b, host)
-		if err != nil {
+		if err := streamBlog(ctx, q, b, r, keys, host, put); err != nil {
 			return err
-		}
-		news, err := newsletterOf(ctx, q, keys, b)
-		if err != nil {
-			return err
-		}
-		settings, maths, err := blogDocument(b, fed, news)
-		if err != nil {
-			return err
-		}
-		if err := put(exportFile{name: dir + exportBlogName, content: settings}); err != nil {
-			return err
-		}
-		if err := putSubscribers(ctx, q, keys, b.ID, dir, put); err != nil {
-			return err
-		}
-		if b.Css != "" {
-			if err := put(exportFile{name: dir + exportCSSName, content: []byte(b.Css)}); err != nil {
-				return err
-			}
-		}
-		for after := int64(0); ; {
-			p, err := q.ExportPostOfBlogAfter(ctx, storedb.ExportPostOfBlogAfterParams{BlogID: b.ID, After: after})
-			if errors.Is(err, sql.ErrNoRows) {
-				break
-			}
-			if err != nil {
-				return fmt.Errorf("a blog's post cannot be read from the database: %w", err)
-			}
-			after = p.ID
-			texts, err := textsOf(ctx, q, r, p, maths)
-			if err != nil {
-				return err
-			}
-			counts, err := reactionsOfObject(ctx, q, p.ID, p.ObjectNumber)
-			if err != nil {
-				return err
-			}
-			for _, text := range texts {
-				f, err := postFile(dir, p, text, counts)
-				if err != nil {
-					return err
-				}
-				if err := put(f); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	return nil
+}
+
+// streamBlog puts the files of the blog b in the export, as streamBlogs
+// does for each blog.
+func streamBlog(ctx context.Context, q *storedb.Queries, b storedb.ExportBlogsOfUserRow, r *render.Renderer,
+	keys *crypto.Keyring, host string, put func(exportFile) error,
+) error {
+	name, err := blog.ParseName(b.Name)
+	if err != nil || name.String() != b.Name || !pathPart(b.Name) {
+		return errors.New("a blog in the database has a name this Pisati never writes, so its export cannot " +
+			"name its folder")
+	}
+	dir := exportBlogsDir + windowsSafe(b.Name) + "/"
+	fed, err := federationOfBlog(ctx, q, b, host)
+	if err != nil {
+		return err
+	}
+	news, err := newsletterOf(ctx, q, keys, b)
+	if err != nil {
+		return err
+	}
+	settings, maths, err := blogDocument(b, fed, news)
+	if err != nil {
+		return err
+	}
+	if err := put(exportFile{name: dir + exportBlogName, content: settings}); err != nil {
+		return err
+	}
+	if err := putSubscribers(ctx, q, keys, b.ID, dir, put); err != nil {
+		return err
+	}
+	if b.Css != "" {
+		if err := put(exportFile{name: dir + exportCSSName, content: []byte(b.Css)}); err != nil {
+			return err
+		}
+	}
+	return streamBlogPosts(ctx, q, r, b.ID, dir, maths, put)
+}
+
+// streamBlogPosts puts a file in the export, in the blog folder dir, for
+// each post and page of the blog blogID, in the order they were made,
+// each read, through q, and put before the next is read, drawn with the
+// maths switch maths.
+func streamBlogPosts(ctx context.Context, q *storedb.Queries, r *render.Renderer, blogID int64, dir string,
+	maths render.MathsSwitch, put func(exportFile) error,
+) error {
+	for after := int64(0); ; {
+		p, err := q.ExportPostOfBlogAfter(ctx, storedb.ExportPostOfBlogAfterParams{BlogID: blogID, After: after})
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("a blog's post cannot be read from the database: %w", err)
+		}
+		after = p.ID
+		texts, err := textsOf(ctx, q, r, p, maths)
+		if err != nil {
+			return err
+		}
+		counts, err := reactionsOfObject(ctx, q, p.ID, p.ObjectNumber)
+		if err != nil {
+			return err
+		}
+		for _, text := range texts {
+			f, err := postFile(dir, p, text, counts)
+			if err != nil {
+				return err
+			}
+			if err := put(f); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // newsletterOf returns the newsletter settings of the blog b for its
