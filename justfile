@@ -162,6 +162,19 @@ _one-suppression:
 go-unit:
     go test -race -shuffle=on -vet=off -count=1 -timeout 20m ./...
 
+# Lagrange, the Gopher browser, where the Mac installs it. No CI job runs this.
+LAGRANGE := "/Applications/Lagrange.app/Contents/MacOS/Lagrange"
+
+# Read the site's Gopher pages with Lagrange, which must be installed on this Mac
+lagrange:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ ! -x "{{ LAGRANGE }}" ]]; then
+        echo "lagrange: Lagrange is not installed at {{ LAGRANGE }}. Install it, then run this again." >&2
+        exit 1
+    fi
+    LAGRANGE="{{ LAGRANGE }}" go test -count=1 -run '^TestLagrange$' ./cmd/pisati/
+
 # Each package's statements count as covered by its own tests alone, as
 # go test -cover counts them, and a package with no tests counts with
 # none covered. The floors compare whole numbers of statements, so no
