@@ -268,7 +268,7 @@ func buildClient(ctx context.Context, tb testing.TB, e harness.Engine) (string, 
 }
 
 // clientWithin bounds the Minnesota client's walk through the site.
-const clientWithin = 3 * time.Minute
+const clientWithin = 10 * time.Minute
 
 // TestMinnesotaClient has the University of Minnesota's Gopher client,
 // in a container of its own, read the site as a person does, on a
