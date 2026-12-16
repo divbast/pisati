@@ -88,7 +88,7 @@
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["lucide-static"],
-      "constraints": { "golang": "1.27.5", "node": "26.14.0" },
+      "constraints": { "golang": "1.27.5", "node": "26.15.0" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
@@ -103,7 +103,7 @@
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["temml"],
-      "constraints": { "golang": "1.27.5", "node": "26.14.0" },
+      "constraints": { "golang": "1.27.5", "node": "26.15.0" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
