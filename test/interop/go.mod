@@ -5,6 +5,6 @@ module github.com/divbast/pisati/test/interop
 
 go 1.27.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require go.uber.org/goleak v1.3.0
