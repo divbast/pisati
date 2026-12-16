@@ -192,8 +192,8 @@ func (p Plus) Menu() ([]Line, error) {
 // more items, each starting with a one-line +INFO block naming the item,
 // "+INFO: " and its descriptor. The blocks after it are +VIEWS, +ADMIN and
 // +ABSTRACT, each at most once and in that order, as the Gopher+ grammar
-// has it; each header is the name, a colon and a space, as the grammar's
-// Attrblock is, and each line starts with a space. +ADMIN, when
+// has it; each header is the name and a colon alone, as the standard's
+// examples write it, and each line starts with a space. +ADMIN, when
 // present, holds Admin and Mod-Date lines, and +VIEWS lines are views.
 func (p Plus) Attributes() ([]Set, error) {
 	ls, err := p.lines()
@@ -219,8 +219,8 @@ func (p Plus) Attributes() ([]Set, error) {
 			if len(sets) == 0 {
 				return nil, refuse("line %d: a block before +INFO", i+1)
 			}
-			if rest != " " {
-				return nil, refuse("line %d: block header %q is not the name, a colon and a space", i+1, l)
+			if rest != "" {
+				return nil, refuse("line %d: block header %q is not the name and a colon", i+1, l)
 			}
 			s := &sets[len(sets)-1]
 			rank := blockRank(name)

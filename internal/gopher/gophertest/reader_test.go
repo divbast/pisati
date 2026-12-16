@@ -19,9 +19,9 @@ func plus(data string) string {
 
 const (
 	info  = "+INFO: 0The Keeper\t/mia/lh\texample.org\t70\t+\r\n"
-	adm   = "+ADMIN: \r\n Admin: Mia <me@example.org>\r\n Mod-Date: Sun Dec 14 <20261214101500>\r\n"
-	views = "+VIEWS: \r\n Text/plain En_AU: <1k>\r\n application/gopher-menu: \r\n"
-	abs   = "+ABSTRACT: \r\n A keeper.\r\n \r\n"
+	adm   = "+ADMIN:\r\n Admin: Mia <me@example.org>\r\n Mod-Date: Sun Dec 14 <20261214101500>\r\n"
+	views = "+VIEWS:\r\n Text/plain En_AU: <1k>\r\n application/gopher-menu: \r\n"
+	abs   = "+ABSTRACT:\r\n A keeper.\r\n \r\n"
 )
 
 func TestReadText(t *testing.T) {
@@ -200,36 +200,36 @@ func TestReaderRefuses(t *testing.T) {
 		{"plus menu: a failure", readPlusMenu, "--1\r\n1\r\nGone.\r\n.\r\n"},
 		// Attributes.
 		{"attributes: a missing +ADMIN", readAttributes, plus(info + views)},
-		{"attributes: a missing Mod-Date", readAttributes, plus(info + "+ADMIN: \r\n Admin: <me@example.org>\r\n")},
-		{"attributes: a missing Admin", readAttributes, plus(info + "+ADMIN: \r\n Mod-Date: <20261214101500>\r\n")},
-		{"attributes: an Admin without brackets", readAttributes, plus(info + "+ADMIN: \r\n Admin: me@example.org\r\n Mod-Date: <20261214101500>\r\n")},
-		{"attributes: a short date", readAttributes, plus(info + "+ADMIN: \r\n Admin: <a@b>\r\n Mod-Date: <2026121410150>\r\n")},
-		{"attributes: a date that is no date", readAttributes, plus(info + "+ADMIN: \r\n Admin: <a@b>\r\n Mod-Date: <20261314101500>\r\n")},
+		{"attributes: a missing Mod-Date", readAttributes, plus(info + "+ADMIN:\r\n Admin: <me@example.org>\r\n")},
+		{"attributes: a missing Admin", readAttributes, plus(info + "+ADMIN:\r\n Mod-Date: <20261214101500>\r\n")},
+		{"attributes: an Admin without brackets", readAttributes, plus(info + "+ADMIN:\r\n Admin: me@example.org\r\n Mod-Date: <20261214101500>\r\n")},
+		{"attributes: a short date", readAttributes, plus(info + "+ADMIN:\r\n Admin: <a@b>\r\n Mod-Date: <2026121410150>\r\n")},
+		{"attributes: a date that is no date", readAttributes, plus(info + "+ADMIN:\r\n Admin: <a@b>\r\n Mod-Date: <20261314101500>\r\n")},
 		{"attributes: a failure", readAttributes, "--1\r\n1\r\nGone.\r\n.\r\n"},
 		{"attributes: a wrong length", readAttributes, "+9\r\n" + info},
 		{"attributes: +INFO not first", readPlusAttributes, plus(adm + info)},
 		{"attributes: +INFO of a plain item", readPlusAttributes, plus("+INFO: 0A\t/a\th\t70\r\n")},
 		{"attributes: +INFO with no item", readPlusAttributes, plus("+INFO:\r\n")},
-		{"attributes: a line not led by a space", readPlusAttributes, plus(info + "+ABSTRACT: \r\nA keeper.\r\n")},
+		{"attributes: a line not led by a space", readPlusAttributes, plus(info + "+ABSTRACT:\r\nA keeper.\r\n")},
 		{"attributes: a block twice", readPlusAttributes, plus(info + abs + abs)},
 		{"attributes: a block name without a colon", readPlusAttributes, plus(info + "+ABSTRACT\r\n A keeper.\r\n")},
 		{"attributes: a block name with a plus", readPlusAttributes, plus(info + "+AB+STRACT:\r\n A keeper.\r\n")},
 		{"attributes: an empty block name", readPlusAttributes, plus(info + "+:\r\n A keeper.\r\n")},
+		{"attributes: a spaced block header", readPlusAttributes, plus(info + "+ABSTRACT: \r\n A keeper.\r\n")},
 		{"attributes: a block header with text", readPlusAttributes, plus(info + "+ABSTRACT: words\r\n")},
 		{"attributes: a bare LF", readPlusAttributes, plus(info + "+ABSTRACT:\n A keeper.\r\n")},
-		{"attributes: a tab in a line", readPlusAttributes, plus(info + "+ABSTRACT: \r\n A\tkeeper.\r\n")},
-		{"attributes: an escape in a line", readPlusAttributes, plus(info + "+ABSTRACT: \r\n A\x1bkeeper.\r\n")},
-		{"attributes: a view without a colon", readPlusAttributes, plus(info + "+VIEWS: \r\n Text/plain <1k>\r\n")},
-		{"attributes: a size without k", readPlusAttributes, plus(info + "+VIEWS: \r\n Text/plain: <1>\r\n")},
-		{"attributes: a view of three words", readPlusAttributes, plus(info + "+VIEWS: \r\n Text/plain En AU: <1k>\r\n")},
-		{"attributes: a view with text after the size", readPlusAttributes, plus(info + "+VIEWS: \r\n Text/plain: <1k> x\r\n")},
-		{"attributes: an empty view", readPlusAttributes, plus(info + "+VIEWS: \r\n : <1k>\r\n")},
-		{"attributes: a header without its space", readPlusAttributes, plus(info + "+ABSTRACT:\r\n A keeper.\r\n")},
+		{"attributes: a tab in a line", readPlusAttributes, plus(info + "+ABSTRACT:\r\n A\tkeeper.\r\n")},
+		{"attributes: an escape in a line", readPlusAttributes, plus(info + "+ABSTRACT:\r\n A\x1bkeeper.\r\n")},
+		{"attributes: a view without a colon", readPlusAttributes, plus(info + "+VIEWS:\r\n Text/plain <1k>\r\n")},
+		{"attributes: a size without k", readPlusAttributes, plus(info + "+VIEWS:\r\n Text/plain: <1>\r\n")},
+		{"attributes: a view of three words", readPlusAttributes, plus(info + "+VIEWS:\r\n Text/plain En AU: <1k>\r\n")},
+		{"attributes: a view with text after the size", readPlusAttributes, plus(info + "+VIEWS:\r\n Text/plain: <1k> x\r\n")},
+		{"attributes: an empty view", readPlusAttributes, plus(info + "+VIEWS:\r\n : <1k>\r\n")},
 		{"attributes: +VIEWS after +ADMIN", readPlusAttributes, plus(info + adm + views)},
 		{"attributes: +ADMIN after +ABSTRACT", readPlusAttributes, plus(info + abs + adm)},
 		{"attributes: an unknown block", readPlusAttributes, plus(info + "+SMELL: \r\n Pine.\r\n")},
 		{"attributes: a header naming an item", readPlusAttributes, plus(info + "+ABSTRACT: 0K\t/k\th\t70\t+\r\n")},
-		{"attributes: a last line without CRLF", readPlusAttributes, plus(info + "+ABSTRACT: \r\n A")},
+		{"attributes: a last line without CRLF", readPlusAttributes, plus(info + "+ABSTRACT:\r\n A")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

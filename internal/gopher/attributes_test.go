@@ -42,12 +42,12 @@ func TestEncodeAttributes(t *testing.T) {
 			gopher.AttributeList{Of: []gopher.Attributes{full}},
 			gopher.ItemAttributes{},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+VIEWS: \r\n" +
+				"+VIEWS:\r\n" +
 				" Text/plain En_AU: <1k>\r\n" +
-				"+ADMIN: \r\n" +
+				"+ADMIN:\r\n" +
 				" Admin: <me@example.org>\r\n" +
 				" Mod-Date: <20261214101500>\r\n" +
-				"+ABSTRACT: \r\n" +
+				"+ABSTRACT:\r\n" +
 				" A keeper writes letters.\r\n" +
 				" \r\n" +
 				" To nobody.\r\n",
@@ -59,9 +59,9 @@ func TestEncodeAttributes(t *testing.T) {
 			}}},
 			gopher.AllAttributes{},
 			"+INFO: 1Tags\t/mia/tags\texample.org\t70\t+\r\n" +
-				"+VIEWS: \r\n" +
+				"+VIEWS:\r\n" +
 				" application/gopher-menu: \r\n" +
-				"+ADMIN: \r\n" +
+				"+ADMIN:\r\n" +
 				" Admin: Mia Operator <me@example.org>\r\n" +
 				" Mod-Date: <20261214101500>\r\n",
 		},
@@ -70,7 +70,7 @@ func TestEncodeAttributes(t *testing.T) {
 			gopher.AttributeList{Of: []gopher.Attributes{full}},
 			gopher.ItemAttributes{Blocks: []string{"+ABSTRACT", "+SMELL"}},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ABSTRACT: \r\n" +
+				"+ABSTRACT:\r\n" +
 				" A keeper writes letters.\r\n" +
 				" \r\n" +
 				" To nobody.\r\n",
@@ -82,7 +82,7 @@ func TestEncodeAttributes(t *testing.T) {
 			}}},
 			gopher.ItemAttributes{Blocks: []string{"+VIEWS"}},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+VIEWS: \r\n" +
+				"+VIEWS:\r\n" +
 				" Text/plain: <2k>\r\n",
 		},
 		{
@@ -90,16 +90,16 @@ func TestEncodeAttributes(t *testing.T) {
 			gopher.AttributeList{Of: []gopher.Attributes{full}},
 			gopher.AllAttributes{Blocks: []string{"+ADMIN"}},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ADMIN: \r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
+				"+ADMIN:\r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
 		},
 		{
 			"two items for $",
 			gopher.AttributeList{Of: []gopher.Attributes{{Item: post, Admin: admin()}, {Item: menu, Admin: admin()}}},
 			gopher.AllAttributes{},
 			"+INFO: 0The Lighthouse Keeper\t/mia/lh\texample.org\t70\t+\r\n" +
-				"+ADMIN: \r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n" +
+				"+ADMIN:\r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n" +
 				"+INFO: 1Tags\t/mia/tags\texample.org\t70\t+\r\n" +
-				"+ADMIN: \r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
+				"+ADMIN:\r\n Admin: <me@example.org>\r\n Mod-Date: <20261214101500>\r\n",
 		},
 		{"an empty menu's $", gopher.AttributeList{}, gopher.AllAttributes{}, ""},
 	}

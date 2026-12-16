@@ -92,11 +92,12 @@ func (at Attributes) write(b *bytes.Buffer, blocks []string) error {
 	return nil
 }
 
-// block writes the block name with the colon and space the grammar gives
-// it (Attrblock: Blockname ' ' [G+Direntry]), then each line led by a
-// space.
+// block writes the block name and a colon, as the standard's examples do,
+// then each line led by a space. The grammar's Attrblock would add a space
+// after the colon; its examples never do, and the University of Minnesota's
+// client reads only the examples' form.
 func block(b *bytes.Buffer, name string, ls []string) {
-	b.WriteString(name + ": \r\n")
+	b.WriteString(name + ":\r\n")
 	for _, l := range ls {
 		b.WriteString(" " + l + "\r\n")
 	}
