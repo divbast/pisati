@@ -16,6 +16,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/explain"
 )
 
@@ -106,6 +107,15 @@ func Restore(ctx context.Context, src string, lock Lock) (err error) {
 		}
 	}()
 	tmpPath := filepath.Join(dir.String(), tmp)
+	if err := fillRestoreCopy(ctx, root, tmp, tmpPath, src); err != nil {
+		return err
+	}
+	return replaceDatabase(ctx, root, dir, tmp, tmpPath)
+}
+
+// fillRestoreCopy copies the database at src into the file tmp in root,
+// whose path is tmpPath, checks it, and writes it to disk.
+func fillRestoreCopy(ctx context.Context, root *os.Root, tmp, tmpPath, src string) error {
 	if err := copyFrom(ctx, tmpPath, src); err != nil {
 		if stop := stoppedBy(ctx, err, "Pisati stopped before it had copied it into %s", tmpPath); stop != nil {
 			return stop
@@ -133,6 +143,14 @@ func Restore(ctx context.Context, src string, lock Lock) (err error) {
 	if err := syncFile(ctx, root, tmp); err != nil {
 		return explain.New(err, "Pisati cannot make sure that the copy %s is written to disk: %s", tmpPath, pathless(err))
 	}
+	return nil
+}
+
+// replaceDatabase removes the old database's log, and renames the copy
+// tmp, whose path is tmpPath, over the database, in root, the state
+// directory dir, writing each step to disk.
+func replaceDatabase(ctx context.Context, root *os.Root, dir config.StateDir, tmp, tmpPath string) error {
+	name := databaseFile
 	// The point of no return: once the old database's log is gone, the old
 	// database is no longer whole, so a stop from here on would leave
 	// neither database. What follows runs to its end whatever ctx says.

@@ -88,25 +88,8 @@ type Relay struct {
 // character; no password; no Helo, or one with a space or a control
 // character; or a negative duration.
 func New(o Options) (*Relay, error) {
-	switch {
-	case o.Host == "" || strings.ContainsFunc(o.Host, badHostRune):
-		return nil, errors.New("relay: the relay's host is empty, or holds a space, a control character or a port")
-	case o.Port < 1 || o.Port > 65535:
-		return nil, fmt.Errorf("relay: the relay's port is %d, want 1 to 65535", o.Port)
-	case o.Security != config.SecurityTLS && o.Security != config.SecurityStartTLS:
-		return nil, fmt.Errorf("relay: the security %v is neither tls nor starttls", o.Security)
-	case o.Username == "" || strings.ContainsFunc(o.Username, unicode.IsControl):
-		return nil, errors.New("relay: the username is empty, or holds a control character")
-	case o.Helo == "" || strings.ContainsFunc(o.Helo, badHostRune):
-		return nil, errors.New("relay: the name the relay is greeted with is empty, or holds a space, a control character or a port")
-	case o.ConnectTimeout < 0 || o.IOTimeout < 0 || o.MessageTimeout < 0:
-		return nil, errors.New("relay: a timeout is negative")
-	}
-	pw := o.Password.Reveal()
-	empty := len(pw) == 0
-	clear(pw)
-	if empty {
-		return nil, errors.New("relay: the password is empty")
+	if err := checkOptions(o); err != nil {
+		return nil, err
 	}
 	o.ConnectTimeout = orDefault(o.ConnectTimeout, DefaultConnectTimeout)
 	o.IOTimeout = orDefault(o.IOTimeout, DefaultIOTimeout)
@@ -116,6 +99,33 @@ func New(o Options) (*Relay, error) {
 		r.dial = (&net.Dialer{Timeout: o.ConnectTimeout}).DialContext
 	}
 	return r, nil
+}
+
+// checkOptions returns the error New returns for o when it has no valid
+// host, port, security, username, Helo or password, or a negative
+// duration.
+func checkOptions(o Options) error {
+	switch {
+	case o.Host == "" || strings.ContainsFunc(o.Host, badHostRune):
+		return errors.New("relay: the relay's host is empty, or holds a space, a control character or a port")
+	case o.Port < 1 || o.Port > 65535:
+		return fmt.Errorf("relay: the relay's port is %d, want 1 to 65535", o.Port)
+	case o.Security != config.SecurityTLS && o.Security != config.SecurityStartTLS:
+		return fmt.Errorf("relay: the security %v is neither tls nor starttls", o.Security)
+	case o.Username == "" || strings.ContainsFunc(o.Username, unicode.IsControl):
+		return errors.New("relay: the username is empty, or holds a control character")
+	case o.Helo == "" || strings.ContainsFunc(o.Helo, badHostRune):
+		return errors.New("relay: the name the relay is greeted with is empty, or holds a space, a control character or a port")
+	case o.ConnectTimeout < 0 || o.IOTimeout < 0 || o.MessageTimeout < 0:
+		return errors.New("relay: a timeout is negative")
+	}
+	pw := o.Password.Reveal()
+	empty := len(pw) == 0
+	clear(pw)
+	if empty {
+		return errors.New("relay: the password is empty")
+	}
+	return nil
 }
 
 // badHostRune reports whether r has no place in a host name or an IP

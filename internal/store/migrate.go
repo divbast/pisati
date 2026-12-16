@@ -101,24 +101,8 @@ func (s *Store) Migrate(ctx context.Context, lock Lock) (from, to SchemaVersion,
 		return 0, 0, explain.Wrap(err, "Pisati cannot read the schema version of the database %s, the version of "+
 			"the layout of its tables", s.path)
 	}
-	var newest SchemaVersion
-	for _, src := range p.ListSources() {
-		newest = max(newest, SchemaVersion(src.Version))
-	}
-	newestJobs := newestOf(jobs)
 	from = current.schema
-	var newer []error
-	if from > newest {
-		newer = append(newer, explain.New(ErrSchemaNewer, "the database %s has schema version %d, the version of the "+
-			"layout of its tables, but this Pisati knows versions up to %d only: a newer Pisati has updated it. Pisati "+
-			"changes nothing in it. Run a version of Pisati that knows schema version %d", s.path, from, newest, from))
-	}
-	if current.jobs > newestJobs {
-		newer = append(newer, explain.New(ErrSchemaNewer, "the job tables in the database %s are at version %d, but "+
-			"this Pisati knows versions up to %d only: a newer Pisati has updated them. Pisati changes nothing in the "+
-			"database. Run a version of Pisati that knows version %d", s.path, current.jobs, newestJobs, current.jobs))
-	}
-	if err := errors.Join(newer...); err != nil {
+	if err := s.refuseNewer(current, p, jobs); err != nil {
 		return from, from, err
 	}
 
@@ -153,6 +137,30 @@ func (s *Store) Migrate(ctx context.Context, lock Lock) (from, to SchemaVersion,
 			"hold its queue of jobs", s.path)
 	}
 	return from, to, nil
+}
+
+// refuseNewer returns an error wrapping ErrSchemaNewer, for each of the
+// schema and the job tables, when current says a newer Pisati has updated
+// it than the migrations of p and jobs go to.
+func (s *Store) refuseNewer(current versions, p *goose.Provider, jobs *rivermigrate.Migrator[*sql.Tx]) error {
+	var newest SchemaVersion
+	for _, src := range p.ListSources() {
+		newest = max(newest, SchemaVersion(src.Version))
+	}
+	newestJobs := newestOf(jobs)
+	from := current.schema
+	var newer []error
+	if from > newest {
+		newer = append(newer, explain.New(ErrSchemaNewer, "the database %s has schema version %d, the version of the "+
+			"layout of its tables, but this Pisati knows versions up to %d only: a newer Pisati has updated it. Pisati "+
+			"changes nothing in it. Run a version of Pisati that knows schema version %d", s.path, from, newest, from))
+	}
+	if current.jobs > newestJobs {
+		newer = append(newer, explain.New(ErrSchemaNewer, "the job tables in the database %s are at version %d, but "+
+			"this Pisati knows versions up to %d only: a newer Pisati has updated them. Pisati changes nothing in the "+
+			"database. Run a version of Pisati that knows version %d", s.path, current.jobs, newestJobs, current.jobs))
+	}
+	return errors.Join(newer...)
 }
 
 // newProvider returns a goose Provider that migrates db with the
