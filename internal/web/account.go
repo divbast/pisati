@@ -237,42 +237,13 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		s.serverError(w, r, err)
 		return
 	}
-	for _, info := range infos {
-		v.sessions = append(v.sessions, sessionView{
-			id:       info.ID.String(),
-			agent:    msg.SessionAgent(l, info.Agent),
-			signedIn: msg.SessionSignedIn(l, info.Created),
-			lastUsed: msg.SessionLastUsed(l, info.LastSeen),
-			this:     info.ID == sess.PublicID(),
-		})
-	}
-	// This browser's session first, whenever it was last used; the others
-	// keep the list's order, the most recently used first.
-	slices.SortStableFunc(v.sessions, func(x, y sessionView) int {
-		switch {
-		case x.this == y.this:
-			return 0
-		case x.this:
-			return -1
-		}
-		return 1
-	})
+	v.sessions = accountSessionViews(l, infos, sess)
 	if problem.form == "" {
 		v.problem, v.fieldProblem = problem.text, accountProblem{}
 	}
-	if s.oidc.Offered() {
-		v.provider = s.oidc.Name()
-		if v.linked, err = s.oidc.Linked(r.Context(), a.ID); err != nil {
-			s.WriteError(w, r, err)
-			return
-		}
-	}
-	if s.passkeys.Offered() {
-		if err := s.listPasskeys(r, a, &v); err != nil {
-			s.WriteError(w, r, err)
-			return
-		}
-		v.orPasskey = v.asks == app.AskCode && app.TakesPasskey(a)
+	if err := s.accountOtherWays(r, a, &v); err != nil {
+		s.WriteError(w, r, err)
+		return
 	}
 	levels, err := strengthLevels(l)
 	if err != nil {
@@ -285,14 +256,75 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 	// The strength script reads the new password's field, which the page
 	// has only while a password signs in; the passkey script runs the
 	// ceremony that only an account that takes a passkey is given.
-	if v.password && !v.noPassword {
+	if v.loadsStrengthScript() {
 		p.password = assetOf(s.assets.PasswordTag)
 	}
-	if v.passkeys && (v.asks == app.AskPasskey || v.orPasskey) {
+	if v.loadsPasskeyScript() {
 		s.renderWithPasskey(w, r, status, p, content)
 		return
 	}
 	s.renderPage(w, r, status, p, content)
+}
+
+// loadsStrengthScript reports whether the page loads the script that says
+// how strong a new password is: while a password signs in, as only then
+// does it have the new password's field.
+func (v *accountView) loadsStrengthScript() bool {
+	return v.password && !v.noPassword
+}
+
+// loadsPasskeyScript reports whether the page loads the passkey script,
+// which runs the ceremony that only an account that takes a passkey is
+// given.
+func (v *accountView) loadsPasskeyScript() bool {
+	return v.passkeys && (v.asks == app.AskPasskey || v.orPasskey)
+}
+
+// accountSessionViews returns the page's list of infos, the sessions of
+// sess's account: this browser's session first, whenever it was last
+// used; the others keep the list's order, the most recently used first.
+func accountSessionViews(l msg.Lang, infos []app.SessionInfo, sess app.Session) []sessionView {
+	var views []sessionView
+	for _, info := range infos {
+		views = append(views, sessionView{
+			id:       info.ID.String(),
+			agent:    msg.SessionAgent(l, info.Agent),
+			signedIn: msg.SessionSignedIn(l, info.Created),
+			lastUsed: msg.SessionLastUsed(l, info.LastSeen),
+			this:     info.ID == sess.PublicID(),
+		})
+	}
+	slices.SortStableFunc(views, func(x, y sessionView) int {
+		switch {
+		case x.this == y.this:
+			return 0
+		case x.this:
+			return -1
+		}
+		return 1
+	})
+	return views
+}
+
+// accountOtherWays puts in v the ways beside a password and the app that
+// the site offers a, r's session's account: its OIDC provider, and whether
+// a links to it, and its passkeys.
+func (s *Site) accountOtherWays(r *http.Request, a account.Account, v *accountView) error {
+	if s.oidc.Offered() {
+		v.provider = s.oidc.Name()
+		linked, err := s.oidc.Linked(r.Context(), a.ID)
+		if err != nil {
+			return err
+		}
+		v.linked = linked
+	}
+	if s.passkeys.Offered() {
+		if err := s.listPasskeys(r, a, v); err != nil {
+			return err
+		}
+		v.orPasskey = v.asks == app.AskCode && app.TakesPasskey(a)
+	}
+	return nil
 }
 
 // listPasskeys puts the passkeys of a, r's session's account, in v, as
