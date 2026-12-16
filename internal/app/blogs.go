@@ -397,13 +397,9 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 	if err != nil {
 		return blog.Blog{}, err
 	}
-	n, err := blog.ParseName(strings.TrimSpace(name))
+	n, err := blogNameToMake(name)
 	if err != nil {
-		reason := Malformed
-		if errors.Is(err, account.ErrUsernameReserved) {
-			reason = NotAllowed
-		}
-		return blog.Blog{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldBlogName, Reason: reason}, err)
+		return blog.Blog{}, err
 	}
 	var made blog.Blog
 	err = inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
@@ -454,6 +450,21 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 		return blog.Blog{}, err
 	}
 	return made, nil
+}
+
+// blogNameToMake reads name, as typed for a new blog, by the username
+// rules: an *Invalid of FieldBlogName with NotAllowed for a reserved name,
+// and with Malformed for any other the rules refuse.
+func blogNameToMake(name string) (blog.Name, error) {
+	n, err := blog.ParseName(strings.TrimSpace(name))
+	if err != nil {
+		reason := Malformed
+		if errors.Is(err, account.ErrUsernameReserved) {
+			reason = NotAllowed
+		}
+		return blog.Name{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldBlogName, Reason: reason}, err)
+	}
+	return n, nil
 }
 
 // Single returns the name of the site owner's blog, whatever it is named,
@@ -636,10 +647,8 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		if err != nil {
 			return err
 		}
-		if err := blog.CanDelete(found, acct.Username); errors.Is(err, blog.ErrAccountBlog) {
-			return fmt.Errorf("%w: %w", &Conflict{}, err)
-		} else if err != nil {
-			return fmt.Errorf("the blog cannot be deleted: %w", err)
+		if err := blogDeletable(found, acct.Username); err != nil {
+			return err
 		}
 		if nameErr != nil || name.String() != row.Name {
 			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
@@ -657,11 +666,8 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		if err := eraseOrphans(ctx, q); err != nil {
 			return err
 		}
-		if err := q.InsertUsernameTombstone(ctx, row.Name); err != nil {
-			return fmt.Errorf("the deleted blog's name cannot be kept as a tombstone: %w", err)
-		}
-		if err := q.InsertBlogTombstone(ctx, storedb.InsertBlogTombstoneParams{UserID: int64(acct.ID), Name: row.Name}); err != nil {
-			return fmt.Errorf("the deleted blog's name cannot be kept as the account's: %w", err)
+		if err := blogDeletedTombstones(ctx, q, acct.ID, row.Name); err != nil {
+			return err
 		}
 		// The blog leaves the reader and the sitemap, which no post's time
 		// left there shows.
@@ -674,6 +680,31 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		})
 		return nil
 	})
+}
+
+// blogDeletable returns nil when the blog found may be deleted by the
+// account username; a *Conflict wrapping blog.ErrAccountBlog for the blog
+// named after the account; and any other refusal of blog.CanDelete.
+func blogDeletable(found blog.Blog, username account.Username) error {
+	if err := blog.CanDelete(found, username); errors.Is(err, blog.ErrAccountBlog) {
+		return fmt.Errorf("%w: %w", &Conflict{}, err)
+	} else if err != nil {
+		return fmt.Errorf("the blog cannot be deleted: %w", err)
+	}
+	return nil
+}
+
+// blogDeletedTombstones keeps the name of a deleted blog of the account
+// user as tombstones, through q: as a username, so that no account or
+// blog takes it again, and as the account's blog name.
+func blogDeletedTombstones(ctx context.Context, q *storedb.Queries, user auth.UserID, name string) error {
+	if err := q.InsertUsernameTombstone(ctx, name); err != nil {
+		return fmt.Errorf("the deleted blog's name cannot be kept as a tombstone: %w", err)
+	}
+	if err := q.InsertBlogTombstone(ctx, storedb.InsertBlogTombstoneParams{UserID: int64(user), Name: name}); err != nil {
+		return fmt.Errorf("the deleted blog's name cannot be kept as the account's: %w", err)
+	}
+	return nil
 }
 
 // CSSFile returns the CSS file whose name is hash, the lower-case hex
