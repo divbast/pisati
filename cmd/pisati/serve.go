@@ -32,6 +32,7 @@ import (
 	"github.com/divbast/pisati/internal/core/gophersite"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/gopher/gopherserver"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/outbound"
@@ -42,7 +43,7 @@ import (
 )
 
 const (
-	// drain is the one deadline a stop has, from the signal: the two
+	// drain is the one deadline a stop has, from the signal: the
 	// listeners, the jobs and the sweeps finish what they have within it,
 	// and telemetry sends what it holds in the time left. River ends the
 	// contexts of the jobs still running a second before it, and keeps
@@ -77,7 +78,8 @@ func (serveCmd) Run(ctx context.Context, h Host) error {
 }
 
 // serve checks and wires everything, and then serves the public listener,
-// the internal listener, the jobs and the sweeps together
+// the internal listener, the Gopher listener while Gopher is on, the jobs
+// and the sweeps together
 // until ctx ends or one of them fails. Nothing listens or runs until every
 // check has passed, so a refusal never leaves Pisati half started. A stop
 // during the start is no failure: serve returns nil then. It records in l
@@ -90,7 +92,7 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	if err != nil {
 		return ignoreStop(ctx, err)
 	}
-	if err := sameAddress(cfg.Server); err != nil {
+	if err := sameAddress(listeners(cfg)); err != nil {
 		return err
 	}
 	log := l.logger(telemetry.NewLogger(h.Stdout, cfg.Log).Handler())
@@ -179,24 +181,51 @@ func openServingState(ctx context.Context, dir config.StateDir, l *life) (_ *sta
 	return st, nil
 }
 
-// sameAddress refuses two listeners on the same port whose hosts, as
+// listener is one address serve listens on, and the setting, with its
+// variable, that gives it.
+type listener struct {
+	addr    config.ListenAddr
+	setting string
+}
+
+// listeners returns the addresses cfg has serve listen on: the public
+// listener's, the internal listener's and, while Gopher is on, the Gopher
+// listener's, in that order.
+func listeners(cfg config.Config) []listener {
+	ls := []listener{{cfg.Server.Listen, publicSetting}, {cfg.Server.InternalListen, internalSetting}}
+	if cfg.Gopher.On() {
+		ls = append(ls, listener{cfg.Gopher.Listen, gopherListenSetting})
+	}
+	return ls
+}
+
+// sameAddress refuses each two of ls on the same port whose hosts, as
 // written, are the same, or one of which stands for every address. It
 // refuses them before anything is opened, the same on every system,
 // though some would let both listen. It looks no host name up, so two
 // names of one address are not refused here: the second listener then
 // finds the address in use, and listen says so.
-func sameAddress(srv config.Server) error {
-	public, internal := srv.Listen, srv.InternalListen
-	if public.Port() != internal.Port() {
+func sameAddress(ls []listener) error {
+	var errs []error
+	for i, a := range ls {
+		for _, b := range ls[i+1:] {
+			errs = append(errs, samePair(a, b))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// samePair refuses a and b, as sameAddress refuses each two listeners.
+func samePair(a, b listener) error {
+	if a.addr.Port() != b.addr.Port() {
 		return nil
 	}
-	a, b := listenHost(public), listenHost(internal)
-	if a == b {
+	if listenHost(a.addr) == listenHost(b.addr) {
 		return fmt.Errorf("%s and %s are both %s. Pisati needs a different address for each. Set one of them to "+
-			"another port", publicSetting, internalSetting, public)
+			"another port", a.setting, b.setting, a.addr)
 	}
 	var every []string
-	for _, l := range []config.ListenAddr{public, internal} {
+	for _, l := range []config.ListenAddr{a.addr, b.addr} {
 		if scope := addressScope(listenHost(l)); scope != "" {
 			every = append(every, fmt.Sprintf("%s stands for %s", l, scope))
 		}
@@ -211,8 +240,8 @@ func sameAddress(srv config.Server) error {
 	// The rule, not an overlap: 0.0.0.0 and [::1] share no address, and
 	// are refused all the same, the same on every system.
 	return fmt.Errorf("%s is %s and %s is %s, both on port %d. %s. When one of the two stands for every address or "+
-		"every IPv4 address, Pisati needs them on different ports. Set one of them to another port", publicSetting,
-		public, internalSetting, internal, public.Port(), strings.Join(every, ", and "))
+		"every IPv4 address, Pisati needs them on different ports. Set one of them to another port", a.setting,
+		a.addr, b.setting, b.addr, a.addr.Port(), strings.Join(every, ", and "))
 }
 
 // addressScope says which addresses of this machine host stands for when
@@ -404,6 +433,10 @@ type running struct {
 	telStopping          *atomic.Bool
 	public, internal     *http.Server
 	publicLn, internalLn net.Listener
+	// gopher serves Gopher on gopherLn while it is on; both are nil while
+	// it is off.
+	gopher   *gopherserver.Server
+	gopherLn net.Listener
 	// jobs runs the jobs queued in the database, on River.
 	jobs *jobs.Client
 	// reading reads a blog's pages, drawing again the stale renders they
@@ -437,8 +470,9 @@ type secrets struct {
 // and posts, and the count of session cookies that name no session,
 // with a first round of their sweeps; then it logs what the operator
 // should know of the setup page (setupLine), and makes telemetry, both
-// listeners' handlers, and, last, the two listeners. On an error it
-// leaves nothing open but st.
+// web listeners' handlers, the Gopher server while Gopher is on, which it
+// logs, and, last, the listeners. On an error it leaves nothing open but
+// st.
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given secrets, st *state, log *slog.Logger,
 	l *life,
 ) (_ *running, err error) {
@@ -783,9 +817,23 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		return nil, err
 	}
 	internal := internalHandler(st.db, tel, cfg.Telemetry.Pprof, h.Clock, log)
-	publicLn, internalLn, err := listenBoth(ctx, cfg.Server)
+	var gopherSrv *gopherserver.Server
+	if cfg.Gopher.On() {
+		gopherSrv, err = newGopher(cfg, gopherUseCases{reading: reading, search: search, blogs: blogs, settings: settings},
+			tel, h, log)
+		if err != nil {
+			return nil, err
+		}
+	}
+	logGopher(ctx, cfg.Gopher, log)
+	lns, err := listenAll(ctx, listeners(cfg))
 	if err != nil {
 		return nil, err
+	}
+	publicLn, internalLn := lns[0], lns[1]
+	var gopherLn net.Listener
+	if gopherSrv != nil {
+		gopherLn = lns[2]
 	}
 	return &running{
 		log:         log,
@@ -796,6 +844,8 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		internal:    httpx.NewServer(cfg.Server.InternalListen, internal, httpx.DefaultTimeouts(), log),
 		publicLn:    publicLn,
 		internalLn:  internalLn,
+		gopher:      gopherSrv,
+		gopherLn:    gopherLn,
 		jobs:        queue,
 		reading:     reading,
 		sweeps:      sweeps,
@@ -806,53 +856,54 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 // for readers as it stopped are drawn.
 const readersDrawn = "drawing for readers finished"
 
-// The settings the two listeners' addresses come from, and their
+// The settings the web's two listeners' addresses come from, and their
 // variables, for the errors that name them.
 const (
 	publicSetting   = "server.listen (PISATI_SERVER_LISTEN)"
 	internalSetting = "server.internal_listen (PISATI_SERVER_INTERNAL_LISTEN)"
 )
 
-// listenBoth listens on both of srv's addresses. When either cannot be
-// used, it returns every refusal, and closes the listener it did open.
-func listenBoth(ctx context.Context, srv config.Server) (public, internal net.Listener, err error) {
+// listenAll listens on each of ls, and returns the listeners in ls's
+// order. When any cannot be used, it returns every refusal, and closes the
+// listeners it did open.
+func listenAll(ctx context.Context, ls []listener) ([]net.Listener, error) {
 	var lc net.ListenConfig
-	both, _ := newGroup(ctx)
-	both.Go(func() (err error) {
-		public, err = listen(ctx, &lc, srv.Listen, publicSetting, srv.InternalListen, internalSetting)
-		return err
-	})
-	both.Go(func() (err error) {
-		internal, err = listen(ctx, &lc, srv.InternalListen, internalSetting, srv.Listen, publicSetting)
-		return err
-	})
-	if err := both.Wait(); err != nil {
-		for _, ln := range []net.Listener{public, internal} {
+	lns := make([]net.Listener, len(ls))
+	all, _ := newGroup(ctx)
+	for i, l := range ls {
+		others := slices.Delete(slices.Clone(ls), i, i+1)
+		all.Go(func() (err error) {
+			lns[i], err = listen(ctx, &lc, l, others)
+			return err
+		})
+	}
+	if err := all.Wait(); err != nil {
+		for _, ln := range lns {
 			if ln != nil {
 				err = errors.Join(err, ln.Close())
 			}
 		}
-		return nil, nil, err
+		return nil, err
 	}
-	return public, internal, nil
+	return lns, nil
 }
 
-// listen listens on addr, the address the setting named setting gives.
-// other is the other listener's address, which the setting otherSetting
-// gives: on the same port, it may hold addr itself, under another name.
-func listen(ctx context.Context, lc *net.ListenConfig, addr config.ListenAddr, setting string,
-	other config.ListenAddr, otherSetting string,
-) (net.Listener, error) {
+// listen listens on l. others are serve's other listeners: one on the
+// same port may hold l's address itself, under another name.
+func listen(ctx context.Context, lc *net.ListenConfig, l listener, others []listener) (net.Listener, error) {
+	addr, setting := l.addr, l.setting
 	ln, err := lc.Listen(ctx, "tcp", addr.String())
+	samePort := slices.IndexFunc(others, func(o listener) bool { return o.addr.Port() == addr.Port() })
 	switch {
-	case errors.Is(err, syscall.EADDRINUSE) && other.Port() == addr.Port():
-		// Pisati's own listener for other may hold addr under another name,
+	case errors.Is(err, syscall.EADDRINUSE) && samePort >= 0:
+		// Pisati's own listener there may hold addr under another name,
 		// which no lookup at start would show: the advice holds either way.
+		other := others[samePort]
 		return nil, explain.New(err, "Pisati cannot listen on %[1]s, the address that %[2]s sets, because that address is in "+
 			"use already. %[4]s is %[3]s, on the same port, and Pisati's own listener there may be what uses it. Set "+
 			"one of the two settings to another port. If Pisati still cannot listen on %[1]s after that change, "+
-			"another process uses it: stop that process, or set %[2]s to another address", addr, setting, other,
-			otherSetting)
+			"another process uses it: stop that process, or set %[2]s to another address", addr, setting, other.addr,
+			other.setting)
 	case errors.Is(err, syscall.EADDRINUSE):
 		return nil, explain.New(err, "Pisati cannot listen on %s, the address that %s sets, because another process already "+
 			"uses it. Stop that process, or set %s to another address", addr, setting, setting)
@@ -1170,7 +1221,7 @@ func healthz(db *store.Store, log *slog.Logger) http.Handler {
 	})
 }
 
-// serve runs both listeners, the jobs and the sweeps under one group,
+// serve runs the listeners, the jobs and the sweeps under one group,
 // until ctx ends or one of them fails. Then each stops taking work, and
 // they finish what they have together, within one deadline set as the
 // stop begins: drain from h.Clock's time. The servers' Shutdown and the
@@ -1192,6 +1243,17 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 	defer stopServing()
 	l.opened(r.public.Close)
 	l.opened(r.internal.Close)
+	if r.gopher != nil {
+		l.opened(func() error {
+			// An ended context: Shutdown cuts every exchange at once.
+			now, cancel := context.WithCancel(context.WithoutCancel(ctx))
+			cancel()
+			if err := r.gopher.Shutdown(now); !errors.Is(err, context.Canceled) {
+				return err
+			}
+			return nil
+		})
+	}
 	l.opened(func() error {
 		stopServing()
 		return nil
@@ -1201,8 +1263,11 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 		l.stopping(ctx)
 		return h.Clock().Add(drain)
 	})
-	r.log.InfoContext(ctx, "serving started",
-		"public", r.publicLn.Addr().String(), "internal", r.internalLn.Addr().String(), "version", version)
+	started := []any{"public", r.publicLn.Addr().String(), "internal", r.internalLn.Addr().String()}
+	if r.gopher != nil {
+		started = append(started, "gopher", r.gopherLn.Addr().String())
+	}
+	r.log.InfoContext(ctx, "serving started", append(started, "version", version)...)
 	for _, l := range []struct {
 		srv     *http.Server
 		ln      net.Listener
@@ -1219,6 +1284,17 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 			deadline, cancel := context.WithDeadline(context.WithoutCancel(ctx), stopAt())
 			defer cancel()
 			return shutdown(deadline, l.srv, l.setting, r.log)
+		})
+	}
+	if r.gopher != nil {
+		g.Go(func() error { //nolint:contextcheck // Serve takes no context, as http.Server's does not: shutdownGopher ends it, and each exchange's context starts at its own deadline
+			return serveGopher(r.gopher, r.gopherLn)
+		})
+		g.Go(func() error {
+			<-gctx.Done()
+			deadline, cancel := context.WithDeadline(context.WithoutCancel(ctx), stopAt())
+			defer cancel()
+			return shutdownGopher(deadline, r.gopher, r.log)
 		})
 	}
 	g.Go(func() error { return r.jobs.Run(gctx) })
