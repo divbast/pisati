@@ -255,12 +255,12 @@ type Links struct {
 // fields that is missing.
 func NewLinks(d LinksDeps) (*Links, error) {
 	if err := missingDeps("app.NewLinks", "LinksDeps",
-		need{"Store", "a store that store.Open returned", d.Store.DB() == nil},
-		need{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
-		need{"Log", "a SecurityLog that NewSecurityLog made", d.Log.Made() != nil},
-		need{"Throttle", "a Throttle that NewThrottle made", d.Throttle.Made() != nil},
-		need{"Logger", "the operator's log", d.Logger == nil},
-		need{"Clock", "a clock", d.Clock == nil},
+		depNeed{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		depNeed{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		depNeed{"Log", "a SecurityLog that NewSecurityLog made", d.Log.Made() != nil},
+		depNeed{"Throttle", "a Throttle that NewThrottle made", d.Throttle.Made() != nil},
+		depNeed{"Logger", "the operator's log", d.Logger == nil},
+		depNeed{"Clock", "a clock", d.Clock == nil},
 	); err != nil {
 		return nil, err
 	}

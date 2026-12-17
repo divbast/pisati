@@ -197,9 +197,9 @@ type SignIn struct {
 func NewSignIn(d SignInDeps) (*SignIn, error) {
 	if err := missingDeps("app.NewSignIn", "SignInDeps",
 		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
-			need{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
-			need{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
-			need{"Logger", "a logger", d.Logger == nil},
+			depNeed{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
+			depNeed{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
+			depNeed{"Logger", "a logger", d.Logger == nil},
 		)...,
 	); err != nil {
 		return nil, err
@@ -215,8 +215,8 @@ func NewSignIn(d SignInDeps) (*SignIn, error) {
 // case its constructor made.
 func signInParts(s *store.Store, creds *Credentials, flows *Flows, sessions *Sessions, log *SecurityLog,
 	throttle *Throttle,
-) []need {
-	return []need{
+) []depNeed {
+	return []depNeed{
 		{"Store", "a store that store.Open returned", s.DB() == nil},
 		{"Credentials", "Credentials that NewCredentials made", creds.Made() != nil},
 		{"Flows", "Flows that NewFlows made", flows.Made() != nil},

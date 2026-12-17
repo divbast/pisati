@@ -129,9 +129,9 @@ type Manage struct {
 func NewManage(d ManageDeps) (*Manage, error) {
 	if err := missingDeps("app.NewManage", "ManageDeps",
 		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
-			need{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
-			need{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
-			need{"Clock", "a clock", d.Clock == nil},
+			depNeed{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			depNeed{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
+			depNeed{"Clock", "a clock", d.Clock == nil},
 		)...,
 	); err != nil {
 		return nil, err

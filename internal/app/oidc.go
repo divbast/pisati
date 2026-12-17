@@ -279,35 +279,25 @@ func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 // them all.
 func oidcDepsMissing(d OIDCDeps) error {
 	_, issuerSet := d.Config.Issuer.Get()
-	fields := []struct {
-		gone        bool
-		field, what string
-	}{
-		{!issuerSet, "Config.Issuer", "the provider's issuer"},
-		{d.Config.ClientID == "", "Config.ClientID", "the client ID"},
-		{d.Config.Name == "", "Config.Name", "the provider's name"},
-		{len(d.Secret.Reveal()) == 0, "Secret", "the client secret"},
-		{d.Base == (config.BaseURL{}), "Base", "the site's base URL (the zero BaseURL)"},
-		{d.Client == nil, "Client", "the HTTP client the provider is reached through"},
-		{d.Store.DB() == nil, "Store", "a store that store.Open returned"},
-		{d.Accounts.Made() != nil, "Accounts", "Accounts that NewAccounts made"},
-		{d.Flows.Made() != nil, "Flows", "Flows that NewFlows made"},
-		{d.Sessions.Made() != nil, "Sessions", "Sessions that NewSessions made"},
-		{d.Log.Made() != nil, "Log", "a SecurityLog that NewSecurityLog made"},
-		{d.SignIn.Made() != nil, "SignIn", "a SignIn that NewSignIn made"},
-		{d.Passkeys.Made() != nil, "Passkeys", "Passkeys that NewPasskeys made"},
-		{d.Logger == nil, "Logger", "the operator's log"},
-		{d.Clock == nil, "Clock", "a clock"},
-		{d.Rand == nil, "Rand", "a random source"},
-		{d.Mode.String() == "", "Mode", "one of the site's modes"},
-	}
-	var errs []error
-	for _, f := range fields {
-		if f.gone {
-			errs = append(errs, fmt.Errorf("app.NewOIDC was given no OIDCDeps.%s: %s, %s", f.field, f.what, bug))
-		}
-	}
-	return errors.Join(errs...)
+	return missingDeps("app.NewOIDC", "OIDCDeps",
+		depNeed{"Config.Issuer", "the provider's issuer", !issuerSet},
+		depNeed{"Config.ClientID", "the client ID", d.Config.ClientID == ""},
+		depNeed{"Config.Name", "the provider's name", d.Config.Name == ""},
+		depNeed{"Secret", "the client secret", len(d.Secret.Reveal()) == 0},
+		depNeed{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
+		depNeed{"Client", "the HTTP client the provider is reached through", d.Client == nil},
+		depNeed{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		depNeed{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
+		depNeed{"Flows", "Flows that NewFlows made", d.Flows.Made() != nil},
+		depNeed{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		depNeed{"Log", "a SecurityLog that NewSecurityLog made", d.Log.Made() != nil},
+		depNeed{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+		depNeed{"Passkeys", "Passkeys that NewPasskeys made", d.Passkeys.Made() != nil},
+		depNeed{"Logger", "the operator's log", d.Logger == nil},
+		depNeed{"Clock", "a clock", d.Clock == nil},
+		depNeed{"Rand", "a random source", d.Rand == nil},
+		depNeed{"Mode", "one of the site's modes", d.Mode.String() == ""},
+	)
 }
 
 // Offered reports whether the site has a provider to sign in with: false

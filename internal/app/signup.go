@@ -72,12 +72,12 @@ type Signups struct {
 // d's fields that is missing.
 func NewSignups(d SignupDeps) (*Signups, error) {
 	if err := missingDeps("app.NewSignups", "SignupDeps",
-		need{"Store", "a store that store.Open returned", d.Store.DB() == nil},
-		need{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
-		need{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
-		need{"Logger", "the operator's log", d.Logger == nil},
-		need{"Clock", "a clock", d.Clock == nil},
-		need{"Mode", "one of the site's modes", d.Mode.String() == ""},
+		depNeed{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		depNeed{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
+		depNeed{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		depNeed{"Logger", "the operator's log", d.Logger == nil},
+		depNeed{"Clock", "a clock", d.Clock == nil},
+		depNeed{"Mode", "one of the site's modes", d.Mode.String() == ""},
 	); err != nil {
 		return nil, err
 	}

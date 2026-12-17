@@ -68,10 +68,10 @@ type Setup struct {
 // fields that is missing.
 func NewSetup(d SetupDeps) (*Setup, error) {
 	if err := missingDeps("app.NewSetup", "SetupDeps",
-		need{"Store", "a store that store.Open returned", d.Store.DB() == nil},
-		need{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
-		need{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
-		need{"Logger", "the operator's log", d.Logger == nil},
+		depNeed{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		depNeed{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
+		depNeed{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		depNeed{"Logger", "the operator's log", d.Logger == nil},
 	); err != nil {
 		return nil, err
 	}

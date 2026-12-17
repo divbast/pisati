@@ -188,10 +188,10 @@ type Enrolment struct {
 func NewEnrolment(d EnrolDeps) (*Enrolment, error) {
 	if err := missingDeps("app.NewEnrolment", "EnrolDeps",
 		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
-			need{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
-			need{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
-			need{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
-			need{"Clock", "a clock", d.Clock == nil},
+			depNeed{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			depNeed{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
+			depNeed{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
+			depNeed{"Clock", "a clock", d.Clock == nil},
 		)...,
 	); err != nil {
 		return nil, err
