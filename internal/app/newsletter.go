@@ -319,7 +319,8 @@ func parseForm(in NewsletterForm) (parsed, error) {
 // FieldNewsletterFormat, FieldNewsletterLength, FieldHold and FieldPostal
 // with Malformed, and of FieldReplyTo with Malformed for what is no
 // address and NotAllowed for one that is not ASCII. A blog that is not
-// public keeps its switch as saved: it is paused, not off.
+// public keeps its switch as saved: it is paused, not off. A suspended
+// blog is a *ConflictError wrapping ErrBlogSuspended, and stores nothing.
 //
 // A reply-to address that differs from the one in force or waiting is
 // stored unconfirmed in its place, and its confirmation is queued, unless
@@ -336,6 +337,14 @@ func (n *Newsletter) Save(ctx context.Context, s Session, id account.PublicID, i
 		return err
 	}
 	return inTx(ctx, n.d.Store, func(q *storedb.Queries, ops *opLog) error {
+		// The blog's standing as the transaction reads it.
+		current, err := n.page(ctx, q, s, id)
+		if err != nil {
+			return err
+		}
+		if err := writable(current.Standing); err != nil {
+			return err
+		}
 		on := int64(0)
 		if p.settings.On {
 			on = 1

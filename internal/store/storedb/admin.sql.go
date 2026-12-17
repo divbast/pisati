@@ -85,6 +85,56 @@ func (q *Queries) AdminHistoryBefore(ctx context.Context, arg AdminHistoryBefore
 	return items, nil
 }
 
+const blogByName = `-- name: BlogByName :one
+SELECT id, public_id, user_id, name, standing FROM blogs WHERE name = ?
+`
+
+type BlogByNameRow struct {
+	ID       int64
+	PublicID string
+	UserID   int64
+	Name     string
+	Standing string
+}
+
+// BlogByName returns the blog named name, as an admin names one: its ID,
+// public ID, writer and standing.
+func (q *Queries) BlogByName(ctx context.Context, name string) (BlogByNameRow, error) {
+	row := q.db.QueryRowContext(ctx, blogByName, name)
+	var i BlogByNameRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.UserID,
+		&i.Name,
+		&i.Standing,
+	)
+	return i, err
+}
+
+const blogsHeld = `-- name: BlogsHeld :one
+SELECT u.blogs_held AS own, CAST(EXISTS (
+    SELECT 1 FROM blogs AS b WHERE b.user_id = u.id AND b.standing = 'suspended'
+) AS INTEGER) AS suspended
+FROM users AS u
+WHERE u.id = ?
+`
+
+type BlogsHeldRow struct {
+	Own       int64
+	Suspended int64
+}
+
+// BlogsHeld returns what keeps the account id from making a new blog:
+// own, its own block, 1 once one of its blogs was deleted while
+// suspended; and suspended, 1 while one of its blogs is suspended.
+func (q *Queries) BlogsHeld(ctx context.Context, id int64) (BlogsHeldRow, error) {
+	row := q.db.QueryRowContext(ctx, blogsHeld, id)
+	var i BlogsHeldRow
+	err := row.Scan(&i.Own, &i.Suspended)
+	return i, err
+}
+
 const insertAdminHistory = `-- name: InsertAdminHistory :exec
 INSERT INTO admin_history (
     at, by_kind, by_user, by_public, kind, target_kind, target_user, target_blog, target_public, target_name,
@@ -130,6 +180,50 @@ func (q *Queries) InsertAdminHistory(ctx context.Context, arg InsertAdminHistory
 		arg.NewValue,
 		arg.Reason,
 	)
+	return err
+}
+
+const setBlogStanding = `-- name: SetBlogStanding :execrows
+UPDATE blogs SET standing = ?1, standing_reason = ?2, standing_at = ?3
+WHERE id = ?4
+`
+
+type SetBlogStandingParams struct {
+	Standing string
+	Reason   string
+	At       sql.NullInt64
+	ID       int64
+}
+
+// SetBlogStanding gives the blog id the standing standing, with the
+// reason its writer is shown, empty for none, and when it changed, and
+// returns how many rows it changed: 1, or 0 when there is no such blog.
+func (q *Queries) SetBlogStanding(ctx context.Context, arg SetBlogStandingParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setBlogStanding,
+		arg.Standing,
+		arg.Reason,
+		arg.At,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setBlogsHeld = `-- name: SetBlogsHeld :exec
+UPDATE users SET blogs_held = ?1 WHERE id = ?2
+`
+
+type SetBlogsHeldParams struct {
+	Held int64
+	ID   int64
+}
+
+// SetBlogsHeld sets the account id's own block on new blogs to held, 1
+// or 0.
+func (q *Queries) SetBlogsHeld(ctx context.Context, arg SetBlogsHeldParams) error {
+	_, err := q.db.ExecContext(ctx, setBlogsHeld, arg.Held, arg.ID)
 	return err
 }
 

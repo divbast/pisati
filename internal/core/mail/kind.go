@@ -38,6 +38,9 @@ const (
 	// KindAddressReported tells an admin that an account reported a
 	// change of its address it did not make.
 	KindAddressReported
+	// KindBlogStanding tells a writer an admin of the site hid one of
+	// their blogs, suspended it, or made it normal again.
+	KindBlogStanding
 	// KindSubscribeConfirm asks an address to confirm its subscription to
 	// a blog.
 	KindSubscribeConfirm
@@ -79,6 +82,8 @@ func (k Kind) String() string {
 		return "address-taken"
 	case KindAddressReported:
 		return "address-reported"
+	case KindBlogStanding:
+		return "blog-standing"
 	case KindSubscribeConfirm:
 		return "subscribe-confirm"
 	case KindReplyToConfirm:
@@ -109,8 +114,8 @@ const (
 	// account still receives.
 	GroupSecurity Group = iota + 1
 	// GroupService is the rest of account mail: a reset link, a new
-	// address's confirmation, and an admin's notice about another
-	// account.
+	// address's confirmation, an admin's notice about another account,
+	// and a writer told what an admin did to one of their blogs.
 	GroupService
 	// GroupBlog is a blog's mail to one address: a confirmation, or a
 	// test of a newsletter.
@@ -127,7 +132,7 @@ func (k Kind) Group() Group {
 	case KindMethodChanged, KindRecoveryUsed, KindSecondStepFailed, KindNewBrowser, KindAdminReset,
 		KindAddressChanging, KindAddressRemoved, KindAddressTaken:
 		return GroupSecurity
-	case KindReset, KindAddressConfirm, KindAddressReported:
+	case KindReset, KindAddressConfirm, KindAddressReported, KindBlogStanding:
 		return GroupService
 	case KindSubscribeConfirm, KindReplyToConfirm, KindTest:
 		return GroupBlog
@@ -145,7 +150,7 @@ func (k Kind) confirms() bool {
 		return true
 	case KindMethodChanged, KindRecoveryUsed, KindSecondStepFailed, KindNewBrowser, KindAdminReset,
 		KindReset, KindAddressChanging, KindAddressRemoved, KindAddressTaken, KindAddressReported,
-		KindTest, KindNewsletter, KindAdminMessage:
+		KindBlogStanding, KindTest, KindNewsletter, KindAdminMessage:
 	}
 	return false
 }

@@ -1,0 +1,11 @@
+An admin of the site has suspended this blog. Nobody else can see it, 
+and it sends nothing. You can still read, export and delete its posts, 
+or delete the blog.
+
+Reason: Spam links
+
+https://riverside.example/blogs
+
+-- 
+Riverside
+https://riverside.example

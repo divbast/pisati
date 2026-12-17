@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -31,6 +32,12 @@ type AccountValues struct {
 	At time.Time
 	// CodesLeft is how many recovery codes the account has left.
 	CodesLeft int
+	// Blog is the name of the blog a standing's message is about,
+	// Standing the standing an admin gave it, and Reason the reason they
+	// gave, "" for none; At is when they gave it.
+	Blog     string
+	Standing blog.Standing
+	Reason   string
 }
 
 // Account returns the account message of kind k, in l, from v: plain
@@ -91,6 +98,10 @@ func accountText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string
 		return msg.MailAddressTakenSubject(l, v.Site), msg.MailAddressTakenBody(l, v.Site, v.At), need(k, at)
 	case mail.KindAddressReported:
 		return msg.MailAddressReportedSubject(l, v.Site), msg.MailAddressReportedBody(l, v.Username), need(k, user)
+	case mail.KindBlogStanding:
+		return msg.MailBlogStandingSubject(l, v.Blog, v.Standing),
+			msg.MailBlogStandingBody(l, v.Standing, v.Reason, v.At, v.Base),
+			need(k, v.Blog != "", v.Standing.String() != "", at)
 	case mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
 		mail.KindAdminMessage:
 	}

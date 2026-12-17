@@ -217,6 +217,7 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("address-removed", "", "", "", "Email address removed"),
 		you("address-reported", "", "", "", "Email change reported as not yours, and undone"),
 		you("password-reset", "", "", "", "Password reset with an emailed link"),
+		operator("new-blogs-allowed", "", "New blogs allowed again"),
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)

@@ -1,0 +1,8 @@
+An admin of the site has hidden this blog from the site's lists and 
+search engines. Its address, feeds and followers keep working.
+
+https://riverside.example/blogs
+
+-- 
+Riverside
+https://riverside.example

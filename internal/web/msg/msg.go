@@ -24,6 +24,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
 )
 
 // Lang is a language Pisati's pages are written in.
@@ -2104,6 +2105,38 @@ func MailAddressReportedBody(l Lang, username string) string {
 	return l.text().mailAddressReportedBody(username)
 }
 
+// BlogHiddenNote tells a writer, on their blogs page, that an admin of
+// the site hid the blog from the site's lists and search engines.
+func BlogHiddenNote(l Lang) string { return l.text().blogHiddenNote() }
+
+// BlogSuspendedNote tells a writer, on their blogs page, that an admin of
+// the site suspended the blog, and what they can still do with it.
+func BlogSuspendedNote(l Lang) string { return l.text().blogSuspendedNote() }
+
+// BlogLiftedNote tells a writer, on their blogs page, that an admin of
+// the site made the blog normal again, on the day of at, in UTC.
+func BlogLiftedNote(l Lang, at time.Time) string { return l.text().blogLiftedNote(at) }
+
+// StandingReason gives the reason an admin of the site gave a writer for
+// hiding or suspending a blog, after BlogHiddenNote or BlogSuspendedNote.
+func StandingReason(l Lang, reason string) string { return l.text().standingReason(reason) }
+
+// MailBlogStandingSubject is the subject of the message that tells a
+// writer an admin of the site gave their blog named name the standing s;
+// "" for the zero Standing and any value no constant names.
+func MailBlogStandingSubject(l Lang, name string, s blog.Standing) string {
+	return l.text().mailBlogStandingSubject(name, s)
+}
+
+// MailBlogStandingBody is the text of that message: the blogs page's line
+// for s (BlogHiddenNote, BlogSuspendedNote, or BlogLiftedNote of at), the
+// reason, when given, for a blog hidden or suspended (StandingReason),
+// then the link to the blogs page of the site at base; "" for the zero
+// Standing and any value no constant names.
+func MailBlogStandingBody(l Lang, s blog.Standing, reason string, at time.Time, base string) string {
+	return l.text().mailBlogStandingBody(s, reason, at, base)
+}
+
 // MailSignature ends every account message: the signature separator, a
 // line of its own, then the site's name, site, and its address, base.
 func MailSignature(l Lang, site, base string) string { return l.text().mailSignature(site, base) }
@@ -2197,6 +2230,10 @@ func EventAddressReported(l Lang) string { return l.text().eventAddressReported(
 
 // EventPasswordReset tells of the password reset with an emailed link.
 func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
+
+// EventNewBlogsAllowed tells of an admin of the site allowing the account
+// to make new blogs again.
+func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
 
 // EmailHeading heads the account's email page, and its link.
 func EmailHeading(l Lang) string { return l.text().emailHeading() }

@@ -248,8 +248,9 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 // unlock of the blog, another visibility or Gopher switch marks the
 // site's pages changed, and a change of the maths
 // switch, or of the trust or embed hosts since the draw, queues the job
-// that draws the blog again (RerenderBlog). It returns ownedBlog's errors
-// too.
+// that draws the blog again (RerenderBlog). A suspended blog is a
+// *ConflictError wrapping ErrBlogSuspended, before any field's refusal.
+// It returns ownedBlog's errors too.
 func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID, in SettingsForm) error {
 	if err := b.Made(); err != nil {
 		return err
@@ -267,6 +268,9 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 	return inSQLTx(ctx, b.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
 		row, err := ownedBlog(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		if err := writable(row.Standing); err != nil {
 			return err
 		}
 		if err := settingsRefused(refused, p, in, row); err != nil {
@@ -493,8 +497,9 @@ func renameCSS(ctx context.Context, q *storedb.Queries, id, hue int64, role acco
 // write transaction, with the blog's CSS file named again for the bytes
 // served, and the time of the save as when the blog changed. CSS longer than render.MaxCSSBytes is an *InvalidError of FieldCSS
 // with TooLong, and CSS that can't be read one with Malformed and the
-// line of the first token that can't be; each saves nothing. It returns
-// ownedBlog's errors too.
+// line of the first token that can't be; each saves nothing, as a
+// suspended blog does, a *ConflictError wrapping ErrBlogSuspended. It
+// returns ownedBlog's errors too.
 func (b *Blogs) SaveCSS(ctx context.Context, s Session, id account.PublicID, src string) error {
 	if err := b.Made(); err != nil {
 		return err
@@ -506,6 +511,9 @@ func (b *Blogs) SaveCSS(ctx context.Context, s Session, id account.PublicID, src
 	return inTx(ctx, b.store, func(q *storedb.Queries, _ *opLog) error {
 		row, err := ownedBlog(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		if err := writable(row.Standing); err != nil {
 			return err
 		}
 		role, err := roleOf(ctx, q, acct.ID)

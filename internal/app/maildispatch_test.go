@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -757,6 +758,13 @@ var everyKind = []kindCase{
 		w.exec(t, `UPDATE users SET role = 'admin' WHERE username = 'ana'`)
 		return app.OutboxMessage{Kind: mail.KindAddressReported, User: anaOf(t, w), Change: ch}
 	}},
+	{kind: mail.KindBlogStanding, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
+		ana := anaOf(t, w)
+		blog := w.blog(t, ana, mail.FormatText)
+		w.exec(t, `UPDATE blogs SET standing = 'hidden', standing_reason = 'Spam links', standing_at = ? WHERE id = ?`,
+			w.clock().UnixMilli(), blog)
+		return app.OutboxMessage{Kind: mail.KindBlogStanding, User: ana, Blog: blog, Detail: "hidden"}
+	}},
 	{kind: mail.KindSubscribeConfirm, token: `SELECT confirm_token FROM subscribers`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		blog := w.blog(t, anaOf(t, w), mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")
@@ -1033,5 +1041,26 @@ func TestDispatchNamesRelayStage(t *testing.T) {
 	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "ana@example.org")
 	if !strings.Contains(w.logs.String(), `"stage":"auth"`) {
 		t.Errorf("the warning does not name the auth stage:\n%s", w.logs)
+	}
+}
+
+// TestStandingMessageOfAnotherStanding: a message of a blog's standing
+// that the blog no longer has, as a later change gave it another, is
+// deleted unsent, so that its writer is told only what holds.
+func TestStandingMessageOfAnotherStanding(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailWorldAt(t)
+	m := everyKind[slices.IndexFunc(everyKind, func(c kindCase) bool { return c.kind == mail.KindBlogStanding })].setUp(t, w)
+	m.Detail = "suspended"
+	w.put(t, m)
+	srv, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
+	if err := dispatch(t, w.worker(t, r, srv.Host, srv.Port)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if n := len(srv.Messages()); n != 0 {
+		t.Errorf("the relay got %d messages, want none", n)
+	}
+	if n := w.id(t, `SELECT count(*) FROM mail_outbox`); n != 0 {
+		t.Errorf("the outbox holds %d messages, want none", n)
 	}
 }

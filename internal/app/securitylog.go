@@ -115,6 +115,9 @@ const (
 	// EventPasswordReset is the password replaced through a reset link
 	// sent by email.
 	EventPasswordReset
+	// EventNewBlogsAllowed is the account allowed to make new blogs
+	// again, after one of its blogs was deleted while suspended.
+	EventNewBlogsAllowed
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -177,6 +180,8 @@ func (k EventKind) String() string {
 		return "address-reported"
 	case EventPasswordReset:
 		return "password-reset"
+	case EventNewBlogsAllowed:
+		return "new-blogs-allowed"
 	}
 	return ""
 }
@@ -197,7 +202,7 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 		return NoticeAddressChanged, true
 	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
-		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported:
+		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed:
 	}
 	return 0, false
 }

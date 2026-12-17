@@ -19,7 +19,8 @@ var (
 	accountKinds = []mail.Kind{
 		mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging,
-		mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindAdminMessage,
+		mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding,
+		mail.KindAdminMessage,
 	}
 	blogKinds = []mail.Kind{mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter}
 )

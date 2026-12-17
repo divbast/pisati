@@ -254,8 +254,10 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 
 // BlogSummary is a blog as the list of a writer's blogs shows it: its
 // public ID, name, title and visibility, how many posts it has, not
-// counting its pages, how many accounts follow it, and whether it is on
-// the fediverse, and if not, why.
+// counting its pages, how many accounts follow it, whether it is on the
+// fediverse, and if not, why; and Note, what an admin of the site did to
+// it, while it is hidden or suspended and for admin.LiftShown after it
+// was made normal again, the zero StandingNote otherwise.
 type BlogSummary struct {
 	PublicID   account.PublicID
 	Name       blog.Name
@@ -264,10 +266,12 @@ type BlogSummary struct {
 	Posts      int
 	Followers  int
 	Fediverse  FediverseState
+	Note       StandingNote
 }
 
-// List returns the blogs of the account of s, oldest first. It returns
-// writerOf's errors.
+// List returns the blogs of the account of s, oldest first, each with
+// what an admin of the site did to it, as BlogSummary's Note says. It
+// returns writerOf's errors.
 func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 	if err := b.Made(); err != nil {
 		return nil, err
@@ -277,6 +281,7 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 		return nil, err
 	}
 	var list []BlogSummary
+	now := b.clock()
 	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		rows, err := q.BlogsOfUser(ctx, int64(acct.ID))
 		if err != nil {
@@ -307,6 +312,7 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 				return err
 			}
 			sum.Fediverse = fediverseOf(set, own, sum.Visibility, standing, acct.State)
+			sum.Note = noteOf(standing, row.StandingReason, row.StandingAt, now)
 			list = append(list, sum)
 		}
 		return nil
@@ -389,7 +395,8 @@ func ownBlogNamed(ctx context.Context, q *storedb.Queries, user auth.UserID, n b
 // NotAllowed for a reserved one, and Taken for one an account, a blog or
 // a tombstone holds, the account's own username aside; and a *ConflictError
 // wrapping blog.ErrBlogLimit for an account with as many blogs as the
-// site allows. The name is checked, and the blog made, in one write
+// site allows, and one wrapping ErrBlogsHeld for an account one of whose
+// blogs is suspended, or was deleted while suspended. The name is checked, and the blog made, in one write
 // transaction, so that no two takers both get it. A name of a blog of the
 // account's own that Make made is Make sent again, as a second click
 // sends it: it returns that blog, as the first did, and makes none.
@@ -419,19 +426,9 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 			made, err = blogOf(own, b.zones)
 			return err
 		}
-		set, err := blogSettingsIn(ctx, q)
+		set, err := b.mayMake(ctx, q, acct.ID)
 		if err != nil {
 			return err
-		}
-		if b.mode == site.ModeSingle {
-			set.PerAccount = blog.OnePerAccount()
-		}
-		have, err := q.CountBlogsOfUser(ctx, int64(acct.ID))
-		if err != nil {
-			return fmt.Errorf("the account's blogs cannot be counted in the database: %w", err)
-		}
-		if err := blog.CanMake(int(have), set); err != nil {
-			return fmt.Errorf("%w: %w", &ConflictError{}, err)
 		}
 		switch free, err := nameFreeFor(ctx, q, n, acct.ID); {
 		case err != nil:
@@ -454,6 +451,35 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 		return blog.Blog{}, err
 	}
 	return made, nil
+}
+
+// mayMake returns the site's blog settings, through q, when the account
+// user may make another blog: a *ConflictError wrapping ErrBlogsHeld
+// while one of its blogs is suspended, or once one was deleted while
+// suspended, and one wrapping blog.ErrBlogLimit when it has as many as
+// the site allows.
+func (b *Blogs) mayMake(ctx context.Context, q *storedb.Queries, user auth.UserID) (blog.SiteSettings, error) {
+	set, err := blogSettingsIn(ctx, q)
+	if err != nil {
+		return blog.SiteSettings{}, err
+	}
+	if b.mode == site.ModeSingle {
+		set.PerAccount = blog.OnePerAccount()
+	}
+	switch held, err := blogsHeld(ctx, q, user); {
+	case err != nil:
+		return blog.SiteSettings{}, err
+	case held.Own == 1 || held.Suspended == 1:
+		return blog.SiteSettings{}, fmt.Errorf("%w: %w", &ConflictError{}, ErrBlogsHeld)
+	}
+	have, err := q.CountBlogsOfUser(ctx, int64(user))
+	if err != nil {
+		return blog.SiteSettings{}, fmt.Errorf("the account's blogs cannot be counted in the database: %w", err)
+	}
+	if err := blog.CanMake(int(have), set); err != nil {
+		return blog.SiteSettings{}, fmt.Errorf("%w: %w", &ConflictError{}, err)
+	}
+	return set, nil
 }
 
 // blogNameToMake reads name, as typed for a new blog, by the username
@@ -628,7 +654,9 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 // transaction, the blog, and with it, by the database's cascades, its CSS,
 // its posts and all that goes with them; its name, kept as a tombstone, so
 // that no account or blog takes it again; and the time the site's pages
-// changed, as it leaves the reader and the sitemap; and its actor departs
+// changed, as it leaves the reader and the sitemap; for a suspended blog,
+// the account's block on new blogs, which then outlives it (ErrBlogsHeld);
+// and its actor departs
 // (depart): its address answers as gone, and a blog on the fediverse sends
 // its followers its Delete. Once it commits, the operator's log gets one
 // record, at info, naming the blog and its account by their public IDs. It
@@ -664,19 +692,13 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 			return &InvalidError{Field: FieldBlogName, Reason: Mismatch}
 		}
 		now := b.clock()
+		if err := holdIfSuspended(ctx, q, row, acct.ID); err != nil {
+			return err
+		}
 		if err := departBlog(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
 			return err
 		}
-		switch n, err := q.DeleteBlog(ctx, row.ID); {
-		case err != nil:
-			return fmt.Errorf("the blog cannot be deleted from the database: %w", err)
-		case n != 1:
-			return fmt.Errorf("deleting the blog %d, which the transaction read, deleted %d rows, not 1, %s", row.ID, n, bug)
-		}
-		if err := eraseOrphans(ctx, q); err != nil {
-			return err
-		}
-		if err := blogDeletedTombstones(ctx, q, acct.ID, row.Name); err != nil {
+		if err := eraseBlog(ctx, q, row, acct.ID); err != nil {
 			return err
 		}
 		// The blog leaves the reader and the sitemap, which no post's time
@@ -690,6 +712,34 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 		})
 		return nil
 	})
+}
+
+// eraseBlog deletes the blog row of the account user, through q, with
+// what its deletion leaves behind it, and keeps its name as tombstones.
+func eraseBlog(ctx context.Context, q *storedb.Queries, row storedb.Blog, user auth.UserID) error {
+	switch n, err := q.DeleteBlog(ctx, row.ID); {
+	case err != nil:
+		return fmt.Errorf("the blog cannot be deleted from the database: %w", err)
+	case n != 1:
+		return fmt.Errorf("deleting the blog %d, which the transaction read, deleted %d rows, not 1, %s", row.ID, n, bug)
+	}
+	if err := eraseOrphans(ctx, q); err != nil {
+		return err
+	}
+	return blogDeletedTombstones(ctx, q, user, row.Name)
+}
+
+// holdIfSuspended keeps the account user from making new blogs, through
+// q, when the blog row, which is being deleted, is suspended: the block a
+// suspension puts on its account outlives the blog.
+func holdIfSuspended(ctx context.Context, q *storedb.Queries, row storedb.Blog, user auth.UserID) error {
+	if row.Standing != blog.StandingSuspended.String() {
+		return nil
+	}
+	if err := q.SetBlogsHeld(ctx, storedb.SetBlogsHeldParams{Held: 1, ID: int64(user)}); err != nil {
+		return fmt.Errorf("the account's block on new blogs cannot be saved in the database: %w", err)
+	}
+	return nil
 }
 
 // blogDeletable returns nil when the blog found may be deleted by the

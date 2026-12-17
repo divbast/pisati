@@ -30,8 +30,9 @@ SELECT count(*) FROM blogs WHERE user_id = ?;
 
 -- name: BlogsOfUser :many
 -- BlogsOfUser returns the blogs of the account user_id, oldest first,
--- each with its standing.
-SELECT id, public_id, name, title, visibility, created_at, standing
+-- each with its standing, the reason its writer is shown, and when an
+-- admin last changed it, NULL before one first did.
+SELECT id, public_id, name, title, visibility, created_at, standing, standing_reason, standing_at
 FROM blogs
 WHERE user_id = ?
 ORDER BY id;

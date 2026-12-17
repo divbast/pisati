@@ -25,7 +25,7 @@ var eventSpellings = []string{
 	"recovery-code-used", "recovery-completed", "provider-linked", "provider-unlinked", "session-revoked",
 	"other-sessions-revoked", "signed-out-everywhere", "exported", "role-changed", "disabled", "enabled", "reset",
 	"became-owner", "gave-ownership", "approved", "share-made", "share-withdrawn", "address-added",
-	"address-changed", "address-removed", "address-reported", "password-reset",
+	"address-changed", "address-removed", "address-reported", "password-reset", "new-blogs-allowed",
 }
 
 // allKinds returns every event kind, in the order of the constants.
@@ -110,7 +110,7 @@ func TestEventKinds(t *testing.T) {
 	if !slices.Equal(got, eventSpellings) {
 		t.Errorf("the event kinds are spelt %v, want %v", got, eventSpellings)
 	}
-	for _, k := range []app.EventKind{0, app.EventPasswordReset + 1} {
+	for _, k := range []app.EventKind{0, app.EventNewBlogsAllowed + 1} {
 		if s := k.String(); s != "" {
 			t.Errorf("EventKind(%d).String() = %q, want \"\"", k, s)
 		}
@@ -225,7 +225,7 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 		before := count(t, w.store, `SELECT count(*) FROM security_events`)
 		for name, e := range map[string]app.Event{
 			"no kind":                   {Actor: app.ActorAccount},
-			"a kind past the last":      {Kind: app.EventPasswordReset + 1, Actor: app.ActorAccount},
+			"a kind past the last":      {Kind: app.EventNewBlogsAllowed + 1, Actor: app.ActorAccount},
 			"no actor":                  {Kind: app.EventExported},
 			"an actor past the last":    {Kind: app.EventExported, Actor: app.ActorAdmin + 1},
 			"a sign-in with no method":  {Kind: app.EventSignedIn, Actor: app.ActorAccount},

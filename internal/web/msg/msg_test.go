@@ -1626,6 +1626,7 @@ func TestAddressEventTextsApproved(t *testing.T) {
 		"EventAddressRemoved":  {msg.EventAddressRemoved(en), "Email address removed"},
 		"EventAddressReported": {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
 		"EventPasswordReset":   {msg.EventPasswordReset(en), "Password reset with an emailed link"},
+		"EventNewBlogsAllowed": {msg.EventNewBlogsAllowed(en), "New blogs allowed again"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

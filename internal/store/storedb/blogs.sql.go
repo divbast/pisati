@@ -98,24 +98,27 @@ func (q *Queries) BlogCSS(ctx context.Context, blogID int64) (BlogCSSRow, error)
 }
 
 const blogsOfUser = `-- name: BlogsOfUser :many
-SELECT id, public_id, name, title, visibility, created_at, standing
+SELECT id, public_id, name, title, visibility, created_at, standing, standing_reason, standing_at
 FROM blogs
 WHERE user_id = ?
 ORDER BY id
 `
 
 type BlogsOfUserRow struct {
-	ID         int64
-	PublicID   string
-	Name       string
-	Title      string
-	Visibility string
-	CreatedAt  int64
-	Standing   string
+	ID             int64
+	PublicID       string
+	Name           string
+	Title          string
+	Visibility     string
+	CreatedAt      int64
+	Standing       string
+	StandingReason string
+	StandingAt     sql.NullInt64
 }
 
 // BlogsOfUser returns the blogs of the account user_id, oldest first,
-// each with its standing.
+// each with its standing, the reason its writer is shown, and when an
+// admin last changed it, NULL before one first did.
 func (q *Queries) BlogsOfUser(ctx context.Context, userID int64) ([]BlogsOfUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, blogsOfUser, userID)
 	if err != nil {
@@ -133,6 +136,8 @@ func (q *Queries) BlogsOfUser(ctx context.Context, userID int64) ([]BlogsOfUserR
 			&i.Visibility,
 			&i.CreatedAt,
 			&i.Standing,
+			&i.StandingReason,
+			&i.StandingAt,
 		); err != nil {
 			return nil, err
 		}

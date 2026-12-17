@@ -20,6 +20,9 @@ const (
 	// ClosedReportsKept is how long a closed report is kept before it is
 	// erased.
 	ClosedReportsKept = 90 * 24 * time.Hour
+	// LiftShown is how long a writer's blogs page tells them an admin
+	// made one of their blogs normal again, from when the admin did.
+	LiftShown = 30 * 24 * time.Hour
 	// HistoryKept is how long an entry of the panel's history is kept
 	// before it is erased.
 	HistoryKept = 365 * 24 * time.Hour

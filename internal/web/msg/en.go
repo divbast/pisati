@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
 )
 
 // english is the English catalogue: each message's text, as msg.go's
@@ -1359,6 +1360,52 @@ func (english) mailAddressReportedBody(username string) string {
 		"To look at the account, run: pisati user show " + username
 }
 
+func (english) blogHiddenNote() string {
+	return "An admin of the site has hidden this blog from the site's lists and search engines. Its address, " +
+		"feeds and followers keep working."
+}
+
+func (english) blogSuspendedNote() string {
+	return "An admin of the site has suspended this blog. Nobody else can see it, and it sends nothing. You can " +
+		"still read, export and delete its posts, or delete the blog."
+}
+
+func (english) blogLiftedNote(at time.Time) string {
+	return "An admin of the site made this blog normal again on " + at.UTC().Format("2 January") + "."
+}
+
+func (english) standingReason(reason string) string { return "Reason: " + reason }
+
+func (english) mailBlogStandingSubject(name string, s blog.Standing) string {
+	switch s {
+	case blog.StandingHidden:
+		return "Your blog " + name + " was hidden"
+	case blog.StandingSuspended:
+		return "Your blog " + name + " was suspended"
+	case blog.StandingNormal:
+		return "Your blog " + name + " is normal again"
+	}
+	return ""
+}
+
+func (e english) mailBlogStandingBody(s blog.Standing, reason string, at time.Time, base string) string {
+	var line string
+	switch s {
+	case blog.StandingHidden:
+		line = e.blogHiddenNote()
+	case blog.StandingSuspended:
+		line = e.blogSuspendedNote()
+	case blog.StandingNormal:
+		return e.blogLiftedNote(at) + "\n\n" + base + "/blogs"
+	default:
+		return ""
+	}
+	if reason != "" {
+		line += "\n\n" + e.standingReason(reason)
+	}
+	return line + "\n\n" + base + "/blogs"
+}
+
 func (english) mailSignature(site, base string) string { return "-- \n" + site + "\n" + base }
 
 func (english) mailSubscribeConfirmSubject(blog string) string {
@@ -1420,6 +1467,7 @@ func (english) eventAddressChanged() string  { return "Email address changed" }
 func (english) eventAddressRemoved() string  { return "Email address removed" }
 func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
+func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" }
 
 func (english) emailHeading() string { return "Email" }
 func (english) emailNone() string {

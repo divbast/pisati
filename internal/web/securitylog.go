@@ -114,6 +114,8 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 		text = msg.EventAddressReported(l)
 	case app.EventPasswordReset:
 		text = msg.EventPasswordReset(l)
+	case app.EventNewBlogsAllowed:
+		text = msg.EventNewBlogsAllowed(l)
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)

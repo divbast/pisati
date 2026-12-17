@@ -119,7 +119,8 @@ type SharedPost struct {
 // write transaction, and returns it: a link the post had stops working,
 // as a post has one at most, and the account's security log records
 // share-made. A post that is not a draft is a *ConflictError wrapping
-// post.ErrNotDraft, and gets none. It returns ownedPost's errors.
+// post.ErrNotDraft, and gets none; a post of a suspended blog one
+// wrapping ErrBlogSuspended. It returns ownedPost's errors.
 func (sh *Shares) Make(ctx context.Context, s Session, id account.PublicID) (IssuedShare, error) {
 	if err := sh.Made(); err != nil {
 		return IssuedShare{}, err
@@ -133,6 +134,9 @@ func (sh *Shares) Make(ctx context.Context, s Session, id account.PublicID) (Iss
 	err = inTx(ctx, sh.store, func(q *storedb.Queries, ops *opLog) error {
 		row, err := ownedPost(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		if err := writable(row.BlogStanding); err != nil {
 			return err
 		}
 		p, _, err := postOf(row)
@@ -158,7 +162,8 @@ func (sh *Shares) Make(ctx context.Context, s Session, id account.PublicID) (Iss
 // Withdraw ends the share link of the post id of the account of s, in
 // one write transaction, and the account's security log records
 // share-withdrawn. A post with no link is left as it is, and nothing is
-// recorded, so that a withdrawal sent twice withdraws once. It returns
+// recorded, so that a withdrawal sent twice withdraws once. A post of a
+// suspended blog is a *ConflictError wrapping ErrBlogSuspended. It returns
 // ownedPost's errors.
 func (sh *Shares) Withdraw(ctx context.Context, s Session, id account.PublicID) error {
 	if err := sh.Made(); err != nil {
@@ -167,6 +172,9 @@ func (sh *Shares) Withdraw(ctx context.Context, s Session, id account.PublicID) 
 	return inTx(ctx, sh.store, func(q *storedb.Queries, ops *opLog) error {
 		row, err := ownedPost(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		if err := writable(row.BlogStanding); err != nil {
 			return err
 		}
 		n, err := q.DeleteShare(ctx, row.ID)
