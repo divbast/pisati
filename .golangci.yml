@@ -15,7 +15,9 @@ linters:
     - containedctx
     - contextcheck
     - depguard
+    - dupl
     - errcheck
+    - errname
     - errorlint
     - exhaustive
     - forbidigo
