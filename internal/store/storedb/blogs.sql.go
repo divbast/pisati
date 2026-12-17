@@ -14,7 +14,8 @@ const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on,
+    standing, standing_reason, standing_at
 FROM blogs
 WHERE id = ?
 `
@@ -61,6 +62,9 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.MailHoldMinutes,
 		&i.MailPostal,
 		&i.GopherOn,
+		&i.Standing,
+		&i.StandingReason,
+		&i.StandingAt,
 	)
 	return i, err
 }
@@ -360,7 +364,8 @@ const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on,
+    standing, standing_reason, standing_at
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -414,6 +419,9 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.MailHoldMinutes,
 		&i.MailPostal,
 		&i.GopherOn,
+		&i.Standing,
+		&i.StandingReason,
+		&i.StandingAt,
 	)
 	return i, err
 }

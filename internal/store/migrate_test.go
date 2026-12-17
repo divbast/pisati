@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 7
+const newestVersion store.SchemaVersion = 8
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -328,6 +328,22 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"mail_outbox_by_blog":               "index",
 		"mail_outbox_by_post":               "index",
 		"mail_outbox_by_notice":             "index",
+		// Stage 7a's: the admin panel.
+		"fed_reports":                  "strict table",
+		"fed_reports_by_state":         "index",
+		"fed_reports_by_host":          "index",
+		"fed_reports_by_closed":        "index",
+		"fed_reports_by_blog":          "index",
+		"fed_reports_by_closer":        "index",
+		"fed_report_posts":             "strict table",
+		"fed_report_posts_by_post":     "index",
+		"admin_history":                "strict table",
+		"admin_history_by_time":        "index",
+		"admin_history_by_actor":       "index",
+		"admin_history_by_target_user": "index",
+		"admin_history_by_target_blog": "index",
+		"site_pages":                   "strict table",
+		"site_pages_by_editor":         "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)
