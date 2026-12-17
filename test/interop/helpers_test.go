@@ -112,8 +112,8 @@ func notYet(format string, args ...any) error {
 // await asks check, every pollEvery, until it returns nil, for at most
 // interop.ArriveWithin, and fails t with what, and the last thing check
 // said had not happened, when it never does, or at once when it fails
-// with anything but notYet. It returns how long it waited.
-func await(t *testing.T, what string, check func(ctx context.Context) error) time.Duration {
+// with anything but notYet. It logs how long it waited.
+func await(t *testing.T, what string, check func(ctx context.Context) error) {
 	t.Helper()
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), interop.ArriveWithin)
@@ -125,9 +125,8 @@ func await(t *testing.T, what string, check func(ctx context.Context) error) tim
 		err := check(ctx)
 		switch {
 		case err == nil:
-			took := time.Since(start)
-			t.Logf("%s after %s", what, took.Round(100*time.Millisecond))
-			return took
+			t.Logf("%s after %s", what, time.Since(start).Round(100*time.Millisecond))
+			return
 		case errors.Is(err, errNotYet), transient(err) && ctx.Err() == nil:
 			last = err
 		case ctx.Err() == nil:
