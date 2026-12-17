@@ -232,7 +232,8 @@ func newGuardedHTTPClient(t *testing.T) *guardedHTTPClient {
 	return &guardedHTTPClient{opts: opts, over: over, get: get}
 }
 
-// sendsAsDo runs the case "it sends as Do does".
+// sendsAsDo checks that the guarded HTTP client fetches as Do does, and
+// keeps the Client's Timeout.
 func (f *guardedHTTPClient) sendsAsDo(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
@@ -268,7 +269,8 @@ func (f *guardedHTTPClient) runRefusedAddresses(t *testing.T) {
 	}
 }
 
-// redirectChecked runs the case "a redirect is checked".
+// redirectChecked checks that the guarded HTTP client refuses a redirect to
+// a private host with ErrAddressRefused.
 func (f *guardedHTTPClient) redirectChecked(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
@@ -280,7 +282,8 @@ func (f *guardedHTTPClient) redirectChecked(t *testing.T) {
 	}
 }
 
-// redirectsLimited runs the case "redirects are held to MaxRedirects".
+// redirectsLimited checks that the guarded HTTP client refuses a second
+// redirect, past MaxRedirects 1, with ErrTooManyRedirects.
 func (f *guardedHTTPClient) redirectsLimited(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
@@ -292,7 +295,7 @@ func (f *guardedHTTPClient) redirectsLimited(t *testing.T) {
 	}
 }
 
-// bodyLimited runs the case "the body is held to MaxBody".
+// bodyLimited checks that the body is held to MaxBody.
 func (f *guardedHTTPClient) bodyLimited(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
@@ -311,7 +314,7 @@ func (f *guardedHTTPClient) bodyLimited(t *testing.T) {
 	}
 }
 
-// acceptEncodingRefused runs the case "a caller's Accept-Encoding is refused".
+// acceptEncodingRefused checks that a caller's Accept-Encoding is refused.
 func (f *guardedHTTPClient) acceptEncodingRefused(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -334,7 +337,8 @@ func (f *guardedHTTPClient) acceptEncodingRefused(t *testing.T) {
 	}
 }
 
-// undecodedBodyRefused runs the case "a body the transport did not decode is refused".
+// undecodedBodyRefused checks that a body the transport did not decode is
+// refused.
 func (f *guardedHTTPClient) undecodedBodyRefused(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
@@ -346,7 +350,8 @@ func (f *guardedHTTPClient) undecodedBodyRefused(t *testing.T) {
 	}
 }
 
-// exemptHost runs the case "the exempt host is exempt here too".
+// exemptHost checks that the guarded HTTP client reaches the exempt host,
+// and still refuses a private host beside it.
 func (f *guardedHTTPClient) exemptHost(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
@@ -363,7 +368,8 @@ func (f *guardedHTTPClient) exemptHost(t *testing.T) {
 	}
 }
 
-// refusedRequestBodyClosed runs the case "a request refused has its body closed".
+// refusedRequestBodyClosed checks that a request refused has its body
+// closed.
 func (f *guardedHTTPClient) refusedRequestBodyClosed(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -392,7 +398,8 @@ func (f *guardedHTTPClient) refusedRequestBodyClosed(t *testing.T) {
 	}
 }
 
-// zeroClientRefused runs the case "the zero Client's is refused".
+// zeroClientRefused checks that the zero Client's HTTP client refuses to
+// send a request.
 func (f *guardedHTTPClient) zeroClientRefused(t *testing.T) {
 	t.Parallel()
 

@@ -387,7 +387,9 @@ func newFederationQueries(t *testing.T) *federationQueries {
 	return &federationQueries{s: s, q: q, must: must, str: str, num: num, want: want, noRow: noRow, remote: remote}
 }
 
-// settingsAndLists runs the case "the settings and the lists".
+// settingsAndLists checks that the federation settings are saved and read
+// back, and that a domain list holds each domain once, and is counted,
+// paged, looked up and deleted from.
 func (f *federationQueries) settingsAndLists(t *testing.T) {
 	q, must := f.q, f.must
 
@@ -429,7 +431,8 @@ func (f *federationQueries) settingsAndLists(t *testing.T) {
 	}
 }
 
-// localActorKeys runs the case "an actor is made with no key, given one once, and departs holding none".
+// localActorKeys checks that an actor is made with no key, given one once,
+// and departs holding none.
 func (f *federationQueries) localActorKeys(t *testing.T) {
 	id := f.actorKeyedOnce(t)
 	f.actorDepartsHoldingNone(t, id)
@@ -567,7 +570,8 @@ func (f *federationQueries) makeRemoteActors() {
 	f.a7 = remote("quiet.example", "a7", "")
 }
 
-// remoteAccountRefetched runs the case "a remote account is stored again as it is fetched".
+// remoteAccountRefetched checks that a remote account is stored again as it
+// is fetched.
 func (f *federationQueries) remoteAccountRefetched(t *testing.T) {
 	s, q, must, remote, a1, a2 := f.s, f.q, f.must, f.remote, f.a1, f.a2
 
@@ -602,7 +606,7 @@ func (f *federationQueries) remoteAccountRefetched(t *testing.T) {
 	}
 }
 
-// followers runs the case "followers are paged, replaced and removed".
+// followers checks that followers are paged, replaced and removed.
 func (f *federationQueries) followers(t *testing.T) {
 	f.followersPagedAndReplaced(t)
 	f.followersFoundAndRemoved(t)
@@ -679,7 +683,8 @@ func (f *federationQueries) followersFoundAndRemoved(t *testing.T) {
 	}
 }
 
-// recipients runs the case "the recipients are the followers, the mentioned and the likers, one inbox for each shared one".
+// recipients checks that the recipients are the followers, the mentioned
+// and the likers, one inbox for each shared one.
 func (f *federationQueries) recipients(t *testing.T) {
 	f.followersAndMentions(t)
 	actorID, out := f.reactionsAndActivity(t)
@@ -890,7 +895,8 @@ func (f *federationQueries) activitiesOfADraft(t *testing.T, actorID int64) {
 	}
 }
 
-// reactions runs the case "reactions are counted once, found by their activity, and dropped by a block".
+// reactions checks that reactions are counted once, found by their
+// activity, and dropped by a block.
 func (f *federationQueries) reactions(t *testing.T) {
 	q, must, noRow, a5, a6 := f.q, f.must, f.noRow, f.a5, f.a6
 
@@ -945,7 +951,8 @@ func (f *federationQueries) reactions(t *testing.T) {
 	}
 }
 
-// postByPublicID runs the case "a post is found by its public ID, with the blog it is in now".
+// postByPublicID checks that a post is found by its public ID, with the
+// blog it is in now.
 func (f *federationQueries) postByPublicID(t *testing.T) {
 	s, q, num, noRow := f.s, f.q, f.num, f.noRow
 
@@ -970,7 +977,8 @@ func (f *federationQueries) postByPublicID(t *testing.T) {
 	exec(t, s, `UPDATE posts SET blog_id = 1 WHERE id = 1`)
 }
 
-// blocks runs the case "the blocks are kept once and lifted by their public ID".
+// blocks checks that the blocks are kept once and lifted by their public
+// ID.
 func (f *federationQueries) blocks(t *testing.T) {
 	q, must, want, noRow := f.q, f.must, f.want, f.noRow
 
@@ -1003,7 +1011,8 @@ func (f *federationQueries) blocks(t *testing.T) {
 	}
 }
 
-// failingServerDays runs the case "a server's failing days are counted once each, and a delivery starts them again".
+// failingServerDays checks that a server's failing days are counted once
+// each, and a delivery starts them again.
 func (f *federationQueries) failingServerDays(t *testing.T) {
 	q, num := f.q, f.num
 
@@ -1058,7 +1067,8 @@ func (f *federationQueries) failingServerDays(t *testing.T) {
 	}
 }
 
-// accountSweep runs the case "the sweep deletes the accounts no row names, the longest unused first".
+// accountSweep checks that the sweep deletes the accounts no row names, the
+// longest unused first.
 func (f *federationQueries) accountSweep(t *testing.T) {
 	s, q, must, want, a1, a2, a3, a4, a7 := f.s, f.q, f.must, f.want, f.a1, f.a2, f.a3, f.a4, f.a7
 

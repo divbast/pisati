@@ -717,7 +717,9 @@ func newClientLimits(t *testing.T) *clientLimits {
 	return &clientLimits{opts: opts, over: over}
 }
 
-// onlyHTTPAndHTTPS runs the case "only http and https".
+// onlyHTTPAndHTTPS checks that the client refuses every scheme but http and
+// https before it looks anything up or connects, and takes a scheme written
+// in capitals.
 func (f *clientLimits) onlyHTTPAndHTTPS(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -737,7 +739,7 @@ func (f *clientLimits) onlyHTTPAndHTTPS(t *testing.T) {
 	}
 }
 
-// bodyLimited runs the case "the body is held to MaxBody".
+// bodyLimited checks that the body is held to MaxBody.
 func (f *clientLimits) bodyLimited(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -763,7 +765,8 @@ func (f *clientLimits) bodyLimited(t *testing.T) {
 	}
 }
 
-// gzippedBodyLimited runs the case "a gzipped body is held to MaxBody once decoded".
+// gzippedBodyLimited checks that a gzipped body is held to MaxBody once
+// decoded.
 func (f *clientLimits) gzippedBodyLimited(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -787,7 +790,7 @@ func (f *clientLimits) gzippedBodyLimited(t *testing.T) {
 	}
 }
 
-// acceptEncodingRefused runs the case "a caller's Accept-Encoding is refused".
+// acceptEncodingRefused checks that a caller's Accept-Encoding is refused.
 func (f *clientLimits) acceptEncodingRefused(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -827,7 +830,8 @@ func (f *clientLimits) acceptEncodingRefused(t *testing.T) {
 	}
 }
 
-// undecodedBodyRefused runs the case "a body the transport did not decode is refused".
+// undecodedBodyRefused checks that a body the transport did not decode is
+// refused.
 func (f *clientLimits) undecodedBodyRefused(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -867,7 +871,8 @@ func (f *clientLimits) undecodedBodyRefused(t *testing.T) {
 	}
 }
 
-// maxBodyOfAnInt64 runs the case "a MaxBody as large as an int64".
+// maxBodyOfAnInt64 checks that a MaxBody as large as an int64 still reads a
+// whole body, sent with a length or chunked.
 func (f *clientLimits) maxBodyOfAnInt64(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -884,7 +889,7 @@ func (f *clientLimits) maxBodyOfAnInt64(t *testing.T) {
 	}
 }
 
-// headerLimited runs the case "a response header is held to 64 KiB".
+// headerLimited checks that a response header is held to 64 KiB.
 func (f *clientLimits) headerLimited(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -901,7 +906,8 @@ func (f *clientLimits) headerLimited(t *testing.T) {
 	}
 }
 
-// readPastLimitKeepsFailing runs the case "reading past the limit keeps failing".
+// readPastLimitKeepsFailing checks that a body one byte over MaxBody fails
+// with ErrTooLarge, and keeps failing with it on every later Read.
 func (f *clientLimits) readPastLimitKeepsFailing(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -926,7 +932,8 @@ func (f *clientLimits) readPastLimitKeepsFailing(t *testing.T) {
 	}
 }
 
-// bodyClosedUnread runs the case "a body closed unread".
+// bodyClosedUnread checks that a response's body closes without an error
+// when none of it was read.
 func (f *clientLimits) bodyClosedUnread(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -943,7 +950,8 @@ func (f *clientLimits) bodyClosedUnread(t *testing.T) {
 	}
 }
 
-// refusalsNameNoProgram runs the case "each refusal is a sentence that names no program".
+// refusalsNameNoProgram checks that each refusal is a sentence that names
+// no program.
 func (f *clientLimits) refusalsNameNoProgram(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -966,7 +974,9 @@ func (f *clientLimits) refusalsNameNoProgram(t *testing.T) {
 	}
 }
 
-// maxRedirects runs the case "MaxRedirects".
+// maxRedirects checks that the client follows as many redirects as
+// MaxRedirects allows, none when it is 0, and refuses one more with
+// ErrTooManyRedirects.
 func (f *clientLimits) maxRedirects(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -990,7 +1000,9 @@ func (f *clientLimits) maxRedirects(t *testing.T) {
 	}
 }
 
-// everyRedirectChecked runs the case "every redirect is checked".
+// everyRedirectChecked checks that a redirect to a private or loopback
+// address, or to a scheme other than http or https, is refused with
+// ErrAddressRefused, and that only the first host is connected to.
 func (f *clientLimits) everyRedirectChecked(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -1011,7 +1023,8 @@ func (f *clientLimits) everyRedirectChecked(t *testing.T) {
 	}
 }
 
-// redirectToNewHost runs the case "a redirect to a new host connects to its address".
+// redirectToNewHost checks that a redirect to a new host connects to its
+// address.
 func (f *clientLimits) redirectToNewHost(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -1028,7 +1041,9 @@ func (f *clientLimits) redirectToNewHost(t *testing.T) {
 	}
 }
 
-// doUsesOwnContext runs the case "Do sends with its own context".
+// doUsesOwnContext checks that Do sends under the context it is given, not
+// the request's own: an ended request context does not stop it, and an
+// ended Do context does.
 func (f *clientLimits) doUsesOwnContext(t *testing.T) {
 	opts, over := f.opts, f.over
 
@@ -1050,7 +1065,7 @@ func (f *clientLimits) doUsesOwnContext(t *testing.T) {
 	}
 }
 
-// timeoutBoundsExchange runs the case "the timeout bounds the whole exchange".
+// timeoutBoundsExchange checks that the timeout bounds the whole exchange.
 func (f *clientLimits) timeoutBoundsExchange(t *testing.T) {
 	opts := f.opts
 
@@ -1087,7 +1102,8 @@ func (f *clientLimits) timeoutBoundsExchange(t *testing.T) {
 	}
 }
 
-// unreachableAddressLeavesTime runs the case "an address that never connects leaves time for the next".
+// unreachableAddressLeavesTime checks that an address that never connects
+// leaves time for the next.
 func (f *clientLimits) unreachableAddressLeavesTime(t *testing.T) {
 	opts := f.opts
 

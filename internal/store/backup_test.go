@@ -168,7 +168,9 @@ func newBackupTracked(t *testing.T) *backupTracked {
 	return &backupTracked{s: s}
 }
 
-// madeFirst runs the case "made first, and the finished copy removed".
+// madeFirst checks that BackupTracked calls made once, before the copy
+// exists, and that the remover it gives removes the finished copy and its
+// journal, and may be called twice.
 func (f *backupTracked) madeFirst(t *testing.T) {
 	s := f.s
 
@@ -202,7 +204,9 @@ func (f *backupTracked) madeFirst(t *testing.T) {
 	}
 }
 
-// removedFromOwnDirectory runs the case "removed from the directory it was made in".
+// removedFromOwnDirectory checks that the remover removes the copy from the
+// directory it was made in, even once that directory has moved, and leaves
+// alone a file now at the copy's path.
 func (f *backupTracked) removedFromOwnDirectory(t *testing.T) {
 	s := f.s
 
@@ -239,7 +243,8 @@ func (f *backupTracked) removedFromOwnDirectory(t *testing.T) {
 	}
 }
 
-// removedBeforeMade runs the case "removed before it is made: nothing is made".
+// removedBeforeMade checks that BackupTracked fails, and makes nothing,
+// when the copy is removed before it is made.
 func (f *backupTracked) removedBeforeMade(t *testing.T) {
 	s := f.s
 
@@ -255,7 +260,8 @@ func (f *backupTracked) removedBeforeMade(t *testing.T) {
 	}
 }
 
-// refusedExistingFile runs the case "refused: an earlier file at dest stays".
+// refusedExistingFile checks that BackupTracked refuses a dest that already
+// exists, and that the remover then leaves the earlier file as it was.
 func (f *backupTracked) refusedExistingFile(t *testing.T) {
 	s := f.s
 
@@ -277,7 +283,8 @@ func (f *backupTracked) refusedExistingFile(t *testing.T) {
 	}
 }
 
-// stoppedBeforeMade runs the case "stopped before it is made: nothing is made".
+// stoppedBeforeMade checks that BackupTracked stops with context.Canceled,
+// and makes nothing, when its context ends before the copy is made.
 func (f *backupTracked) stoppedBeforeMade(t *testing.T) {
 	s := f.s
 
@@ -300,7 +307,8 @@ func (f *backupTracked) stoppedBeforeMade(t *testing.T) {
 	}
 }
 
-// failedAfterMade runs the case "failed once made: the copy goes".
+// failedAfterMade checks that BackupTracked removes the copy itself when
+// copying into it fails, and that the remover still succeeds after.
 func (f *backupTracked) failedAfterMade(t *testing.T) {
 	// A store closed meanwhile: the copy is made, and the copying
 	// into it fails.

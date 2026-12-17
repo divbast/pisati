@@ -284,7 +284,8 @@ type misbehaving struct {
 	bob *fedtest.Account
 }
 
-// misbehavesWrongID checks the misbehaviour WrongID.
+// misbehavesWrongID checks that WrongID serves the actor with another id on
+// its own server, beside the key it lists.
 func (m misbehaving) misbehavesWrongID(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "wrongid")
@@ -294,7 +295,8 @@ func (m misbehaving) misbehavesWrongID(t *testing.T) {
 	}
 }
 
-// misbehavesRedirectTo checks the misbehaviour RedirectTo.
+// misbehavesRedirectTo checks that RedirectTo sends a fetch of the actor on
+// to bob's actor.
 func (m misbehaving) misbehavesRedirectTo(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "redirect")
@@ -304,7 +306,9 @@ func (m misbehaving) misbehavesRedirectTo(t *testing.T) {
 	}
 }
 
-// misbehavesAuthorizedFetch checks the misbehaviour AuthorizedFetch.
+// misbehavesAuthorizedFetch checks that AuthorizedFetch refuses an unsigned
+// GET of the actor with 401, serves a signed one, and still answers an
+// unsigned WebFinger query.
 func (m misbehaving) misbehavesAuthorizedFetch(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "authorized")
@@ -325,7 +329,8 @@ func (m misbehaving) misbehavesAuthorizedFetch(t *testing.T) {
 	}
 }
 
-// misbehavesWebFingerRedirectTo checks the misbehaviour WebFingerRedirectTo.
+// misbehavesWebFingerRedirectTo checks that WebFingerRedirectTo sends the
+// account's WebFinger query on to bob's, where the lookup ends.
 func (m misbehaving) misbehavesWebFingerRedirectTo(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "wfredirect")
@@ -340,7 +345,8 @@ func (m misbehaving) misbehavesWebFingerRedirectTo(t *testing.T) {
 	}
 }
 
-// misbehavesListsKey checks the misbehaviour ListsKey.
+// misbehavesListsKey checks that ListsKey has the actor list bob's key ID
+// as a key it owns.
 func (m misbehaving) misbehavesListsKey(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "listskey")
@@ -350,7 +356,7 @@ func (m misbehaving) misbehavesListsKey(t *testing.T) {
 	}
 }
 
-// misbehavesKeyGone checks the misbehaviour KeyGone.
+// misbehavesKeyGone checks that KeyGone answers the key's address with 410.
 func (m misbehaving) misbehavesKeyGone(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "keygone")
@@ -360,7 +366,8 @@ func (m misbehaving) misbehavesKeyGone(t *testing.T) {
 	}
 }
 
-// misbehavesDocumentStatus checks the misbehaviour DocumentStatus.
+// misbehavesDocumentStatus checks that DocumentStatus answers a fetch of
+// the actor with the status set.
 func (m misbehaving) misbehavesDocumentStatus(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "status")
@@ -370,7 +377,8 @@ func (m misbehaving) misbehavesDocumentStatus(t *testing.T) {
 	}
 }
 
-// misbehavesInboxStatus checks the misbehaviour InboxStatus.
+// misbehavesInboxStatus checks that InboxStatus answers an activity sent to
+// the inbox with the status set.
 func (m misbehaving) misbehavesInboxStatus(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "inbox")
@@ -385,7 +393,8 @@ func (m misbehaving) misbehavesInboxStatus(t *testing.T) {
 	}
 }
 
-// misbehavesInboxAt checks the misbehaviour InboxAt.
+// misbehavesInboxAt checks that InboxAt has the actor name the inbox
+// address set.
 func (m misbehaving) misbehavesInboxAt(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "inboxat")
@@ -395,7 +404,8 @@ func (m misbehaving) misbehavesInboxAt(t *testing.T) {
 	}
 }
 
-// misbehavesKeyElsewhere checks the misbehaviour KeyElsewhere.
+// misbehavesKeyElsewhere checks that KeyElsewhere has the actor list a key
+// on another server.
 func (m misbehaving) misbehavesKeyElsewhere(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "elsewhere")
@@ -405,7 +415,8 @@ func (m misbehaving) misbehavesKeyElsewhere(t *testing.T) {
 	}
 }
 
-// misbehavesNoKeyBackLink checks the misbehaviour NoKeyBackLink.
+// misbehavesNoKeyBackLink checks that NoKeyBackLink has the actor list
+// another key than its own, under its own id.
 func (m misbehaving) misbehavesNoKeyBackLink(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "nobacklink")
@@ -415,7 +426,8 @@ func (m misbehaving) misbehavesNoKeyBackLink(t *testing.T) {
 	}
 }
 
-// misbehavesServeAs checks the misbehaviour ServeAs.
+// misbehavesServeAs checks that ServeAs serves the actor with the media
+// type set.
 func (m misbehaving) misbehavesServeAs(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "serveas")
@@ -434,7 +446,8 @@ func (m misbehaving) misbehavesServeAs(t *testing.T) {
 	}
 }
 
-// misbehavesSelfLink checks the misbehaviour SelfLink.
+// misbehavesSelfLink checks that SelfLink puts the address set in the
+// WebFinger answer's self link.
 func (m misbehaving) misbehavesSelfLink(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "selflink")
@@ -449,7 +462,9 @@ func (m misbehaving) misbehavesSelfLink(t *testing.T) {
 	}
 }
 
-// misbehavesGoToSocialKey checks the misbehaviour GoToSocialKey.
+// misbehavesGoToSocialKey checks that GoToSocialKey puts the key at the
+// actor's /main-key, serves a stub there naming the actor and the key, and
+// has the actor list it.
 func (m misbehaving) misbehavesGoToSocialKey(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "gts")
@@ -466,7 +481,9 @@ func (m misbehaving) misbehavesGoToSocialKey(t *testing.T) {
 	}
 }
 
-// misbehavesGoToSocialKeyWithWrongIDAndStubNames checks the misbehaviour GoToSocialKey with WrongID and StubNames.
+// misbehavesGoToSocialKeyWithWrongIDAndStubNames checks that WrongID,
+// beside GoToSocialKey, changes the actor's id and not the stub's, and that
+// StubNames has the stub name bob's address with its own key.
 func (m misbehaving) misbehavesGoToSocialKeyWithWrongIDAndStubNames(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "gtswrong")
@@ -484,7 +501,9 @@ func (m misbehaving) misbehavesGoToSocialKeyWithWrongIDAndStubNames(t *testing.T
 	}
 }
 
-// misbehavesGoToSocialKeyWithNoKeyBackLink checks the misbehaviour GoToSocialKey with NoKeyBackLink.
+// misbehavesGoToSocialKeyWithNoKeyBackLink checks that NoKeyBackLink,
+// beside GoToSocialKey, has the actor list another key while the stub still
+// lists its own address.
 func (m misbehaving) misbehavesGoToSocialKeyWithNoKeyBackLink(t *testing.T) {
 	t.Parallel()
 	a := m.f.Account("social.example", "gtsnoback")
