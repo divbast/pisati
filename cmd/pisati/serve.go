@@ -857,7 +857,11 @@ func startMailUses(ctx context.Context, h Host, st *state, b serveBase, log *slo
 // startFederation makes, in order, into uc, the federation's use cases,
 // the controls of a blog's followers and the Follow form.
 func startFederation(h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger, uc *accountUseCases) error {
-	fedUses, err := newFederationUseCases(st.db, uc.fed, uc.reading, b.snd.fetcher, b.queue, cfg, h, log)
+	var err error
+	if uc.reports, err = app.NewReports(app.ReportsDeps{Store: st.db, Clock: h.Clock, Rand: h.Rand, Logger: log}); err != nil {
+		return err
+	}
+	fedUses, err := newFederationUseCases(st.db, uc.fed, uc.reading, uc.reports, b.snd.fetcher, b.queue, cfg, h, log)
 	if err != nil {
 		return err
 	}
@@ -1121,6 +1125,9 @@ type accountUseCases struct {
 	fedDocs  *app.FedDocs
 	verifier *app.Verifier
 	inbox    *app.Inbox
+	// reports keeps the reports other servers send, which the inbox
+	// stores.
+	reports *app.Reports
 }
 
 // federationUseCases are what the federation's routes serve: the
@@ -1135,11 +1142,11 @@ type federationUseCases struct {
 // newFederationUseCases returns the use cases the federation's routes
 // serve from fed and reading: the documents; the verifier of signatures,
 // which fetches keys with fetcher, the process's one; and the inbox, which
-// queues what it sends with queue. A site whose address is not https at
+// queues what it sends with queue and stores reports in reports. A site whose address is not https at
 // a host name can never turn federation on, so it gets no inbox, and its
 // inboxes answer as routes that are not there.
-func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, fetcher *app.Fetcher, queue app.Jobs,
-	cfg config.Config, h Host, log *slog.Logger,
+func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, reports *app.Reports,
+	fetcher *app.Fetcher, queue app.Jobs, cfg config.Config, h Host, log *slog.Logger,
 ) (federationUseCases, error) {
 	base := cfg.Server.BaseURL
 	docs, err := app.NewFedDocs(app.FedDocsDeps{
@@ -1160,6 +1167,7 @@ func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Re
 	}
 	if uses.inbox, err = app.NewInbox(app.InboxDeps{
 		Store: db, Federation: fed, Verifier: verifier, Jobs: queue, Clock: h.Clock, Rand: h.Rand, Log: log, Addresses: addrs,
+		Reports: reports,
 	}); err != nil {
 		return federationUseCases{}, err
 	}

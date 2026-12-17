@@ -91,8 +91,9 @@ func (InboxTooMany) inboxAnswer()      {}
 // lists decide whom it hears; the Verifier of signatures; Jobs, through
 // which the answers it sends are queued; Clock; Rand, which must be safe
 // for concurrent use, as crypto/rand's Reader is, and from which a new
-// follower's public ID is drawn; Log, the operator's log; and Addresses,
-// the site's own.
+// follower's public ID is drawn; Log, the operator's log; Addresses,
+// the site's own; and Reports, which stores the reports other servers
+// send.
 type InboxDeps struct {
 	Store      *store.Store
 	Federation *Federation
@@ -102,20 +103,22 @@ type InboxDeps struct {
 	Rand       io.Reader
 	Log        *slog.Logger
 	Addresses  federation.Addresses
+	Reports    *Reports
 }
 
 // Inbox receives the activities other servers post to the site's inboxes.
 // Its methods are safe for concurrent use. The zero Inbox receives
 // nothing: Receive returns an error.
 type Inbox struct {
-	store *store.Store
-	fed   *Federation
-	ver   *Verifier
-	jobs  Jobs
-	clock func() time.Time
-	rnd   io.Reader
-	log   *slog.Logger
-	addrs federation.Addresses
+	store   *store.Store
+	fed     *Federation
+	ver     *Verifier
+	jobs    Jobs
+	clock   func() time.Time
+	rnd     io.Reader
+	log     *slog.Logger
+	addrs   federation.Addresses
+	reports *Reports
 }
 
 // NewInbox returns the Inbox deps describe, or an error naming each
@@ -146,12 +149,15 @@ func NewInbox(deps InboxDeps) (*Inbox, error) {
 	if deps.Addresses == (federation.Addresses{}) {
 		errs = append(errs, errors.New("app.NewInbox was given no addresses, "+bug))
 	}
+	if deps.Reports.Made() != nil {
+		errs = append(errs, errors.New("app.NewInbox was given no reports, "+bug))
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
 	return &Inbox{
 		store: deps.Store, fed: deps.Federation, ver: deps.Verifier, jobs: deps.Jobs, clock: deps.Clock, rnd: deps.Rand, log: deps.Log,
-		addrs: deps.Addresses,
+		addrs: deps.Addresses, reports: deps.Reports,
 	}, nil
 }
 
