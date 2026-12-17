@@ -673,6 +673,18 @@ interop:
     esac
     IMAGE='{{ IMAGE }}' go -C test/interop test -count=1 -timeout 60m -v ${filter[@]+"${filter[@]}"} ./...
 
+# Mutation testing, run by hand and never a gate: gremlins changes the
+# code under PATH one small way at a time (a condition negated, an
+# arithmetic operator swapped) and runs that package's tests against each
+# change. It reports each change the tests caught (killed) and each they
+# missed (lived), and the share they caught. The whole module, the
+# default, has some 17,000 changes, so give the package you are working
+# on: `just mutation ./internal/core/mail`.
+
+# Mutation-test the package at PATH and report the changes its tests miss
+mutation PATH=".":
+    go tool -modfile=tools/go.mod gremlins unleash '{{ PATH }}'
+
 # What runs before every push, with just ci: the slow group, whole, in
 # this order. Every Go test, which runs the tests the fast group skips;
 # the acceptance suite; the browser suite; then every fuzz target for
