@@ -12,6 +12,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"golang.org/x/net/html"
+
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -24,6 +26,51 @@ func switchTheme(p *pisati, theme, next string) *httptest.ResponseRecorder {
 		form.Set("theme", theme)
 	}
 	return p.do(request{method: http.MethodPost, target: "/_/theme", body: form.Encode()})
+}
+
+// wantThemePressed checks only the button of want, of form, the theme
+// form of a page asked for with the cookie cookie, is pressed.
+func wantThemePressed(t *testing.T, form *html.Node, cookie, want string) {
+	t.Helper()
+	for _, b := range all(form, "button") {
+		value, _ := attr(b, "value")
+		if pressed, _ := attr(b, "aria-pressed"); pressed != map[bool]string{true: "true", false: "false"}[value == want] {
+			t.Errorf("with the cookie %q: the %s button has aria-pressed=%q", cookie, value, pressed)
+		}
+	}
+}
+
+// wantThemeButtons checks form, the theme form, holds the light, dark and
+// auto buttons, in that order, each a submit button of the theme field,
+// labelled in the catalogue's words, with an icon hidden from assistive
+// technology.
+func wantThemeButtons(t *testing.T, form *html.Node) {
+	t.Helper()
+	buttons := all(form, "button")
+	labels := map[string]string{
+		"light": msg.ThemeLight(msg.English), "dark": msg.ThemeDark(msg.English), "auto": msg.ThemeAuto(msg.English),
+	}
+	var values []string
+	for _, b := range buttons {
+		value, _ := attr(b, "value")
+		values = append(values, value)
+		if name, _ := attr(b, "name"); name != "theme" {
+			t.Errorf("the %s button's name is %q, want theme", value, name)
+		}
+		if kind, _ := attr(b, "type"); kind != "submit" {
+			t.Errorf("the %s button's type is %q, want submit", value, kind)
+		}
+		if text(b) != labels[value] {
+			t.Errorf("the %s button reads %q, want %q", value, text(b), labels[value])
+		}
+		icon := one(t, all(b, "svg"), "icons in the "+value+" button")
+		if hidden, _ := attr(icon, "aria-hidden"); hidden != "true" {
+			t.Errorf("the %s button's icon is not aria-hidden", value)
+		}
+	}
+	if got := strings.Join(values, " "); got != "light dark auto" {
+		t.Errorf("the buttons are %s, want light dark auto", got)
+	}
 }
 
 func TestThemeToggleNoJS(t *testing.T) {
@@ -74,13 +121,7 @@ func TestThemeToggleNoJS(t *testing.T) {
 			if got, _ := attr(root, "data-theme"); got != want {
 				t.Errorf("with the cookie %q: data-theme %q, want %q", cookie, got, want)
 			}
-			form := one(t, byAttr(doc, "form", "action", "/_/theme"), "theme forms")
-			for _, b := range all(form, "button") {
-				value, _ := attr(b, "value")
-				if pressed, _ := attr(b, "aria-pressed"); pressed != map[bool]string{true: "true", false: "false"}[value == want] {
-					t.Errorf("with the cookie %q: the %s button has aria-pressed=%q", cookie, value, pressed)
-				}
-			}
+			wantThemePressed(t, one(t, byAttr(doc, "form", "action", "/_/theme"), "theme forms"), cookie, want)
 		}
 	})
 
@@ -106,31 +147,7 @@ func TestThemeToggleNoJS(t *testing.T) {
 		if value, _ := attr(next, "value"); value != "/login?from=here" {
 			t.Errorf("the next field holds %q, want the page's own path and query", value)
 		}
-		buttons := all(form, "button")
-		labels := map[string]string{
-			"light": msg.ThemeLight(msg.English), "dark": msg.ThemeDark(msg.English), "auto": msg.ThemeAuto(msg.English),
-		}
-		var values []string
-		for _, b := range buttons {
-			value, _ := attr(b, "value")
-			values = append(values, value)
-			if name, _ := attr(b, "name"); name != "theme" {
-				t.Errorf("the %s button's name is %q, want theme", value, name)
-			}
-			if kind, _ := attr(b, "type"); kind != "submit" {
-				t.Errorf("the %s button's type is %q, want submit", value, kind)
-			}
-			if text(b) != labels[value] {
-				t.Errorf("the %s button reads %q, want %q", value, text(b), labels[value])
-			}
-			icon := one(t, all(b, "svg"), "icons in the "+value+" button")
-			if hidden, _ := attr(icon, "aria-hidden"); hidden != "true" {
-				t.Errorf("the %s button's icon is not aria-hidden", value)
-			}
-		}
-		if got := strings.Join(values, " "); got != "light dark auto" {
-			t.Errorf("the buttons are %s, want light dark auto", got)
-		}
+		wantThemeButtons(t, form)
 	})
 
 	t.Run("an open redirect is refused", func(t *testing.T) {

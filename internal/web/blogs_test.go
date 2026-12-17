@@ -262,6 +262,54 @@ func with(form url.Values, key, value string) url.Values {
 	return out
 }
 
+// wantNewBlogSettings checks doc, the settings page of the new blog id,
+// shows a new blog's settings, the safe set's CSS hint and a link to
+// delete the blog.
+func wantNewBlogSettings(t *testing.T, doc *html.Node, id account.PublicID) {
+	t.Helper()
+	l := msg.English
+	for field, want := range map[string]string{
+		"title": "uma", "description": "", "lang": "en", "zone": "UTC", "signature": "", "accent": "250",
+		"verification": "", "blog-password": "", "css": "",
+	} {
+		if got := valueOf(t, doc, field); got != want {
+			t.Errorf("the new blog's %s is %q, want %q", field, got, want)
+		}
+	}
+	for _, field := range []string{"visibility-unlisted", "format-blog", "dir-auto", "width-medium", "scheme-system"} {
+		if !checked(t, doc, field) {
+			t.Errorf("the new blog's %s is not checked", field)
+		}
+	}
+	if checked(t, doc, "maths") {
+		t.Error("the new blog draws maths")
+	}
+	if !strings.Contains(text(doc), msg.CSSHintSafe(l)) || strings.Contains(text(doc), msg.CSSHintRich(l)) {
+		t.Error("a user's settings page does not give the safe set's CSS hint")
+	}
+	if !slices.Contains(hrefs(doc), blogPath(id, "/delete")) {
+		t.Error("the settings page has no link to delete the blog")
+	}
+}
+
+// wantSettingsForgedRefused checks a value no choice of the settings page
+// sends, posted by cookie's writer, has no line of its own: the site's
+// 400 page.
+func wantSettingsForgedRefused(t *testing.T, p *pisati, settings string, cookie *http.Cookie) {
+	t.Helper()
+	l := msg.English
+	for _, key := range []string{"visibility", "format", "dir", "width", "scheme", "feed"} {
+		w := p.post(settings, with(settingsForm(), key, "forged"), cookie)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("POST settings with a forged %s = %d, want 400", key, w.Code)
+			continue
+		}
+		if h := text(one(t, all(parse(t, w), "h1"), "the heading")); h != msg.InvalidTitle(l) {
+			t.Errorf("a forged %s is answered with %q, want the 400 page", key, h)
+		}
+	}
+}
+
 func TestBlogSettingsRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -275,28 +323,7 @@ func TestBlogSettingsRoundTrip(t *testing.T) {
 	if h := text(one(t, all(doc, "h1"), "the heading")); h != msg.BlogSettingsTitle(l, "uma") {
 		t.Errorf("the settings page is headed %q", h)
 	}
-	for id, want := range map[string]string{
-		"title": "uma", "description": "", "lang": "en", "zone": "UTC", "signature": "", "accent": "250",
-		"verification": "", "blog-password": "", "css": "",
-	} {
-		if got := valueOf(t, doc, id); got != want {
-			t.Errorf("the new blog's %s is %q, want %q", id, got, want)
-		}
-	}
-	for _, id := range []string{"visibility-unlisted", "format-blog", "dir-auto", "width-medium", "scheme-system"} {
-		if !checked(t, doc, id) {
-			t.Errorf("the new blog's %s is not checked", id)
-		}
-	}
-	if checked(t, doc, "maths") {
-		t.Error("the new blog draws maths")
-	}
-	if !strings.Contains(text(doc), msg.CSSHintSafe(l)) || strings.Contains(text(doc), msg.CSSHintRich(l)) {
-		t.Error("a user's settings page does not give the safe set's CSS hint")
-	}
-	if !slices.Contains(hrefs(doc), blogPath(uma.blog.PublicID, "/delete")) {
-		t.Error("the settings page has no link to delete the blog")
-	}
+	wantNewBlogSettings(t, doc, uma.blog.PublicID)
 
 	// A password blog with no password typed and none set needs one.
 	w = p.post(settings, with(settingsForm(), "blog-password", ""), uma.cookie)
@@ -356,18 +383,7 @@ func TestBlogSettingsRoundTrip(t *testing.T) {
 	w = p.post(settings, with(settingsForm(), "title", strings.Repeat("t", blog.MaxTitleChars+1)), uma.cookie)
 	wantAtFault(t, parse(t, w), msg.BlogTitleLength(l), "title")
 
-	// A value no choice of the page sends has no line of its own: the
-	// site's 400 page.
-	for _, key := range []string{"visibility", "format", "dir", "width", "scheme", "feed"} {
-		w = p.post(settings, with(settingsForm(), key, "forged"), uma.cookie)
-		if w.Code != http.StatusBadRequest {
-			t.Errorf("POST settings with a forged %s = %d, want 400", key, w.Code)
-			continue
-		}
-		if h := text(one(t, all(parse(t, w), "h1"), "the heading")); h != msg.InvalidTitle(l) {
-			t.Errorf("a forged %s is answered with %q, want the 400 page", key, h)
-		}
-	}
+	wantSettingsForgedRefused(t, p, settings, uma.cookie)
 	w = p.post(settings, with(settingsForm(), "blog-password", "a long password \xff\xfe here"), uma.cookie)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("POST settings with a password not of UTF-8 = %d, want 400", w.Code)
