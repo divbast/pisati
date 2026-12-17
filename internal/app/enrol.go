@@ -186,41 +186,14 @@ type Enrolment struct {
 // NewEnrolment returns the Enrolment d describes, or an error naming each
 // of d's fields that is missing.
 func NewEnrolment(d EnrolDeps) (*Enrolment, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewEnrolment was given no EnrolDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Credentials.Made() != nil {
-		missing("Credentials", "Credentials that NewCredentials made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.SignIn.Made() != nil {
-		missing("SignIn", "a SignIn that NewSignIn made")
-	}
-	if d.Hasher == nil {
-		missing("Hasher", "the password hasher, a Hasher")
-	}
-	if d.Base == (config.BaseURL{}) {
-		missing("Base", "the site's base URL (the zero BaseURL)")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewEnrolment", "EnrolDeps",
+		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
+			need{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			need{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
+			need{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
+			need{"Clock", "a clock", d.Clock == nil},
+		)...,
+	); err != nil {
 		return nil, err
 	}
 	return &Enrolment{

@@ -203,29 +203,14 @@ type Invites struct {
 // NewInvites returns the Invites d describes, or an error naming each of
 // d's fields that is missing.
 func NewInvites(d InvitesDeps) (*Invites, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewInvites was given no InvitesDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Logger == nil {
-		missing("Logger", "the operator's log")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if d.Rand == nil {
-		missing("Rand", "a random source")
-	}
-	if d.Flows != nil && d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made, or nil for none")
-	}
-	if d.Mode.String() == "" {
-		missing("Mode", "one of the site's modes")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewInvites", "InvitesDeps",
+		need{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		need{"Logger", "the operator's log", d.Logger == nil},
+		need{"Clock", "a clock", d.Clock == nil},
+		need{"Rand", "a random source", d.Rand == nil},
+		need{"Flows", "Flows that NewFlows made, or nil for none", d.Flows != nil && d.Flows.Made() != nil},
+		need{"Mode", "one of the site's modes", d.Mode.String() == ""},
+	); err != nil {
 		return nil, err
 	}
 	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand, flows: d.Flows, mode: d.Mode}, nil

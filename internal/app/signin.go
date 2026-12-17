@@ -195,44 +195,35 @@ type SignIn struct {
 // fields that is missing: a store Open did not return, a use case its
 // constructor did not make, no Hasher, or no Logger.
 func NewSignIn(d SignInDeps) (*SignIn, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewSignIn was given no SignInDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Accounts.Made() != nil {
-		missing("Accounts", "Accounts that NewAccounts made")
-	}
-	if d.Credentials.Made() != nil {
-		missing("Credentials", "Credentials that NewCredentials made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.Hasher == nil {
-		missing("Hasher", "the password hasher, a Hasher")
-	}
-	if d.Logger == nil {
-		missing("Logger", "a logger")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewSignIn", "SignInDeps",
+		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
+			need{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
+			need{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
+			need{"Logger", "a logger", d.Logger == nil},
+		)...,
+	); err != nil {
 		return nil, err
 	}
 	return &SignIn{
 		store: d.Store, accounts: d.Accounts, creds: d.Credentials, flows: d.Flows, sessions: d.Sessions, log: d.Log,
 		throttle: d.Throttle, hasher: d.Hasher, logger: d.Logger,
 	}, nil
+}
+
+// signInParts is what SignIn, Manage, Enrolment and Passkeys each need of
+// the parts they all take: a store that store.Open returned, and a use
+// case its constructor made.
+func signInParts(s *store.Store, creds *Credentials, flows *Flows, sessions *Sessions, log *SecurityLog,
+	throttle *Throttle,
+) []need {
+	return []need{
+		{"Store", "a store that store.Open returned", s.DB() == nil},
+		{"Credentials", "Credentials that NewCredentials made", creds.Made() != nil},
+		{"Flows", "Flows that NewFlows made", flows.Made() != nil},
+		{"Sessions", "Sessions that NewSessions made", sessions.Made() != nil},
+		{"Log", "a SecurityLog that NewSecurityLog made", log.Made() != nil},
+		{"Throttle", "a Throttle that NewThrottle made", throttle.Made() != nil},
+	}
 }
 
 // Made returns nil for a SignIn that NewSignIn made, and an error for any

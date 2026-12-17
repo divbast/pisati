@@ -139,41 +139,14 @@ type Passkeys struct {
 // whose host is an IP address, the Passkeys it returns offers none, and
 // is no error: the site serves all else.
 func NewPasskeys(d PasskeyDeps) (*Passkeys, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewPasskeys was given no PasskeyDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Credentials.Made() != nil {
-		missing("Credentials", "Credentials that NewCredentials made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.SignIn.Made() != nil {
-		missing("SignIn", "a SignIn that NewSignIn made")
-	}
-	if d.Base == (config.BaseURL{}) {
-		missing("Base", "the site's base URL (the zero BaseURL)")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if d.Rand == nil {
-		missing("Rand", "a random source")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewPasskeys", "PasskeyDeps",
+		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
+			need{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			need{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
+			need{"Clock", "a clock", d.Clock == nil},
+			need{"Rand", "a random source", d.Rand == nil},
+		)...,
+	); err != nil {
 		return nil, err
 	}
 	p := &Passkeys{

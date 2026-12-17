@@ -67,23 +67,12 @@ type Setup struct {
 // NewSetup returns the Setup d describes, or an error naming each of d's
 // fields that is missing.
 func NewSetup(d SetupDeps) (*Setup, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewSetup was given no SetupDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Accounts.Made() != nil {
-		missing("Accounts", "Accounts that NewAccounts made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Logger == nil {
-		missing("Logger", "the operator's log")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewSetup", "SetupDeps",
+		need{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		need{"Accounts", "Accounts that NewAccounts made", d.Accounts.Made() != nil},
+		need{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		need{"Logger", "the operator's log", d.Logger == nil},
+	); err != nil {
 		return nil, err
 	}
 	return &Setup{store: d.Store, accounts: d.Accounts, sessions: d.Sessions, token: d.Token, logger: d.Logger}, nil

@@ -254,29 +254,14 @@ type Links struct {
 // NewLinks returns the Links d describes, or an error naming each of d's
 // fields that is missing.
 func NewLinks(d LinksDeps) (*Links, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewLinks was given no LinksDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.Logger == nil {
-		missing("Logger", "the operator's log")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewLinks", "LinksDeps",
+		need{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		need{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		need{"Log", "a SecurityLog that NewSecurityLog made", d.Log.Made() != nil},
+		need{"Throttle", "a Throttle that NewThrottle made", d.Throttle.Made() != nil},
+		need{"Logger", "the operator's log", d.Logger == nil},
+		need{"Clock", "a clock", d.Clock == nil},
+	); err != nil {
 		return nil, err
 	}
 	return &Links{
