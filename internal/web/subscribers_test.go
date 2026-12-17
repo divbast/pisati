@@ -33,6 +33,47 @@ func (p *pisati) confirmedSubscriber(bw blogWriter, addr string, at int64) accou
 	return public
 }
 
+// wantSubscribersHidden checks another account, bob, gets the 404 page for
+// remove, the remove button of sub, ana's subscriber, and for sub's on no
+// blog, and for the subscribers page and its export, of ana's blog and of
+// none.
+func wantSubscribersHidden(t *testing.T, p *pisati, ana, bob blogWriter, remove string, sub account.PublicID) {
+	t.Helper()
+	for _, target := range []string{remove, blogPath(randomPublicID(t), "/subscribers/"+sub.String()+"/remove")} {
+		if w := p.post(target, url.Values{}, bob.cookie); w.Code != http.StatusNotFound {
+			t.Errorf("another account's POST %s = %d, want 404", target, w.Code)
+		}
+	}
+	for _, target := range []string{subscribersPath(ana, ""), subscribersPath(ana, "/export"), blogPath(randomPublicID(t), "/subscribers")} {
+		if w := p.do(request{target: target, cookies: []*http.Cookie{bob.cookie}}); w.Code != http.StatusNotFound {
+			t.Errorf("another account's GET %s = %d, want 404", target, w.Code)
+		}
+	}
+}
+
+// wantSubscribersMailOff checks a site with mail off has no subscribers
+// page, export or remove button: the 404 page, which changes nothing.
+func wantSubscribersMailOff(t *testing.T) {
+	t.Helper()
+	off := newPisati(t, options{})
+	cy := off.writer("cy", account.RoleUser)
+	for _, target := range []string{subscribersPath(cy, ""), subscribersPath(cy, "/export")} {
+		if w := off.do(request{target: target, cookies: []*http.Cookie{cy.cookie}}); w.Code != http.StatusNotFound {
+			t.Errorf("with mail off, GET %s = %d, want 404", target, w.Code)
+		}
+	}
+	// With mail off there are no mail keys, so the row is a member's.
+	gone := randomPublicID(t)
+	off.exec(`INSERT INTO subscribers (public_id, blog_id, user_id, nonce, created_at, confirmed_at)
+		VALUES (?, ?, ?, randomblob(16), 1, 1)`, gone.String(), int64(cy.blog.ID), int64(cy.acct.ID))
+	if w := off.post(subscribersPath(cy, "/"+gone.String()+"/remove"), url.Values{}, cy.cookie); w.Code != http.StatusNotFound {
+		t.Errorf("with mail off, the Remove POST = %d, want 404", w.Code)
+	}
+	if n := off.count(`SELECT count(*) FROM subscribers`); n != 1 {
+		t.Error("with mail off, the Remove POST deleted the subscriber")
+	}
+}
+
 // TestSubscribersOwnerOnly: the owner sees their blog's confirmed
 // subscribers, 100 a page, the newest first, a member by username, with
 // links to the older and newer pages; Remove deletes one and says so;
@@ -98,16 +139,7 @@ func TestSubscribersOwnerOnly(t *testing.T) {
 	}
 
 	remove := subscribersPath(ana, "/"+ids[150].String()+"/remove")
-	for _, target := range []string{remove, blogPath(randomPublicID(t), "/subscribers/"+ids[150].String()+"/remove")} {
-		if w := p.post(target, url.Values{}, bob.cookie); w.Code != http.StatusNotFound {
-			t.Errorf("another account's POST %s = %d, want 404", target, w.Code)
-		}
-	}
-	for _, target := range []string{subscribersPath(ana, ""), subscribersPath(ana, "/export"), blogPath(randomPublicID(t), "/subscribers")} {
-		if w := p.do(request{target: target, cookies: []*http.Cookie{bob.cookie}}); w.Code != http.StatusNotFound {
-			t.Errorf("another account's GET %s = %d, want 404", target, w.Code)
-		}
-	}
+	wantSubscribersHidden(t, p, ana, bob, remove, ids[150])
 	if n := p.count(`SELECT count(*) FROM subscribers`); n != 152 {
 		t.Fatalf("another account's requests left %d subscribers, want 152", n)
 	}
@@ -125,23 +157,7 @@ func TestSubscribersOwnerOnly(t *testing.T) {
 		t.Errorf("GET with no session = %d, want a redirect to sign in", w.Code)
 	}
 
-	off := newPisati(t, options{})
-	cy := off.writer("cy", account.RoleUser)
-	for _, target := range []string{subscribersPath(cy, ""), subscribersPath(cy, "/export")} {
-		if w := off.do(request{target: target, cookies: []*http.Cookie{cy.cookie}}); w.Code != http.StatusNotFound {
-			t.Errorf("with mail off, GET %s = %d, want 404", target, w.Code)
-		}
-	}
-	// With mail off there are no mail keys, so the row is a member's.
-	gone := randomPublicID(t)
-	off.exec(`INSERT INTO subscribers (public_id, blog_id, user_id, nonce, created_at, confirmed_at)
-		VALUES (?, ?, ?, randomblob(16), 1, 1)`, gone.String(), int64(cy.blog.ID), int64(cy.acct.ID))
-	if w := off.post(subscribersPath(cy, "/"+gone.String()+"/remove"), url.Values{}, cy.cookie); w.Code != http.StatusNotFound {
-		t.Errorf("with mail off, the Remove POST = %d, want 404", w.Code)
-	}
-	if n := off.count(`SELECT count(*) FROM subscribers`); n != 1 {
-		t.Error("with mail off, the Remove POST deleted the subscriber")
-	}
+	wantSubscribersMailOff(t)
 }
 
 // TestNewsletterLinksSubscribers: the newsletter page links the blog's

@@ -311,218 +311,7 @@ type Site struct {
 // constructor did not make, as its Made says. A Limiter not made by
 // httpx.NewLimiter is a bug, and NewSite panics on it.
 func NewSite(d Deps) (*Site, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("web.NewSite was given no Deps.%s: %s, which is a bug in Pisati", field, what))
-	}
-	if d.Assets == nil {
-		missing("Assets", "the stylesheets and scripts that pages load")
-	}
-	if d.Base == (config.BaseURL{}) {
-		missing("Base", "the site's base URL (the zero BaseURL)")
-	}
-	if d.Reports == nil {
-		missing("Reports", "the limiter of CSP reports")
-	}
-	if d.IP == nil {
-		missing("IP", "the ClientIP that finds each client")
-	}
-	if d.Limiters.SignIn == nil {
-		missing("Limiters.SignIn", "the limiter of the sign-in's steps")
-	}
-	if d.Limiters.NewAccount == nil {
-		missing("Limiters.NewAccount", "the limiter of the forms that make an account")
-	}
-	if d.Limiters.Setup == nil {
-		missing("Limiters.Setup", "the limiter of the setup page")
-	}
-	if d.Limiters.Reset == nil {
-		missing("Limiters.Reset", "the limiter of the form that asks for a password reset link")
-	}
-	if d.Limiters.Invites == nil {
-		missing("Limiters.Invites", "the limiter of the form that makes an invite")
-	}
-	if d.Limiters.Preview == nil {
-		missing("Limiters.Preview", "the limiter of the writer's previews")
-	}
-	if d.Limiters.Share == nil {
-		missing("Limiters.Share", "the limiter of the views of share links")
-	}
-	if d.Limiters.Autosave == nil {
-		missing("Limiters.Autosave", "the limiter of the pad's saves as the writer types")
-	}
-	if d.Limiters.Unlock == nil {
-		missing("Limiters.Unlock", "the limiter of the tries at a password blog's password")
-	}
-	if d.Limiters.Search == nil {
-		missing("Limiters.Search", "the limiter of searches")
-	}
-	if d.Limiters.Subscribe == nil {
-		missing("Limiters.Subscribe", "the limiter of the subscribe form")
-	}
-	for field, l := range map[string]*httpx.Limiter{
-		"Inbox": d.Limiters.Inbox, "InboxHost": d.Limiters.InboxHost, "Documents": d.Limiters.Documents,
-		"WebFinger": d.Limiters.WebFinger, "Follow": d.Limiters.Follow,
-	} {
-		if l == nil {
-			missing("Limiters."+field, "a limiter of the federation's routes")
-		}
-	}
-	if d.Federation.Made() != nil {
-		missing("Federation", "a Federation that app.NewFederation made")
-	}
-	if d.FedDocs.Made() != nil {
-		missing("FedDocs", "FedDocs that app.NewFedDocs made")
-	}
-	if d.Verifier == nil {
-		missing("Verifier", "a Verifier that app.NewVerifier made")
-	}
-	if d.Log == nil {
-		missing("Log", "the logger")
-	}
-	if d.SignIns.Made() != nil {
-		missing("SignIns", "the counter of sign-in attempts that telemetry.Providers.SignIns returns")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that app.NewSessions made")
-	}
-	if d.Accounts.Made() != nil {
-		missing("Accounts", "Accounts that app.NewAccounts made")
-	}
-	if d.Settings.Made() != nil {
-		missing("Settings", "Settings that app.NewSettings made")
-	}
-	if d.SecurityLog.Made() != nil {
-		missing("SecurityLog", "a SecurityLog that app.NewSecurityLog made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that app.NewFlows made")
-	}
-	if d.Credentials.Made() != nil {
-		missing("Credentials", "Credentials that app.NewCredentials made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that app.NewThrottle made")
-	}
-	if d.SignIn.Made() != nil {
-		missing("SignIn", "a SignIn that app.NewSignIn made")
-	}
-	if d.Notices.Made() != nil {
-		missing("Notices", "Notices that app.NewNotices made")
-	}
-	if d.Enrolment.Made() != nil {
-		missing("Enrolment", "an Enrolment that app.NewEnrolment made")
-	}
-	if d.StepUp.Made() != nil {
-		missing("StepUp", "a StepUp that app.NewStepUp made")
-	}
-	if d.Manage.Made() != nil {
-		missing("Manage", "a Manage that app.NewManage made")
-	}
-	if d.Links.Made() != nil {
-		missing("Links", "Links that app.NewLinks made")
-	}
-	if d.Setup.Made() != nil {
-		missing("Setup", "a Setup that app.NewSetup made")
-	}
-	if d.Signups.Made() != nil {
-		missing("Signups", "Signups that app.NewSignups made")
-	}
-	if d.Invites.Steps() != nil {
-		missing("Invites", "Invites that app.NewInvites made with Flows, which keep the invites page's step")
-	}
-	if d.Passkeys.Made() != nil {
-		missing("Passkeys", "Passkeys that app.NewPasskeys made")
-	}
-	if d.Blogs.Made() != nil {
-		missing("Blogs", "Blogs that app.NewBlogs made")
-	}
-	if d.Followers.Made() != nil {
-		missing("Followers", "FollowerControls that app.NewFollowerControls made")
-	}
-	if d.FollowForm.Made() != nil {
-		missing("FollowForm", "FollowForm that app.NewFollowForm made")
-	}
-	if d.Posts.Made() != nil {
-		missing("Posts", "Posts that app.NewPosts made")
-	}
-	if d.Shares.Made() != nil {
-		missing("Shares", "Shares that app.NewShares made")
-	}
-	if d.Unlocks.Made() != nil {
-		missing("Unlocks", "Unlocks that app.NewUnlocks made")
-	}
-	if d.Reading.Made() != nil {
-		missing("Reading", "Reading that app.NewReading made")
-	}
-	if d.Reader.Made() != nil {
-		missing("Reader", "Reader that app.NewReader made")
-	}
-	if d.Feeds.Made() != nil {
-		missing("Feeds", "Feeds that app.NewFeeds made")
-	}
-	if d.Sitemaps.Made() != nil {
-		missing("Sitemaps", "Sitemaps that app.NewSitemaps made")
-	}
-	if d.Search.Made() != nil {
-		missing("Search", "Search that app.NewSearch made")
-	}
-	if d.Addresses.Made() != nil {
-		missing("Addresses", "Addresses that app.NewAddresses made")
-	} else if d.Addresses.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Addresses was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.Addresses.MailOn()))
-	}
-	if d.Resets.Made() != nil {
-		missing("Resets", "Resets that app.NewResets made")
-	} else if d.Resets.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Resets was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.Resets.MailOn()))
-	}
-	if d.Newsletter.Made() != nil {
-		missing("Newsletter", "Newsletter that app.NewNewsletter made")
-	} else if d.Newsletter.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Newsletter was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.Newsletter.MailOn()))
-	}
-	if d.PostEmail.Made() != nil {
-		missing("PostEmail", "PostEmail that app.NewPostEmail made")
-	} else if d.PostEmail.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.PostEmail was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.PostEmail.MailOn()))
-	}
-	if d.ReplyTo.Made() != nil {
-		missing("ReplyTo", "ReplyTo that app.NewReplyTo made")
-	} else if d.ReplyTo.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.ReplyTo was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.ReplyTo.MailOn()))
-	}
-	if d.Subscriptions.Made() != nil {
-		missing("Subscriptions", "Subscriptions that app.NewSubscriptions made")
-	} else if d.Subscriptions.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscriptions was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.Subscriptions.MailOn()))
-	}
-	if d.Subscribers.Made() != nil {
-		missing("Subscribers", "Subscribers that app.NewSubscribers made")
-	} else if d.Subscribers.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Subscribers was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.Subscribers.MailOn()))
-	}
-	if d.Unsubscribe.Made() != nil {
-		missing("Unsubscribe", "Unsubscribe that app.NewUnsubscribe made")
-	} else if d.Unsubscribe.MailOn() != d.Mail {
-		errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.Unsubscribe was made with MailOn %t, "+
-			"which is a bug in Pisati", d.Mail, d.Unsubscribe.MailOn()))
-	}
-	if d.Mode.String() == "" {
-		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
-			"in Pisati", d.Mode))
-	}
-	if d.Started.IsZero() {
-		missing("Started", "when this Pisati started (the zero time)")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := errors.Join(newSiteMissingDeps(d)...); err != nil {
 		return nil, err
 	}
 	mathsFiles, err := newMathsAssets(maths.Assets())
@@ -555,6 +344,185 @@ func NewSite(d Deps) (*Site, error) {
 	s.routes(s.mux)
 	s.handler = cachePolicy(s.hideTokens(s.mux))
 	return s, nil
+}
+
+// siteDepMissing is the error NewSite reports for a field of Deps that is
+// missing; what says what the field should have held.
+func siteDepMissing(field, what string) error {
+	return fmt.Errorf("web.NewSite was given no Deps.%s: %s, which is a bug in Pisati", field, what)
+}
+
+// siteMadeDep is a field of Deps that a constructor must have made: made
+// is the error its Made, or the like, returns, nil when it was made.
+type siteMadeDep struct {
+	field, what string
+	made        error
+}
+
+// siteMailDep is a use case of Deps that a constructor must have made with
+// the site's own Deps.Mail: mailOn says whether it was, and is called only
+// once made is nil.
+type siteMailDep struct {
+	field, what string
+	made        error
+	mailOn      func() bool
+}
+
+// newSiteMissingDeps returns an error for each field of d that is missing
+// or does not agree with Deps.Mail, in the order of Deps' checks.
+func newSiteMissingDeps(d Deps) []error {
+	var errs []error
+	errs = append(errs, newSiteMissingShell(d)...)
+	errs = append(errs, newSiteMissingLimiters(d.Limiters)...)
+	errs = append(errs, newSiteMissingUseCases(d)...)
+	errs = append(errs, newSiteMissingMailUses(d)...)
+	if d.Mode.String() == "" {
+		errs = append(errs, fmt.Errorf("web.NewSite was given the Deps.Mode %d, which is none of the modes, which is a bug "+
+			"in Pisati", d.Mode))
+	}
+	if d.Started.IsZero() {
+		errs = append(errs, siteDepMissing("Started", "when this Pisati started (the zero time)"))
+	}
+	return errs
+}
+
+// newSiteMissingShell returns an error for each of d's assets, base URL,
+// CSP report limiter and ClientIP that is missing.
+func newSiteMissingShell(d Deps) []error {
+	var errs []error
+	if d.Assets == nil {
+		errs = append(errs, siteDepMissing("Assets", "the stylesheets and scripts that pages load"))
+	}
+	if d.Base == (config.BaseURL{}) {
+		errs = append(errs, siteDepMissing("Base", "the site's base URL (the zero BaseURL)"))
+	}
+	if d.Reports == nil {
+		errs = append(errs, siteDepMissing("Reports", "the limiter of CSP reports"))
+	}
+	if d.IP == nil {
+		errs = append(errs, siteDepMissing("IP", "the ClientIP that finds each client"))
+	}
+	return errs
+}
+
+// newSiteMissingLimiters returns an error for each limiter of l that is
+// nil: first the site's own, in order, then the federation's, in no
+// particular order.
+func newSiteMissingLimiters(l Limiters) []error {
+	var errs []error
+	for _, c := range []struct {
+		field, what string
+		l           *httpx.Limiter
+	}{
+		{"SignIn", "the limiter of the sign-in's steps", l.SignIn},
+		{"NewAccount", "the limiter of the forms that make an account", l.NewAccount},
+		{"Setup", "the limiter of the setup page", l.Setup},
+		{"Reset", "the limiter of the form that asks for a password reset link", l.Reset},
+		{"Invites", "the limiter of the form that makes an invite", l.Invites},
+		{"Preview", "the limiter of the writer's previews", l.Preview},
+		{"Share", "the limiter of the views of share links", l.Share},
+		{"Autosave", "the limiter of the pad's saves as the writer types", l.Autosave},
+		{"Unlock", "the limiter of the tries at a password blog's password", l.Unlock},
+		{"Search", "the limiter of searches", l.Search},
+		{"Subscribe", "the limiter of the subscribe form", l.Subscribe},
+	} {
+		if c.l == nil {
+			errs = append(errs, siteDepMissing("Limiters."+c.field, c.what))
+		}
+	}
+	for field, fl := range map[string]*httpx.Limiter{
+		"Inbox": l.Inbox, "InboxHost": l.InboxHost, "Documents": l.Documents,
+		"WebFinger": l.WebFinger, "Follow": l.Follow,
+	} {
+		if fl == nil {
+			errs = append(errs, siteDepMissing("Limiters."+field, "a limiter of the federation's routes"))
+		}
+	}
+	return errs
+}
+
+// newSiteMissingUseCases returns an error for each use case of d, and the
+// verifier and logger among them, that is missing.
+func newSiteMissingUseCases(d Deps) []error {
+	var errs []error
+	errs = append(errs, newSiteUnmade([]siteMadeDep{
+		{"Federation", "a Federation that app.NewFederation made", d.Federation.Made()},
+		{"FedDocs", "FedDocs that app.NewFedDocs made", d.FedDocs.Made()},
+	})...)
+	if d.Verifier == nil {
+		errs = append(errs, siteDepMissing("Verifier", "a Verifier that app.NewVerifier made"))
+	}
+	if d.Log == nil {
+		errs = append(errs, siteDepMissing("Log", "the logger"))
+	}
+	return append(errs, newSiteUnmade([]siteMadeDep{
+		{"SignIns", "the counter of sign-in attempts that telemetry.Providers.SignIns returns", d.SignIns.Made()},
+		{"Sessions", "Sessions that app.NewSessions made", d.Sessions.Made()},
+		{"Accounts", "Accounts that app.NewAccounts made", d.Accounts.Made()},
+		{"Settings", "Settings that app.NewSettings made", d.Settings.Made()},
+		{"SecurityLog", "a SecurityLog that app.NewSecurityLog made", d.SecurityLog.Made()},
+		{"Flows", "Flows that app.NewFlows made", d.Flows.Made()},
+		{"Credentials", "Credentials that app.NewCredentials made", d.Credentials.Made()},
+		{"Throttle", "a Throttle that app.NewThrottle made", d.Throttle.Made()},
+		{"SignIn", "a SignIn that app.NewSignIn made", d.SignIn.Made()},
+		{"Notices", "Notices that app.NewNotices made", d.Notices.Made()},
+		{"Enrolment", "an Enrolment that app.NewEnrolment made", d.Enrolment.Made()},
+		{"StepUp", "a StepUp that app.NewStepUp made", d.StepUp.Made()},
+		{"Manage", "a Manage that app.NewManage made", d.Manage.Made()},
+		{"Links", "Links that app.NewLinks made", d.Links.Made()},
+		{"Setup", "a Setup that app.NewSetup made", d.Setup.Made()},
+		{"Signups", "Signups that app.NewSignups made", d.Signups.Made()},
+		{"Invites", "Invites that app.NewInvites made with Flows, which keep the invites page's step", d.Invites.Steps()},
+		{"Passkeys", "Passkeys that app.NewPasskeys made", d.Passkeys.Made()},
+		{"Blogs", "Blogs that app.NewBlogs made", d.Blogs.Made()},
+		{"Followers", "FollowerControls that app.NewFollowerControls made", d.Followers.Made()},
+		{"FollowForm", "FollowForm that app.NewFollowForm made", d.FollowForm.Made()},
+		{"Posts", "Posts that app.NewPosts made", d.Posts.Made()},
+		{"Shares", "Shares that app.NewShares made", d.Shares.Made()},
+		{"Unlocks", "Unlocks that app.NewUnlocks made", d.Unlocks.Made()},
+		{"Reading", "Reading that app.NewReading made", d.Reading.Made()},
+		{"Reader", "Reader that app.NewReader made", d.Reader.Made()},
+		{"Feeds", "Feeds that app.NewFeeds made", d.Feeds.Made()},
+		{"Sitemaps", "Sitemaps that app.NewSitemaps made", d.Sitemaps.Made()},
+		{"Search", "Search that app.NewSearch made", d.Search.Made()},
+	})...)
+}
+
+// newSiteUnmade returns an error for each of deps that its constructor did
+// not make.
+func newSiteUnmade(deps []siteMadeDep) []error {
+	var errs []error
+	for _, c := range deps {
+		if c.made != nil {
+			errs = append(errs, siteDepMissing(c.field, c.what))
+		}
+	}
+	return errs
+}
+
+// newSiteMissingMailUses returns an error for each use case of d that
+// sends mail and is missing, or was made with a MailOn that is not
+// Deps.Mail.
+func newSiteMissingMailUses(d Deps) []error {
+	var errs []error
+	for _, c := range []siteMailDep{
+		{"Addresses", "Addresses that app.NewAddresses made", d.Addresses.Made(), d.Addresses.MailOn},
+		{"Resets", "Resets that app.NewResets made", d.Resets.Made(), d.Resets.MailOn},
+		{"Newsletter", "Newsletter that app.NewNewsletter made", d.Newsletter.Made(), d.Newsletter.MailOn},
+		{"PostEmail", "PostEmail that app.NewPostEmail made", d.PostEmail.Made(), d.PostEmail.MailOn},
+		{"ReplyTo", "ReplyTo that app.NewReplyTo made", d.ReplyTo.Made(), d.ReplyTo.MailOn},
+		{"Subscriptions", "Subscriptions that app.NewSubscriptions made", d.Subscriptions.Made(), d.Subscriptions.MailOn},
+		{"Subscribers", "Subscribers that app.NewSubscribers made", d.Subscribers.Made(), d.Subscribers.MailOn},
+		{"Unsubscribe", "Unsubscribe that app.NewUnsubscribe made", d.Unsubscribe.Made(), d.Unsubscribe.MailOn},
+	} {
+		if c.made != nil {
+			errs = append(errs, siteDepMissing(c.field, c.what))
+		} else if on := c.mailOn(); on != d.Mail {
+			errs = append(errs, fmt.Errorf("web.NewSite was given Deps.Mail %t, but Deps.%s was made with MailOn %t, "+
+				"which is a bug in Pisati", d.Mail, c.field, on))
+		}
+	}
+	return errs
 }
 
 // Handler returns the site's handler: a mux holding every route, each

@@ -63,13 +63,14 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	telemetry.RecordRouteAs(r, a.Pattern(s.mode))
+	s.serveAddress(w, r, a)
+}
+
+// serveAddress serves the page of a, the address r's path is.
+func (s *Site) serveAddress(w http.ResponseWriter, r *http.Request, a address.Address) {
 	switch a := a.(type) {
 	case address.Root:
-		if s.chorusOn(r) {
-			s.readerPage(w, r, address.Reader{})
-			return
-		}
-		s.home(w, r)
+		s.rootPage(w, r)
 	case address.Reader:
 		s.readerAddress(w, r, a)
 	case address.BlogHome:
@@ -99,6 +100,16 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.serverError(w, r, errors.New("address.Parse gave an address web does not know, which is a bug in Pisati"))
 	}
+}
+
+// rootPage serves the site's root: the reader when the site shows it
+// there, and the site's front page otherwise.
+func (s *Site) rootPage(w http.ResponseWriter, r *http.Request) {
+	if s.chorusOn(r) {
+		s.readerPage(w, r, address.Reader{})
+		return
+	}
+	s.home(w, r)
 }
 
 // redirectToOneForm answers r, a request for another form of an

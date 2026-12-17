@@ -31,6 +31,7 @@ import (
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/gophersite"
 	coresite "github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/gopher/gopherserver"
 	"github.com/divbast/pisati/internal/httpx"
@@ -476,304 +477,38 @@ type secrets struct {
 func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given secrets, st *state, log *slog.Logger,
 	l *life,
 ) (_ *running, err error) {
-	token := given.token
-	// A single site with more than one account or blog is refused before
-	// anything is made.
-	if err := app.CheckStart(ctx, st.db, cfg.Site.Mode); err != nil {
-		if many, ok := errors.AsType[*app.SingleHoldsMany](err); ok {
-			return nil, explain.New(err, "site.mode is single, but the database holds %s and %s. Single mode serves "+
-				"one account's one blog. Set site.mode to multi, or delete the others, then start Pisati again.",
-				explain.Count(int64(many.Accounts), "account", "accounts"), explain.Count(int64(many.Blogs), "blog", "blogs"))
-		}
+	if err := startCheckMode(ctx, st, cfg); err != nil {
 		return nil, err
 	}
-	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
+	base, err := startBase(ctx, h, cfg, creds, given, st, log)
 	if err != nil {
 		return nil, err
 	}
-	keyring, err := openKeyring(ctx, st.db, st.dir, cfg.Keys.MainKey, key, origin)
-	if err != nil {
+	if err := startQueue(ctx, cfg, st, base); err != nil {
 		return nil, err
 	}
-	// The maths engine and the renderer, made once: compiling Temml is
-	// the costly part.
-	renderer, err := newRenderer(st.db, h.Clock, log, cfg.Site.Mode)
-	if err != nil {
+	uc := accountUseCases{
+		reading: base.snd.reading, unlocks: base.snd.unlocks, fed: base.snd.fed, mode: cfg.Site.Mode,
+		started: base.started, mail: base.sendMail.opts.On,
+	}
+	if err := startAccounts(ctx, h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
-	// When Pisati started, read once: a reading page is never older, as
-	// this Pisati may draw it differently from the last.
-	started := h.Clock()
-	snd, err := newSenders(ctx, st.db, keyring, renderer, cfg, h, log, started)
-	if err != nil {
+	if err := startSignInWays(ctx, h, cfg, given, st, base, log, l, &uc); err != nil {
 		return nil, err
 	}
-	hasher, unlocks, reading, fed := snd.hasher, snd.unlocks, snd.reading, snd.fed
-	sendMail, err := newServeMail(ctx, cfg, given, st.db, keyring, h, log)
-	if err != nil {
+	if err := startPublishing(ctx, h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
-	queue, err := newJobs(st.db, keyring, renderer, cfg.Server.BaseURL, sendMail.opts.On, h, log, sendMail.and(snd.register))
-	if err != nil {
-		return nil, err
-	}
-	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{
-		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock, Log: log,
-	})
-	if err != nil {
-		return nil, err
-	}
-	// What waits in the outbox from before this start is sent at once.
-	if sendMail.opts.On {
-		if err := app.QueueMailDispatch(ctx, st.db, queue); err != nil {
-			return nil, err
-		}
-	}
-	// A change of the site's mode changes every actor's addresses, which
-	// their followers' servers are told once.
-	if _, err := app.QueueAnnounce(ctx, st.db, queue, cfg.Site.Mode); err != nil {
-		return nil, err
-	}
-	if err := renderer.QueueStale(ctx, queue); err != nil {
-		return nil, err
-	}
-	if err := renderer.QueueReindex(ctx, queue); err != nil {
-		return nil, err
-	}
-	ways := signInWays(cfg)
-	sessions, err := app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, ways, log)
-	if err != nil {
-		return nil, err
-	}
-	// The key every account's security log is chained under, made on the
-	// first start.
-	logKey, err := app.LoadLogKey(ctx, st.db, keyring, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
-		Mail: mailQueue,
-	})
-	if err != nil {
-		return nil, err
-	}
-	core, err := newCore(h.Clock, cfg.Site.Mode)
-	if err != nil {
-		return nil, err
-	}
-	accounts, err := app.NewAccounts(app.AccountsDeps{
-		Store: st.db, Sessions: sessions, Log: securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: cfg.OIDC,
-		Ways: ways, Jobs: queue, Core: core, Keyring: keyring, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL,
-	})
-	if err != nil {
-		return nil, err
-	}
-	settings, err := app.NewSettings(st.db, h.Clock, log)
-	if err != nil {
-		return nil, err
-	}
-	live, err := readSettings(ctx, settings, fed)
-	if err != nil {
-		return nil, err
-	}
-	// Named as pisati settings names them.
-	inForce := make([]any, 0, 2*len(siteSettings()))
-	for _, setting := range siteSettings() {
-		inForce = append(inForce, setting.name, setting.get(live))
-	}
-	log.InfoContext(ctx, "the site's settings at start", inForce...)
-	flows, err := app.NewFlows(st.db, keyring, securityLog, cfg.Server.BaseURL, h.Clock, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	credentials, err := app.NewCredentials(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand)
-	if err != nil {
-		return nil, err
-	}
-	throttle, err := app.NewThrottle(st.db, keyring, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
-	if err != nil {
-		return nil, err
-	}
-	signIn, err := app.NewSignIn(app.SignInDeps{
-		Store: st.db, Accounts: accounts, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog,
-		Throttle: throttle, Hasher: hasher, Logger: log,
-	})
-	if err != nil {
-		return nil, err
-	}
-	notices, err := app.NewNotices(st.db, h.Clock)
-	if err != nil {
-		return nil, err
-	}
-	enrolment, err := app.NewEnrolment(app.EnrolDeps{
-		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Hasher: hasher, Base: cfg.Server.BaseURL, Clock: h.Clock, Ways: ways,
-	})
-	if err != nil {
-		return nil, err
-	}
-	stepUp, err := app.NewStepUp(app.StepUpDeps{SignIn: signIn})
-	if err != nil {
-		return nil, err
-	}
-	manage, err := app.NewManage(app.ManageDeps{
-		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Hasher: hasher, Clock: h.Clock,
-	})
-	if err != nil {
-		return nil, err
-	}
-	links, err := app.NewLinks(app.LinksDeps{
-		Store: st.db, Sessions: sessions, Log: securityLog, Throttle: throttle, Logger: log, Clock: h.Clock,
-		Ways: ways,
-	})
-	if err != nil {
-		return nil, err
-	}
-	setup, err := app.NewSetup(app.SetupDeps{Store: st.db, Accounts: accounts, Sessions: sessions, Token: token, Logger: log})
-	if err != nil {
-		return nil, err
-	}
-	signups, err := app.NewSignups(app.SignupDeps{
-		Store: st.db, Accounts: accounts, Sessions: sessions, Logger: log, Clock: h.Clock, Mode: cfg.Site.Mode,
-	})
-	if err != nil {
-		return nil, err
-	}
-	invites, err := app.NewInvites(app.InvitesDeps{
-		Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: flows, Mode: cfg.Site.Mode,
-	})
-	if err != nil {
-		return nil, err
-	}
-	passkeys, err := app.NewPasskeys(app.PasskeyDeps{
-		Store: st.db, Credentials: credentials, Flows: flows, Sessions: sessions, Log: securityLog, Throttle: throttle,
-		SignIn: signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Ways: ways,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if !passkeys.Offered() {
-		log.InfoContext(ctx, "passkeys not offered", "setting", "server.base_url (PISATI_SERVER_BASE_URL)",
-			"reason", "its host is an IP address, and a browser refuses a passkey there",
-			"fix", "serve the site at a domain name, such as localhost on this machine, to offer passkeys")
-	}
-	// With no provider, the zero app.OIDC, which offers none.
-	provider, err := newProvider(ctx, cfg, given.client, oidcUseCases{
-		store: st.db, accounts: accounts, flows: flows, sessions: sessions, log: securityLog, signIn: signIn,
-		passkeys: passkeys,
-	}, h, log, l)
-	if err != nil {
-		return nil, err
-	}
-	shares, err := app.NewShares(app.SharesDeps{Store: st.db, Log: securityLog, Clock: h.Clock, Rand: h.Rand})
-	if err != nil {
-		return nil, err
-	}
-	// A blog's time zone is loaded by its name from the zone database
-	// built into Pisati.
-	blogs, err := app.NewBlogs(app.BlogsDeps{
-		Store: st.db, Renderer: renderer, Hasher: hasher, Jobs: queue, Zones: time.LoadLocation, Clock: h.Clock,
-		Rand: h.Rand, Log: log, Mode: cfg.Site.Mode,
-	})
-	if err != nil {
-		return nil, err
-	}
-	posts, err := app.NewPosts(app.PostsDeps{
-		Store: st.db, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: queue, Clock: h.Clock, Rand: h.Rand,
-		Base: cfg.Server.BaseURL, MailOn: sendMail.opts.On,
-	})
-	if err != nil {
-		return nil, err
-	}
-	reader, err := app.NewReader(app.ReaderDeps{Reading: reading, Mode: cfg.Site.Mode})
-	if err != nil {
-		return nil, err
-	}
-	search, err := app.NewSearch(app.SearchDeps{Reading: reading, Mode: cfg.Site.Mode})
-	if err != nil {
-		return nil, err
-	}
-	mailUC, err := newMailUses(ctx, mailDeps{
-		opts: sendMail.opts, db: st.db, keyring: keyring, sessions: sessions, credentials: credentials, signIn: signIn,
-		passkeys: passkeys, securityLog: securityLog, hasher: hasher, queue: mailQueue,
-	}, h, log)
-	if err != nil {
-		return nil, err
-	}
-	feeds, err := app.NewFeeds(app.FeedsDeps{
-		Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, ReadTheRest: msg.FeedReadTheRest(msg.English),
-		ReaderTitle: func(siteName string) string { return msg.ReaderFeedTitle(msg.English, siteName) },
-	})
-	if err != nil {
-		return nil, err
-	}
-	sitemaps, err := app.NewSitemaps(app.SitemapsDeps{Reading: reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Log: log})
-	if err != nil {
-		return nil, err
-	}
-	fedUses, err := newFederationUseCases(st.db, fed, reading, snd.fetcher, queue, cfg, h, log)
-	if err != nil {
-		return nil, err
-	}
-	followers, err := app.NewFollowerControls(app.FollowerControlsDeps{
-		Store: st.db, Federation: fed, Jobs: queue, Zones: time.LoadLocation, Clock: h.Clock, Rand: h.Rand, Log: log,
-	})
-	if err != nil {
-		return nil, err
-	}
-	// The Follow form's limit by the reader's server, apart from its limit
-	// by the reader's address, which the site's limiters hold.
-	followHosts, err := httpx.NewLimiter(httpx.FollowHostLimiterOptions(), h.Clock)
-	if err != nil {
-		return nil, err
-	}
-	followForm, err := app.NewFollowForm(app.FollowFormDeps{
-		Federation: fed, Fetcher: snd.fetcher, Limit: followHosts.AdmitKey, Log: log,
-	})
-	if err != nil {
+	if err := startFederation(h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
 	clientIP := httpx.NewClientIP(cfg.Server.TrustedProxies)
-	badCookies, err := web.NewBadCookies(clientIP, h.Clock, log)
+	if uc.badCookies, err = web.NewBadCookies(clientIP, h.Clock, log); err != nil {
+		return nil, err
+	}
+	sweeps, err := startSweeps(ctx, h, cfg, st, base, uc, log)
 	if err != nil {
-		return nil, err
-	}
-	// The first round, before anything listens, so that it runs beside no
-	// request; SweepEvery runs the next ones.
-	sweeps := []app.Sweep{
-		{What: "expired sessions", Run: sessions.Sweep},
-		{What: "ended sessions' IDs past their cookies' life", Run: sessions.SweepEnded},
-		{What: "security events past their retention", Run: securityLog.Sweep},
-		{What: "the daily check of every account's security log", Run: securityLog.CheckChains, Counts: app.SweepCountsBroken},
-		{What: "accounts never set up", Run: accounts.SweepUnenrolled},
-		{What: "expired flows", Run: flows.Sweep},
-		{What: "forgotten sign-in failures", Run: throttle.SweepFailures},
-		{What: "expired device cookies", Run: throttle.SweepDevices},
-		{What: "expired one-time links", Run: links.Sweep},
-		{What: "expired notices", Run: notices.Sweep},
-		{What: "invites ended 30 days ago", Run: invites.Sweep},
-		{What: "expired share links", Run: shares.Sweep},
-		{What: "expired unlocks of password blogs", Run: unlocks.Sweep},
-		{What: "counts of session cookies that name no session", Run: badCookies.Flush},
-		{What: "followers of servers that failed on 7 different days", Run: fed.SweepDeadHosts},
-		{What: "remote accounts unused for 30 days", Run: fed.SweepUnusedAccounts},
-		{What: "keys of departed blogs with nothing left to send", Run: fed.SweepDepartedKeys},
-	}
-	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
-		On: sendMail.opts.On, Store: st.db, Jobs: queue, Clock: h.Clock, Log: log,
-	})
-	if err != nil {
-		return nil, err
-	}
-	sweeps = append(sweeps, mailSweeps.Sweeps()...)
-	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
-		return nil, err
-	}
-	// After the sweep, which takes an owner the setup page made and that
-	// was never set up.
-	if err := setupLine(ctx, setup, cfg.Setup.Token, log); err != nil {
 		return nil, err
 	}
 
@@ -785,8 +520,413 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	// Shutdown runs once, and a second call waits for the first, which a
 	// halt must not.
 	telStopping := &atomic.Bool{}
-	l.opened(func() error {
-		if !telStopping.CompareAndSwap(false, true) {
+	l.opened(haltTelemetry(ctx, tel, telStopping))
+	defer func() {
+		if err != nil {
+			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain)
+			defer cancel()
+			err = errors.Join(err, tel.Shutdown(stop))
+		}
+	}()
+	run, err := startServers(ctx, h, cfg, st, tel, clientIP, uc, log)
+	if err != nil {
+		return nil, err
+	}
+	run.telStopping, run.jobs, run.sweeps = telStopping, base.queue, sweeps
+	return run, nil
+}
+
+// serveBase is what start makes below every use case: the keyring, the
+// renderer, when Pisati started, the senders, the mail serve sends, and
+// the queues of jobs and of mail.
+type serveBase struct {
+	keyring   *crypto.Keyring
+	renderer  *app.Renderer
+	started   time.Time
+	snd       senders
+	sendMail  serveMail
+	queue     *jobs.Client
+	mailQueue app.MailQueue
+}
+
+// startCheckMode refuses a single site with more than one account or
+// blog, before anything is made.
+func startCheckMode(ctx context.Context, st *state, cfg config.Config) error {
+	err := app.CheckStart(ctx, st.db, cfg.Site.Mode)
+	if err == nil {
+		return nil
+	}
+	if many, ok := errors.AsType[*app.SingleHoldsMany](err); ok {
+		return explain.New(err, "site.mode is single, but the database holds %s and %s. Single mode serves "+
+			"one account's one blog. Set site.mode to multi, or delete the others, then start Pisati again.",
+			explain.Count(int64(many.Accounts), "account", "accounts"), explain.Count(int64(many.Blogs), "blog", "blogs"))
+	}
+	return err
+}
+
+// startBase makes, in order, the keyring, the renderer, the senders, the
+// mail serve sends, the jobs Client and the queue of mail.
+func startBase(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given secrets, st *state,
+	log *slog.Logger,
+) (serveBase, error) {
+	var b serveBase
+	key, origin, err := loadMainKey(ctx, cfg.Keys.MainKey, creds, st.dir, log)
+	if err != nil {
+		return b, err
+	}
+	if b.keyring, err = openKeyring(ctx, st.db, st.dir, cfg.Keys.MainKey, key, origin); err != nil {
+		return b, err
+	}
+	// The maths engine and the renderer, made once: compiling Temml is
+	// the costly part.
+	if b.renderer, err = newRenderer(st.db, h.Clock, log, cfg.Site.Mode); err != nil {
+		return b, err
+	}
+	// When Pisati started, read once: a reading page is never older, as
+	// this Pisati may draw it differently from the last.
+	b.started = h.Clock()
+	if b.snd, err = newSenders(ctx, st.db, b.keyring, b.renderer, cfg, h, log, b.started); err != nil {
+		return b, err
+	}
+	if b.sendMail, err = newServeMail(ctx, cfg, given, st.db, b.keyring, h, log); err != nil {
+		return b, err
+	}
+	b.queue, err = newJobs(st.db, b.keyring, b.renderer, cfg.Server.BaseURL, b.sendMail.opts.On, h, log,
+		b.sendMail.and(b.snd.register))
+	if err != nil {
+		return b, err
+	}
+	b.mailQueue, err = app.NewMailQueue(app.MailQueueDeps{
+		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Log: log,
+	})
+	return b, err
+}
+
+// startQueue queues the jobs a start owes: the mail that waits in the
+// outbox, the announcement of a changed mode, and the stale renders and
+// search index an older renderer made.
+func startQueue(ctx context.Context, cfg config.Config, st *state, b serveBase) error {
+	// What waits in the outbox from before this start is sent at once.
+	if b.sendMail.opts.On {
+		if err := app.QueueMailDispatch(ctx, st.db, b.queue); err != nil {
+			return err
+		}
+	}
+	// A change of the site's mode changes every actor's addresses, which
+	// their followers' servers are told once.
+	if _, err := app.QueueAnnounce(ctx, st.db, b.queue, cfg.Site.Mode); err != nil {
+		return err
+	}
+	if err := b.renderer.QueueStale(ctx, b.queue); err != nil {
+		return err
+	}
+	return b.renderer.QueueReindex(ctx, b.queue)
+}
+
+// startAccounts makes, in order, into uc, the sign-in ways, the sessions,
+// the security log, chained under its key, the accounts, the settings,
+// which it logs as they are at start, the flows, the credentials, the
+// sign-in throttle and the sign-in.
+func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger,
+	uc *accountUseCases,
+) (err error) {
+	uc.ways = signInWays(cfg)
+	if uc.sessions, err = app.NewSessions(st.db, h.Clock, h.Rand, cfg.Server.BaseURL, uc.ways, log); err != nil {
+		return err
+	}
+	// The key every account's security log is chained under, made on the
+	// first start.
+	logKey, err := app.LoadLogKey(ctx, st.db, b.keyring, h.Rand)
+	if err != nil {
+		return err
+	}
+	uc.securityLog, err = app.NewSecurityLog(app.SecurityLogDeps{
+		Store: st.db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg),
+		Mail: b.mailQueue,
+	})
+	if err != nil {
+		return err
+	}
+	core, err := newCore(h.Clock, cfg.Site.Mode)
+	if err != nil {
+		return err
+	}
+	uc.accounts, err = app.NewAccounts(app.AccountsDeps{
+		Store: st.db, Sessions: uc.sessions, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
+		Provider: cfg.OIDC, Ways: uc.ways, Jobs: b.queue, Core: core, Keyring: b.keyring, Mode: cfg.Site.Mode,
+		Base: cfg.Server.BaseURL,
+	})
+	if err != nil {
+		return err
+	}
+	if uc.settings, err = app.NewSettings(st.db, h.Clock, log); err != nil {
+		return err
+	}
+	if err := logSettingsAtStart(ctx, uc.settings, b.snd.fed, log); err != nil {
+		return err
+	}
+	return startCredentials(h, cfg, st, b, log, uc)
+}
+
+// logSettingsAtStart logs the site's settings as they are at start, named
+// as pisati settings names them.
+func logSettingsAtStart(ctx context.Context, settings *app.Settings, fed *app.Federation, log *slog.Logger) error {
+	live, err := readSettings(ctx, settings, fed)
+	if err != nil {
+		return err
+	}
+	inForce := make([]any, 0, 2*len(siteSettings()))
+	for _, setting := range siteSettings() {
+		inForce = append(inForce, setting.name, setting.get(live))
+	}
+	log.InfoContext(ctx, "the site's settings at start", inForce...)
+	return nil
+}
+
+// startCredentials makes, in order, into uc, the flows, the credentials,
+// the sign-in throttle and the sign-in.
+func startCredentials(h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger, uc *accountUseCases) (err error) {
+	if uc.flows, err = app.NewFlows(st.db, b.keyring, uc.securityLog, cfg.Server.BaseURL, h.Clock, h.Rand); err != nil {
+		return err
+	}
+	if uc.credentials, err = app.NewCredentials(st.db, b.keyring, cfg.Server.BaseURL, h.Clock, h.Rand); err != nil {
+		return err
+	}
+	uc.throttle, err = app.NewThrottle(st.db, b.keyring, cfg.Server.BaseURL, h.Clock, h.Rand, app.DefaultThrottleOptions())
+	if err != nil {
+		return err
+	}
+	uc.signIn, err = app.NewSignIn(app.SignInDeps{
+		Store: st.db, Accounts: uc.accounts, Credentials: uc.credentials, Flows: uc.flows, Sessions: uc.sessions,
+		Log: uc.securityLog, Throttle: uc.throttle, Hasher: b.snd.hasher, Logger: log,
+	})
+	return err
+}
+
+// startSignInWays makes, in order, into uc, the notices, the enrolment,
+// the step-up, the management of an account's methods, the one-time
+// links, the setup page's use case, given its token, the sign-up, the
+// invites, the passkeys, which it logs when they are not offered, and the
+// OIDC provider's use case, the zero app.OIDC, which offers none, with no
+// provider.
+func startSignInWays(ctx context.Context, h Host, cfg config.Config, given secrets, st *state, b serveBase,
+	log *slog.Logger, l *life, uc *accountUseCases,
+) (err error) {
+	if uc.notices, err = app.NewNotices(st.db, h.Clock); err != nil {
+		return err
+	}
+	if err := startSecondFactors(h, cfg, st, b, uc); err != nil {
+		return err
+	}
+	uc.links, err = app.NewLinks(app.LinksDeps{
+		Store: st.db, Sessions: uc.sessions, Log: uc.securityLog, Throttle: uc.throttle, Logger: log, Clock: h.Clock,
+		Ways: uc.ways,
+	})
+	if err != nil {
+		return err
+	}
+	if err := startNewAccounts(h, cfg, given.token, st, log, uc); err != nil {
+		return err
+	}
+	uc.passkeys, err = app.NewPasskeys(app.PasskeyDeps{
+		Store: st.db, Credentials: uc.credentials, Flows: uc.flows, Sessions: uc.sessions, Log: uc.securityLog,
+		Throttle: uc.throttle, SignIn: uc.signIn, Base: cfg.Server.BaseURL, Clock: h.Clock, Rand: h.Rand, Ways: uc.ways,
+	})
+	if err != nil {
+		return err
+	}
+	if !uc.passkeys.Offered() {
+		log.InfoContext(ctx, "passkeys not offered", "setting", "server.base_url (PISATI_SERVER_BASE_URL)",
+			"reason", "its host is an IP address, and a browser refuses a passkey there",
+			"fix", "serve the site at a domain name, such as localhost on this machine, to offer passkeys")
+	}
+	uc.oidc, err = newProvider(ctx, cfg, given.client, oidcUseCases{
+		store: st.db, accounts: uc.accounts, flows: uc.flows, sessions: uc.sessions, log: uc.securityLog,
+		signIn: uc.signIn, passkeys: uc.passkeys,
+	}, h, log, l)
+	return err
+}
+
+// startSecondFactors makes, in order, into uc, the enrolment, the step-up
+// and the management of an account's methods.
+func startSecondFactors(h Host, cfg config.Config, st *state, b serveBase, uc *accountUseCases) (err error) {
+	uc.enrolment, err = app.NewEnrolment(app.EnrolDeps{
+		Store: st.db, Credentials: uc.credentials, Flows: uc.flows, Sessions: uc.sessions, Log: uc.securityLog,
+		Throttle: uc.throttle, SignIn: uc.signIn, Hasher: b.snd.hasher, Base: cfg.Server.BaseURL, Clock: h.Clock,
+		Ways: uc.ways,
+	})
+	if err != nil {
+		return err
+	}
+	if uc.stepUp, err = app.NewStepUp(app.StepUpDeps{SignIn: uc.signIn}); err != nil {
+		return err
+	}
+	uc.manage, err = app.NewManage(app.ManageDeps{
+		Store: st.db, Credentials: uc.credentials, Flows: uc.flows, Sessions: uc.sessions, Log: uc.securityLog,
+		Throttle: uc.throttle, SignIn: uc.signIn, Hasher: b.snd.hasher, Clock: h.Clock,
+	})
+	return err
+}
+
+// startNewAccounts makes, in order, into uc, the setup page's use case,
+// given token, the sign-up and the invites.
+func startNewAccounts(h Host, cfg config.Config, token auth.SetupToken, st *state, log *slog.Logger,
+	uc *accountUseCases,
+) (err error) {
+	uc.setup, err = app.NewSetup(app.SetupDeps{
+		Store: st.db, Accounts: uc.accounts, Sessions: uc.sessions, Token: token, Logger: log,
+	})
+	if err != nil {
+		return err
+	}
+	uc.signups, err = app.NewSignups(app.SignupDeps{
+		Store: st.db, Accounts: uc.accounts, Sessions: uc.sessions, Logger: log, Clock: h.Clock, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return err
+	}
+	uc.invites, err = app.NewInvites(app.InvitesDeps{
+		Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: uc.flows, Mode: cfg.Site.Mode,
+	})
+	return err
+}
+
+// startPublishing makes, in order, into uc, the share links, the blogs
+// and posts, the reader, the search, the use cases that send mail, the
+// feeds and the sitemaps.
+func startPublishing(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger,
+	uc *accountUseCases,
+) (err error) {
+	uc.shares, err = app.NewShares(app.SharesDeps{Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return err
+	}
+	// A blog's time zone is loaded by its name from the zone database
+	// built into Pisati.
+	uc.blogs, err = app.NewBlogs(app.BlogsDeps{
+		Store: st.db, Renderer: b.renderer, Hasher: b.snd.hasher, Jobs: b.queue, Zones: time.LoadLocation,
+		Clock: h.Clock, Rand: h.Rand, Log: log, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return err
+	}
+	uc.posts, err = app.NewPosts(app.PostsDeps{
+		Store: st.db, Renderer: b.renderer, Blogs: uc.blogs, Shares: uc.shares, Jobs: b.queue, Clock: h.Clock,
+		Rand: h.Rand, Base: cfg.Server.BaseURL, MailOn: b.sendMail.opts.On,
+	})
+	if err != nil {
+		return err
+	}
+	if uc.reader, err = app.NewReader(app.ReaderDeps{Reading: uc.reading, Mode: cfg.Site.Mode}); err != nil {
+		return err
+	}
+	if uc.search, err = app.NewSearch(app.SearchDeps{Reading: uc.reading, Mode: cfg.Site.Mode}); err != nil {
+		return err
+	}
+	if err := startMailUses(ctx, h, st, b, log, uc); err != nil {
+		return err
+	}
+	uc.feeds, err = app.NewFeeds(app.FeedsDeps{
+		Reading: uc.reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, ReadTheRest: msg.FeedReadTheRest(msg.English),
+		ReaderTitle: func(siteName string) string { return msg.ReaderFeedTitle(msg.English, siteName) },
+	})
+	if err != nil {
+		return err
+	}
+	uc.sitemaps, err = app.NewSitemaps(app.SitemapsDeps{
+		Reading: uc.reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Log: log,
+	})
+	return err
+}
+
+// startMailUses makes, into uc, the use cases that send mail.
+func startMailUses(ctx context.Context, h Host, st *state, b serveBase, log *slog.Logger, uc *accountUseCases) error {
+	mailUC, err := newMailUses(ctx, mailDeps{
+		opts: b.sendMail.opts, db: st.db, keyring: b.keyring, sessions: uc.sessions, credentials: uc.credentials,
+		signIn: uc.signIn, passkeys: uc.passkeys, securityLog: uc.securityLog, hasher: b.snd.hasher, queue: b.mailQueue,
+	}, h, log)
+	if err != nil {
+		return err
+	}
+	uc.addresses, uc.resets, uc.news, uc.postEmail = mailUC.addresses, mailUC.resets, mailUC.news, mailUC.postEmail
+	uc.replyTo, uc.subs, uc.owner, uc.unsub = mailUC.replyTo, mailUC.subs, mailUC.owner, mailUC.unsub
+	return nil
+}
+
+// startFederation makes, in order, into uc, the federation's use cases,
+// the controls of a blog's followers and the Follow form.
+func startFederation(h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger, uc *accountUseCases) error {
+	fedUses, err := newFederationUseCases(st.db, uc.fed, uc.reading, b.snd.fetcher, b.queue, cfg, h, log)
+	if err != nil {
+		return err
+	}
+	uc.fedDocs, uc.verifier, uc.inbox = fedUses.docs, fedUses.verifier, fedUses.inbox
+	uc.followers, err = app.NewFollowerControls(app.FollowerControlsDeps{
+		Store: st.db, Federation: uc.fed, Jobs: b.queue, Zones: time.LoadLocation, Clock: h.Clock, Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return err
+	}
+	// The Follow form's limit by the reader's server, apart from its limit
+	// by the reader's address, which the site's limiters hold.
+	followHosts, err := httpx.NewLimiter(httpx.FollowHostLimiterOptions(), h.Clock)
+	if err != nil {
+		return err
+	}
+	uc.followForm, err = app.NewFollowForm(app.FollowFormDeps{
+		Federation: uc.fed, Fetcher: b.snd.fetcher, Limit: followHosts.AdmitKey, Log: log,
+	})
+	return err
+}
+
+// startSweeps returns what serve sweeps, in the order it sweeps them, and
+// runs their first round, before anything listens, so that it runs beside
+// no request; SweepEvery runs the next ones. After the sweep, which takes
+// an owner the setup page made and that was never set up, it logs what
+// the operator should know of the setup page.
+func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, uc accountUseCases,
+	log *slog.Logger,
+) ([]app.Sweep, error) {
+	sweeps := []app.Sweep{
+		{What: "expired sessions", Run: uc.sessions.Sweep},
+		{What: "ended sessions' IDs past their cookies' life", Run: uc.sessions.SweepEnded},
+		{What: "security events past their retention", Run: uc.securityLog.Sweep},
+		{What: "the daily check of every account's security log", Run: uc.securityLog.CheckChains, Counts: app.SweepCountsBroken},
+		{What: "accounts never set up", Run: uc.accounts.SweepUnenrolled},
+		{What: "expired flows", Run: uc.flows.Sweep},
+		{What: "forgotten sign-in failures", Run: uc.throttle.SweepFailures},
+		{What: "expired device cookies", Run: uc.throttle.SweepDevices},
+		{What: "expired one-time links", Run: uc.links.Sweep},
+		{What: "expired notices", Run: uc.notices.Sweep},
+		{What: "invites ended 30 days ago", Run: uc.invites.Sweep},
+		{What: "expired share links", Run: uc.shares.Sweep},
+		{What: "expired unlocks of password blogs", Run: uc.unlocks.Sweep},
+		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},
+		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
+		{What: "remote accounts unused for 30 days", Run: uc.fed.SweepUnusedAccounts},
+		{What: "keys of departed blogs with nothing left to send", Run: uc.fed.SweepDepartedKeys},
+	}
+	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
+		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sweeps = append(sweeps, mailSweeps.Sweeps()...)
+	if err := app.SweepNow(ctx, log, sweeps...); err != nil {
+		return nil, err
+	}
+	if err := setupLine(ctx, uc.setup, cfg.Setup.Token, log); err != nil {
+		return nil, err
+	}
+	return sweeps, nil
+}
+
+// haltTelemetry returns what stops tel on a halt, unless the flush took
+// stopping first: at once, without waiting for an export.
+func haltTelemetry(ctx context.Context, tel telemetry.Providers, stopping *atomic.Bool) func() error {
+	return func() error {
+		if !stopping.CompareAndSwap(false, true) {
 			return nil
 		}
 		// An ended context: Shutdown stops both providers at once,
@@ -797,30 +937,25 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 			return err
 		}
 		return nil
-	})
-	defer func() {
-		if err != nil {
-			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain)
-			defer cancel()
-			err = errors.Join(err, tel.Shutdown(stop))
-		}
-	}()
-	public, err := publicHandler(ctx, h, cfg, tel, clientIP, accountUseCases{
-		sessions: sessions, accounts: accounts, settings: settings, securityLog: securityLog, flows: flows,
-		credentials: credentials, throttle: throttle, signIn: signIn, notices: notices, enrolment: enrolment,
-		stepUp: stepUp, manage: manage, links: links, setup: setup, signups: signups, invites: invites,
-		passkeys: passkeys, oidc: provider, badCookies: badCookies, ways: ways, blogs: blogs, posts: posts, shares: shares,
-		reading: reading, reader: reader, feeds: feeds, sitemaps: sitemaps, unlocks: unlocks, mode: cfg.Site.Mode, started: started,
-		search: search, addresses: mailUC.addresses, resets: mailUC.resets, news: mailUC.news, postEmail: mailUC.postEmail, replyTo: mailUC.replyTo, subs: mailUC.subs, owner: mailUC.owner, unsub: mailUC.unsub, mail: sendMail.opts.On, followers: followers, followForm: followForm, fed: fed, fedDocs: fedUses.docs, verifier: fedUses.verifier, inbox: fedUses.inbox,
-	}, log)
+	}
+}
+
+// startServers makes both web listeners' handlers, the Gopher server while
+// Gopher is on, which it logs, and, last, the listeners, and returns what
+// serve runs of them, with tel, the collector and the reading; the caller
+// fills in the rest.
+func startServers(ctx context.Context, h Host, cfg config.Config, st *state, tel telemetry.Providers,
+	clientIP httpx.ClientIP, uc accountUseCases, log *slog.Logger,
+) (*running, error) {
+	public, err := publicHandler(ctx, h, cfg, tel, clientIP, uc, log)
 	if err != nil {
 		return nil, err
 	}
 	internal := internalHandler(st.db, tel, cfg.Telemetry.Pprof, h.Clock, log)
 	var gopherSrv *gopherserver.Server
 	if cfg.Gopher.On() {
-		gopherSrv, err = newGopher(cfg, gopherUseCases{reading: reading, search: search, blogs: blogs, settings: settings},
-			tel, h, log)
+		uses := gopherUseCases{reading: uc.reading, search: uc.search, blogs: uc.blogs, settings: uc.settings}
+		gopherSrv, err = newGopher(cfg, uses, tel, h, log)
 		if err != nil {
 			return nil, err
 		}
@@ -838,19 +973,16 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 		gopherLn = lns[2]
 	}
 	return &running{
-		log:         log,
-		tel:         tel,
-		collector:   cfg.Telemetry.OTLPEndpoint,
-		telStopping: telStopping,
-		public:      httpx.NewServer(cfg.Server.Listen, public, httpx.DefaultTimeouts(), log),
-		internal:    httpx.NewServer(cfg.Server.InternalListen, internal, httpx.DefaultTimeouts(), log),
-		publicLn:    publicLn,
-		internalLn:  internalLn,
-		gopher:      gopherSrv,
-		gopherLn:    gopherLn,
-		jobs:        queue,
-		reading:     reading,
-		sweeps:      sweeps,
+		log:        log,
+		tel:        tel,
+		collector:  cfg.Telemetry.OTLPEndpoint,
+		public:     httpx.NewServer(cfg.Server.Listen, public, httpx.DefaultTimeouts(), log),
+		internal:   httpx.NewServer(cfg.Server.InternalListen, internal, httpx.DefaultTimeouts(), log),
+		publicLn:   publicLn,
+		internalLn: internalLn,
+		gopher:     gopherSrv,
+		gopherLn:   gopherLn,
+		reading:    uc.reading,
 	}, nil
 }
 
@@ -1110,78 +1242,38 @@ func gopherOrigin(g config.Gopher) gophersite.Origin {
 // federation's: the inboxes', by address and by the signing server's
 // host, the documents', WebFinger's and NodeInfo's, and the follows'.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
-	signIn, err := httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions())
-	if err != nil {
+	var ls web.Limiters
+	var err error
+	if ls.SignIn, err = httpx.NewLimiterOf(clock, httpx.SignInLimiterOptions(), httpx.SignInDailyLimiterOptions()); err != nil {
 		return web.Limiters{}, err
 	}
-	newAccount, err := httpx.NewLimiter(httpx.NewAccountLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
+	for _, l := range []struct {
+		to   **httpx.Limiter
+		opts httpx.LimiterOptions
+	}{
+		{&ls.NewAccount, httpx.NewAccountLimiterOptions()},
+		{&ls.Setup, httpx.SetupLimiterOptions()},
+		{&ls.Reset, httpx.ResetLimiterOptions()},
+		// Of the new-account limiter's values, but a limiter of its own, so
+		// that making invites and signing up count apart.
+		{&ls.Invites, httpx.NewAccountLimiterOptions()},
+		{&ls.Preview, httpx.PreviewLimiterOptions()},
+		{&ls.Share, httpx.ShareLimiterOptions()},
+		{&ls.Autosave, httpx.AutosaveLimiterOptions()},
+		{&ls.Unlock, httpx.UnlockLimiterOptions()},
+		{&ls.Search, httpx.SearchLimiterOptions()},
+		{&ls.Inbox, httpx.InboxLimiterOptions()},
+		{&ls.InboxHost, httpx.InboxHostLimiterOptions()},
+		{&ls.Documents, httpx.DocumentLimiterOptions()},
+		{&ls.WebFinger, httpx.WebFingerLimiterOptions()},
+		{&ls.Follow, httpx.FollowLimiterOptions()},
+		{&ls.Subscribe, httpx.SubscribeLimiterOptions()},
+	} {
+		if *l.to, err = httpx.NewLimiter(l.opts, clock); err != nil {
+			return web.Limiters{}, err
+		}
 	}
-	setup, err := httpx.NewLimiter(httpx.SetupLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	reset, err := httpx.NewLimiter(httpx.ResetLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	// Of the new-account limiter's values, but a limiter of its own, so
-	// that making invites and signing up count apart.
-	invites, err := httpx.NewLimiter(httpx.NewAccountLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	preview, err := httpx.NewLimiter(httpx.PreviewLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	share, err := httpx.NewLimiter(httpx.ShareLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	autosave, err := httpx.NewLimiter(httpx.AutosaveLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	unlock, err := httpx.NewLimiter(httpx.UnlockLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	search, err := httpx.NewLimiter(httpx.SearchLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	inbox, err := httpx.NewLimiter(httpx.InboxLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	inboxHost, err := httpx.NewLimiter(httpx.InboxHostLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	documents, err := httpx.NewLimiter(httpx.DocumentLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	finger, err := httpx.NewLimiter(httpx.WebFingerLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	follow, err := httpx.NewLimiter(httpx.FollowLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	subscribe, err := httpx.NewLimiter(httpx.SubscribeLimiterOptions(), clock)
-	if err != nil {
-		return web.Limiters{}, err
-	}
-	return web.Limiters{
-		SignIn: signIn, NewAccount: newAccount, Setup: setup, Reset: reset, Invites: invites, Preview: preview, Share: share,
-		Autosave: autosave, Unlock: unlock, Search: search,
-		Inbox: inbox, InboxHost: inboxHost, Documents: documents, WebFinger: finger, Follow: follow,
-		Subscribe: subscribe,
-	}, nil
+	return ls, nil
 }
 
 // internalHandler returns the internal listener's handler: /healthz,

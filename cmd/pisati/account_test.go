@@ -105,6 +105,57 @@ func TestServeSignedIn(t *testing.T) {
 	}
 }
 
+// signInAnswer is what sendSignIn gets back: its status, Location and
+// Retry-After, the session and device cookies it sets, if any, and its
+// body.
+type signInAnswer struct {
+	status                     int
+	location, retryAfter, body string
+	session, device            *http.Cookie
+}
+
+// sendSignIn sends method to target with c, with body as a form and
+// cookie when it is not nil, a POST from origin, and returns the answer.
+func sendSignIn(t *testing.T, c *http.Client, target, origin, method string, body url.Values,
+	cookie *http.Cookie,
+) signInAnswer {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if cerr := resp.Body.Close(); err != nil || cerr != nil {
+		t.Fatal(err, cerr)
+	}
+	a := signInAnswer{
+		status: resp.StatusCode, location: resp.Header.Get("Location"), retryAfter: resp.Header.Get("Retry-After"),
+		body: string(b),
+	}
+	for _, c := range resp.Cookies() {
+		switch {
+		case c.Value == "":
+		case c.Name == "pisati-sid":
+			a.session = c
+		case c.Name == "pisati-device":
+			a.device = c
+		}
+	}
+	return a
+}
+
 // TestServeSignsInWithAPassword checks serve's site signs in with the
 // password an account holds, through its own hasher: a wrong password
 // gets the sign-in page again, and the right one a session, which, as the
@@ -148,52 +199,11 @@ func TestServeSignsInWithAPassword(t *testing.T) {
 			return http.ErrUseLastResponse
 		},
 	}
-	// answer is what send gets back: its status, Location and
-	// Retry-After, the session and device cookies it sets, if any, and its
-	// body.
-	type answer struct {
-		status                     int
-		location, retryAfter, body string
-		session, device            *http.Cookie
-	}
 	// send sends method to path, with body as a form and cookie when it is
 	// not nil, and returns the answer.
-	send := func(method, path string, body url.Values, cookie *http.Cookie) answer {
+	send := func(method, path string, body url.Values, cookie *http.Cookie) signInAnswer {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, public+path, strings.NewReader(body.Encode()))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if method == http.MethodPost {
-			req.Header.Set("Origin", s.env["PISATI_SERVER_BASE_URL"])
-			req.Header.Set("Sec-Fetch-Site", "same-origin")
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		}
-		if cookie != nil {
-			req.AddCookie(cookie)
-		}
-		resp, err := shows.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		if cerr := resp.Body.Close(); err != nil || cerr != nil {
-			t.Fatal(err, cerr)
-		}
-		a := answer{
-			status: resp.StatusCode, location: resp.Header.Get("Location"), retryAfter: resp.Header.Get("Retry-After"),
-			body: string(b),
-		}
-		for _, c := range resp.Cookies() {
-			switch {
-			case c.Value == "":
-			case c.Name == "pisati-sid":
-				a.session = c
-			case c.Name == "pisati-device":
-				a.device = c
-			}
-		}
-		return a
+		return sendSignIn(t, shows, public+path, s.env["PISATI_SERVER_BASE_URL"], method, body, cookie)
 	}
 	form := func(password string) url.Values {
 		f := url.Values{}

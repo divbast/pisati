@@ -254,6 +254,110 @@ func TestCSPReportInTheLegacyFormat(t *testing.T) {
 	})
 }
 
+// wantRecordFields checks got, the record of the report label names,
+// holds each value of want under its key, and leaves out each key whose
+// value in want is nil.
+func wantRecordFields(t *testing.T, label string, got, want map[string]any) {
+	t.Helper()
+	for k, v := range want {
+		switch {
+		case v == nil:
+			if _, ok := got[k]; ok {
+				t.Errorf("%s: %s = %v, want it left out", label, k, got[k])
+			}
+		case fmt.Sprint(got[k]) != fmt.Sprint(v):
+			t.Errorf("%s: %s = %v, want %v", label, k, got[k], v)
+		}
+	}
+}
+
+// testCSPReportFlood checks a flood of uploads is refused with 429, and
+// an upload a second later let through.
+func testCSPReportFlood(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		p := newPisati(t, options{})
+		for i := range 5 {
+			if w := p.do(chromeUpload(chromeReports)); w.Code != http.StatusNoContent {
+				t.Fatalf("upload %d of the burst = %d, want 204", i+1, w.Code)
+			}
+		}
+		w := p.do(chromeUpload(chromeReports))
+		if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1" {
+			t.Fatalf("the upload past the burst = %d, Retry-After %q; want 429 and 1", w.Code, w.Header().Get("Retry-After"))
+		}
+		wantCache(t, w, noStore, "429")
+		if n := len(violations(t, p)); n != 15 {
+			t.Errorf("%d records, want the 15 of the five uploads let through", n)
+		}
+		time.Sleep(time.Second)
+		if w := p.do(chromeUpload(chromeReports)); w.Code != http.StatusNoContent {
+			t.Errorf("an upload a second later = %d, want 204", w.Code)
+		}
+	})
+}
+
+// testCSPReportRawBodyHidden checks nothing of an upload's raw body
+// reaches the log beside the values of its closed sets.
+func testCSPReportRawBodyHidden(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	body := `[{"type":"csp-violation","url":"https://blog.example.org/top-url-marker?q=top#top","age":7,` +
+		`"user_agent":"agent-marker","body":{"blockedURL":"https://user:pw@cdn.example:8443/blocked-path-marker?q=blocked#frag",` +
+		`"documentURL":"https://blog.example.org/page-path-marker?query-marker=1#fragment-marker",` +
+		`"effectiveDirective":"img-src","disposition":"report","statusCode":404,"sourceFile":"https://source-marker.example/x.js",` +
+		`"sample":"sample-marker","originalPolicy":"policy-marker","referrer":"https://referrer-marker.example/",` +
+		`"lineNumber":1,"columnNumber":2}}]`
+	req := chromeUpload(body)
+	req.remote = "203.0.113.77:4444"
+	if w := p.do(req); w.Code != http.StatusNoContent {
+		t.Fatalf("the upload = %d, want 204", w.Code)
+	}
+	logged := p.logs.String()
+	for _, marker := range []string{
+		"marker", "203.0.113.77", "user", "pw", "8443/", "?q", "#", "blocked-path", "frag", "lineNumber",
+	} {
+		if strings.Contains(logged, marker) {
+			t.Errorf("the log holds %q:\n%s", marker, logged)
+		}
+	}
+	got := violations(t, p)
+	if len(got) != 1 || got[0]["blocked_url"] != "https://cdn.example:8443" || got[0]["page_url"] != "https://blog.example.org" ||
+		got[0]["disposition"] != "report" || fmt.Sprint(got[0]["status_code"]) != "404" {
+		t.Errorf("records %v, want one with blocked_url https://cdn.example:8443 and page_url https://blog.example.org", got)
+	}
+}
+
+// testCSPReportMediaType checks anything but a reports upload is refused
+// with 415, whatever the case of its media type.
+func testCSPReportMediaType(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{reports: unlimited()})
+	for _, ct := range []string{"application/json", "application/csp-report+json", "text/plain", "application/reports+json;;", "-"} {
+		req := chromeUpload(chromeReports)
+		req.header["Content-Type"] = ct
+		if ct == "-" {
+			req.header["Content-Type"] = ""
+		}
+		w := p.do(req)
+		if w.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("Content-Type %q = %d, want 415", ct, w.Code)
+		}
+		wantCache(t, w, noStore, "415")
+	}
+	req := chromeUpload(chromeReports)
+	req.header["Content-Type"] = "Application/Reports+JSON; charset=utf-8"
+	if w := p.do(req); w.Code != http.StatusNoContent {
+		t.Errorf("Content-Type with a charset, in another case = %d, want 204", w.Code)
+	}
+	if n := len(violations(t, p)); n != 3 {
+		t.Errorf("%d records, want only the 3 of the accepted upload", n)
+	}
+}
+
 func TestCSPReportEndpointBounded(t *testing.T) {
 	t.Parallel()
 
@@ -276,60 +380,9 @@ func TestCSPReportEndpointBounded(t *testing.T) {
 		}
 	})
 
-	t.Run("a flood is refused with 429", func(t *testing.T) {
-		t.Parallel()
+	t.Run("a flood is refused with 429", testCSPReportFlood)
 
-		synctest.Test(t, func(t *testing.T) {
-			p := newPisati(t, options{})
-			for i := range 5 {
-				if w := p.do(chromeUpload(chromeReports)); w.Code != http.StatusNoContent {
-					t.Fatalf("upload %d of the burst = %d, want 204", i+1, w.Code)
-				}
-			}
-			w := p.do(chromeUpload(chromeReports))
-			if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "1" {
-				t.Fatalf("the upload past the burst = %d, Retry-After %q; want 429 and 1", w.Code, w.Header().Get("Retry-After"))
-			}
-			wantCache(t, w, noStore, "429")
-			if n := len(violations(t, p)); n != 15 {
-				t.Errorf("%d records, want the 15 of the five uploads let through", n)
-			}
-			time.Sleep(time.Second)
-			if w := p.do(chromeUpload(chromeReports)); w.Code != http.StatusNoContent {
-				t.Errorf("an upload a second later = %d, want 204", w.Code)
-			}
-		})
-	})
-
-	t.Run("the raw body never reaches the log", func(t *testing.T) {
-		t.Parallel()
-
-		p := newPisati(t, options{})
-		body := `[{"type":"csp-violation","url":"https://blog.example.org/top-url-marker?q=top#top","age":7,` +
-			`"user_agent":"agent-marker","body":{"blockedURL":"https://user:pw@cdn.example:8443/blocked-path-marker?q=blocked#frag",` +
-			`"documentURL":"https://blog.example.org/page-path-marker?query-marker=1#fragment-marker",` +
-			`"effectiveDirective":"img-src","disposition":"report","statusCode":404,"sourceFile":"https://source-marker.example/x.js",` +
-			`"sample":"sample-marker","originalPolicy":"policy-marker","referrer":"https://referrer-marker.example/",` +
-			`"lineNumber":1,"columnNumber":2}}]`
-		req := chromeUpload(body)
-		req.remote = "203.0.113.77:4444"
-		if w := p.do(req); w.Code != http.StatusNoContent {
-			t.Fatalf("the upload = %d, want 204", w.Code)
-		}
-		logged := p.logs.String()
-		for _, marker := range []string{
-			"marker", "203.0.113.77", "user", "pw", "8443/", "?q", "#", "blocked-path", "frag", "lineNumber",
-		} {
-			if strings.Contains(logged, marker) {
-				t.Errorf("the log holds %q:\n%s", marker, logged)
-			}
-		}
-		got := violations(t, p)
-		if len(got) != 1 || got[0]["blocked_url"] != "https://cdn.example:8443" || got[0]["page_url"] != "https://blog.example.org" ||
-			got[0]["disposition"] != "report" || fmt.Sprint(got[0]["status_code"]) != "404" {
-			t.Errorf("records %v, want one with blocked_url https://cdn.example:8443 and page_url https://blog.example.org", got)
-		}
-	})
+	t.Run("the raw body never reaches the log", testCSPReportRawBodyHidden)
 
 	t.Run("at most 25 reports an upload are logged", func(t *testing.T) {
 		t.Parallel()
@@ -365,31 +418,7 @@ func TestCSPReportEndpointBounded(t *testing.T) {
 		}
 	})
 
-	t.Run("anything but a reports upload is refused with 415", func(t *testing.T) {
-		t.Parallel()
-
-		p := newPisati(t, options{reports: unlimited()})
-		for _, ct := range []string{"application/json", "application/csp-report+json", "text/plain", "application/reports+json;;", "-"} {
-			req := chromeUpload(chromeReports)
-			req.header["Content-Type"] = ct
-			if ct == "-" {
-				req.header["Content-Type"] = ""
-			}
-			w := p.do(req)
-			if w.Code != http.StatusUnsupportedMediaType {
-				t.Errorf("Content-Type %q = %d, want 415", ct, w.Code)
-			}
-			wantCache(t, w, noStore, "415")
-		}
-		req := chromeUpload(chromeReports)
-		req.header["Content-Type"] = "Application/Reports+JSON; charset=utf-8"
-		if w := p.do(req); w.Code != http.StatusNoContent {
-			t.Errorf("Content-Type with a charset, in another case = %d, want 204", w.Code)
-		}
-		if n := len(violations(t, p)); n != 3 {
-			t.Errorf("%d records, want only the 3 of the accepted upload", n)
-		}
-	})
+	t.Run("anything but a reports upload is refused with 415", testCSPReportMediaType)
 
 	t.Run("a body that is no upload is refused with 400", func(t *testing.T) {
 		t.Parallel()
@@ -455,16 +484,7 @@ func TestCSPReportEndpointBounded(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("%v: %d records, want 1", tt.body, len(got))
 			}
-			for k, v := range tt.want {
-				switch {
-				case v == nil:
-					if _, ok := got[0][k]; ok {
-						t.Errorf("%v: %s = %v, want it left out", tt.body, k, got[0][k])
-					}
-				case fmt.Sprint(got[0][k]) != fmt.Sprint(v):
-					t.Errorf("%v: %s = %v, want %v", tt.body, k, got[0][k], v)
-				}
-			}
+			wantRecordFields(t, fmt.Sprint(tt.body), got[0], tt.want)
 		}
 	})
 
@@ -508,16 +528,7 @@ func TestCSPReportEndpointBounded(t *testing.T) {
 				t.Errorf("%s: %d records, want 1", tt.body, len(got))
 				continue
 			}
-			for k, v := range tt.want {
-				switch {
-				case v == nil:
-					if _, ok := got[0][k]; ok {
-						t.Errorf("%s: %s = %v, want it left out", tt.body, k, got[0][k])
-					}
-				case fmt.Sprint(got[0][k]) != fmt.Sprint(v):
-					t.Errorf("%s: %s = %v, want %v", tt.body, k, got[0][k], v)
-				}
-			}
+			wantRecordFields(t, tt.body, got[0], tt.want)
 		}
 	})
 
