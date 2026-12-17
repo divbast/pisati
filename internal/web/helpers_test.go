@@ -282,6 +282,62 @@ func newPisati(t testing.TB, o options) *pisati {
 	if p.settings, err = app.NewSettings(o.store, o.clock, log); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
+	p.newPisatiSignIn(t, o, base, ways, securityLog, log)
+	p.newPisatiAccounts(t, o, base, ways, securityLog, log)
+	started := p.newPisatiReading(t, o, base, securityLog, log)
+	p.authn = passkeytest.New(o.base, rand.Reader)
+	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
+		t.Fatalf("NewProviders: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := p.tel.Shutdown(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("Shutdown: %v", err)
+		}
+	})
+	if o.oidc {
+		p.oidc = newSiteOIDC(t, p, base, o.provider, securityLog, log)
+	}
+	p.newFederation(base, o, log)
+	if p.followers, err = app.NewFollowerControls(app.FollowerControlsDeps{
+		Store: o.store, Federation: p.fed, Jobs: queuedJobs{}, Zones: time.LoadLocation, Clock: o.clock, Rand: rand.Reader, Log: log,
+	}); err != nil {
+		t.Fatalf("NewFollowerControls: %v", err)
+	}
+	p.newAddresses(t, o, securityLog, log)
+	lims := limiters(t, o.clock)
+	if o.limiters != nil {
+		lims = *o.limiters
+	}
+	p.deps = web.Deps{
+		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: lims, Log: log,
+		SignIns:  p.tel.SignIns(),
+		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
+		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
+		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
+		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
+		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Gopher: o.gopher,
+	}
+	if p.site, err = web.NewSite(p.deps); err != nil {
+		t.Fatalf("NewSite: %v", err)
+	}
+	if p.bad, err = web.NewBadCookies(httpx.NewClientIP(nil), o.clock, log); err != nil {
+		t.Fatalf("NewBadCookies: %v", err)
+	}
+	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
+	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.HeaderlessPost))
+	return p
+}
+
+// newPisatiSignIn makes, in order, p's credentials, flows, throttle,
+// sign-in, notices, enrolment, step-up, management of methods and
+// one-time links, for a site at base that signs in as ways says.
+func (p *pisati) newPisatiSignIn(t testing.TB, o options, base config.BaseURL, ways app.SignInWays,
+	securityLog *app.SecurityLog, log *slog.Logger,
+) {
+	t.Helper()
+	var err error
 	if p.creds, err = app.NewCredentials(o.store, p.keys, base, o.clock, rand.Reader); err != nil {
 		t.Fatalf("NewCredentials: %v", err)
 	}
@@ -322,6 +378,16 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewLinks: %v", err)
 	}
+}
+
+// newPisatiAccounts makes, in order, p's setup page's use case, with the
+// setup token unless o says the site is not set up, its sign-up, invites
+// and passkeys.
+func (p *pisati) newPisatiAccounts(t testing.TB, o options, base config.BaseURL, ways app.SignInWays,
+	securityLog *app.SecurityLog, log *slog.Logger,
+) {
+	t.Helper()
+	var err error
 	var tok auth.SetupToken
 	if !o.notSetUp {
 		if tok, err = auth.ParseSetupToken([]byte(setupTyped())); err != nil {
@@ -349,6 +415,17 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
+}
+
+// newPisatiReading makes, in order, p's renderer, blogs, share links,
+// posts, unlocks, federation, reading, reader, feeds, sitemaps and
+// search, and returns when the reading started. The reading is closed as
+// the test ends.
+func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, securityLog *app.SecurityLog,
+	log *slog.Logger,
+) time.Time {
+	t.Helper()
+	var err error
 	p.renderer = newRendererIn(t, o.store, log, o.mode)
 	if p.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: o.store, Renderer: p.renderer, Hasher: newCheapVerifier(t), Jobs: queuedJobs{}, Zones: time.LoadLocation,
@@ -408,49 +485,7 @@ func newPisati(t testing.TB, o options) *pisati {
 			t.Errorf("Reading.Close: %v", err)
 		}
 	})
-	p.authn = passkeytest.New(o.base, rand.Reader)
-	if p.tel, err = telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", log); err != nil {
-		t.Fatalf("NewProviders: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := p.tel.Shutdown(context.WithoutCancel(t.Context())); err != nil {
-			t.Errorf("Shutdown: %v", err)
-		}
-	})
-	if o.oidc {
-		p.oidc = newSiteOIDC(t, p, base, o.provider, securityLog, log)
-	}
-	p.newFederation(base, o, log)
-	if p.followers, err = app.NewFollowerControls(app.FollowerControlsDeps{
-		Store: o.store, Federation: p.fed, Jobs: queuedJobs{}, Zones: time.LoadLocation, Clock: o.clock, Rand: rand.Reader, Log: log,
-	}); err != nil {
-		t.Fatalf("NewFollowerControls: %v", err)
-	}
-	p.newAddresses(t, o, securityLog, log)
-	lims := limiters(t, o.clock)
-	if o.limiters != nil {
-		lims = *o.limiters
-	}
-	p.deps = web.Deps{
-		Assets: assets, Base: base, Reports: reports, IP: httpx.NewClientIP(nil), Limiters: lims, Log: log,
-		SignIns:  p.tel.SignIns(),
-		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
-		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
-		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
-		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
-		Gopher: o.gopher,
-	}
-	if p.site, err = web.NewSite(p.deps); err != nil {
-		t.Fatalf("NewSite: %v", err)
-	}
-	if p.bad, err = web.NewBadCookies(httpx.NewClientIP(nil), o.clock, log); err != nil {
-		t.Fatalf("NewBadCookies: %v", err)
-	}
-	h := web.SessionMiddleware(p.sessions, p.bad, log)(p.site.Handler())
-	p.h = httpx.Chain(h, httpx.SecurityHeaders(base, config.HSTSHostOnly, o.dev), httpx.CrossOrigin(base, p.site, web.HeaderlessPost))
-	return p
+	return started
 }
 
 // newAddresses makes p's addresses' use case, sending mail as o says.
