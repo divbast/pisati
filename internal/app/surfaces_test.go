@@ -146,7 +146,6 @@ func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*dis
 	blogWriter,
 ) {
 	t.Helper()
-	const phrase = "a long blog password"
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
 	names := []string{"ann", "ben", "cat", "dan", "eve", "fay", "gus", "hal"}
@@ -179,12 +178,12 @@ func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*dis
 			}
 			w.settle(t, b.bw, func(f *app.SettingsForm) {
 				if vis == "password" {
-					*f = withPhrase(*f, phrase)
+					*f = withPhrase(*f, blogPhrase)
 				}
 				f.Visibility = vis
 			})
 			if vis == "password" {
-				u, ok := w.try(t, b.bw.blog.Name, phrase).(*app.Unlocked)
+				u, ok := w.try(t, b.bw.blog.Name).(*app.Unlocked)
 				if !ok {
 					t.Fatalf("the unlock of %s failed", name)
 				}

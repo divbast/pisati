@@ -147,9 +147,9 @@ func federated(j *queuedJobs) int {
 	return n
 }
 
-// objectIRI is the address of the post p of the blog b, numbered n.
-func objectIRI(b, p account.PublicID, n string) string {
-	return httpsBase + "/users/" + b.String() + "/posts/" + p.String() + "/" + n
+// objectIRI is the address of the post p of the blog b, numbered 1.
+func objectIRI(b, p account.PublicID) string {
+	return httpsBase + "/users/" + b.String() + "/posts/" + p.String() + "/1"
 }
 
 // TestPublishSendsCreate: a post published now, and one published by its
@@ -173,7 +173,7 @@ func TestPublishSendsCreate(t *testing.T) {
 	row := must[storedb.Outbox](t)(w.s.Queries().OutboxByID(t.Context(), rows[0].id))
 	body := must[[]byte](t)(w.docs.Body(t.Context(), row, w.now()))
 	if doc := fedDoc(t, body); fedMember(doc, "type") != "Create" ||
-		fedMember(doc, "id") != objectIRI(w.ann.blog.PublicID, id, "1")+"#create" {
+		fedMember(doc, "id") != objectIRI(w.ann.blog.PublicID, id)+"#create" {
 		t.Errorf("the body is %s, want the object's Create", body)
 	}
 
@@ -240,7 +240,7 @@ func TestUnpublishSendsDelete(t *testing.T) {
 	w.saved(t, w.ann, id, 1, titled("Hello", "Hello."), app.HowUnpublish)
 	rows := w.outbox(t)
 	if len(rows) != 1 || rows[0].kind != "delete" || rows[0].post.Valid || rows[0].num.Int64 != 1 ||
-		rows[0].object.String != objectIRI(w.ann.blog.PublicID, id, "1") || rows[0].recipients != 1 {
+		rows[0].object.String != objectIRI(w.ann.blog.PublicID, id) || rows[0].recipients != 1 {
 		t.Fatalf("the outbox holds %+v, want the Delete of object 1 alone, to the follower", rows)
 	}
 }
@@ -285,7 +285,7 @@ func TestMoveIsDeleteAndCreate(t *testing.T) {
 	}
 	from := must[app.ActorPublicKey](t)(w.fed.BlogPublicKey(t.Context(), w.ann.blog.ID))
 	into := must[app.ActorPublicKey](t)(w.fed.BlogPublicKey(t.Context(), other.ID))
-	if rows[0].actor != from.ID || rows[0].object.String != objectIRI(w.ann.blog.PublicID, id, "1") {
+	if rows[0].actor != from.ID || rows[0].object.String != objectIRI(w.ann.blog.PublicID, id) {
 		t.Errorf("the delete is %+v, want object 1 from the first blog", rows[0])
 	}
 	if rows[1].actor != into.ID || rows[1].num.Int64 != 2 {
@@ -389,7 +389,7 @@ func TestDeleteReachesLikersAndMentions(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := w.outbox(t)
-	if len(rows) != 1 || rows[0].kind != "delete" || rows[0].object.String != objectIRI(w.ann.blog.PublicID, id, "1") {
+	if len(rows) != 1 || rows[0].kind != "delete" || rows[0].object.String != objectIRI(w.ann.blog.PublicID, id) {
 		t.Fatalf("the outbox holds %+v, want object 1's Delete alone", rows)
 	}
 	var inboxes []string
@@ -472,7 +472,7 @@ func TestPostDeletionErasesAccountsOnlyItNamed(t *testing.T) {
 			deletes = append(deletes, r)
 		}
 	}
-	if len(deletes) != 1 || deletes[0].object.String != objectIRI(w.ann.blog.PublicID, id, "1") {
+	if len(deletes) != 1 || deletes[0].object.String != objectIRI(w.ann.blog.PublicID, id) {
 		t.Fatalf("the outbox holds the Deletes %+v, want the post's alone", deletes)
 	}
 	for _, inbox := range []string{
@@ -780,7 +780,7 @@ func TestOutboxEntryTiesRecipientsToKind(t *testing.T) {
 	audience := app.PostAudience{Post: post.ID(w.postIDOf(t, id)), Blog: w.ann.blog.ID}
 	followers := app.Followers{Blog: w.ann.blog.ID}
 	one := app.OneInbox{Actor: w.remoteAccount(t, "remote.example", "bob")}
-	object := objectIRI(w.ann.blog.PublicID, id, "1")
+	object := objectIRI(w.ann.blog.PublicID, id)
 	for name, e := range map[string]app.OutboxEntry{
 		"a create to followers":       {Kind: app.OutboxCreate, Post: audience.Post, Number: n, Recipients: followers},
 		"an update to one":            {Kind: app.OutboxUpdate, Post: audience.Post, Number: n, Recipients: one},

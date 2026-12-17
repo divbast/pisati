@@ -306,7 +306,7 @@ func TestSearchNeverReturnsWhatTheSearcherCannotOpen(t *testing.T) {
 		w.settle(t, bw, func(f *app.SettingsForm) { f.Visibility = vis })
 		blogs[vis] = bw
 	}
-	blogs["password"], _ = w.passwordBlog(t, "pat", "a long blog password")
+	blogs["password"], _ = w.passwordBlog(t, "pat")
 	w.publish(t, blogs["password"], titled("password", "A word on puffins"))
 	off := w.blogOf(t, "otto", "blog")
 	w.publish(t, off, titled("off", "A word on puffins"))
@@ -780,7 +780,6 @@ func ruleBlogMade(t *testing.T, w *searchWorld, rng *rand.Rand, name, vis string
 func TestSearchFollowsTheReadRule(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
-	const phrase = "a long blog password"
 	w := newSearchWorld(t)
 	// A fixed seed, so that every run makes the same cases.
 	//nolint:gosec // G404: the generator picks test cases, repeatably; nothing it draws is a secret
@@ -789,14 +788,14 @@ func TestSearchFollowsTheReadRule(t *testing.T) {
 	var blogs []ruleBlog
 	for _, vis := range []string{"public", "unlisted", "private", "password"} {
 		for _, active := range []bool{true, false} {
-			blogs = append(blogs, ruleBlogMade(t, w, rng, names[len(blogs)], vis, active, phrase))
+			blogs = append(blogs, ruleBlogMade(t, w, rng, names[len(blogs)], vis, active, blogPhrase))
 		}
 	}
 	askers := map[string]app.Asking{"a stranger": stranger(), "another member": asMember(w.blogOf(t, "mel", "blog"))}
 	for _, rb := range blogs {
 		askers[rb.bw.blog.Name.String()+"'s writer"] = asMember(rb.bw)
 		if rb.vis == "password" {
-			u, ok := w.try(t, rb.bw.blog.Name, phrase).(*app.Unlocked)
+			u, ok := w.try(t, rb.bw.blog.Name).(*app.Unlocked)
 			if !ok {
 				t.Fatalf("the unlock of %s failed", rb.bw.blog.Name)
 			}

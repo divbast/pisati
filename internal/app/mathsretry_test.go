@@ -98,7 +98,7 @@ func TestTransientMathsFailureRetriesTheRerender(t *testing.T) {
 			t.Parallel()
 			s, _ := newStore(t)
 			lee := addWriter(t, s, "lee", account.RoleUser, render.MathsOn)
-			post, _ := addPost(t, s, lee)
+			post := addPost(t, s, lee)
 			addRevisions(t, s, post, 1, c.text, 0, account.RoleUser)
 			o := testEngineOptions()
 			if c.transient {
@@ -132,7 +132,7 @@ func TestTransientMathsFailureInAWideScopeQueuesThePost(t *testing.T) {
 			t.Parallel()
 			s, _ := newStore(t)
 			lee := addWriter(t, s, "lee", account.RoleUser, render.MathsOn)
-			post, _ := addPost(t, s, lee)
+			post := addPost(t, s, lee)
 			addRevisions(t, s, post, 2, "Maths: $x$", 0, account.RoleUser)
 			r, _ := newRendererOf(t, s, testFingerprint(), noTimeEngineOptions())
 			jc := newRerenderJobs(t, s, r)

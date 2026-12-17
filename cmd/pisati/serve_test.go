@@ -30,7 +30,7 @@ func TestServeAndShutdown(t *testing.T) {
 	testtier.Slow(t)
 	// A umask that would leave the database readable by everyone: serve
 	// must make every file it creates its own user's alone all the same.
-	withUmask(t, 0o022)
+	withUmask(t)
 
 	// A collector that counts the traces serve sends it, which serve
 	// holds in a batch until it flushes them as it stops.
@@ -52,7 +52,7 @@ func TestServeAndShutdown(t *testing.T) {
 
 	// The commands before set the umask too: set it back, so that what
 	// serve creates is under the umask it was started with.
-	withUmask(t, 0o022)
+	withUmask(t)
 	v := s.serve(t)
 	public := fmt.Sprintf("http://127.0.0.1:%d", s.public)
 	internal := fmt.Sprintf("http://127.0.0.1:%d", s.internal)
@@ -143,7 +143,7 @@ func TestServeAndShutdown(t *testing.T) {
 // them readable by everyone.
 func TestServeMakesTheDatabase(t *testing.T) {
 	testtier.Slow(t)
-	withUmask(t, 0o022)
+	withUmask(t)
 	s := newEmptySite(t)
 	v := s.serve(t)
 	mustOwnerOnly(t, s.state, "pisati.db", "pisati.db-wal", "pisati.db-shm", "pisati.lock", "keys", filepath.Join("keys", "main.key"))

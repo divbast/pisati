@@ -39,12 +39,12 @@ type verifying struct {
 	v *app.Verifier
 }
 
-// newVerifying returns a verifier of a federation turned on, unless off is
-// set, reaching a fediverse of hosts, whose clock is clock, or the test's
-// when clock is nil.
-func newVerifying(t *testing.T, setup fetchSetup, clock func() time.Time, hosts ...string) *verifying {
+// newVerifying returns a verifier of a federation turned on, reaching a
+// fediverse of hosts, whose clock is clock, or the test's when clock is
+// nil.
+func newVerifying(t *testing.T, clock func() time.Time, hosts ...string) *verifying {
 	t.Helper()
-	fx := newFetching(t, newFedWorldForFetch(t), setup, hosts...)
+	fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, hosts...)
 	if clock == nil {
 		clock = time.Now
 	}
@@ -123,7 +123,7 @@ func TestVerifyAcceptsBothTargetsShapes(t *testing.T) {
 				t.Run(shape+" "+schemeName(s)+" "+method, func(t *testing.T) {
 					t.Parallel()
 
-					vx := newVerifying(t, fetchSetup{}, nil, "social.example")
+					vx := newVerifying(t, nil, "social.example")
 					alice := vx.fed.Account("social.example", "alice")
 					if shape == "gotosocial" {
 						alice.GoToSocialKey()
@@ -171,7 +171,7 @@ func TestTargetIsTheBaseAndTheRequestURI(t *testing.T) {
 		t.Run(schemeName(s), func(t *testing.T) {
 			t.Parallel()
 
-			vx := newVerifying(t, fetchSetup{}, nil, "social.example")
+			vx := newVerifying(t, nil, "social.example")
 			alice := vx.fed.Account("social.example", "alice")
 			signedFor := signed(t, alice, s, http.MethodGet, pisatiBase+"/users/someone?page=2", nil)
 			r := request(t, http.MethodGet, "/users/someone?page=2", nil)
@@ -449,7 +449,7 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 
-			vx := newVerifying(t, fetchSetup{}, nil, "social.example", "other.example")
+			vx := newVerifying(t, nil, "social.example", "other.example")
 			alice := vx.fed.Account("social.example", "alice")
 			mallory := vx.fed.Account("other.example", "mallory")
 			r, body := c.forge(t, vx, alice, mallory)
@@ -548,7 +548,7 @@ func TestSignatureDateWindow(t *testing.T) {
 			t.Run(c.name+" "+schemeName(s), func(t *testing.T) {
 				t.Parallel()
 
-				vx := newVerifying(t, fetchSetup{}, func() time.Time { return now }, "social.example")
+				vx := newVerifying(t, func() time.Time { return now }, "social.example")
 				alice := vx.fed.Account("social.example", "alice")
 				r := request(t, http.MethodPost, pisatiBase+"/inbox", activityBody)
 				signAs(t, r, activityBody, alice.Key(), s, c.at)
@@ -581,7 +581,7 @@ func pemOf(t *testing.T, k *rsa.PublicKey) string {
 func TestRotatedKeyIsFetchedAgainOnce(t *testing.T) {
 	t.Parallel()
 
-	vx := newVerifying(t, fetchSetup{}, nil, "social.example", "other.example")
+	vx := newVerifying(t, nil, "social.example", "other.example")
 	alice := vx.fed.Account("social.example", "alice")
 	mallory := vx.fed.Account("other.example", "mallory")
 	post := func() *http.Request {
@@ -652,7 +652,7 @@ func TestKeyGoneIsReported(t *testing.T) {
 	t.Run("not held", func(t *testing.T) {
 		t.Parallel()
 
-		vx := newVerifying(t, fetchSetup{}, nil, "social.example")
+		vx := newVerifying(t, nil, "social.example")
 		alice := vx.fed.Account("social.example", "alice")
 		alice.KeyGone()
 		_, err := vx.verify(t, signed(t, alice, httpsig.Cavage, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody)
@@ -664,7 +664,7 @@ func TestKeyGoneIsReported(t *testing.T) {
 	t.Run("a GoToSocial key", func(t *testing.T) {
 		t.Parallel()
 
-		vx := newVerifying(t, fetchSetup{}, nil, "social.example")
+		vx := newVerifying(t, nil, "social.example")
 		alice := vx.fed.Account("social.example", "alice")
 		alice.GoToSocialKey()
 		alice.KeyGone()
@@ -674,7 +674,7 @@ func TestKeyGoneIsReported(t *testing.T) {
 	t.Run("held, then gone", func(t *testing.T) {
 		t.Parallel()
 
-		vx := newVerifying(t, fetchSetup{}, nil, "social.example", "other.example")
+		vx := newVerifying(t, nil, "social.example", "other.example")
 		alice := vx.fed.Account("social.example", "alice")
 		mallory := vx.fed.Account("other.example", "mallory")
 		if _, err := vx.verify(t, signed(t, alice, httpsig.Cavage, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody); err != nil {
@@ -689,7 +689,7 @@ func TestKeyGoneIsReported(t *testing.T) {
 		t.Run("unavailable "+http.StatusText(code), func(t *testing.T) {
 			t.Parallel()
 
-			vx := newVerifying(t, fetchSetup{}, nil, "social.example")
+			vx := newVerifying(t, nil, "social.example")
 			alice := vx.fed.Account("social.example", "alice")
 			alice.DocumentStatus(code)
 			_, err := vx.verify(t, signed(t, alice, httpsig.Cavage, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody)

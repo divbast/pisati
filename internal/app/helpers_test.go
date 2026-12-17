@@ -87,12 +87,12 @@ func newSessions(t testing.TB, s *store.Store, clock func() time.Time, base stri
 	return sessions
 }
 
-// newLoggedSessions returns Sessions as newSessions does, logging its
-// warnings to the buffer it returns: the records of each session's life,
-// at info level, are left out.
-func newLoggedSessions(t testing.TB, s *store.Store, clock func() time.Time, base string) (*app.Sessions, *logBuffer) {
+// newLoggedSessions returns Sessions as newSessions does, at httpsBase,
+// logging its warnings to the buffer it returns: the records of each
+// session's life, at info level, are left out.
+func newLoggedSessions(t testing.TB, s *store.Store, clock func() time.Time) (*app.Sessions, *logBuffer) {
 	t.Helper()
-	return newSessionsLogging(t, s, clock, base, slog.LevelWarn, testWays(t))
+	return newSessionsLogging(t, s, clock, httpsBase, slog.LevelWarn, testWays(t))
 }
 
 // newSessionsLogging returns Sessions as newSessions does, for a site

@@ -32,7 +32,7 @@ func newSubmitWorld(t *testing.T) *submitWorld {
 	if err := w.creds.ReplaceRecoveryCodes(t.Context(), 1, w.codes); err != nil {
 		t.Fatal(err)
 	}
-	_, w.tok = w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	w.tok = w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	return w
 }
 

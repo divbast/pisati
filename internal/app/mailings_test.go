@@ -54,7 +54,7 @@ func newMailingWorld(t *testing.T, s *store.Store, keys *crypto.Keyring, clock f
 		t.Fatalf("LoadMailKeys: %v", err)
 	}
 	owner := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
-	return &mailingWorld{mailWorld: w, mailKeys: mk, owner: owner, blog: w.blog(t, owner, "Ana Writes", mail.FormatHTML)}
+	return &mailingWorld{mailWorld: w, mailKeys: mk, owner: owner, blog: w.blog(t, owner, mail.FormatHTML)}
 }
 
 // newMailingWorldAt returns a mailingWorld on a new store, at mailNow, and the

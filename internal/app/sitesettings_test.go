@@ -381,7 +381,7 @@ func TestModeChangeMakesRendersStale(t *testing.T) {
 	single := render.NewFingerprint([]string{"the tests' libraries", "base=single"})
 	s, _ := newStore(t)
 	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
-	post, _ := addPost(t, s, kit)
+	post := addPost(t, s, kit)
 	revs := addRevisions(t, s, post, 1, "About #go", int(render.CurrentVersion), account.RoleUser)
 	stamp := app.RenderStamp(multi, render.TrustSafe, render.MathsOff, starterHosts(t))
 	exec(t, s, `UPDATE revisions SET renderer_fingerprint = ?, render_stamp = ?`, multi.String(), stamp.String())

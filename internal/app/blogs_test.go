@@ -909,7 +909,7 @@ func TestDeleteBlog(t *testing.T) {
 	if err := w.blogs.SaveCSS(t.Context(), w.sess(t, alice), notes.PublicID, "p { color: red }"); err != nil {
 		t.Fatalf("SaveCSS: %v", err)
 	}
-	post, _ := addPost(t, w.s, writer{user: int64(alice.acct.ID), blog: int64(notes.ID)})
+	post := addPost(t, w.s, writer{user: int64(alice.acct.ID), blog: int64(notes.ID)})
 	addRevisions(t, w.s, post, 2, "text", 1, account.RoleUser)
 
 	w.clock.set(w.now().Add(auth.StepUpWindow))

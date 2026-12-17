@@ -300,9 +300,8 @@ func addWriter(t testing.TB, s *store.Store, name string, role account.Role, m r
 	return w
 }
 
-// addPost stores a draft post in w's blog, and returns its ID and public
-// ID.
-func addPost(t testing.TB, s *store.Store, w writer) (int64, account.PublicID) {
+// addPost stores a draft post in w's blog, and returns its ID.
+func addPost(t testing.TB, s *store.Store, w writer) int64 {
 	t.Helper()
 	public := newPublicID(t)
 	var id int64
@@ -311,7 +310,7 @@ func addPost(t testing.TB, s *store.Store, w writer) (int64, account.PublicID) {
 		public.String()).Scan(&id); err != nil {
 		t.Fatalf("store a post: %v", err)
 	}
-	return id, public
+	return id
 }
 
 // staleHTML is the render the tests store before a job draws it again.

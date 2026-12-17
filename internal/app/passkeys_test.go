@@ -389,7 +389,7 @@ func TestPasskeyFinishRefuses(t *testing.T) {
 	}
 
 	stranger := passkeytest.New(httpsBase, rand.Reader)
-	if _, err := stranger.Create(creationFor(t, w), passkeytest.Answer{}); err != nil {
+	if _, err := stranger.Create(creationFor(t), passkeytest.Answer{}); err != nil {
 		t.Fatal(err)
 	}
 	*w.logs = logBuffer{}
@@ -412,7 +412,7 @@ func TestPasskeyFinishRefuses(t *testing.T) {
 
 // creationFor returns creation options of a ceremony nobody will finish,
 // for an authenticator that makes a passkey of its own, as a stranger's.
-func creationFor(t *testing.T, w *passkeyWorld) []byte {
+func creationFor(t *testing.T) []byte {
 	t.Helper()
 	b, err := json.Marshal(map[string]any{
 		"challenge": base64URL([]byte("a challenge of no ceremony's")), "rp": map[string]any{"id": "blog.example"},
@@ -718,7 +718,7 @@ func TestPasskeyAddFromSecurityPage(t *testing.T) {
 // ceremony nobody began.
 func mustCreate(t *testing.T, w *passkeyWorld) []byte {
 	t.Helper()
-	resp, err := w.authn.Create(creationFor(t, w), passkeytest.Answer{})
+	resp, err := w.authn.Create(creationFor(t), passkeytest.Answer{})
 	if err != nil {
 		t.Fatal(err)
 	}

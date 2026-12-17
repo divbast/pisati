@@ -478,15 +478,18 @@ func isMoved(err error) bool {
 	return ok
 }
 
+// blogPhrase is the password readers of passwordBlog's blogs type.
+const blogPhrase = "a long blog password"
+
 // passwordBlog makes the account name with a public blog, then makes it
-// a password blog whose readers type phrase, with a post tagged alpha,
-// and returns the writer and the post's slug.
-func (w *readingWorld) passwordBlog(t *testing.T, name, phrase string) (blogWriter, post.Slug) {
+// a password blog whose readers type blogPhrase, with a post tagged
+// alpha, and returns the writer and the post's slug.
+func (w *readingWorld) passwordBlog(t *testing.T, name string) (blogWriter, post.Slug) {
 	t.Helper()
 	bw := w.blogOf(t, name, "blog")
 	_, slug := w.publish(t, bw, titled("Locked in", "Text #alpha"))
 	w.settle(t, bw, func(f *app.SettingsForm) {
-		*f = withPhrase(*f, phrase)
+		*f = withPhrase(*f, blogPhrase)
 		f.Visibility = "password"
 	})
 	return bw, slug
@@ -500,9 +503,8 @@ func (w *readingWorld) passwordBlog(t *testing.T, name, phrase string) (blogWrit
 func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
-	const phrase = "a long blog password"
-	bw, slug := w.passwordBlog(t, "alice", phrase)
-	other, _ := w.passwordBlog(t, "bob", phrase)
+	bw, slug := w.passwordBlog(t, "alice")
+	other, _ := w.passwordBlog(t, "bob")
 	tag := tagKey(t, "alpha")
 	ctx := t.Context()
 
@@ -519,7 +521,7 @@ func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 		t.Errorf("Unlock while locked = %v, %v; want the blog's name", name, err)
 	}
 
-	bobs, ok := w.try(t, other.blog.Name, phrase).(*app.Unlocked)
+	bobs, ok := w.try(t, other.blog.Name).(*app.Unlocked)
 	if !ok {
 		t.Fatal("bob's blog did not unlock")
 	}
@@ -530,7 +532,7 @@ func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 		}
 	}
 
-	alices, ok := w.try(t, bw.blog.Name, phrase).(*app.Unlocked)
+	alices, ok := w.try(t, bw.blog.Name).(*app.Unlocked)
 	if !ok {
 		t.Fatal("alice's blog did not unlock")
 	}
@@ -549,10 +551,10 @@ func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 	}
 }
 
-// try is Try by a stranger of typed at the blog named b.
-func (w *readingWorld) try(t *testing.T, b blog.Name, typed string) app.UnlockResult {
+// try is Try by a stranger of blogPhrase at the blog named b.
+func (w *readingWorld) try(t *testing.T, b blog.Name) app.UnlockResult {
 	t.Helper()
-	r, err := w.unlocks.Try(t.Context(), access.Stranger{}, b, typed)
+	r, err := w.unlocks.Try(t.Context(), access.Stranger{}, b, blogPhrase)
 	if err != nil {
 		t.Fatalf("Try: %v", err)
 	}
@@ -565,7 +567,7 @@ func (w *readingWorld) try(t *testing.T, b blog.Name, typed string) app.UnlockRe
 func TestOwnerNeedsNoPassword(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
-	bw, slug := w.passwordBlog(t, "alice", "a long blog password")
+	bw, slug := w.passwordBlog(t, "alice")
 	for page, err := range w.everyPage(t, asMember(bw), bw.blog.Name, slug, tagKey(t, "alpha")) {
 		if err != nil {
 			t.Errorf("the writer's %s = %v, want it served", page, err)

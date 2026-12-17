@@ -1057,7 +1057,7 @@ func TestSessionsConcurrent(t *testing.T) {
 	// The sweeps read a clock of their own, which stays at the start, so
 	// that they neither move the requests' clocks nor find a session
 	// expired.
-	sweeper, sweeperLogs := newLoggedSessions(t, s, func() time.Time { return start }, httpsBase)
+	sweeper, sweeperLogs := newLoggedSessions(t, s, func() time.Time { return start })
 
 	var requests, sweeping sync.WaitGroup
 	done := make(chan struct{})
@@ -1173,7 +1173,7 @@ func TestLoadWithTheWriteLockHeld(t *testing.T) {
 	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 6)
 	tok := token(t, c.Value)
 	holdWriteLock(t, s)
@@ -1236,7 +1236,7 @@ func TestLoadServesTheSessionWhenTheTouchFails(t *testing.T) {
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 4)
 	exec(t, s, `CREATE TRIGGER refuse_touch BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'touch refused'); END`)
 
@@ -1257,7 +1257,7 @@ func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 4)
 	exec(t, s, `CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`)
 
@@ -1281,7 +1281,7 @@ func TestLoadQuietWhenTheContextEnds(t *testing.T) {
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 4)
 	tok := token(t, c.Value)
 	clock.set(start.Add(time.Minute))

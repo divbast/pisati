@@ -629,10 +629,11 @@ func writeKeyFile(t *testing.T, dir, name string) string {
 	return path
 }
 
-// withUmask sets the process's umask to mask until the test ends.
-func withUmask(t *testing.T, mask int) {
+// withUmask sets the process's umask to 022, the usual one, until the
+// test ends.
+func withUmask(t *testing.T) {
 	t.Helper()
-	old := syscall.Umask(mask)
+	old := syscall.Umask(0o022)
 	t.Cleanup(func() { syscall.Umask(old) })
 }
 

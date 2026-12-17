@@ -183,9 +183,10 @@ func TestCompareWords(t *testing.T) {
 	}
 }
 
-// bigText returns a text of about size bytes in paragraphs of lines,
-// none of which another seed's text holds, nor any word of them.
-func bigText(seed string, size int) string {
+// bigText returns a text of about 256 KiB in paragraphs of lines, none
+// of which another seed's text holds, nor any word of them.
+func bigText(seed string) string {
+	const size = 256 << 10
 	var b strings.Builder
 	for i := 0; b.Len() < size; i++ {
 		fmt.Fprintf(&b, "%s%da %s%db %s%dc\n", seed, i, seed, i, seed, i)
@@ -218,10 +219,9 @@ func TestCompareIsBounded(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 
-	const size = 256 << 10
 	start := time.Unix(0, 0)
 	late := start.Add(app.CompareBudget + time.Second)
-	x, y := bigText("x", size), bigText("y", size)
+	x, y := bigText("x"), bigText("y")
 	for name, tc := range map[string]struct {
 		old, now string
 		same     []string

@@ -205,13 +205,13 @@ func indexedPost(t *testing.T, s *site) {
 }
 
 // indexHits returns how many documents each index of the database in the
-// state directory state finds for word, the words index then the trigram
-// index.
-func indexHits(t *testing.T, state, word string) (words, trigram int) {
+// state directory state finds for indexedWord, the words index then the
+// trigram index.
+func indexHits(t *testing.T, state string) (words, trigram int) {
 	t.Helper()
 	withStore(t, state, func(db *store.Store) {
-		words = count(t, db, `SELECT count(*) FROM search_words WHERE search_words MATCH ?`, `"`+word+`"`)
-		trigram = count(t, db, `SELECT count(*) FROM search_trigram WHERE search_trigram MATCH ?`, `"`+word[2:8]+`"`)
+		words = count(t, db, `SELECT count(*) FROM search_words WHERE search_words MATCH ?`, `"`+indexedWord+`"`)
+		trigram = count(t, db, `SELECT count(*) FROM search_trigram WHERE search_trigram MATCH ?`, `"`+indexedWord[2:8]+`"`)
 	})
 	return words, trigram
 }
@@ -231,12 +231,12 @@ func TestBackupCarriesTheIndexes(t *testing.T) {
 	// Everything of the search is gone from the database before it is
 	// restored: the documents and, with them, both indexes.
 	execIn(t, s.state, `DELETE FROM search_docs`)
-	if words, trigram := indexHits(t, s.state, indexedWord); words != 0 || trigram != 0 {
+	if words, trigram := indexHits(t, s.state); words != 0 || trigram != 0 {
 		t.Fatalf("the indexes find %d and %d before the restore, want none, so the test proves nothing", words, trigram)
 	}
 	s.mustRun(t, "restore", copied)
 
-	if words, trigram := indexHits(t, s.state, indexedWord); words != 1 || trigram != 1 {
+	if words, trigram := indexHits(t, s.state); words != 1 || trigram != 1 {
 		t.Errorf("the restored indexes find %d and %d documents, want 1 and 1", words, trigram)
 	}
 	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ? AND text_version = ?`,
@@ -282,7 +282,7 @@ func TestRestoreFromAnOlderTokenizerReindexes(t *testing.T) {
 	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = 0`); n != 1 {
 		t.Fatal("the restored database does not say its words index is from an older tokenizer")
 	}
-	if words, _ := indexHits(t, s.state, indexedWord); words != 0 {
+	if words, _ := indexHits(t, s.state); words != 0 {
 		t.Fatalf("the restored words index finds %d documents before serve starts, want none, so the test proves nothing", words)
 	}
 
@@ -292,7 +292,7 @@ func TestRestoreFromAnOlderTokenizerReindexes(t *testing.T) {
 	if n := query(t, s.state, `SELECT count(*) FROM search_state WHERE tokenizer_version = ?`, tokenizer.Fingerprint()); n != 1 {
 		t.Errorf("the words index is not recorded as the tokenizer %d's once serve is up", tokenizer.Fingerprint())
 	}
-	if words, _ := indexHits(t, s.state, indexedWord); words != 1 {
+	if words, _ := indexHits(t, s.state); words != 1 {
 		t.Errorf("the words index finds %d documents once serve is up, want 1", words)
 	}
 	target := fmt.Sprintf("http://localhost:%d/pat/search?%s", s.public, url.Values{"q": {indexedWord}}.Encode())

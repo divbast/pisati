@@ -179,11 +179,11 @@ func (w *mailWorld) change(t *testing.T, user auth.UserID, kind, to, old string)
 	return id
 }
 
-// blog stores a public blog of owner, titled title, whose newsletter is
-// in format.
-func (w *mailWorld) blog(t *testing.T, owner auth.UserID, title string, format mail.Format) int64 {
+// blog stores a public blog of owner, ana-writes titled Ana Writes,
+// whose newsletter is in format.
+func (w *mailWorld) blog(t *testing.T, owner auth.UserID, format mail.Format) int64 {
 	t.Helper()
-	name := strings.ToLower(strings.ReplaceAll(title, " ", "-"))
+	const name, title = "ana-writes", "Ana Writes"
 	return w.id(t, `INSERT INTO blogs (public_id, user_id, name, title, description, visibility, maths, signature,
 		renderer_version, renderer_fingerprint, rendered_role, render_stamp, created_at, mail_on, mail_format)
 		VALUES (?, ?, ?, ?, '', 'public', 0, '', 0, '', 'user', 'old', 1, 1, ?) RETURNING id`,
@@ -640,7 +640,7 @@ func TestMailSweeps(t *testing.T) {
 	now := clock.now()
 	w.exec(t, `INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (?, ?, 1, ?), (?, ?, 1, ?)`,
 		ana, lookup(t), now.UnixMilli(), bob, lookup(t), now.Add(time.Minute).UnixMilli())
-	blog := w.blog(t, ana, "Ana Writes", mail.FormatText)
+	blog := w.blog(t, ana, mail.FormatText)
 	w.subscriber(t, blog, "sub@example.org")
 	w.pendingReplyTo(t, blog, "replies@example.org")
 	w.change(t, ana, "add", "new@example.org", "")
@@ -681,7 +681,7 @@ func TestMailSweepsKeepWhatLives(t *testing.T) {
 	now := clock.now()
 	w.exec(t, `INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (?, ?, 1, ?)`, ana, lookup(t),
 		now.Add(time.Minute).UnixMilli())
-	blog := w.blog(t, ana, "Ana Writes", mail.FormatText)
+	blog := w.blog(t, ana, mail.FormatText)
 	w.subscriber(t, blog, "sub@example.org")
 	w.pendingReplyTo(t, blog, "replies@example.org")
 	w.change(t, ana, "add", "new@example.org", "")
@@ -758,18 +758,18 @@ var everyKind = []kindCase{
 		return app.OutboxMessage{Kind: mail.KindAddressReported, User: anaOf(t, w), Change: ch}
 	}},
 	{kind: mail.KindSubscribeConfirm, token: `SELECT confirm_token FROM subscribers`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
-		blog := w.blog(t, anaOf(t, w), "Ana Writes", mail.FormatHTML)
+		blog := w.blog(t, anaOf(t, w), mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")
 		return app.OutboxMessage{Kind: mail.KindSubscribeConfirm, Subscriber: w.subscriber(t, blog, "ana@example.org")}
 	}},
 	{kind: mail.KindTest, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		ana := anaOf(t, w)
-		blog := w.blog(t, ana, "Ana Writes", mail.FormatHTML)
+		blog := w.blog(t, ana, mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")
 		return app.OutboxMessage{Kind: mail.KindTest, User: ana, Post: w.publicPost(t, blog, "Hello", "<p>A new post.</p>")}
 	}},
 	{kind: mail.KindReplyToConfirm, token: `SELECT token FROM blog_reply_to`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
-		blog := w.blog(t, anaOf(t, w), "Ana Writes", mail.FormatText)
+		blog := w.blog(t, anaOf(t, w), mail.FormatText)
 		w.pendingReplyTo(t, blog, "ana@example.org")
 		return app.OutboxMessage{Kind: mail.KindReplyToConfirm, Blog: blog}
 	}},

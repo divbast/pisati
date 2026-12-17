@@ -287,7 +287,7 @@ func TestTestMessageUnsubscribeIsInert(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailWorldAt(t)
 	ana := anaOf(t, w)
-	blog := w.blog(t, ana, "Ana Writes", mail.FormatHTML)
+	blog := w.blog(t, ana, mail.FormatHTML)
 	reader := w.subscriber(t, blog, "reader@example.org")
 	w.exec(t, `UPDATE subscribers SET confirmed_at = 1, expires_at = NULL, nonce = ? WHERE id = ?`, lookup(t)[:16], reader)
 	w.put(t, app.OutboxMessage{Kind: mail.KindTest, User: ana, Post: w.publicPost(t, blog, "Hello", "<p>Hi.</p>")})

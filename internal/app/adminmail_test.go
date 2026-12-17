@@ -70,16 +70,15 @@ func (w *mailingWorld) runQueued(t *testing.T, on bool) int64 {
 
 // sendQueued runs the queued admin mailing and each of its chunks once
 // through r.
-func (w *mailingWorld) sendQueued(t *testing.T, r app.Relay) int64 {
+func (w *mailingWorld) sendQueued(t *testing.T, r app.Relay) {
 	t.Helper()
-	id := w.runQueued(t, true)
+	w.runQueued(t, true)
 	wk := w.chunkWorker(t, r, nil)
 	for _, c := range w.chunks() {
 		if err := runChunk(t.Context(), wk, c.Mailing, c.Chunk); err != nil && !errors.As(err, new(*river.JobSnoozeError)) {
 			t.Fatalf("chunk %d: %v", c.Chunk, err)
 		}
 	}
-	return id
 }
 
 // adminMailing returns the ID of the one admin mailing w holds.

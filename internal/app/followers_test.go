@@ -258,7 +258,7 @@ func TestBlockDropsReactionsAndRefusesLaterFollows(t *testing.T) {
 	alice := w.follower(t, "social.example", "alice", ownInbox)
 	bob := w.follower(t, "social.example", "bob", ownInbox)
 	other := publicBlog(t, w.s, "other")
-	otherPost, _ := addPost(t, w.s, other)
+	otherPost := addPost(t, w.s, other)
 	w.likes(t, alice, w.postID)
 	w.likes(t, alice, otherPost)
 	w.likes(t, bob, w.postID)

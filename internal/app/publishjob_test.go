@@ -178,11 +178,11 @@ func (e *pubEnv) local(t *testing.T, blog account.PublicID, d time.Duration) str
 }
 
 // schedule makes, in alice's blog blog, a post of body published for
-// t0 + d, and returns its ID; it is then at version 1.
-func (e *pubEnv) schedule(t *testing.T, blog account.PublicID, body string, d time.Duration) account.PublicID {
+// t0 + due, and returns its ID; it is then at version 1.
+func (e *pubEnv) schedule(t *testing.T, blog account.PublicID, body string) account.PublicID {
 	t.Helper()
 	ed := text(body)
-	ed.Date = e.local(t, blog, d)
+	ed.Date = e.local(t, blog, due)
 	id, res, err := e.posts.Create(t.Context(), e.w.sess(t, e.alice), blog, newKey(t), ed, app.HowPublish)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -347,7 +347,7 @@ func (e *pubEnv) wantJobsDone(t *testing.T, n int) {
 // time is held, logged once, and waits, overdue, once its writer is
 // enabled again.
 func publishJobHeldWhileDisabled(t *testing.T, e *pubEnv, _ account.PublicID) {
-	id := e.schedule(t, e.alice.blog.PublicID, "Held", due)
+	id := e.schedule(t, e.alice.blog.PublicID, "Held")
 	e.until(due - time.Minute)
 	if err := e.w.accounts.Disable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
 		t.Fatalf("Disable: %v", err)
@@ -401,7 +401,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "scheduled for t publishes at t, once, with the scheduled copy", run: func(t *testing.T, e *pubEnv,
 			_ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Scheduled text #first", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Scheduled text #first")
 			e.save(t, id, 1, text("Typed after"), app.HowAutosave)
 			e.save(t, id, 2, text("Saved after #later"), app.HowSave)
 			e.around(t, due, func() { e.wantWaiting(t, "just before t", id, due) }, func() {
@@ -423,7 +423,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "rescheduled from t to t+1h publishes at t+1h alone", run: func(t *testing.T, e *pubEnv,
 			_ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Moved on", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Moved on")
 			e.reschedule(t, id, 1, "Moved on", 2*due)
 			e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
 			e.around(t, 2*due, func() { e.wantWaiting(t, "just before t+1h", id, 2*due) }, func() {
@@ -438,7 +438,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "an embargoed post saved with a later date publishes then, never at its old time", run: func(t *testing.T,
 			e *pubEnv, _ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Embargoed", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Embargoed")
 			ed := text("Embargoed, typed since")
 			ed.Date = e.local(t, e.alice.blog.PublicID, 2*due)
 			e.save(t, id, 1, ed, app.HowSave)
@@ -457,7 +457,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "a scheduled post saved with a past date keeps its time", run: func(t *testing.T, e *pubEnv,
 			_ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Kept", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Kept")
 			ed := text("Kept")
 			ed.Date = e.local(t, e.alice.blog.PublicID, -due)
 			e.save(t, id, 1, ed, app.HowSave)
@@ -470,7 +470,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "rescheduled to t+1h, then back to t+30m, publishes at t+30m alone", run: func(t *testing.T,
 			e *pubEnv, _ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Back again", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Back again")
 			e.reschedule(t, id, 1, "Back again", 2*due)
 			e.reschedule(t, id, 2, "Back again", due+30*time.Minute)
 			e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
@@ -488,7 +488,7 @@ func TestPublishJobDecides(t *testing.T) {
 			e.wantJobsDone(t, 3)
 		}},
 		{name: "scheduled twice for t publishes once", run: func(t *testing.T, e *pubEnv, _ account.PublicID) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Twice", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Twice")
 			e.reschedule(t, id, 1, "Twice", due)
 			e.around(t, due, nil, func() { e.wantPublishedAt(t, "at t", id, due) })
 			e.wantOnePublic(t, id, "Twice")
@@ -496,7 +496,7 @@ func TestPublishJobDecides(t *testing.T) {
 			e.wantJobsDone(t, 2)
 		}},
 		{name: "unscheduled publishes nothing", run: func(t *testing.T, e *pubEnv, _ account.PublicID) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Not now", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Not now")
 			e.save(t, id, 1, text("Not now"), app.HowUnpublish)
 			e.around(t, due, nil, func() {
 				if r := e.wantState(t, "at t", id, "draft"); r.firstPublic.Valid {
@@ -512,7 +512,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "published by hand first publishes nothing more", run: func(t *testing.T, e *pubEnv,
 			_ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Later", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Later")
 			e.until(10 * time.Minute)
 			e.save(t, id, 1, text("By hand"), app.HowPublish)
 			first := e.wantPublishedAt(t, "by hand", id, 10*time.Minute).firstPublic
@@ -553,7 +553,7 @@ func TestPublishJobDecides(t *testing.T) {
 				return w.secondBlog(t, alice, "notes", "UTC").PublicID
 			},
 			run: func(t *testing.T, e *pubEnv, notes account.PublicID) {
-				id := e.schedule(t, notes, "Gone", due)
+				id := e.schedule(t, notes, "Gone")
 				if err := e.w.blogs.Delete(t.Context(), e.w.sess(t, e.alice), notes, "notes"); err != nil {
 					t.Fatalf("Delete: %v", err)
 				}
@@ -572,7 +572,7 @@ func TestPublishJobDecides(t *testing.T) {
 				return w.secondBlog(t, alice, "faraway", "Pacific/Auckland").PublicID
 			},
 			run: func(t *testing.T, e *pubEnv, faraway account.PublicID) {
-				id := e.schedule(t, e.alice.blog.PublicID, "Travels", due)
+				id := e.schedule(t, e.alice.blog.PublicID, "Travels")
 				move := text("Travels")
 				move.Date, move.Blog = e.local(t, e.alice.blog.PublicID, due), faraway
 				e.save(t, id, 1, move, app.HowSave)
@@ -597,7 +597,7 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "a time passed while no worker ran publishes at once", run: func(t *testing.T, e *pubEnv,
 			_ account.PublicID,
 		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Late", due)
+			id := e.schedule(t, e.alice.blog.PublicID, "Late")
 			e.until(3 * due)
 			e.wantState(t, "two hours after t, with no worker", id, "scheduled")
 			e.start(t)

@@ -56,7 +56,7 @@ func TestRerenderWorkerConverges(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	wren := addWriter(t, s, "wren", account.RoleTrusted, render.MathsOff)
-	post, _ := addPost(t, s, wren)
+	post := addPost(t, s, wren)
 	revs := addRevisions(t, s, post, 250, richBody, int(render.CurrentVersion), account.RoleUser)
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
@@ -138,8 +138,8 @@ func TestRerenderScopes(t *testing.T) {
 	// Ann writes with the safe set, with maths on; Bo with the rich set.
 	ann := addWriter(t, s, "ann", account.RoleUser, render.MathsOn)
 	bo := addWriter(t, s, "bo", account.RoleTrusted, render.MathsOff)
-	annPost, _ := addPost(t, s, ann)
-	boPost, _ := addPost(t, s, bo)
+	annPost := addPost(t, s, ann)
+	boPost := addPost(t, s, bo)
 	annStale := addRevisions(t, s, annPost, 2, "Maths: $x$", 0, account.RoleUser)
 	annFresh := addRevisions(t, s, annPost, 1, "Maths: $x$", int(render.CurrentVersion), account.RoleUser)
 	boFresh := addRevisions(t, s, boPost, 1, richBody, int(render.CurrentVersion), account.RoleTrusted)
@@ -379,7 +379,7 @@ func TestStaleQueuedOnce(t *testing.T) {
 		t.Fatalf("with nothing stale, jobs %+v", all)
 	}
 	zed := addWriter(t, s, "zed", account.RoleUser, render.MathsOff)
-	post, _ := addPost(t, s, zed)
+	post := addPost(t, s, zed)
 	addRevisions(t, s, post, 2, "x", 0, account.RoleUser)
 	for range 2 {
 		if err := r.QueueStale(t.Context(), c); err != nil {
@@ -402,7 +402,7 @@ func TestOtherLibrariesMakeRendersStale(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
-	post, _ := addPost(t, s, kit)
+	post := addPost(t, s, kit)
 	revs := addRevisions(t, s, post, 2, "Some *text*", int(render.CurrentVersion), account.RoleUser)
 	exec(t, s, `UPDATE blogs SET renderer_version = ?, renderer_fingerprint = ?, render_stamp = ? WHERE id = ?`,
 		render.CurrentVersion, testFingerprint().String(),
@@ -474,7 +474,7 @@ func execCtx(s *store.Store, q string, args ...any) func(ctx context.Context) er
 func staleWriter(t *testing.T, s *store.Store, name string, role account.Role, n int) (writer, []int64) {
 	t.Helper()
 	w := addWriter(t, s, name, role, render.MathsOff)
-	post, _ := addPost(t, s, w)
+	post := addPost(t, s, w)
 	return w, addRevisions(t, s, post, n, richBody, 0, account.RoleUser)
 }
 

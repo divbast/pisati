@@ -27,8 +27,8 @@ const aliceTyped = alicePhrase
 // wantRotated fails the test unless c is a new session cookie, of the
 // session value named before, in place: value no longer names a session,
 // and c names the same session, signed in as it was, its step-up kept at
-// at, when the tests' sessions sign in. It returns c's value.
-func (w *manageWorld) wantRotated(t *testing.T, c http.Cookie, before app.Session, value string) string {
+// at, when the tests' sessions sign in.
+func (w *manageWorld) wantRotated(t *testing.T, c http.Cookie, before app.Session, value string) {
 	t.Helper()
 	if c.Name != "__Host-sid" || c.Value == "" || c.Value == value {
 		t.Fatalf("the change gave the cookie %s %q, want a new __Host-sid", c.Name, c.Value)
@@ -44,7 +44,6 @@ func (w *manageWorld) wantRotated(t *testing.T, c http.Cookie, before app.Sessio
 		t.Errorf("after the change the session is %s, %s, fresh %t; want %s, %s, fresh %t", after.PublicID(),
 			after.Method(), after.Fresh(w.now()), before.PublicID(), before.Method(), before.Fresh(w.now()))
 	}
-	return c.Value
 }
 
 // wantInvalid fails the test unless err is an *app.Invalid of f with r.
@@ -64,11 +63,11 @@ func wantRefused(t *testing.T, what string, err error, cause error) {
 	}
 }
 
-// signsIn reports whether name signs in with typed: whether its password
-// step asks for its code.
-func (w *manageWorld) signsIn(t *testing.T, name, typed string) bool {
+// signsIn reports whether alice signs in with typed: whether her
+// password step asks for her code.
+func (w *manageWorld) signsIn(t *testing.T, typed string) bool {
 	t.Helper()
-	return isNeedSecondFactor(w.attempt(t, attemptOf(name, typed, chromeOnLinux)))
+	return isNeedSecondFactor(w.attempt(t, attemptOf("alice", typed, chromeOnLinux)))
 }
 
 // TestChangePassword: a fresh session changes its account's password, the
@@ -120,10 +119,10 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("%d passwords hashed, want the new one", n)
 	}
 	w.wantRotated(t, c, sess, value)
-	if w.signsIn(t, "alice", alicePhrase) {
+	if w.signsIn(t, alicePhrase) {
 		t.Error("the old password still signs in")
 	}
-	if !w.signsIn(t, "alice", newPhrase) {
+	if !w.signsIn(t, newPhrase) {
 		t.Error("the new password does not sign in")
 	}
 	if got := w.loggedOf(t, a.ID); len(got) < 1 || got[0].kind != "password-changed" || got[0].browser != "firefox" {
@@ -175,7 +174,7 @@ func TestStaleSessionNeedsStepUp(t *testing.T) {
 	if n := w.verifier.calls.Load(); n != 0 {
 		t.Errorf("%d passwords checked, want none", n)
 	}
-	if w.sessionsOf(t, a.ID) != 2 || !w.signsIn(t, "alice", alicePhrase) {
+	if w.sessionsOf(t, a.ID) != 2 || !w.signsIn(t, alicePhrase) {
 		t.Error("a stale session changed something")
 	}
 	if got := w.loggedOf(t, a.ID); len(got) != 0 {
@@ -230,13 +229,13 @@ func TestRemovePasswordNeedsPasskey(t *testing.T) {
 		t.Fatalf("RemovePassword beside a passkey: %v", err)
 	}
 	w.wantRotated(t, c, sess, value)
-	if w.signsIn(t, "alice", alicePhrase) {
+	if w.signsIn(t, alicePhrase) {
 		t.Error("the password still signs in")
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM recovery_codes WHERE user_id = ?`, a.ID); n != 0 {
 		t.Errorf("%d recovery codes left without the password, want none", n)
 	}
-	if _, _, ok := totpState(t, w, a.ID); !ok {
+	if !holdsTOTP(t, w, a.ID) {
 		t.Error("the app went with the password")
 	}
 	if got := w.loggedOf(t, a.ID); len(got) != 1 || got[0].kind != "method-removed" {
@@ -250,9 +249,9 @@ func TestRemovePasswordNeedsPasskey(t *testing.T) {
 	}
 }
 
-// totpState returns the step last accepted and the drift the account user
-// holds for its TOTP key, or false when it has none.
-func totpState(t *testing.T, w *manageWorld, user auth.UserID) (int64, int64, bool) {
+// holdsTOTP reports whether the account user holds a TOTP key, with the
+// step last accepted and the drift it keeps beside one.
+func holdsTOTP(t *testing.T, w *manageWorld, user auth.UserID) bool {
 	t.Helper()
 	var sealed []byte
 	var last, drift *int64
@@ -261,9 +260,9 @@ func totpState(t *testing.T, w *manageWorld, user auth.UserID) (int64, int64, bo
 		t.Fatal(err)
 	}
 	if sealed == nil || last == nil || drift == nil {
-		return 0, 0, false
+		return false
 	}
-	return *last, *drift, true
+	return true
 }
 
 // TestRemoveTOTPRefusedBesidePassword: every account needs a second
@@ -279,7 +278,7 @@ func TestRemoveTOTPRefusedBesidePassword(t *testing.T) {
 	value := w.signedIn(t, a)
 	_, err := w.manage.RemoveTOTP(t.Context(), loaded(t, w.sessions, value, "alice"), aliceTyped, app.DeviceCookie{})
 	wantRefused(t, "a password's app", err, account.ErrBelowRule)
-	if _, _, ok := totpState(t, w, a.ID); !ok {
+	if !holdsTOTP(t, w, a.ID) {
 		t.Fatal("a refused removal removed the app")
 	}
 
@@ -298,7 +297,7 @@ func TestRemoveTOTPRefusedBesidePassword(t *testing.T) {
 	if got := w.failures(t, "bob"); got != 2 {
 		t.Errorf("%d failures, want 2", got)
 	}
-	if _, _, ok := totpState(t, w, bob.ID); !ok {
+	if !holdsTOTP(t, w, bob.ID) {
 		t.Fatal("a wrong code removed the app")
 	}
 	c, err := w.manage.RemoveTOTP(t.Context(), sess, codeAt(t, bobKey, w.now()).Reveal(),
@@ -307,7 +306,7 @@ func TestRemoveTOTPRefusedBesidePassword(t *testing.T) {
 		t.Fatalf("RemoveTOTP with the app's code: %v", err)
 	}
 	w.wantRotated(t, c, sess, bobValue)
-	if _, _, ok := totpState(t, w, bob.ID); ok {
+	if holdsTOTP(t, w, bob.ID) {
 		t.Error("the app is still there")
 	}
 	if got := w.loggedOf(t, bob.ID); len(got) != 1 || got[0].kind != "method-removed" {
@@ -332,7 +331,7 @@ func TestConcurrentRemovalsKeepTheRule(t *testing.T) {
 	racing.then.Store(&removePasskey)
 	_, err := w.manage.RemovePassword(t.Context(), sess, aliceTyped, app.DeviceCookie{})
 	wantRefused(t, "the password, once the passkey went meanwhile", err, account.ErrLastMethod)
-	if !w.signsIn(t, "alice", alicePhrase) {
+	if !w.signsIn(t, alicePhrase) {
 		t.Error("the account lost its password")
 	}
 	if got := w.loggedOf(t, a.ID); len(got) > 0 && got[0].kind == "method-removed" {
@@ -361,7 +360,7 @@ func TestChangedPasswordCountsAFailure(t *testing.T) {
 	if got := w.failures(t, "alice"); got != 1 {
 		t.Errorf("%d failures, want 1", got)
 	}
-	if w.signsIn(t, "alice", newPhrase) || !w.signsIn(t, "alice", other) {
+	if w.signsIn(t, newPhrase) || !w.signsIn(t, other) {
 		t.Error("the change went through")
 	}
 }

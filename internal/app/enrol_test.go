@@ -958,12 +958,12 @@ func wantSetUpAlready(t *testing.T, what string, err error) {
 	}
 }
 
-// signedInWithPassword signs name in with newPhrase alone, from agent,
+// signedInWithPassword signs alice in with newPhrase alone, from agent,
 // and returns the cookie value of the session it gives, which may only
 // enrol.
-func (w *enrolWorld) signedInWithPassword(t *testing.T, name string, agent auth.Agent) string {
+func (w *enrolWorld) signedInWithPassword(t *testing.T, agent auth.Agent) string {
 	t.Helper()
-	in, ok := w.attempt(t, attemptOf(name, newPhrase, agent)).(*app.SignedIn)
+	in, ok := w.attempt(t, attemptOf("alice", newPhrase, agent)).(*app.SignedIn)
 	if !ok || in.Scope != account.ScopeEnrol {
 		t.Fatalf("the password alone does not sign in a session that may only enrol")
 	}
@@ -980,7 +980,7 @@ func TestSecondSessionCannotReplaceTheApp(t *testing.T) {
 	w := newEnrolWorld(t)
 	alice, a := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, a)
-	b := w.signedInWithPassword(t, "alice", chromeOnLinux)
+	b := w.signedInWithPassword(t, chromeOnLinux)
 	_, bTok, bKey := w.startTOTP(t, b, auth.Token{})
 
 	_, aTok, aKey := w.startTOTP(t, a, auth.Token{})
@@ -1027,8 +1027,8 @@ func TestSecondSessionStaleCheckedInTheTransaction(t *testing.T) {
 	w := newEnrolWorld(t)
 	_, a := w.newcomer(t, "alice", account.StateActive)
 	w.setPassword(t, a)
-	b := w.signedInWithPassword(t, "alice", chromeOnLinux)
-	c := w.signedInWithPassword(t, "alice", safariOnIOS)
+	b := w.signedInWithPassword(t, chromeOnLinux)
+	c := w.signedInWithPassword(t, safariOnIOS)
 	_, bTok, bKey := w.startTOTP(t, b, auth.Token{})
 	w.confirm(t, b, bTok, bKey)
 	_, cTok, cKey := w.startTOTP(t, c, auth.Token{})
@@ -1074,7 +1074,7 @@ func TestEnrolStepUpOnlyWhenFresh(t *testing.T) {
 			alice, value := w.newcomer(t, "alice", account.StateActive)
 			w.setPassword(t, value)
 			if !tt.enrolling {
-				value = w.signedInWithPassword(t, "alice", firefoxOnMac)
+				value = w.signedInWithPassword(t, firefoxOnMac)
 			}
 			w.clock.set(at.Add(tt.after))
 			_, tok, key := w.startTOTP(t, value, auth.Token{})

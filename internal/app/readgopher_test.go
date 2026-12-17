@@ -82,9 +82,8 @@ func TestSwitchOffHidesFromGopherOnly(t *testing.T) {
 func TestGopherIgnoresUnlockAndOwner(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
-	const phrase = "a long blog password"
-	locked, slug := w.passwordBlog(t, "alice", phrase)
-	unlocked, ok := w.try(t, locked.blog.Name, phrase).(*app.Unlocked)
+	locked, slug := w.passwordBlog(t, "alice")
+	unlocked, ok := w.try(t, locked.blog.Name).(*app.Unlocked)
 	if !ok {
 		t.Fatal("alice's blog did not unlock")
 	}

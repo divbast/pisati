@@ -273,8 +273,8 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 	w := newFedWorld(t, httpsBase)
 	ctx := t.Context()
 	alice, bob := publicBlog(t, w.s, "alice"), publicBlog(t, w.s, "bob")
-	post, _ := addPost(t, w.s, alice)
-	untouched, _ := addPost(t, w.s, bob)
+	post := addPost(t, w.s, alice)
+	untouched := addPost(t, w.s, bob)
 	bad1, bad2 := remoteActor(t, w.s, "bad.example", "one"), remoteActor(t, w.s, "bad.example", "two")
 	good := remoteActor(t, w.s, "good.example", "one")
 	for _, a := range []int64{bad1, bad2, good} {
