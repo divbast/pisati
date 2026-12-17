@@ -458,21 +458,21 @@ type agentBrowser struct {
 	ua string
 }
 
-// send sends a request of method to target with form, as b does.
-func (b agentBrowser) send(method, target string, form url.Values) *httptest.ResponseRecorder {
+// postForm posts form to target, as b does.
+func (b agentBrowser) postForm(target string, form url.Values) *httptest.ResponseRecorder {
 	b.t.Helper()
 	return b.keep(b.p.do(request{
-		method: method, target: target, body: form.Encode(), cookies: b.sent(),
+		method: http.MethodPost, target: target, body: form.Encode(), cookies: b.sent(),
 		header: map[string]string{"User-Agent": b.ua, "Referer": origin + "/account"},
 	}))
 }
 
-// signIn signs b in to name with the password phrase and then code, which
-// the second step answers with redirect.
-func (b agentBrowser) signIn(name, code, redirect string) {
+// signIn signs b in to vic with the password phrase and then code, which
+// the second step answers with a redirect to /account.
+func (b agentBrowser) signIn(code string) {
 	b.t.Helper()
-	wantRedirect(b.t, b.send(http.MethodPost, "/login", fields(name, phrase, "")), "/login/code", "the password")
-	wantRedirect(b.t, b.send(http.MethodPost, "/login/code", url.Values{"code": {code}}), redirect, "the code")
+	wantRedirect(b.t, b.postForm("/login", fields("vic", phrase, "")), "/login/code", "the password")
+	wantRedirect(b.t, b.postForm("/login/code", url.Values{"code": {code}}), "/account", "the code")
 }
 
 // TestNoticeKinds: each kind of notice shows its approved text, made as
@@ -491,33 +491,33 @@ func TestNoticeKinds(t *testing.T) {
 	recovery := p.recoveryCodes(vic)[0].Reveal()
 	firefox := agentBrowser{p.newBrowser(t, nil), firefoxMacUA}
 
-	firefox.signIn("vic", p.code(key), "/account")
+	firefox.signIn(p.code(key))
 	if got := noticesOn(t, firefox.page("/account", http.StatusOK)); len(got) != 0 {
 		t.Errorf("the account's first sign-in shows %q, want none", got)
 	}
 	clock.set(at.Add(time.Minute))
-	firefox.signIn("vic", p.code(key), "/account")
+	firefox.signIn(p.code(key))
 	if got := noticesOn(t, firefox.page("/account", http.StatusOK)); len(got) != 0 {
 		t.Errorf("a sign-in from a browser the account knows shows %q, want none", got)
 	}
 
 	clock.set(at.Add(2 * time.Minute))
-	agentBrowser{p.newBrowser(t, nil), chromeWindows}.signIn("vic", p.code(key), "/account")
+	agentBrowser{p.newBrowser(t, nil), chromeWindows}.signIn(p.code(key))
 
 	clock.set(at.Add(3 * time.Minute))
 	safari := agentBrowser{p.newBrowser(t, nil), safariOnIOSUA}
-	wantRedirect(t, safari.send(http.MethodPost, "/login", fields("vic", phrase, "")), "/login/code", "Safari's password")
+	wantRedirect(t, safari.postForm("/login", fields("vic", phrase, "")), "/login/code", "Safari's password")
 	for range app.SecondStepTries {
-		safari.send(http.MethodPost, "/login/code", url.Values{"code": {p.otherCode()}})
+		safari.postForm("/login/code", url.Values{"code": {p.otherCode()}})
 	}
 
 	clock.set(at.Add(4 * time.Minute))
 	recovered := agentBrowser{p.newBrowser(t, nil), firefoxMacUA}
 	recovered.cookies["__Host-device"] = firefox.cookies["__Host-device"]
-	recovered.signIn("vic", recovery, "/account")
+	recovered.signIn(recovery)
 
 	clock.set(at.Add(5 * time.Minute))
-	wantRedirect(t, firefox.send(http.MethodPost, "/account/password",
+	wantRedirect(t, firefox.postForm("/account/password",
 		current(phrase, "password", newPhrase, "password-again", newPhrase)), "/account?changed", "the change")
 
 	want := []string{

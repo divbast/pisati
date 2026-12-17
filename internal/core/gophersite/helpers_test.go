@@ -16,12 +16,12 @@ import (
 	"github.com/divbast/pisati/internal/core/post"
 )
 
-// blogName returns the blog name s, failing t when it is none.
-func blogName(t testing.TB, s string) blog.Name {
+// miaBlog returns the blog name mia, failing t when it is none.
+func miaBlog(t testing.TB) blog.Name {
 	t.Helper()
-	n, err := blog.ParseName(s)
+	n, err := blog.ParseName("mia")
 	if err != nil {
-		t.Fatalf("blog.ParseName(%q): %v", s, err)
+		t.Fatalf("blog.ParseName(mia): %v", err)
 	}
 	return n
 }

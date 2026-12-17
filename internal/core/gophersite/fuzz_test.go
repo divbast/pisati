@@ -29,7 +29,7 @@ func FuzzParseSelector(f *testing.F) {
 		f.Add(s, uint8(1))
 		f.Add(s, uint8(2))
 	}
-	mia := blogName(f, "mia")
+	mia := miaBlog(f)
 	f.Fuzz(func(t *testing.T, s string, how uint8) {
 		m, own := site.ModeMulti, blog.Name{}
 		switch how % 3 {
@@ -61,7 +61,7 @@ func FuzzBuild(f *testing.F) {
 	f.Add("\x1b[2J\u202E\t\r\n", "\x00\t\r.\n+INFO: x", "zh-Hant-TW", 0, false)
 	f.Add("\u200B", "", "", -1, true)
 	f.Add("\U0001F468\u200D\U0001F469\u200D\U0001F467"+"日本語のタイトル", "\xff\xfe", "x-y", 1<<40, false)
-	mia := blogName(f, "mia")
+	mia := miaBlog(f)
 	at := gophersite.Web{Address: address.BlogHome{Blog: mia}}
 	link := linkTo(f, "https://example.org/mia/")
 	f.Fuzz(func(t *testing.T, title, abstract, lang string, size int, dated bool) {

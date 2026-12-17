@@ -1161,16 +1161,16 @@ func TestMailSchema(t *testing.T) {
 	t.Run("the log and the notices take the kinds mail adds", f.newKinds)
 	t.Run("every table is strict, and the keyed ones have no rowid", f.strictMailTables)
 	t.Run("the mail key is one row", f.mailKeyOneRow)
-	f.makeKeyBuilders(t)
+	f.makeKeyBuilders()
 	t.Run("an account has one address, and an address one account", f.oneAddressPerAccount)
-	f.makeChangeRows(t)
+	f.makeChangeRows()
 	t.Run("an address change is an add, a change or a removal, one pending at a time", f.addressChangeKinds)
 	t.Run("an account has one reset token", f.oneResetToken)
-	f.makeSubscriberRows(t)
+	f.makeSubscriberRows()
 	t.Run("a subscriber is an address or a member, once a blog", f.subscriberKinds)
 	t.Run("a blog has one reply-to address, with a token only until confirmed", f.oneReplyTo)
 	t.Run("a window counts one value for one purpose", f.windowCounts)
-	f.makeMailingRows(t)
+	f.makeMailingRows()
 	t.Run("a mailing is a post's newsletter or an admin message, with its counts", f.mailingKinds)
 	t.Run("a recipient is a subscriber or an account, once a mailing", f.recipientKinds)
 	t.Run("an outbox row is account or blog mail, with what it is about", f.outboxRowKinds)
@@ -1361,7 +1361,7 @@ func (f *mailSchema) mailKeyOneRow(t *testing.T) {
 }
 
 // makeKeyBuilders makes the functions that build a lookup and a hash.
-func (f *mailSchema) makeKeyBuilders(t *testing.T) {
+func (f *mailSchema) makeKeyBuilders() {
 	f.lookup = func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
 	f.hash = func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
 }
@@ -1387,7 +1387,7 @@ func (f *mailSchema) oneAddressPerAccount(t *testing.T) {
 }
 
 // makeChangeRows makes the function that builds an address change's row.
-func (f *mailSchema) makeChangeRows(t *testing.T) {
+func (f *mailSchema) makeChangeRows() {
 	lookup := f.lookup
 
 	f.change = func(id int64, user int64, kind string, over row) row {
@@ -1453,7 +1453,7 @@ func (f *mailSchema) oneResetToken(t *testing.T) {
 }
 
 // makeSubscriberRows makes the functions that build the rows of a subscriber.
-func (f *mailSchema) makeSubscriberRows(t *testing.T) {
+func (f *mailSchema) makeSubscriberRows() {
 	lookup := f.lookup
 
 	f.pending = func(id, blog int64, b byte) row {
@@ -1575,7 +1575,7 @@ func (f *mailSchema) windowCounts(t *testing.T) {
 }
 
 // makeMailingRows makes the function that builds a mailing's row.
-func (f *mailSchema) makeMailingRows(t *testing.T) {
+func (f *mailSchema) makeMailingRows() {
 	f.mailing = func(id int64, kind string, over row) row {
 		r := row{"id": id, "public_id": "m" + strconv.FormatInt(id, 10), "kind": kind, "due_at": 1, "cutoff_at": 2}
 		return r.with(over)

@@ -41,7 +41,7 @@ func TestWebLinkPage(t *testing.T) {
 		{"markup in the host", `http://"><script>.example/`, `http://&#34;&gt;&lt;script&gt;.example/`},
 	}
 	for _, tt := range tests {
-		l, ok := gophersite.ParseSelector(0, blogName(t, "mia"), "URL:"+tt.raw)
+		l, ok := gophersite.ParseSelector(0, miaBlog(t), "URL:"+tt.raw)
 		if !ok {
 			t.Errorf("%s: ParseSelector refused %q", tt.name, tt.raw)
 			continue

@@ -111,10 +111,11 @@ func addUser(t *testing.T, s *store.Store, id auth.UserID) {
 	}
 }
 
-// renew starts a session of the account user, which it stores first when
+// renew starts a session of the account 8, which it stores first when
 // there is none, signed in with a passkey, failing the test on an error.
-func (st *site) renew(t *testing.T, user auth.UserID) http.Cookie {
+func (st *site) renew(t *testing.T) http.Cookie {
 	t.Helper()
+	const user auth.UserID = 8
 	addUser(t, st.store, user)
 	c, err := st.sessions.Renew(t.Context(), user, auth.MethodPasskey, firefoxOnMac)
 	if err != nil {
@@ -236,7 +237,7 @@ func TestUnknownCookieCleared(t *testing.T) {
 				wantCleared(t, resp, tc.clear, name)
 			}
 
-			live := st.renew(t, 8)
+			live := st.renew(t)
 			resp, got, _ := st.serve(t.Context(), t, &live)
 			wantSignedIn(t, resp, got, 8, "live cookie")
 			wantNoCookie(t, resp, "live cookie")
@@ -262,7 +263,7 @@ func TestUnknownCookieCleared(t *testing.T) {
 
 			// A cookie of the other name is not this server's to read or
 			// clear, even when it holds a live session's value.
-			again := st.renew(t, 8)
+			again := st.renew(t)
 			resp, got, _ = st.serve(t.Context(), t, requestCookie(tc.other, again.Value))
 			wantSignedOut(t, resp, got, "the other name")
 			wantNoCookie(t, resp, "the other name")
@@ -273,7 +274,7 @@ func TestUnknownCookieCleared(t *testing.T) {
 		s := newStore(t)
 		synctest.Test(t, func(t *testing.T) {
 			st := newSite(t, s, "https://blog.example", time.Now)
-			c := st.renew(t, 8)
+			c := st.renew(t)
 			time.Sleep(auth.IdleLimit - time.Millisecond)
 			resp, got, _ := st.serve(t.Context(), t, &c)
 			wantSignedIn(t, resp, got, 8, "a millisecond short of the idle limit")
@@ -294,7 +295,7 @@ func TestSessionMiddlewareDatabaseError(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	st := newSite(t, s, "https://blog.example", time.Now)
-	c := st.renew(t, 8)
+	c := st.renew(t)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +346,7 @@ func TestSessionMiddlewareServesWhenTheTouchFails(t *testing.T) {
 		defer mu.Unlock()
 		return now
 	})
-	c := st.renew(t, 8)
+	c := st.renew(t)
 	if _, err := s.DB().ExecContext(t.Context(),
 		`CREATE TRIGGER refuse_touch BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'touch refused'); END`); err != nil {
 		t.Fatal(err)
@@ -372,7 +373,7 @@ func TestSessionMiddlewareServesWhenTheTouchFails(t *testing.T) {
 func TestSessionMiddlewareQuietWhenTheClientIsGone(t *testing.T) {
 	t.Parallel()
 	st := newSite(t, newStore(t), "https://blog.example", time.Now)
-	c := st.renew(t, 8)
+	c := st.renew(t)
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
 

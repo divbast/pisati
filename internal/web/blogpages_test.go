@@ -132,8 +132,8 @@ func postTitles(doc *html.Node) []string {
 
 // pagedBlog makes uma's public blog, titled Uma's notes, with eleven
 // posts, one more than a page holds: p01, dated first, tagged #rain, to
-// p11, dated last; and returns uma.
-func pagedBlog(p *pisati, r account.Role) blogWriter {
+// p11, dated last.
+func pagedBlog(p *pisati, r account.Role) {
 	p.t.Helper()
 	uma := p.writer("uma", r)
 	p.setBlog(uma, "Uma's notes", nil)
@@ -144,7 +144,6 @@ func pagedBlog(p *pisati, r account.Role) blogWriter {
 		}
 		p.publish(uma, fmt.Sprintf("p%02d", i), e)
 	}
-	return uma
 }
 
 func TestReadingAddressesReachTheirPages(t *testing.T) {

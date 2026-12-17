@@ -35,21 +35,21 @@ func wellFormedXML(t testing.TB, body, what string) {
 
 // feedsSite returns a reader site with Uma's public blog, two posts, one
 // tagged rain.
-func feedsSite(t *testing.T, o options) (*pisati, blogWriter) {
+func feedsSite(t *testing.T) *pisati {
 	t.Helper()
-	p := newPisati(t, o)
+	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", nil)
 	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain.", Date: "2026-01-02T10:00"})
 	p.publish(uma, "dry", app.Edit{Title: "Dry", Text: "Sunny days.", Date: "2026-01-03T10:00"})
 	p.readerOn()
-	return p, uma
+	return p
 }
 
 func TestFeedRoutes(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	for _, tt := range []struct{ target, mime string }{
 		{"/uma/feed/atom", "application/atom+xml; charset=utf-8"},
 		{"/uma/feed/rss", "application/rss+xml; charset=utf-8"},
@@ -80,7 +80,7 @@ func TestFeedRoutes(t *testing.T) {
 func TestFeedAnswers304(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	for _, target := range []string{"/uma/feed/atom", "/read/feed/rss", "/sitemap.xml", "/robots.txt"} {
 		first := p.do(request{target: target})
 		etag := first.Header().Get("ETag")
@@ -131,7 +131,7 @@ func same404(t testing.TB, w, missing *httptest.ResponseRecorder, target string)
 func TestFeedOfAPasswordOrPrivateBlogIsTheSame404(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	pw := p.writer("pat", account.RoleUser)
 	p.setBlog(pw, "Pat", func(f *app.SettingsForm) {
 		f.Visibility = "password"
@@ -160,7 +160,7 @@ func TestFeedOfAPasswordOrPrivateBlogIsTheSame404(t *testing.T) {
 func TestNoFeedsOrSitemapOnAMembersOnlySite(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
 	missing := p.do(request{target: missingFeed})
 	for _, target := range []string{
@@ -188,7 +188,7 @@ func TestNoFeedsOrSitemapOnAMembersOnlySite(t *testing.T) {
 func TestUnlistedFeedIsHidden(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	un := p.writer("una", account.RoleUser)
 	p.setBlog(un, "Una", func(f *app.SettingsForm) { f.Visibility = "unlisted" })
 	p.publish(un, "x", app.Edit{Title: "X", Text: "About #rain."})
@@ -208,7 +208,7 @@ func TestUnlistedFeedIsHidden(t *testing.T) {
 func TestSitemapRoute(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	w := p.do(request{target: "/sitemap.xml"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /sitemap.xml = %d, want 200", w.Code)
@@ -226,7 +226,7 @@ func TestSitemapRoute(t *testing.T) {
 func TestSitemapPartThatDoesNotExistIs404(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	missing := p.do(request{target: missingFeed})
 	for _, target := range []string{"/sitemap-1.xml", "/sitemap-2.xml", "/sitemap-99999.xml"} {
 		same404(t, p.do(request{target: target}), missing, target)
@@ -236,7 +236,7 @@ func TestSitemapPartThatDoesNotExistIs404(t *testing.T) {
 func TestRobotsRoute(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	w := p.do(request{target: "/robots.txt"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /robots.txt = %d, want 200", w.Code)
@@ -278,7 +278,7 @@ func TestRobotsRoute(t *testing.T) {
 func TestFeedsCarryNoCookieAndNoNonce(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	for _, target := range []string{
 		"/uma/feed/atom", "/uma/feed/rss", "/read/feed/atom", "/sitemap.xml", "/robots.txt", "/sitemap-9.xml",
 	} {
@@ -296,7 +296,7 @@ func TestFeedsCarryNoCookieAndNoNonce(t *testing.T) {
 func TestFeedsOfASignedInVisitorAreNotPublic(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	c := p.signIn(p.account("zed", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
 	for _, target := range []string{"/uma/feed/atom", "/read/feed/rss", "/sitemap.xml", "/robots.txt"} {
 		w := p.do(request{target: target, cookies: []*http.Cookie{c}})
@@ -310,7 +310,7 @@ func TestFeedsOfASignedInVisitorAreNotPublic(t *testing.T) {
 func TestFeedEntryLinksAreAbsolute(t *testing.T) {
 	t.Parallel()
 
-	p, _ := feedsSite(t, options{})
+	p := feedsSite(t)
 	w := p.do(request{target: "/uma/feed/atom"})
 	if !strings.Contains(w.Body.String(), origin+"/uma/hello") {
 		t.Errorf("the feed does not link Uma's post by its absolute address:\n%s", w.Body.String())

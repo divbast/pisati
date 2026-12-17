@@ -311,7 +311,7 @@ func TestFederationQueries(t *testing.T) {
 	f := newFederationQueries(t)
 	t.Run("the settings and the lists", f.settingsAndLists)
 	t.Run("an actor is made with no key, given one once, and departs holding none", f.localActorKeys)
-	f.makeRemoteActors(t)
+	f.makeRemoteActors()
 	t.Run("a remote account is stored again as it is fetched", f.remoteAccountRefetched)
 	t.Run("followers are paged, replaced and removed", f.followers)
 	t.Run("the recipients are the followers, the mentioned and the likers, one inbox for each shared one", f.recipients)
@@ -556,7 +556,7 @@ func (f *federationQueries) actorsThatNeverSigned(t *testing.T) {
 }
 
 // makeRemoteActors makes the remote accounts a1 to a7, which the cases after it use.
-func (f *federationQueries) makeRemoteActors(t *testing.T) {
+func (f *federationQueries) makeRemoteActors() {
 	remote := f.remote
 	f.a1 = remote("far.example", "a1", "https://far.example/inbox")
 	f.a2 = remote("far.example", "a2", "https://far.example/inbox")

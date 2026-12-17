@@ -26,7 +26,6 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
@@ -306,13 +305,13 @@ func (w *world) publishIn(wr writer, b blog.Blog, e app.Edit) account.PublicID {
 	return id
 }
 
-// save saves e over version base of the post id, wr's, as h.
-func (w *world) save(wr writer, id account.PublicID, base post.Version, e app.Edit, h app.How) {
+// save saves e over version 1 of the post id, wr's, as h.
+func (w *world) save(wr writer, id account.PublicID, e app.Edit, h app.How) {
 	w.t.Helper()
 	if e.Lang == "" {
 		e.Lang = "en"
 	}
-	res, err := w.posts.Save(w.t.Context(), w.session(wr), id, base, e, h)
+	res, err := w.posts.Save(w.t.Context(), w.session(wr), id, 1, e, h)
 	if err != nil {
 		w.t.Fatalf("Save: %v", err)
 	}
