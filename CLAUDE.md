@@ -278,6 +278,9 @@ breaking change.
   check` and Stylelint), then `reuse lint`. Run it before every commit
 - `just slow` — the slow group, whole: `go-unit` (every Go test), `test`,
   `browser`, then every fuzz target for `TIME` (30 s unless given)
+- `just mutation PATH` — mutation testing with gremlins, by hand and never
+  a gate: reports the small code changes in the package at `PATH` that its
+  tests fail to catch. Give a package: the whole module takes hours
 - `just lint` — pinact, zizmor, actionlint, ShellCheck and shfmt,
   `generate-check`, the Go
   gates (`go-gates`, `go-unit`, `vuln` and `secrets`), `fe-check`,
