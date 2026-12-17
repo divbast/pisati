@@ -263,32 +263,7 @@ func (w *discoveryWorld) checkSurfaces(t *testing.T, on string, line ruleLine, b
 	ctx, first := t.Context(), address.PageNumber{}
 	stranger := a.Who == access.Asker(access.Stranger{})
 	siteSignIn := line.membersOnly == "on" && stranger
-	for _, p := range b.posts {
-		published := p.state == "published"
-		// Its page.
-		page, err := w.reading.Post(ctx, a, b.bw.blog.Name, p.slug)
-		if want := readKind(line.read, p.state, b); errorKind(err) != want {
-			t.Errorf("%s: the %s's page = %v, want %q", on, p, err, want)
-		} else if err == nil && page.Allowed != allowedOf(t, line.read) {
-			t.Errorf("%s: the page is %+v, want %s", on, page.Allowed, line.read)
-		}
-		// The blog's search.
-		res, err := w.search.InBlog(ctx, a, b.bw.blog.Name, query(t, p.word), first)
-		if want := readKind(line.read, "published", b); errorKind(err) != want {
-			t.Errorf("%s: the blog's search for the %s = %v, want %q", on, p, err, want)
-		}
-		if got, want := hitsHold(res.Hits, p.id), err == nil && published; got != want {
-			t.Errorf("%s: the blog's search shows the %s %t, want %t", on, p, got, want)
-		}
-		// Site-wide search.
-		res, err = w.search.Site(ctx, a.Who, query(t, p.word), first)
-		if want := map[bool]string{true: "sign in", false: ""}[siteSignIn]; errorKind(err) != want {
-			t.Errorf("%s: site-wide search = %v, want %q", on, err, want)
-		}
-		if got, want := hitsHold(res.Hits, p.id), line.listed && published && !siteSignIn; got != want {
-			t.Errorf("%s: site-wide search shows the %s %t, want %t", on, p, got, want)
-		}
-	}
+	w.checkPostSurfaces(t, on, line, b, a)
 	// The blog's feed asks no one: it shows the blog's published posts
 	// whenever the blog has feeds.
 	doc, err := w.feeds.Blog(ctx, b.bw.blog.Name, address.TagKey{}, address.FeedAtom)
@@ -329,6 +304,42 @@ func (w *discoveryWorld) checkSurfaces(t *testing.T, on string, line ruleLine, b
 		if got, want := strings.Contains(string(sm.Body), "<loc>"+loc+"</loc>"),
 			line.sitemap && p.state == "published"; got != want {
 			t.Errorf("%s: the sitemap lists the %s %t, want %t", on, p, got, want)
+		}
+	}
+}
+
+// checkPostSurfaces checks, for a asking, each of b's posts' page, and
+// the blog's search and site-wide search for it, as line of the table
+// says, naming the case on.
+func (w *discoveryWorld) checkPostSurfaces(t *testing.T, on string, line ruleLine, b surfaceBlog, a app.Asking) {
+	t.Helper()
+	ctx, first := t.Context(), address.PageNumber{}
+	stranger := a.Who == access.Asker(access.Stranger{})
+	siteSignIn := line.membersOnly == "on" && stranger
+	for _, p := range b.posts {
+		published := p.state == "published"
+		// Its page.
+		page, err := w.reading.Post(ctx, a, b.bw.blog.Name, p.slug)
+		if want := readKind(line.read, p.state, b); errorKind(err) != want {
+			t.Errorf("%s: the %s's page = %v, want %q", on, p, err, want)
+		} else if err == nil && page.Allowed != allowedOf(t, line.read) {
+			t.Errorf("%s: the page is %+v, want %s", on, page.Allowed, line.read)
+		}
+		// The blog's search.
+		res, err := w.search.InBlog(ctx, a, b.bw.blog.Name, query(t, p.word), first)
+		if want := readKind(line.read, "published", b); errorKind(err) != want {
+			t.Errorf("%s: the blog's search for the %s = %v, want %q", on, p, err, want)
+		}
+		if got, want := hitsHold(res.Hits, p.id), err == nil && published; got != want {
+			t.Errorf("%s: the blog's search shows the %s %t, want %t", on, p, got, want)
+		}
+		// Site-wide search.
+		res, err = w.search.Site(ctx, a.Who, query(t, p.word), first)
+		if want := map[bool]string{true: "sign in", false: ""}[siteSignIn]; errorKind(err) != want {
+			t.Errorf("%s: site-wide search = %v, want %q", on, err, want)
+		}
+		if got, want := hitsHold(res.Hits, p.id), line.listed && published && !siteSignIn; got != want {
+			t.Errorf("%s: site-wide search shows the %s %t, want %t", on, p, got, want)
 		}
 	}
 }

@@ -259,6 +259,46 @@ func untilDone(t *testing.T, wk *app.ChunkWorker, id int64) int {
 	}
 }
 
+// cutoffMailOffByChunk runs, with mail off, the chunk of the mailing id
+// until it stops snoozing at the cut-off, then the mailing waiting.
+func cutoffMailOffByChunk(t *testing.T, w *mailingWorld, id, waiting int64) {
+	t.Helper()
+	wk, err := app.NewChunkWorker(app.ChunkDeps{Store: w.s, Clock: time.Now, Rand: rand.Reader, Log: w.log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Its last few minutes are enough: with mail off a
+	// chunk polls about every 30 s.
+	time.Sleep(app.NewsletterLife - 5*time.Minute)
+	for runs := 0; ; runs++ {
+		d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
+		if !ok {
+			break
+		}
+		if runs > 5000 {
+			t.Fatal("the chunk still snoozes")
+		}
+		time.Sleep(d)
+	}
+	if err := runMailing(t, w.mailingWorker(t, false), waiting); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// cutoffMailOffBySweep waits, with mail off, past the cut-off, and runs
+// the mail sweeps.
+func cutoffMailOffBySweep(t *testing.T, w *mailingWorld) {
+	t.Helper()
+	time.Sleep(app.NewsletterLife + time.Hour)
+	sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{Store: w.s, Clock: time.Now, Log: w.log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SweepNow(t.Context(), slog.New(slog.DiscardHandler), sweeps.Sweeps()...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestCutoffDrops: with the relay failing, a chunk snoozes, never
 // failing, so River's 12 attempts never run out, and at the cut-off, 24
 // hours after it was due, drops what is left: the mailing ends dropped,
@@ -356,35 +396,9 @@ func TestCutoffDrops(t *testing.T) {
 						t.Fatal(err)
 					}
 					if by == "chunk" {
-						wk, err := app.NewChunkWorker(app.ChunkDeps{Store: w.s, Clock: time.Now, Rand: rand.Reader, Log: w.log})
-						if err != nil {
-							t.Fatal(err)
-						}
-						// Its last few minutes are enough: with mail off a
-						// chunk polls about every 30 s.
-						time.Sleep(app.NewsletterLife - 5*time.Minute)
-						for runs := 0; ; runs++ {
-							d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
-							if !ok {
-								break
-							}
-							if runs > 5000 {
-								t.Fatal("the chunk still snoozes")
-							}
-							time.Sleep(d)
-						}
-						if err := runMailing(t, w.mailingWorker(t, false), waiting); err != nil {
-							t.Fatal(err)
-						}
+						cutoffMailOffByChunk(t, w, id, waiting)
 					} else {
-						time.Sleep(app.NewsletterLife + time.Hour)
-						sweeps, err := app.NewMailSweeps(app.MailSweepsDeps{Store: w.s, Clock: time.Now, Log: w.log})
-						if err != nil {
-							t.Fatal(err)
-						}
-						if err := app.SweepNow(t.Context(), slog.New(slog.DiscardHandler), sweeps.Sweeps()...); err != nil {
-							t.Fatal(err)
-						}
+						cutoffMailOffBySweep(t, w)
 					}
 					if got := w.row(t, id); got != (mailingRow{state: "dropped", reason: "mail-off", total: 3, dropped: 3}) {
 						t.Errorf("the mailing is %+v, want dropped for mail-off", got)

@@ -205,6 +205,17 @@ func (w *DeliverWorker) Work(ctx context.Context, j *river.Job[DeliverArgs]) err
 		return err
 	}
 	out, sendErr := w.send(ctx, d, key)
+	return w.deliverySettle(ctx, j, host, out, sendErr)
+}
+
+// deliverySettle records how the delivery j to host went, out, its error
+// sendErr, and finishes it when it is done: delivered, refused, sent
+// nowhere, or failed on its last attempt. It returns what the job ends
+// with.
+func (w *DeliverWorker) deliverySettle(ctx context.Context, j *river.Job[DeliverArgs], host string, out sent,
+	sendErr error,
+) error {
+	a := j.Args
 	switch out {
 	case sentDelivered, sentRefused:
 		if err := w.recordDelivered(ctx, host); err != nil {

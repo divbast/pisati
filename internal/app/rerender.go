@@ -416,24 +416,10 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 		if err != nil {
 			return err
 		}
-		// A render whose maths was left undrawn for a reason that passes
-		// is stored as drawn, as a save stores one, and its post's own job
-		// draws it again: a wider scope's next try would no longer find it,
-		// and would draw its whole batch again.
-		if a.Scope != RerenderPost {
-			for _, post := range transientPosts(revs) {
-				if err := queueRerender(ctx, tx, jobs.Running{}, RerenderArgs{Scope: RerenderPost, ID: post}); err != nil {
-					return err
-				}
-			}
+		if err := queueTransientPosts(ctx, tx, a, revs); err != nil {
+			return err
 		}
-		// A render dropped because its inputs changed, and stale for them,
-		// or, in a post's job, one whose maths was left undrawn for a
-		// reason that passes, is drawn again by this same job, from the
-		// same place, a bounded number of times; past them, the change's
-		// own job, or the next change, draws it.
-		retry := stale || (a.Scope == RerenderPost && anyTransient(revs))
-		again = (retry && retries < RerenderMaxRetries) || (more && next == a)
+		again = rerenderAgain(a, retries, revs, stale, more, next)
 		if more && !again {
 			if err := queueRerender(ctx, tx, jobs.Running{}, next); err != nil {
 				return err
@@ -451,6 +437,36 @@ func (r *Renderer) rerender(ctx context.Context, a RerenderArgs, retries int) er
 		return river.JobSnooze(RerenderRetryDelay << min(retries, RerenderMaxRetries))
 	}
 	return nil
+}
+
+// queueTransientPosts queues, in tx, the job of each post of revs whose
+// maths was left undrawn for a reason that passes, for a job a of a scope
+// wider than a post: such a render is stored as drawn, as a save stores
+// one, and its post's own job draws it again, as a wider scope's next try
+// would no longer find it, and would draw its whole batch again.
+func queueTransientPosts(ctx context.Context, tx *sql.Tx, a RerenderArgs, revs []renderedRevision) error {
+	if a.Scope == RerenderPost {
+		return nil
+	}
+	for _, post := range transientPosts(revs) {
+		if err := queueRerender(ctx, tx, jobs.Running{}, RerenderArgs{Scope: RerenderPost, ID: post}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rerenderAgain reports whether the job a, on its try after retries
+// retries, which drew revs, runs again from the same place: a render
+// dropped because its inputs changed, and stale for them, as stale says,
+// or, in a post's job, one whose maths was left undrawn for a reason that
+// passes, is drawn again by this same job a bounded number of times; past
+// them, the change's own job, or the next change, draws it. A job whose
+// next try, when there is more, as more says, is next, the same as a,
+// runs again too.
+func rerenderAgain(a RerenderArgs, retries int, revs []renderedRevision, stale, more bool, next RerenderArgs) bool {
+	retry := stale || (a.Scope == RerenderPost && anyTransient(revs))
+	return (retry && retries < RerenderMaxRetries) || (more && next == a)
 }
 
 // drawBatch draws read's revisions, then its blogs, in order, under
@@ -592,6 +608,23 @@ func storeRenders(ctx context.Context, q *storedb.Queries, r *Renderer, embeds r
 	if err != nil {
 		return 0, false, err
 	}
+	revsStored, revsDropped, err := storeRevisionRenders(ctx, q, r, fp, embeds, now, revs, at)
+	if err != nil {
+		return 0, false, err
+	}
+	blogsStored, blogsDropped, err := storeBlogRenders(ctx, q, fp, embeds, now, blogs, at)
+	if err != nil {
+		return 0, false, err
+	}
+	return revsStored + blogsStored, revsDropped || blogsDropped, nil
+}
+
+// storeRevisionRenders stores the renders of revs for storeRenders, under
+// the fingerprint fp, each drawn under embeds, with now the embed hosts
+// read in the write transaction.
+func storeRevisionRenders(ctx context.Context, q *storedb.Queries, r *Renderer, fp render.Fingerprint,
+	embeds, now render.EmbedHosts, revs []renderedRevision, at time.Time,
+) (int, bool, error) {
 	stored, dropped := 0, false
 	for _, rev := range revs {
 		row, err := q.RevisionInputByID(ctx, rev.in.ID)
@@ -621,6 +654,16 @@ func storeRenders(ctx context.Context, q *storedb.Queries, r *Renderer, embeds r
 		}
 		stored++
 	}
+	return stored, dropped, nil
+}
+
+// storeBlogRenders stores the texts of blogs for storeRenders, under the
+// fingerprint fp, each drawn under embeds, with now the embed hosts read
+// in the write transaction.
+func storeBlogRenders(ctx context.Context, q *storedb.Queries, fp render.Fingerprint, embeds, now render.EmbedHosts,
+	blogs []renderedBlog, at time.Time,
+) (int, bool, error) {
+	stored, dropped := 0, false
 	for _, b := range blogs {
 		row, err := q.BlogInputByID(ctx, b.in.ID)
 		if errors.Is(err, sql.ErrNoRows) {

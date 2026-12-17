@@ -645,14 +645,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 				return err
 			}
 		}
-		if shown.Kind != post.KindPost.String() || !novel(f) {
-			return nil
-		}
-		at := storedb.PostBeforeParams{BlogID: f.rb.row.Blog.ID, OrderedAt: shown.OrderedAt, ID: sql.NullInt64{Int64: shown.ID, Valid: true}}
-		if before, err = neighbourOf(q.PostBefore(ctx, at)); err != nil {
-			return err
-		}
-		after, err = neighbourOf(q.PostAfter(ctx, storedb.PostAfterParams(at)))
+		before, after, err = novelNeighbours(ctx, q, f, shown)
 		return err
 	})
 	if err != nil {
@@ -673,6 +666,24 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	}
 	page.Frame = f.Frame
 	return page, nil
+}
+
+// novelNeighbours reads, through q, the posts before and after shown in
+// the blog of the frame f, for a post, not a page, in a novel; none for
+// any other.
+func novelNeighbours(ctx context.Context, q *storedb.Queries, f readerFrame, shown postRead) ([]postRead, []postRead,
+	error,
+) {
+	if shown.Kind != post.KindPost.String() || !novel(f) {
+		return nil, nil, nil
+	}
+	at := storedb.PostBeforeParams{BlogID: f.rb.row.Blog.ID, OrderedAt: shown.OrderedAt, ID: sql.NullInt64{Int64: shown.ID, Valid: true}}
+	before, err := neighbourOf(q.PostBefore(ctx, at))
+	if err != nil {
+		return nil, nil, err
+	}
+	after, err := neighbourOf(q.PostAfter(ctx, storedb.PostAfterParams(at)))
+	return before, after, err
 }
 
 // postReadable returns nil when the read rule lets a read a post in

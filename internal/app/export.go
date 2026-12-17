@@ -290,54 +290,14 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	case found:
 		doc.Email = &email
 	}
-	invites, err := q.OpenInvitesOf(ctx, storedb.OpenInvitesOfParams{
-		MakerID: sql.NullInt64{Int64: int64(acct.ID), Valid: true}, Now: now.UnixMilli(), Most: InvitesPerAccount,
-	})
-	if err != nil {
-		return exportDocument{}, fmt.Errorf("the account's invites cannot be read from the database: %w", err)
-	}
-	// An invite works only while its maker may make invites: none of an
-	// account that may not is open.
-	set, err := settingsIn(ctx, q)
-	if err != nil {
+	if err := gatherInvites(ctx, q, acct, now, &doc); err != nil {
 		return exportDocument{}, err
 	}
-	if !account.CanInvite(acct.Role, set) {
-		invites = nil
+	if err := gatherPasskeys(ctx, q, acct.ID, &doc); err != nil {
+		return exportDocument{}, err
 	}
-	for _, i := range invites {
-		doc.Invites = append(doc.Invites, exportInvite{
-			Created: time.UnixMilli(i.CreatedAt).UTC(), Expires: time.UnixMilli(i.ExpiresAt).UTC(), Uses: int(i.Uses),
-			MaxUses: int(i.MaxUses),
-		})
-	}
-	keys, err := q.ListPasskeys(ctx, int64(acct.ID))
-	if err != nil {
-		return exportDocument{}, fmt.Errorf("the account's passkeys cannot be read from the database: %w", err)
-	}
-	for _, k := range keys {
-		p := exportPasskey{Name: k.Name, Created: time.UnixMilli(k.CreatedAt).UTC()}
-		if k.LastUsedAt.Valid {
-			p.LastUsed = time.UnixMilli(k.LastUsedAt.Int64).UTC()
-		}
-		doc.Passkeys = append(doc.Passkeys, p)
-	}
-	sessions, err := q.ListUserSessions(ctx, storedb.ListUserSessionsParams{
-		UserID: int64(acct.ID), Now: now.UnixMilli(), Most: SessionsPerAccount,
-	})
-	if err != nil {
-		return exportDocument{}, fmt.Errorf("the account's sessions cannot be read from the database: %w", err)
-	}
-	for _, r := range sessions {
-		browser, berr := auth.ParseBrowser(r.AgentBrowser)
-		system, serr := auth.ParseSystem(r.AgentSystem)
-		if err := errors.Join(berr, serr); err != nil {
-			return exportDocument{}, fmt.Errorf("a session in the database cannot be read: %w", err)
-		}
-		doc.Sessions = append(doc.Sessions, exportSession{
-			Browser: browser.String(), System: system.String(), Created: time.UnixMilli(r.CreatedAt).UTC(),
-			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(), Current: r.PublicID == current.String(),
-		})
+	if err := gatherSessions(ctx, q, acct.ID, current, now, &doc); err != nil {
+		return exportDocument{}, err
 	}
 	events, found, err := a.log.allIn(ctx, q, acct.ID)
 	if err != nil {
@@ -404,6 +364,76 @@ func openForExport(keys *crypto.Keyring, sealed, assoc []byte) (string, error) {
 	}
 	defer clear(plain)
 	return string(plain), nil
+}
+
+// gatherInvites adds to doc, through q, the invites of acct open at now.
+// An invite works only while its maker may make invites: none of an
+// account that may not is open.
+func gatherInvites(ctx context.Context, q *storedb.Queries, acct account.Account, now time.Time,
+	doc *exportDocument,
+) error {
+	invites, err := q.OpenInvitesOf(ctx, storedb.OpenInvitesOfParams{
+		MakerID: sql.NullInt64{Int64: int64(acct.ID), Valid: true}, Now: now.UnixMilli(), Most: InvitesPerAccount,
+	})
+	if err != nil {
+		return fmt.Errorf("the account's invites cannot be read from the database: %w", err)
+	}
+	set, err := settingsIn(ctx, q)
+	if err != nil {
+		return err
+	}
+	if !account.CanInvite(acct.Role, set) {
+		invites = nil
+	}
+	for _, i := range invites {
+		doc.Invites = append(doc.Invites, exportInvite{
+			Created: time.UnixMilli(i.CreatedAt).UTC(), Expires: time.UnixMilli(i.ExpiresAt).UTC(), Uses: int(i.Uses),
+			MaxUses: int(i.MaxUses),
+		})
+	}
+	return nil
+}
+
+// gatherPasskeys adds to doc, through q, the passkeys of the account
+// user.
+func gatherPasskeys(ctx context.Context, q *storedb.Queries, user auth.UserID, doc *exportDocument) error {
+	keys, err := q.ListPasskeys(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the account's passkeys cannot be read from the database: %w", err)
+	}
+	for _, k := range keys {
+		p := exportPasskey{Name: k.Name, Created: time.UnixMilli(k.CreatedAt).UTC()}
+		if k.LastUsedAt.Valid {
+			p.LastUsed = time.UnixMilli(k.LastUsedAt.Int64).UTC()
+		}
+		doc.Passkeys = append(doc.Passkeys, p)
+	}
+	return nil
+}
+
+// gatherSessions adds to doc, through q, the sessions of the account user
+// live at now, marking current as the one that asks.
+func gatherSessions(ctx context.Context, q *storedb.Queries, user auth.UserID, current account.PublicID,
+	now time.Time, doc *exportDocument,
+) error {
+	sessions, err := q.ListUserSessions(ctx, storedb.ListUserSessionsParams{
+		UserID: int64(user), Now: now.UnixMilli(), Most: SessionsPerAccount,
+	})
+	if err != nil {
+		return fmt.Errorf("the account's sessions cannot be read from the database: %w", err)
+	}
+	for _, r := range sessions {
+		browser, berr := auth.ParseBrowser(r.AgentBrowser)
+		system, serr := auth.ParseSystem(r.AgentSystem)
+		if err := errors.Join(berr, serr); err != nil {
+			return fmt.Errorf("a session in the database cannot be read: %w", err)
+		}
+		doc.Sessions = append(doc.Sessions, exportSession{
+			Browser: browser.String(), System: system.String(), Created: time.UnixMilli(r.CreatedAt).UTC(),
+			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(), Current: r.PublicID == current.String(),
+		})
+	}
+	return nil
 }
 
 // gatherProvider puts in doc the link of the account user to the site's

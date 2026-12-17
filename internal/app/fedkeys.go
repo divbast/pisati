@@ -222,8 +222,18 @@ func (f *Federation) ensureKey(ctx context.Context, a actorFinder) (storedb.Loca
 	if err != nil {
 		return storedb.LocalActor{}, nil, err
 	}
+	return f.ensureKeyStored(ctx, row, pair)
+}
+
+// ensureKeyStored stores pair as the key of the actor row, in a short
+// write transaction, where it holds none yet, and returns the row with
+// its key, and the private key when this call stored it. When another
+// request stored its key first, it returns the row with that one, or
+// ErrActorGone when the row holds no key by then.
+func (f *Federation) ensureKeyStored(ctx context.Context, row storedb.LocalActor, pair keyPair,
+) (storedb.LocalActor, *rsa.PrivateKey, error) {
 	var won bool
-	err = inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+	err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
 		n, err := q.SetLocalActorKey(ctx, storedb.SetLocalActorKeyParams{
 			PublicKey: sql.NullString{String: pair.pem, Valid: true}, PrivateKey: pair.sealed, ID: row.ID,
 		})
@@ -469,25 +479,9 @@ func (f *Federation) rotate(ctx context.Context, a actorFinder,
 		if cur.PublicKey != row.PublicKey {
 			return nil
 		}
-		public := sql.NullString{String: pair.pem, Valid: true}
 		now := f.clock()
-		var n int64
-		if row.PublicKey.Valid {
-			n, err = q.RotateLocalActorKey(ctx, storedb.RotateLocalActorKeyParams{
-				PublicKey: public, PrivateKey: pair.sealed, RotatedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
-				ID: row.ID,
-			})
-		} else {
-			// The actor held no key yet: this one is its first.
-			n, err = q.SetLocalActorKey(ctx, storedb.SetLocalActorKeyParams{
-				PublicKey: public, PrivateKey: pair.sealed, ID: row.ID,
-			})
-		}
-		if err != nil {
-			return fmt.Errorf("an actor's key cannot be saved in the database: %w", err)
-		}
-		if n != 1 {
-			return fmt.Errorf("an actor's key cannot be saved in the database: %w", errNoRowChanged)
+		if err := rotateKeySaved(ctx, q, row, pair, now); err != nil {
+			return err
 		}
 		if tell != nil {
 			if err := tell(ctx, tx, q, now); err != nil {
@@ -497,6 +491,32 @@ func (f *Federation) rotate(ctx context.Context, a actorFinder,
 		f.tellMade(ops, row.PublicID)
 		return nil
 	})
+}
+
+// rotateKeySaved saves pair, through q, as the new key of the actor row,
+// rotated at now, or as its first key when it held none.
+func rotateKeySaved(ctx context.Context, q *storedb.Queries, row storedb.LocalActor, pair keyPair, now time.Time) error {
+	public := sql.NullString{String: pair.pem, Valid: true}
+	var n int64
+	var err error
+	if row.PublicKey.Valid {
+		n, err = q.RotateLocalActorKey(ctx, storedb.RotateLocalActorKeyParams{
+			PublicKey: public, PrivateKey: pair.sealed, RotatedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
+			ID: row.ID,
+		})
+	} else {
+		// The actor held no key yet: this one is its first.
+		n, err = q.SetLocalActorKey(ctx, storedb.SetLocalActorKeyParams{
+			PublicKey: public, PrivateKey: pair.sealed, ID: row.ID,
+		})
+	}
+	if err != nil {
+		return fmt.Errorf("an actor's key cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("an actor's key cannot be saved in the database: %w", errNoRowChanged)
+	}
+	return nil
 }
 
 // errNoRowChanged is a statement that changed no row where one must.

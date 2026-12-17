@@ -715,6 +715,56 @@ type ruleBlog struct {
 	published []account.PublicID
 }
 
+// ruleBlogMade makes the blog name, of the visibility vis, behind the
+// password phrase for a password blog, whose writer is active or off as
+// active says, with a published post and page and, drawn from rng, posts
+// and pages in every state, each indexed.
+func ruleBlogMade(t *testing.T, w *searchWorld, rng *rand.Rand, name, vis string, active bool, phrase string) ruleBlog {
+	t.Helper()
+	rb := ruleBlog{bw: w.blogOf(t, name, "blog"), vis: vis, active: active}
+	// A published post and a published page in every blog, so
+	// that each visibility and writer state has something a
+	// search could show where it must not; then the drawn ones.
+	for _, kind := range []post.Kind{post.KindPost, post.KindPage} {
+		e := titled(fmt.Sprintf("%s %v", rb.bw.blog.Name, kind), "A note on plovers")
+		e.Kind = kind
+		if kind == post.KindPage {
+			e.Menu = "9"
+		}
+		id := w.create(t, rb.bw, e, app.HowPublish)
+		rb.published = append(rb.published, id)
+		w.indexed(t, id)
+	}
+	for n := range 1 + rng.IntN(4) {
+		e := titled(fmt.Sprintf("%s %d", rb.bw.blog.Name, n), "A note on plovers")
+		var id account.PublicID
+		switch rng.IntN(4) {
+		case 0:
+			id = w.create(t, rb.bw, e, app.HowPublish)
+			rb.published = append(rb.published, id)
+		case 1:
+			id = w.create(t, rb.bw, e, app.HowSave)
+		case 2:
+			e.Date = "2099-01-01T10:00"
+			id = w.create(t, rb.bw, e, app.HowPublish)
+		case 3:
+			e.Kind, e.Menu = post.KindPage, fmt.Sprint(n+1)
+			id = w.create(t, rb.bw, e, app.HowPublish)
+			rb.published = append(rb.published, id)
+		}
+		// Each post has its writer's document too, which no
+		// reader's search may find.
+		w.indexed(t, id)
+	}
+	w.settle(t, rb.bw, func(f *app.SettingsForm) {
+		if vis == "password" {
+			*f = withPhrase(*f, phrase)
+		}
+		f.Visibility = vis
+	})
+	return rb
+}
+
 // TestSearchFollowsTheReadRule: over blogs of every visibility, with
 // their writers active and off, each holding a published post and page
 // and generated posts and pages in every state, on a site open or for
@@ -738,48 +788,7 @@ func TestSearchFollowsTheReadRule(t *testing.T) {
 	var blogs []ruleBlog
 	for _, vis := range []string{"public", "unlisted", "private", "password"} {
 		for _, active := range []bool{true, false} {
-			rb := ruleBlog{bw: w.blogOf(t, names[len(blogs)], "blog"), vis: vis, active: active}
-			// A published post and a published page in every blog, so
-			// that each visibility and writer state has something a
-			// search could show where it must not; then the drawn ones.
-			for _, kind := range []post.Kind{post.KindPost, post.KindPage} {
-				e := titled(fmt.Sprintf("%s %v", rb.bw.blog.Name, kind), "A note on plovers")
-				e.Kind = kind
-				if kind == post.KindPage {
-					e.Menu = "9"
-				}
-				id := w.create(t, rb.bw, e, app.HowPublish)
-				rb.published = append(rb.published, id)
-				w.indexed(t, id)
-			}
-			for n := range 1 + rng.IntN(4) {
-				e := titled(fmt.Sprintf("%s %d", rb.bw.blog.Name, n), "A note on plovers")
-				var id account.PublicID
-				switch rng.IntN(4) {
-				case 0:
-					id = w.create(t, rb.bw, e, app.HowPublish)
-					rb.published = append(rb.published, id)
-				case 1:
-					id = w.create(t, rb.bw, e, app.HowSave)
-				case 2:
-					e.Date = "2099-01-01T10:00"
-					id = w.create(t, rb.bw, e, app.HowPublish)
-				case 3:
-					e.Kind, e.Menu = post.KindPage, fmt.Sprint(n+1)
-					id = w.create(t, rb.bw, e, app.HowPublish)
-					rb.published = append(rb.published, id)
-				}
-				// Each post has its writer's document too, which no
-				// reader's search may find.
-				w.indexed(t, id)
-			}
-			w.settle(t, rb.bw, func(f *app.SettingsForm) {
-				if vis == "password" {
-					*f = withPhrase(*f, phrase)
-				}
-				f.Visibility = vis
-			})
-			blogs = append(blogs, rb)
+			blogs = append(blogs, ruleBlogMade(t, w, rng, names[len(blogs)], vis, active, phrase))
 		}
 	}
 	askers := map[string]app.Asking{"a stranger": stranger(), "another member": asMember(w.blogOf(t, "mel", "blog"))}

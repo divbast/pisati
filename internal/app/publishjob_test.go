@@ -343,6 +343,47 @@ func (e *pubEnv) wantJobsDone(t *testing.T, n int) {
 	}
 }
 
+// publishJobHeldWhileDisabled: a post whose writer is disabled at its
+// time is held, logged once, and waits, overdue, once its writer is
+// enabled again.
+func publishJobHeldWhileDisabled(t *testing.T, e *pubEnv, _ account.PublicID) {
+	id := e.schedule(t, e.alice.blog.PublicID, "Held", due)
+	e.until(due - time.Minute)
+	if err := e.w.accounts.Disable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
+		t.Fatalf("Disable: %v", err)
+	}
+	e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
+	if got := e.w.roles(t, id); len(got) != 1 || got[0] != "scheduled" {
+		t.Errorf("a held post's revisions are %v, want one scheduled", got)
+	}
+	held := logRecords(t, e.logs, heldMsg)
+	if len(held) != 1 || held[0]["post"] != id.String() {
+		t.Errorf("logged the hold %v, want once, naming the post", held)
+	}
+	if err := e.w.accounts.Enable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
+		t.Fatalf("Enable: %v", err)
+	}
+	// Enabled again, the post waits for its writer: the job is
+	// not tried again.
+	e.around(t, due+2*time.Minute, nil, func() {
+		e.wantState(t, "after Enable", id, "scheduled")
+	})
+	e.alice.value = renewWith(t, e.w.sessions, e.alice.acct.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value
+	list, err := e.posts.ListBlog(t.Context(), e.w.sess(t, e.alice), e.alice.blog.PublicID, app.GroupPages{})
+	if err != nil {
+		t.Fatalf("ListBlog: %v", err)
+	}
+	if len(list.Scheduled.Posts) != 1 || list.Scheduled.Posts[0].PublicID != id || !list.Scheduled.Posts[0].Overdue {
+		t.Errorf("the scheduled posts are %+v, want the held post, overdue", list.Scheduled.Posts)
+	}
+	view, err := e.posts.Get(t.Context(), e.w.sess(t, e.alice), id)
+	if err != nil || !view.Overdue {
+		t.Errorf("Get = overdue %v, %v; want overdue", view.Overdue, err)
+	}
+	e.wantPublishes(t, id, 0)
+	e.wantJobsDone(t, 1)
+}
+
 // TestPublishJobDecides: a scheduled post publishes once, at the last
 // time set, with the copy that was scheduled, never early, never while
 // its writer's account is off, and never once it is gone, whatever
@@ -505,45 +546,7 @@ func TestPublishJobDecides(t *testing.T) {
 			e.wantPublishes(t, id, 1)
 			e.wantJobsDone(t, 1)
 		}},
-		{name: "a writer disabled at t holds it, overdue once enabled", run: func(t *testing.T, e *pubEnv,
-			_ account.PublicID,
-		) {
-			id := e.schedule(t, e.alice.blog.PublicID, "Held", due)
-			e.until(due - time.Minute)
-			if err := e.w.accounts.Disable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
-				t.Fatalf("Disable: %v", err)
-			}
-			e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
-			if got := e.w.roles(t, id); len(got) != 1 || got[0] != "scheduled" {
-				t.Errorf("a held post's revisions are %v, want one scheduled", got)
-			}
-			held := logRecords(t, e.logs, heldMsg)
-			if len(held) != 1 || held[0]["post"] != id.String() {
-				t.Errorf("logged the hold %v, want once, naming the post", held)
-			}
-			if err := e.w.accounts.Enable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
-				t.Fatalf("Enable: %v", err)
-			}
-			// Enabled again, the post waits for its writer: the job is
-			// not tried again.
-			e.around(t, due+2*time.Minute, nil, func() {
-				e.wantState(t, "after Enable", id, "scheduled")
-			})
-			e.alice.value = renewWith(t, e.w.sessions, e.alice.acct.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value
-			list, err := e.posts.ListBlog(t.Context(), e.w.sess(t, e.alice), e.alice.blog.PublicID, app.GroupPages{})
-			if err != nil {
-				t.Fatalf("ListBlog: %v", err)
-			}
-			if len(list.Scheduled.Posts) != 1 || list.Scheduled.Posts[0].PublicID != id || !list.Scheduled.Posts[0].Overdue {
-				t.Errorf("the scheduled posts are %+v, want the held post, overdue", list.Scheduled.Posts)
-			}
-			view, err := e.posts.Get(t.Context(), e.w.sess(t, e.alice), id)
-			if err != nil || !view.Overdue {
-				t.Errorf("Get = overdue %v, %v; want overdue", view.Overdue, err)
-			}
-			e.wantPublishes(t, id, 0)
-			e.wantJobsDone(t, 1)
-		}},
+		{name: "a writer disabled at t holds it, overdue once enabled", run: publishJobHeldWhileDisabled},
 		{
 			name: "a blog deleted before t has the job complete with nothing",
 			before: func(t *testing.T, w *postWorld, alice blogWriter) account.PublicID {

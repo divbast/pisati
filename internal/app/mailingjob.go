@@ -173,38 +173,9 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 			"reason", mailSwitch(true).cut().String(), "error", err)
 		return mailingEnd{}, fmt.Errorf("the newsletter of mailing %s cannot be built, %s", m.PublicID, bug)
 	}
-	var stored, siteOff int64
-	after := storedb.NewsletterRecipientsAfterParams{
-		BlogID: f.blog.ID, ConfirmedAt: sql.NullInt64{Int64: -1, Valid: true}, ID: sql.NullInt64{Valid: true},
-		Limit: recipientBatch,
-	}
-	for {
-		rows, err := q.NewsletterRecipientsAfter(ctx, after)
-		if err != nil {
-			return mailingEnd{}, fmt.Errorf("a blog's subscribers cannot be read from the database: %w", err)
-		}
-		for _, r := range rows {
-			switch {
-			case !r.UserID.Valid && !addresses:
-				siteOff++
-				continue
-			case r.UserID.Valid && (r.MemberState.String != account.StateActive.String() || r.MemberHasAddress == 0):
-				// A member the site sends no mail to is not one of the
-				// mailing's recipients at all: neither counted nor dropped.
-				continue
-			}
-			if err := q.InsertMailingRecipient(ctx, storedb.InsertMailingRecipientParams{
-				MailingID: m.ID, Chunk: stored / NewsletterChunk, SubscriberID: sql.NullInt64{Int64: r.ID, Valid: true},
-			}); err != nil {
-				return mailingEnd{}, fmt.Errorf("a newsletter's recipient cannot be stored in the database: %w", err)
-			}
-			stored++
-		}
-		if len(rows) < recipientBatch {
-			break
-		}
-		last := rows[len(rows)-1]
-		after.ConfirmedAt, after.ID = last.ConfirmedAt, sql.NullInt64{Int64: last.ID, Valid: true}
+	stored, siteOff, err := newsletterRecipientsStored(ctx, q, m.ID, f.blog.ID, addresses)
+	if err != nil {
+		return mailingEnd{}, err
 	}
 	n, err := q.StartMailing(ctx, storedb.StartMailingParams{
 		Subject: sql.NullString{String: snap.Subject, Valid: true}, Html: nullBytes(snap.HTML), Text: []byte(snap.Text),
@@ -220,12 +191,62 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 	if err := dropIn(ctx, q, m.ID, siteOff, mail.DropSiteOff); err != nil {
 		return mailingEnd{}, err
 	}
-	for c := range (stored + NewsletterChunk - 1) / NewsletterChunk {
-		if _, err := w.d.Jobs.InsertTx(ctx, tx, ChunkArgs{Mailing: m.ID, Chunk: int(c)}); err != nil {
-			return mailingEnd{}, err
-		}
+	if err := w.queueMailingChunks(ctx, tx, m.ID, stored); err != nil {
+		return mailingEnd{}, err
 	}
 	return endIfSettled(ctx, q, m.ID, now)
+}
+
+// newsletterRecipientsStored stores, through q, the subscribers of the
+// blog blogID as recipients of the newsletter mailing mailingID, in
+// chunks of NewsletterChunk, those by address only when addresses is set,
+// and returns how many it stored, and how many by address it did not, as
+// the site sends them none.
+func newsletterRecipientsStored(ctx context.Context, q *storedb.Queries, mailingID, blogID int64, addresses bool,
+) (stored, siteOff int64, err error) {
+	after := storedb.NewsletterRecipientsAfterParams{
+		BlogID: blogID, ConfirmedAt: sql.NullInt64{Int64: -1, Valid: true}, ID: sql.NullInt64{Valid: true},
+		Limit: recipientBatch,
+	}
+	for {
+		rows, err := q.NewsletterRecipientsAfter(ctx, after)
+		if err != nil {
+			return 0, 0, fmt.Errorf("a blog's subscribers cannot be read from the database: %w", err)
+		}
+		for _, r := range rows {
+			switch {
+			case !r.UserID.Valid && !addresses:
+				siteOff++
+				continue
+			case r.UserID.Valid && (r.MemberState.String != account.StateActive.String() || r.MemberHasAddress == 0):
+				// A member the site sends no mail to is not one of the
+				// mailing's recipients at all: neither counted nor dropped.
+				continue
+			}
+			if err := q.InsertMailingRecipient(ctx, storedb.InsertMailingRecipientParams{
+				MailingID: mailingID, Chunk: stored / NewsletterChunk, SubscriberID: sql.NullInt64{Int64: r.ID, Valid: true},
+			}); err != nil {
+				return 0, 0, fmt.Errorf("a newsletter's recipient cannot be stored in the database: %w", err)
+			}
+			stored++
+		}
+		if len(rows) < recipientBatch {
+			return stored, siteOff, nil
+		}
+		last := rows[len(rows)-1]
+		after.ConfirmedAt, after.ID = last.ConfirmedAt, sql.NullInt64{Int64: last.ID, Valid: true}
+	}
+}
+
+// queueMailingChunks queues, in tx, a chunk job for each chunk of
+// NewsletterChunk of the stored recipients of the mailing mailingID.
+func (w *MailingWorker) queueMailingChunks(ctx context.Context, tx *sql.Tx, mailingID, stored int64) error {
+	for c := range (stored + NewsletterChunk - 1) / NewsletterChunk {
+		if _, err := w.d.Jobs.InsertTx(ctx, tx, ChunkArgs{Mailing: mailingID, Chunk: int(c)}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nullBytes returns s as a column that is NULL for "".
@@ -271,28 +292,8 @@ func (w *MailingWorker) takeAdmin(ctx context.Context, tx *sql.Tx, q *storedb.Qu
 	if err != nil {
 		return mailingEnd{}, fmt.Errorf("the admin message of mailing %s cannot be built, %s: %w", m.PublicID, bug, err)
 	}
-	var stored int64
-	add := func(id int64) error {
-		if err := q.InsertMailingRecipient(ctx, storedb.InsertMailingRecipientParams{
-			MailingID: m.ID, Chunk: stored / NewsletterChunk, UserID: sql.NullInt64{Int64: id, Valid: true},
-		}); err != nil {
-			return fmt.Errorf("an admin message's recipient cannot be stored in the database: %w", err)
-		}
-		stored++
-		return nil
-	}
-	if only != 0 {
-		ok, err := adminReaches(ctx, q, only)
-		if err != nil {
-			return mailingEnd{}, err
-		}
-		if ok {
-			err = add(only)
-		}
-		if err != nil {
-			return mailingEnd{}, err
-		}
-	} else if err := eachAdminRecipient(ctx, q, add); err != nil {
+	stored, err := adminRecipientsStored(ctx, q, m.ID, only)
+	if err != nil {
 		return mailingEnd{}, err
 	}
 	n, err := q.StartMailing(ctx, storedb.StartMailingParams{
@@ -305,10 +306,40 @@ func (w *MailingWorker) takeAdmin(ctx context.Context, tx *sql.Tx, q *storedb.Qu
 	if n != 1 {
 		return mailingEnd{}, fmt.Errorf("an admin message waiting could not be started, %s", bug)
 	}
-	for c := range (stored + NewsletterChunk - 1) / NewsletterChunk {
-		if _, err := w.d.Jobs.InsertTx(ctx, tx, ChunkArgs{Mailing: m.ID, Chunk: int(c)}); err != nil {
-			return mailingEnd{}, err
-		}
+	if err := w.queueMailingChunks(ctx, tx, m.ID, stored); err != nil {
+		return mailingEnd{}, err
 	}
 	return endIfSettled(ctx, q, m.ID, now)
+}
+
+// adminRecipientsStored stores, through q, the recipients of the admin
+// message mailing mailingID, in chunks of NewsletterChunk: the account
+// only, when it is not 0 and receives one, else every account that
+// receives one. It returns how many it stored.
+func adminRecipientsStored(ctx context.Context, q *storedb.Queries, mailingID, only int64) (int64, error) {
+	var stored int64
+	add := func(id int64) error {
+		if err := q.InsertMailingRecipient(ctx, storedb.InsertMailingRecipientParams{
+			MailingID: mailingID, Chunk: stored / NewsletterChunk, UserID: sql.NullInt64{Int64: id, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("an admin message's recipient cannot be stored in the database: %w", err)
+		}
+		stored++
+		return nil
+	}
+	if only != 0 {
+		ok, err := adminReaches(ctx, q, only)
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			err = add(only)
+		}
+		if err != nil {
+			return 0, err
+		}
+	} else if err := eachAdminRecipient(ctx, q, add); err != nil {
+		return 0, err
+	}
+	return stored, nil
 }

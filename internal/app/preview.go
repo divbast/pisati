@@ -397,8 +397,22 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 	if outcome == mathsTransient {
 		return drawn, true, nil
 	}
+	kept, err := p.keepWorking(ctx, read, r, cols, stamp)
+	if err == nil && kept && p.afterKeep != nil {
+		p.afterKeep()
+	}
+	return drawn, kept, err
+}
+
+// keepWorking keeps cols, the working copy r read drawn for stamp, in a
+// write transaction, when the post read finds, its writer's role, the
+// blog's maths switch and the embed hosts are still what it was drawn
+// for, and reports whether it kept it.
+func (p *Posts) keepWorking(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
+	r previewRead, cols renderColumns, stamp Stamp,
+) (bool, error) {
 	kept := false
-	err = inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
+	err := inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
 		now, err := read(q)
 		if err != nil {
 			return err
@@ -428,10 +442,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		kept = true
 		return nil
 	})
-	if err == nil && kept && p.afterKeep != nil {
-		p.afterKeep()
-	}
-	return drawn, kept, err
+	return kept, err
 }
 
 // previewOf returns r as a Preview, every render in it fresh, of the mode

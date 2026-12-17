@@ -715,6 +715,28 @@ func outboxRow(actor int64, kind app.OutboxKind) storedb.Outbox {
 	return storedb.Outbox{ID: 1, ActorID: actor, Kind: string(kind)}
 }
 
+// fedAnswer is what an activity that answers a remote one should hold:
+// its type and actor; the type, id, actor and object of the activity it
+// embeds; and who it is addressed to alone, which is that one's actor.
+type fedAnswer struct {
+	typ, actor                          string
+	objType, objID, objActor, objObject string
+	toWhom                              string
+}
+
+// wantFedAnswer fails t unless the activity b, named what, holds want.
+func wantFedAnswer(t *testing.T, b map[string]any, what string, want fedAnswer) {
+	t.Helper()
+	if fedMember(b, "type") != want.typ || fedMember(b, "actor") != want.actor ||
+		fedMember(b, "object", "type") != want.objType || fedMember(b, "object", "id") != want.objID ||
+		fedMember(b, "object", "actor") != want.objActor || fedMember(b, "object", "object") != want.objObject {
+		t.Errorf("%s = %v", what, b)
+	}
+	if to := fedList(b, "to"); len(to) != 1 || to[0] != want.objActor {
+		t.Errorf("%s is addressed to %v, want the %s alone", what, to, want.toWhom)
+	}
+}
+
 // TestBodyOfEachKind: the fan-out builds each kind of activity from its
 // outbox row alone: a create and an update from the post, a delete from
 // the object's address even when the post is gone or has moved to
@@ -786,15 +808,10 @@ func TestBodyOfEachKind(t *testing.T) {
 		r := outboxRow(key.ID, kind)
 		r.FollowIri = sql.NullString{String: "https://remote.example/follows/1", Valid: true}
 		r.FollowerIri = sql.NullString{String: "https://remote.example/users/bob", Valid: true}
-		b := body(r)
-		if fedMember(b, "type") != typ || fedMember(b, "actor") != actor || fedMember(b, "object", "type") != "Follow" ||
-			fedMember(b, "object", "id") != "https://remote.example/follows/1" ||
-			fedMember(b, "object", "actor") != "https://remote.example/users/bob" || fedMember(b, "object", "object") != actor {
-			t.Errorf("%s = %v", typ, b)
-		}
-		if to := fedList(b, "to"); len(to) != 1 || to[0] != "https://remote.example/users/bob" {
-			t.Errorf("%s is addressed to %v, want the follower alone", typ, to)
-		}
+		wantFedAnswer(t, body(r), typ, fedAnswer{
+			typ: typ, actor: actor, objType: "Follow", objID: "https://remote.example/follows/1",
+			objActor: "https://remote.example/users/bob", objObject: actor, toWhom: "follower",
+		})
 	}
 	// A quote's reject embeds the request, with the object it asked to
 	// quote, never a follow.
@@ -802,15 +819,10 @@ func TestBodyOfEachKind(t *testing.T) {
 	qr.FollowIri = sql.NullString{String: "https://remote.example/quotes/1", Valid: true}
 	qr.FollowerIri = sql.NullString{String: "https://remote.example/users/bob", Valid: true}
 	qr.ObjectIri = sql.NullString{String: object, Valid: true}
-	q := body(qr)
-	if fedMember(q, "type") != "Reject" || fedMember(q, "actor") != actor || fedMember(q, "object", "type") != "QuoteRequest" ||
-		fedMember(q, "object", "id") != "https://remote.example/quotes/1" ||
-		fedMember(q, "object", "actor") != "https://remote.example/users/bob" || fedMember(q, "object", "object") != object {
-		t.Errorf("a quote's Reject = %v", q)
-	}
-	if to := fedList(q, "to"); len(to) != 1 || to[0] != "https://remote.example/users/bob" {
-		t.Errorf("a quote's Reject is addressed to %v, want the requester alone", to)
-	}
+	wantFedAnswer(t, body(qr), "a quote's Reject", fedAnswer{
+		typ: "Reject", actor: actor, objType: "QuoteRequest", objID: "https://remote.example/quotes/1",
+		objActor: "https://remote.example/users/bob", objObject: object, toWhom: "requester",
+	})
 	qr.ObjectIri = sql.NullString{}
 	if _, err := w.docs.Body(ctx, qr, at); err == nil {
 		t.Errorf("Body of a quote's reject naming no object: no error")
