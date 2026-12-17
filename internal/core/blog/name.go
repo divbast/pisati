@@ -10,9 +10,10 @@
 // Settings hold what its writer sets: its Title, Description and
 // Signature, its Visibility and Format, the language, direction and
 // maths switch its posts start with, its TimeZone, its Look and its
-// Verification link. The site's SiteSettings bound how many blogs an
-// account may have (CanMake), and CanDelete keeps the blog named after
-// its account.
+// Verification link. Its Standing is what the site's admins decided of
+// it, apart from those settings. The site's SiteSettings bound how many
+// blogs an account may have (CanMake), and CanDelete keeps the blog
+// named after its account.
 //
 // Its closed sets are defined types spelt by String as the database
 // holds them and read back by a Parse function that returns false for
