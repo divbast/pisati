@@ -390,6 +390,9 @@ breaking change.
 - All linter gates are enforced as errors — fix them, don't suppress them. Any
   suppression, anywhere, needs an explicit, comment-level justification beside
   it to be accepted
+- gocyclo: 15, tests 30. An enum switch that exhaustive must check and that
+  can't stay under 15 joins `.golangci.yml`'s named gocyclo exception only
+  with the maintainer's approval; never turn it into a table
 - **The scan blocks only what a change would add, and is advisory while
   nothing is published.** `divbast-scan` scans the candidate and the
   published `:latest` for the same arch from one Trivy database, and fails
