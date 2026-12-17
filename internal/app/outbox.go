@@ -127,28 +127,43 @@ func (e OutboxEntry) check() error {
 	if e.Recipients != nil && recipientsOf(e.Kind) != recipientsKind(e.Recipients) {
 		bad("its recipients are not those its kind reaches")
 	}
+	if what := e.kindBroken(); what != "" {
+		bad(what)
+	}
+	return errors.Join(errs...)
+}
+
+// kindBroken returns what is wrong with the fields of an entry for its
+// kind, or "" when they keep its kind's rules.
+func (e OutboxEntry) kindBroken() string {
 	switch e.Kind {
 	case OutboxCreate, OutboxUpdate:
 		if e.Post <= 0 || e.Number.Int64() == 0 {
-			bad("a create or an update names no post or no number")
+			return "a create or an update names no post or no number"
 		}
 	case OutboxDelete:
 		if e.Post != 0 || e.ObjectIRI == "" {
-			bad("a delete names a post, or no object")
+			return "a delete names a post, or no object"
 		}
 	case OutboxAccept, OutboxReject:
-		if e.FollowIRI == "" || e.FollowerIRI == "" {
-			bad("an accept or a reject names no follow or no follower")
+		if e.answersNoFollow() {
+			return "an accept or a reject names no follow or no follower"
 		}
 	case OutboxQuoteReject:
-		if e.Post != 0 || e.FollowIRI == "" || e.FollowerIRI == "" || e.ObjectIRI == "" {
-			bad("a quote's reject names a post, or no request, account or object")
+		if e.Post != 0 || e.answersNoFollow() || e.ObjectIRI == "" {
+			return "a quote's reject names a post, or no request, account or object"
 		}
 	case OutboxActorUpdate, OutboxActorDelete:
 	default:
-		bad("its kind is none of the kinds")
+		return "its kind is none of the kinds"
 	}
-	return errors.Join(errs...)
+	return ""
+}
+
+// answersNoFollow reports whether an entry that answers an activity of
+// another server names no such activity, or no account that sent it.
+func (e OutboxEntry) answersNoFollow() bool {
+	return e.FollowIRI == "" || e.FollowerIRI == ""
 }
 
 // recipientKind is which variant of Recipients an activity reaches.

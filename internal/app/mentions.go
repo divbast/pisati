@@ -438,13 +438,21 @@ func (w *ResolveMentionsWorker) keep(ctx context.Context, id post.ID, rev int64,
 		if err != nil {
 			return err
 		}
-		if dropped || anyTransient(revs) || read.more || len(revs) < len(read.revisions) {
+		if mentionsLeftUndrawn(dropped, revs, read) {
 			if err := queueRerender(ctx, tx, w.jobs, RerenderArgs{Scope: RerenderPost, ID: int64(id)}); err != nil {
 				return err
 			}
 		}
 		return w.notify(ctx, tx, q, id)
 	})
+}
+
+// mentionsLeftUndrawn reports whether keep leaves a revision of read
+// undrawn, so that the post's rerender job draws it again: a render
+// dropped, as dropped says, one of revs whose maths was left undrawn for
+// a reason that passes, or a revision read but not drawn.
+func mentionsLeftUndrawn(dropped bool, revs []renderedRevision, read batch) bool {
+	return dropped || anyTransient(revs) || read.more || len(revs) < len(read.revisions)
 }
 
 // storeMentions stores found as the mentions of the post id, through q,
