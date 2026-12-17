@@ -171,23 +171,8 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 			return err
 		}
 		fresh.fp = r.reading.renderer.fingerprint()
-		most, skip := pageQuery(p, ReaderPageSize)
-		if t == (address.TagKey{}) {
-			rows, err = q.ReaderPosts(walk, storedb.ReaderPostsParams{Most: most, Skip: skip})
-		} else {
-			var tagged []storedb.ReaderTaggedPostsRow
-			tagged, err = q.ReaderTaggedPosts(walk, storedb.ReaderTaggedPostsParams{
-				TagKey: t.String(), Most: most, Skip: skip,
-			})
-			rows = make([]readerRow, len(tagged))
-			for i, row := range tagged {
-				rows[i] = readerRow(row)
-			}
-		}
-		if err != nil {
-			return fmt.Errorf("the reader's posts cannot be read from the database: %w", err)
-		}
-		return nil
+		rows, err = readerPageRows(walk, q, t, p)
+		return err
 	})
 	if err != nil {
 		return ReaderPage{}, walkError(ctx, walk, err)
@@ -203,6 +188,30 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 		return ReaderPage{}, err
 	}
 	return page, nil
+}
+
+// readerPageRows reads, through q, the rows of the reader's page p, of
+// the posts with the tag t, or of every post for the zero TagKey.
+func readerPageRows(ctx context.Context, q *storedb.Queries, t address.TagKey, p address.PageNumber) ([]readerRow, error) {
+	most, skip := pageQuery(p, ReaderPageSize)
+	var rows []readerRow
+	var err error
+	if t == (address.TagKey{}) {
+		rows, err = q.ReaderPosts(ctx, storedb.ReaderPostsParams{Most: most, Skip: skip})
+	} else {
+		var tagged []storedb.ReaderTaggedPostsRow
+		tagged, err = q.ReaderTaggedPosts(ctx, storedb.ReaderTaggedPostsParams{
+			TagKey: t.String(), Most: most, Skip: skip,
+		})
+		rows = make([]readerRow, len(tagged))
+		for i, row := range tagged {
+			rows[i] = readerRow(row)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the reader's posts cannot be read from the database: %w", err)
+	}
+	return rows, nil
 }
 
 // readSite returns the read rule's answer for who on a site of set: the
