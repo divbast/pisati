@@ -284,13 +284,13 @@ func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID,
 }
 
 // Test queues a test of the newsletter of the post id to the writer's own
-// confirmed address: the newsletter as it would go to subscribers, from
-// the post's public revision, or from its newest when it has none, so that
-// a draft saved can be tried. At most 5 go in an hour, however many posts
-// (mail.WindowTest). It returns Show's errors; *InvalidError of FieldEmail with
-// Required for a writer with no confirmed address; *ConflictError for a post
-// with no saved revision to send; and *RateLimitedError past the limit, which
-// stores nothing.
+// confirmed address: the newsletter as it would go to subscribers, from the
+// post's public revision, or from its newest when it has none, so that a
+// draft saved can be tried. At most 5 go in an hour, however many posts
+// (mail.WindowTest). It returns Show's errors; *InvalidError of FieldEmail
+// with Required for a writer with no confirmed address; *ConflictError for
+// a post with no saved revision to send; and *RateLimitedError past the
+// limit, which stores nothing.
 func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) error {
 	if err := e.Made(); err != nil {
 		return err

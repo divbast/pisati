@@ -466,22 +466,23 @@ func (o *OIDC) draw(what string) (string, error) {
 //
 // A link needs a session that may make a sensitive change, as one of
 // account.ScopeFull that stepped up within auth.StepUpWindow: else
-// *UnauthenticatedError, *ForbiddenError or *StepUpRequiredError; and r.Current, the
-// account's current credential, as Asks says it asks for one, checked as
-// Passkeys checks a change's, through r.Device: a wrong one is *InvalidError
-// of its field with Wrong, counted, and starts nothing. The flow it starts
-// is marked as begun after it, and the callback links nothing for a flow
-// that is not. The same form sent again by r.Session, once the first
-// submit has begun its link, as Flows.begunBy finds it, begins none and
-// checks no credential, so the code the first took counts no failure: it
-// returns *GoToProvider with the first's URL and the zero http.Cookie, so
-// the browser keeps the cookie the first gave it. The throttle still
-// judges a code first: one it holds back is a *RateLimitedError.
+// *UnauthenticatedError, *ForbiddenError or *StepUpRequiredError; and
+// r.Current, the account's current credential, as Asks says it asks for
+// one, checked as Passkeys checks a change's, through r.Device: a wrong one
+// is *InvalidError of its field with Wrong, counted, and starts nothing.
+// The flow it starts is marked as begun after it, and the callback links
+// nothing for a flow that is not. The same form sent again by r.Session,
+// once the first submit has begun its link, as Flows.begunBy finds it,
+// begins none and checks no credential, so the code the first took counts
+// no failure: it returns *GoToProvider with the first's URL and the zero
+// http.Cookie, so the browser keeps the cookie the first gave it. The
+// throttle still judges a code first: one it holds back is a
+// *RateLimitedError.
 //
-// A step-up needs a session of account.ScopeFull, of an account linked
-// to the provider: else *UnauthenticatedError or *ForbiddenError. A sign-in needs
-// nothing; only it takes an invite. A purpose that is none is a bug, and
-// an error; so is a random source that fails.
+// A step-up needs a session of account.ScopeFull, of an account linked to
+// the provider: else *UnauthenticatedError or *ForbiddenError. A sign-in
+// needs nothing; only it takes an invite. A purpose that is none is a bug,
+// and an error; so is a random source that fails.
 func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 	if err := o.ready(); err != nil {
 		return nil, err

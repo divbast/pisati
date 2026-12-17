@@ -157,9 +157,9 @@ func (s *Setup) Done(ctx context.Context) (bool, error) {
 //   - an owner already, set up or not, is a *ConflictError wrapping
 //     ErrOwnerExists;
 //   - name, as web trimmed it, is read as a username: one of the wrong
-//     length or form is an *InvalidError of FieldUsername with Malformed, and a
-//     reserved one with NotAllowed, each wrapping account's error; one an
-//     account has, or had, with Taken;
+//     length or form is an *InvalidError of FieldUsername with Malformed,
+//     and a reserved one with NotAllowed, each wrapping account's error;
+//     one an account has, or had, with Taken;
 //   - the owner is made, active, of OriginSetup, by the account, with no
 //     sign-in method, and its security log records account-created;
 //   - prev ends, as a sign-in ends the session its browser came with;

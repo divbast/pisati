@@ -300,8 +300,8 @@ func applicationOf(r storedb.ListApplicationsRow) (Application, error) {
 // application runs fn on the account u in one write transaction, as
 // Accounts.change does, once it is an application waiting, as List gives
 // them: an account that is not one is a *ConflictError wrapping
-// ErrNoApplication, and no account u a *NotFoundError. An actor that is not one
-// of the constants is a bug, and an error that changes nothing.
+// ErrNoApplication, and no account u a *NotFoundError. An actor that is not
+// one of the constants is a bug, and an error that changes nothing.
 func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 	fn func(*storedb.Queries, *logTx, account.Account) error,
 ) error {

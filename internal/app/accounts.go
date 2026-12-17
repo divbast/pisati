@@ -844,9 +844,9 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 
 // Enable turns the account u on again, by, which brings its public blogs
 // back to the reader and the sitemap and so records that the site's pages
-// changed, and records enabled. An active
-// account changes nothing, and records nothing. A pending account is a
-// *ConflictError wrapping ErrAwaitingApproval, and no account u a *NotFoundError.
+// changed, and records enabled. An active account changes nothing, and
+// records nothing. A pending account is a *ConflictError wrapping
+// ErrAwaitingApproval, and no account u a *NotFoundError.
 func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		switch acct.State {
@@ -870,14 +870,14 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 // transaction: the owner there is, if any, becomes an admin first, as the
 // site has one owner at most, and records gave-ownership; then to becomes
 // the owner, and records became-owner. It returns the username of the
-// account that owned the site before it, or false when none did: to
-// itself when to owned it already, which changes nothing and records
-// nothing. An account that is not active is a *ConflictError wrapping
+// account that owned the site before it, or false when none did: to itself
+// when to owned it already, which changes nothing and records nothing. An
+// account that is not active is a *ConflictError wrapping
 // account.ErrNotActive; one that has not set up how it signs in, a
-// *ConflictError wrapping ErrNotEnrolled; and no account to a *NotFoundError. Each
-// account whose trust the change moves (render.TrustOf), as a user's that
-// becomes the owner, has the job that draws its posts and blogs again
-// queued in the same transaction.
+// *ConflictError wrapping ErrNotEnrolled; and no account to a
+// *NotFoundError. Each account whose trust the change moves
+// (render.TrustOf), as a user's that becomes the owner, has the job that
+// draws its posts and blogs again queued in the same transaction.
 func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Username) (account.Username, bool, error) {
 	var before account.Username
 	owned := false

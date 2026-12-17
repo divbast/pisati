@@ -161,14 +161,14 @@ type Conn struct {
 // over a connection without TLS, and uses no other mechanism.
 //
 // It returns a *FailureError wrapping ErrConnect when the relay cannot be
-// reached or stops answering, the sign-in included, ErrTLS when TLS
-// fails or the certificate is refused, ErrNoStartTLS when STARTTLS is
-// required and not offered, and ErrAuth when signing in fails, with the
-// relay's *RefusalError as its cause when the relay refused it, and
-// ErrNoMechanism when it offers neither PLAIN nor LOGIN; and a *RefusalError at
-// mail.StageConnect when the relay refuses the connection, its greeting
-// or STARTTLS. When ctx ends, Open stops at once, with an error that
-// wraps ctx's.
+// reached or stops answering, the sign-in included, ErrTLS when TLS fails
+// or the certificate is refused, ErrNoStartTLS when STARTTLS is required
+// and not offered, and ErrAuth when signing in fails, with the relay's
+// *RefusalError as its cause when the relay refused it, and ErrNoMechanism
+// when it offers neither PLAIN nor LOGIN; and a *RefusalError at
+// mail.StageConnect when the relay refuses the connection, its greeting or
+// STARTTLS. When ctx ends, Open stops at once, with an error that wraps
+// ctx's.
 func (r *Relay) Open(ctx context.Context) (*Conn, error) {
 	c, _, err := r.open(ctx)
 	return c, err

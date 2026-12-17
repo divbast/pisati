@@ -294,11 +294,11 @@ type maker struct {
 	account account.Account
 }
 
-// makerOf returns who by is, once by may list and withdraw its invites:
-// any full session, whatever its role or the invites setting now, so that
-// an account may still withdraw what it made. It returns *UnauthenticatedError
-// for a MakerSession with no session, and *ForbiddenError for one whose session
-// may not do all its account's role allows.
+// makerOf returns who by is, once by may list and withdraw its invites: any
+// full session, whatever its role or the invites setting now, so that an
+// account may still withdraw what it made. It returns *UnauthenticatedError
+// for a MakerSession with no session, and *ForbiddenError for one whose
+// session may not do all its account's role allows.
 func makerOf(by InviteMaker) (maker, error) {
 	switch by := by.(type) {
 	case *MakerOperator:
@@ -345,11 +345,11 @@ func (i *Invites) MayMake(ctx context.Context, s Session) (bool, error) {
 // says of the site's invites setting now, and while it has fewer than
 // InvitesPerAccount that still work, counted in the same transaction; the
 // operator, with the command line, at any time. It returns:
-//   - *UnauthenticatedError for a MakerSession with no session, *ForbiddenError for
-//     one whose session may not do all its role allows, whose account is
-//     not active as the transaction reads it, or whose role may not make
-//     invites, and *StepUpRequiredError for one that has not just
-//     stepped up;
+//   - *UnauthenticatedError for a MakerSession with no session,
+//     *ForbiddenError for one whose session may not do all its role allows,
+//     whose account is not active as the transaction reads it, or whose
+//     role may not make invites, and *StepUpRequiredError for one that has
+//     not just stepped up;
 //   - *InvalidError of FieldUses with NotAllowed for uses outside 1 to
 //     MaxInviteUses;
 //   - a *ConflictError wrapping ErrInvitesFull for an account at its bound;

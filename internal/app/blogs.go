@@ -453,8 +453,8 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 }
 
 // blogNameToMake reads name, as typed for a new blog, by the username
-// rules: an *InvalidError of FieldBlogName with NotAllowed for a reserved name,
-// and with Malformed for any other the rules refuse.
+// rules: an *InvalidError of FieldBlogName with NotAllowed for a reserved
+// name, and with Malformed for any other the rules refuse.
 func blogNameToMake(name string) (blog.Name, error) {
 	n, err := blog.ParseName(strings.TrimSpace(name))
 	if err != nil {
@@ -615,17 +615,16 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 // Delete deletes the blog id of the account of s, at once, once typed,
 // trimmed and read with A to Z as a to z, is its name: in one write
 // transaction, the blog, and with it, by the database's cascades, its CSS,
-// its posts and all that goes with them; its name, kept as a tombstone,
-// so that no account or blog takes it again; and the time the site's
-// pages changed, as it leaves the reader and the sitemap; and its actor
-// departs (depart): its address answers as gone, and a blog on the
-// fediverse sends its followers its Delete. Once it commits,
-// the operator's log gets one record, at info, naming the blog and its
-// account by their public IDs. It returns sensitive's errors, as it asks
-// for a step-up; ownedBlog's; a *ConflictError wrapping blog.ErrAccountBlog
-// for the blog named after its account, whatever was typed; and an
-// *InvalidError of FieldBlogName with Mismatch when typed is not its name. Each
-// refusal deletes nothing.
+// its posts and all that goes with them; its name, kept as a tombstone, so
+// that no account or blog takes it again; and the time the site's pages
+// changed, as it leaves the reader and the sitemap; and its actor departs
+// (depart): its address answers as gone, and a blog on the fediverse sends
+// its followers its Delete. Once it commits, the operator's log gets one
+// record, at info, naming the blog and its account by their public IDs. It
+// returns sensitive's errors, as it asks for a step-up; ownedBlog's; a
+// *ConflictError wrapping blog.ErrAccountBlog for the blog named after its
+// account, whatever was typed; and an *InvalidError of FieldBlogName with
+// Mismatch when typed is not its name. Each refusal deletes nothing.
 func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, typed string) error {
 	if err := b.Made(); err != nil {
 		return err

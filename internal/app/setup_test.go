@@ -100,8 +100,8 @@ func (w *setupWorld) count(t *testing.T, query string, args ...any) int {
 	return n
 }
 
-// wantSetupInvalid fails the test unless err is an *app.InvalidError of field with
-// reason.
+// wantSetupInvalid fails the test unless err is an *app.InvalidError of
+// field with reason.
 func wantSetupInvalid(t *testing.T, what string, err error, field app.Field, reason app.Reason) {
 	t.Helper()
 	inv, ok := errors.AsType[*app.InvalidError](err)

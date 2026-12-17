@@ -1398,11 +1398,11 @@ func TestProviderUnusable(t *testing.T) {
 	})
 }
 
-// TestProviderNewAccountIsAdmitted: in open mode, a first sign-in with
-// the provider that makes an account at once asks the callback's
-// admission first, as the sign-up form's new-account limit does: held
-// back, it is *RateLimitedError, with the wait, and makes no account; admitted,
-// it makes the account.
+// TestProviderNewAccountIsAdmitted: in open mode, a first sign-in with the
+// provider that makes an account at once asks the callback's admission
+// first, as the sign-up form's new-account limit does: held back, it is
+// *RateLimitedError, with the wait, and makes no account; admitted, it
+// makes the account.
 func TestProviderNewAccountIsAdmitted(t *testing.T) {
 	t.Parallel()
 	w := newOIDCWorld(t, nil)

@@ -81,12 +81,12 @@ var (
 // followers its Delete. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
-//   - for a *DeleteBySession, sensitive's errors, and *UnauthenticatedError for
-//     an account gone meanwhile;
+//   - for a *DeleteBySession, sensitive's errors, and *UnauthenticatedError
+//     for an account gone meanwhile;
 //   - for a *DeleteByOperator, *NotFoundError when no account has the name;
-//   - for either, a *ConflictError wrapping account.ErrOwnerCannotDelete for the
-//     site's owner, as account.CanDelete says, whatever was typed, so that
-//     its page always says why;
+//   - for either, a *ConflictError wrapping account.ErrOwnerCannotDelete
+//     for the site's owner, as account.CanDelete says, whatever was typed,
+//     so that its page always says why;
 //   - for a *DeleteBySession of any other account, *InvalidError of
 //     FieldUsername with Mismatch when Typed, read as a username, with A
 //     to Z as a to z, is not the account's;

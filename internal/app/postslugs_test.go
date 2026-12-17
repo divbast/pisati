@@ -82,8 +82,8 @@ func (w *postWorld) tags(t *testing.T, id account.PublicID) []string {
 	return out
 }
 
-// wantPostInvalid fails the test unless err is, or joins, an *app.InvalidError of
-// f with r, wrapping cause when cause is not nil.
+// wantPostInvalid fails the test unless err is, or joins, an
+// *app.InvalidError of f with r, wrapping cause when cause is not nil.
 func wantPostInvalid(t *testing.T, what string, err error, f app.Field, r app.Reason, cause error) {
 	t.Helper()
 	for _, inv := range invalidsOf(err) {

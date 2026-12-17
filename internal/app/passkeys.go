@@ -651,8 +651,8 @@ func (p *Passkeys) Autofill(ctx context.Context, flow auth.Token) (bool, error) 
 // SignInFinish ends a sign-in with a passkey alone: a's response to the
 // ceremony a.Flow names, which SignInOptions began. It returns what that
 // comes to:
-//   - *InvalidError of FieldPasskey with Malformed for a response that is none,
-//     which touches no flow;
+//   - *InvalidError of FieldPasskey with Malformed for a response that is
+//     none, which touches no flow;
 //   - *StartOver for a ceremony that is no live one: none, expired,
 //     replaced, of another purpose, or one whose response was refused;
 //   - *AlreadyDone for a ceremony another response has signed in with;
@@ -1831,7 +1831,8 @@ func (p *Passkeys) beginStepUp(ctx context.Context, q *storedb.Queries, ops *opL
 
 // StepUpFinish ends the ceremony a.Flow names, which StepUpOptions began
 // for s, with a's response, a.Session being ignored for s. It returns:
-//   - *InvalidError of FieldPasskey with Malformed for a response that is none;
+//   - *InvalidError of FieldPasskey with Malformed for a response that is
+//     none;
 //   - *StartOver for a ceremony that is no live one of s's account, and
 //     *AlreadyDone for one another response has ended;
 //   - *WrongCredentials for a passkey that proves none of the account's,

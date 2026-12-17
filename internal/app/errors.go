@@ -46,8 +46,8 @@ type NotFoundError struct{}
 // ForbiddenError is a request the caller is signed in for, but may not make.
 type ForbiddenError struct{}
 
-// UnauthenticatedError is a request that needs the caller to be signed in, when
-// they are not.
+// UnauthenticatedError is a request that needs the caller to be signed in,
+// when they are not.
 type UnauthenticatedError struct{}
 
 // StepUpRequiredError is a request that needs the caller to have signed in
@@ -139,9 +139,9 @@ func (r Reason) String() string {
 // already taken.
 type ConflictError struct{}
 
-// RateLimitedError is a request refused for coming too often. RetryAfter is how
-// long the caller should wait before trying again, and RetryAfterSeconds
-// gives it as a Retry-After header takes it.
+// RateLimitedError is a request refused for coming too often. RetryAfter is
+// how long the caller should wait before trying again, and
+// RetryAfterSeconds gives it as a Retry-After header takes it.
 type RateLimitedError struct {
 	RetryAfter time.Duration
 }

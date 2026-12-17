@@ -384,9 +384,9 @@ func TestBlocksAreCapped(t *testing.T) {
 	}
 }
 
-// TestOtherWritersCannotTouch: another account's blog, and a follower or
-// a block of another blog, are *NotFoundError whatever is asked, a request with
-// no session is *UnauthenticatedError, and nothing changes.
+// TestOtherWritersCannotTouch: another account's blog, and a follower or a
+// block of another blog, are *NotFoundError whatever is asked, a request
+// with no session is *UnauthenticatedError, and nothing changes.
 func TestOtherWritersCannotTouch(t *testing.T) {
 	t.Parallel()
 

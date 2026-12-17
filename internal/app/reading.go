@@ -155,14 +155,14 @@ type readingBlogFields = struct {
 // readingBlogRow is a blog's row as a reader's page reads it.
 type readingBlogRow readingBlogFields
 
-// decideIn reads, through q, the site's settings and the blog named b,
-// and asks the read rule whether a may read it, in that order: Via
-// SurfaceWeb access.ReadBlog, and Via SurfaceGopher access.ReadGopher,
-// which reads neither a's asker nor its unlock. A blog that does not
-// exist answers as a private one: ErrSignInNeeded for a Stranger on a
-// members-only site, else *NotFoundError. The rule's Missing is *NotFoundError,
-// SignIn ErrSignInNeeded and Password *LockedError. A password blog's unlock
-// is looked up only once the rule asks for the password.
+// decideIn reads, through q, the site's settings and the blog named b, and
+// asks the read rule whether a may read it, in that order: Via SurfaceWeb
+// access.ReadBlog, and Via SurfaceGopher access.ReadGopher, which reads
+// neither a's asker nor its unlock. A blog that does not exist answers as a
+// private one: ErrSignInNeeded for a Stranger on a members-only site, else
+// *NotFoundError. The rule's Missing is *NotFoundError, SignIn
+// ErrSignInNeeded and Password *LockedError. A password blog's unlock is
+// looked up only once the rule asks for the password.
 func (r *Reading) decideIn(ctx context.Context, q *storedb.Queries, a Asking, b blog.Name) (readerBlog, error) {
 	who, err := a.asker()
 	if err != nil {

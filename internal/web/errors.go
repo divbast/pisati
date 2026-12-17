@@ -23,8 +23,8 @@ import (
 //
 //   - *app.NotFoundError: 404, marked private on a members-only site;
 //   - *app.ForbiddenError: 403;
-//   - *app.UnauthenticatedError: 303 See Other to /login, with the page to come
-//     back to once the visitor has signed in as next (returnPage), and
+//   - *app.UnauthenticatedError: 303 See Other to /login, with the page to
+//     come back to once the visitor has signed in as next (returnPage), and
 //     Cache-Control: no-store;
 //   - *app.StepUpRequiredError: 303 See Other to /account/confirm, with the
 //     page to come back to once the visitor has confirmed it is them as
