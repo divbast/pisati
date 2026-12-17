@@ -147,7 +147,7 @@ func parseRFC9421(inputs, signatures []string) (Signature, error) {
 	if s.headers, err = rfcComponents(list.Items); err != nil {
 		return Signature{}, err
 	}
-	if err := s.readRFCParams(list.Params); err != nil {
+	if s, err = s.withRFCParams(list.Params); err != nil {
 		return Signature{}, err
 	}
 	if s.sig, err = rfcSignatureBytes(sigs, label); err != nil {
@@ -250,38 +250,38 @@ func isFieldName(s string) bool {
 	return true
 }
 
-// readRFCParams reads keyid and created, which are required, and expires
-// and alg, when given. Other parameters, such as nonce and tag, are kept
-// in the signature base and otherwise ignored.
-func (s *Signature) readRFCParams(p *httpsfv.Params) error {
+// withRFCParams returns s with keyid and created, which are required,
+// and expires and alg, when given. Other parameters, such as nonce and
+// tag, are kept in the signature base and otherwise ignored.
+func (s Signature) withRFCParams(p *httpsfv.Params) (Signature, error) {
 	if p == nil {
-		return refuse(ErrMalformed, "no signature parameters")
+		return Signature{}, refuse(ErrMalformed, "no signature parameters")
 	}
 	keyID, _ := p.Get("keyid")
 	id, ok := keyID.(string)
 	if !ok || id == "" {
-		return refuse(ErrMalformed, "no keyid, or not a string")
+		return Signature{}, refuse(ErrMalformed, "no keyid, or not a string")
 	}
 	s.keyID = id
 	created, ok := p.Get("created")
 	if !ok {
-		return refuse(ErrMalformed, "no created")
+		return Signature{}, refuse(ErrMalformed, "no created")
 	}
 	var err error
 	if s.created, err = rfcTime(created); err != nil {
-		return err
+		return Signature{}, err
 	}
 	if expires, ok := p.Get("expires"); ok {
 		if s.expires, err = rfcTime(expires); err != nil {
-			return err
+			return Signature{}, err
 		}
 	}
 	if alg, ok := p.Get("alg"); ok {
 		if s.algorithm, ok = alg.(string); !ok {
-			return refuse(ErrMalformed, "alg is not a string")
+			return Signature{}, refuse(ErrMalformed, "alg is not a string")
 		}
 	}
-	return nil
+	return s, nil
 }
 
 // rfcTime reads created or expires: an integer of Unix seconds.

@@ -991,7 +991,7 @@ func openWindow(ctx context.Context, q *storedb.Queries, w mail.Window, lookup [
 }
 
 // admits reports whether o has counted fewer than its limit.
-func (o window) admits() bool { return o.count < int64(o.most) }
+func (o *window) admits() bool { return o.count < int64(o.most) }
 
 // take counts one request more in o.
 func (o *window) take() { o.count++ }
@@ -999,7 +999,7 @@ func (o *window) take() { o.count++ }
 // store writes o's row, its last request now. Every request writes it,
 // whether it was counted or not, so that each does the same work whatever
 // it comes to.
-func (o window) store(ctx context.Context, q *storedb.Queries, now time.Time) error {
+func (o *window) store(ctx context.Context, q *storedb.Queries, now time.Time) error {
 	if err := q.SetMailWindow(ctx, storedb.SetMailWindowParams{
 		Lookup: o.lookup, Purpose: o.w.String(), Count: o.count, WindowStart: o.start, LastAt: now.UnixMilli(),
 	}); err != nil {
