@@ -160,7 +160,7 @@ func TestDemotionNeverServesRichRender(t *testing.T) {
 		t.Fatal("the render is not fresh for the writer it was made for")
 	}
 
-	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, tess.Username, account.RoleUser); err != nil {
+	if err := w.accounts.SetRole(ctx, app.ByOperator{}, tess.Username, account.RoleUser); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	// Before the job has run: the stored render is not fresh, so the page

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -118,7 +119,7 @@ func NewAdminMail(d AdminMailDeps) (*AdminMail, error) {
 }
 
 // Queue queues the message with subject and text body, due now, to to,
-// by the operator by, and returns how many accounts it is to go to as of
+// by by, as admin.ActMessage on the site, and returns how many accounts it is to go to as of
 // now: active accounts with a confirmed address (mail.Receives), as they
 // are when the mailing's job takes its snapshot. In one write transaction
 // it stores the message, its mailing (kind admin, cut off AdminMessageLife
@@ -128,10 +129,10 @@ func NewAdminMail(d AdminMailDeps) (*AdminMail, error) {
 // It returns ErrMailOff when mail is off; ErrAdminSubject or ErrAdminBody
 // for a subject or text outside the limits or not UTF-8; and
 // ErrAdminNoRecipient when to names an account that is not active, has no
-// confirmed address, or does not exist. Nothing is stored for any of
-// them. With no account to go to, nothing is stored either, and it
+// confirmed address, or does not exist; and ByAdmin's refusals, before
+// any of those but the first three. Nothing is stored for any of them. With no account to go to, nothing is stored either, and it
 // returns 0.
-func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []byte, to AdminTo) (int, error) {
+func (a *AdminMail) Queue(ctx context.Context, by Changer, subject string, body []byte, to AdminTo) (int, error) {
 	if !a.d.On {
 		return 0, ErrMailOff
 	}
@@ -143,7 +144,12 @@ func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []
 		return 0, err
 	}
 	var n int
-	err = a.d.Store.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
+	var who changeBy
+	err = inSQLTx(ctx, a.d.Store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+		var err error
+		if who, err = begin(ctx, q, by, a.d.Clock(), admin.ActMessage, admin.Site{}); err != nil {
+			return err
+		}
 		var only int64
 		if to.named {
 			id, ok, err := adminTarget(ctx, q, to.one)
@@ -160,7 +166,7 @@ func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []
 				return err
 			}
 		}
-		now := a.d.Clock()
+		now := who.at
 		message, err := q.InsertAdminMessage(ctx, storedb.InsertAdminMessageParams{
 			Subject: subject, Body: body, CreatedAt: now.UnixMilli(),
 		})
@@ -183,7 +189,7 @@ func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []
 		return 0, err
 	}
 	if n > 0 {
-		a.d.Log.InfoContext(ctx, adminQueuedMsg, "by", by.String(), "recipients", n)
+		a.d.Log.InfoContext(ctx, adminQueuedMsg, "by", who.actor.String(), "recipients", n)
 	}
 	return n, nil
 }

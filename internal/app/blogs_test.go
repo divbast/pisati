@@ -289,7 +289,7 @@ func TestFirstBlogAtActivation(t *testing.T) {
 		wantNoBlog(t, w.signupWorld, pat.ID, "an applicant signed up")
 		w.enrolFully(t, value)
 		wantNoBlog(t, w.signupWorld, pat.ID, "an applicant set up, waiting")
-		if err := w.signups.Approve(t.Context(), app.ActorOperatorCLI, pat.Username); err != nil {
+		if err := w.signups.Approve(t.Context(), app.ByOperator{}, pat.Username); err != nil {
 			t.Fatalf("Approve: %v", err)
 		}
 		pat.State = account.StateActive
@@ -301,7 +301,7 @@ func TestFirstBlogAtActivation(t *testing.T) {
 		w.mode(t, account.SignupApproval, account.InvitesByAdmins)
 		ned, value := w.signUp(t, form("ned", "I write", auth.Token{}))
 		w.enrolFully(t, value)
-		if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, ned.Username); err != nil {
+		if err := w.signups.Decline(t.Context(), app.ByOperator{}, ned.Username); err != nil {
 			t.Fatalf("Decline: %v", err)
 		}
 		if n := count(t, w.s, `SELECT count(*) FROM blogs`); n != 0 {
@@ -730,33 +730,33 @@ func TestEmbedHostsQueueRerender(t *testing.T) {
 		return h
 	}
 	embeds := app.RerenderArgs{Scope: app.RerenderEmbeds}
-	list, changed, err := w.settings.AddEmbedHost(t.Context(), w.jobs, host("player.example.org"))
+	list, changed, err := w.settings.AddEmbedHost(t.Context(), app.ByOperator{}, w.jobs, host("player.example.org"))
 	if err != nil || !changed || !list.Has("player.example.org") || len(list.All()) != 5 {
 		t.Fatalf("AddEmbedHost = %v, %t, %v; want the starter hosts and the new one", list.All(), changed, err)
 	}
 	if got := rerenders(w.jobs); !slices.Equal(got, []app.RerenderArgs{embeds}) {
 		t.Errorf("adding a host queued %v, want %v", got, embeds)
 	}
-	if _, changed, err := w.settings.AddEmbedHost(t.Context(), w.jobs, host("player.example.org")); err != nil || changed {
+	if _, changed, err := w.settings.AddEmbedHost(t.Context(), app.ByOperator{}, w.jobs, host("player.example.org")); err != nil || changed {
 		t.Errorf("adding it again = %t, %v; want no change", changed, err)
 	}
-	list, changed, err = w.settings.RemoveEmbedHost(t.Context(), w.jobs, host("player.example.org"))
+	list, changed, err = w.settings.RemoveEmbedHost(t.Context(), app.ByOperator{}, w.jobs, host("player.example.org"))
 	if err != nil || !changed || list.Has("player.example.org") {
 		t.Errorf("RemoveEmbedHost = %v, %t, %v; want it gone", list.All(), changed, err)
 	}
-	if _, changed, err := w.settings.RemoveEmbedHost(t.Context(), w.jobs, host("player.example.org")); err != nil || changed {
+	if _, changed, err := w.settings.RemoveEmbedHost(t.Context(), app.ByOperator{}, w.jobs, host("player.example.org")); err != nil || changed {
 		t.Errorf("removing it again = %t, %v; want no change", changed, err)
 	}
 	if got := rerenders(w.jobs); !slices.Equal(got, []app.RerenderArgs{embeds, embeds}) {
 		t.Errorf("after an add and a remove: %v, want two jobs", got)
 	}
 	for i := len(list.All()); i < render.MaxEmbedHosts; i++ {
-		if _, _, err := w.settings.AddEmbedHost(t.Context(), w.jobs, host("h"+strconv.Itoa(i)+".example.org")); err != nil {
+		if _, _, err := w.settings.AddEmbedHost(t.Context(), app.ByOperator{}, w.jobs, host("h"+strconv.Itoa(i)+".example.org")); err != nil {
 			t.Fatalf("adding host %d: %v", i, err)
 		}
 	}
 	queued := len(rerenders(w.jobs))
-	_, _, err = w.settings.AddEmbedHost(t.Context(), w.jobs, host("one-too-many.example.org"))
+	_, _, err = w.settings.AddEmbedHost(t.Context(), app.ByOperator{}, w.jobs, host("one-too-many.example.org"))
 	wantRefused(t, "a 51st host", err, render.ErrTooManyEmbedHosts)
 	got, err := w.settings.EmbedHosts(t.Context())
 	if err != nil || len(got.All()) != render.MaxEmbedHosts || got.Has("one-too-many.example.org") {
@@ -1035,7 +1035,7 @@ func TestNewBlogsRefusesMissing(t *testing.T) {
 	if _, err := settings.EmbedHosts(ctx); err == nil {
 		t.Error("the zero Settings reads the embed hosts")
 	}
-	if _, _, err := settings.AddEmbedHost(ctx, &queuedJobs{}, render.EmbedHost{}); err == nil {
+	if _, _, err := settings.AddEmbedHost(ctx, app.ByOperator{}, &queuedJobs{}, render.EmbedHost{}); err == nil {
 		t.Error("the zero Settings adds an embed host")
 	}
 }
@@ -1112,14 +1112,14 @@ func TestDamagedBlogIsAnError(t *testing.T) {
 		got.PerAccount.Count() != 1 {
 		t.Errorf("the blogs' settings after refused changes: %+v, %v; want the defaults", got, err)
 	}
-	if _, _, err := w.settings.AddEmbedHost(t.Context(), w.jobs, render.EmbedHost{}); err == nil {
+	if _, _, err := w.settings.AddEmbedHost(t.Context(), app.ByOperator{}, w.jobs, render.EmbedHost{}); err == nil {
 		t.Error("no host was added to the embed hosts")
 	}
 	h, err := render.ParseEmbedHost("player.example.org")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := w.settings.AddEmbedHost(t.Context(), nil, h); err == nil {
+	if _, _, err := w.settings.AddEmbedHost(t.Context(), app.ByOperator{}, nil, h); err == nil {
 		t.Error("a host was added with nothing to queue the job its change needs")
 	}
 	if list, err := w.settings.EmbedHosts(t.Context()); err != nil || list.Has("player.example.org") {

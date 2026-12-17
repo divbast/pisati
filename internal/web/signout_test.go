@@ -144,7 +144,7 @@ func TestSignOutOfARotatedSession(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.account("uma", account.RoleUser)
 	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	wantSignOutAnswer(t, p.do(request{method: http.MethodPost, target: "/logout", cookies: []*http.Cookie{c}}), "a rotation due")

@@ -432,7 +432,7 @@ func TestSaveDuringRoleChangeConverges(t *testing.T) {
 		c := newPostJobs(t, w.s, r)
 		posts := w.newPosts(t, c)
 		app.SetBeforeWrite(posts, func() {
-			if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username,
+			if err := w.accounts.SetRole(t.Context(), app.ByOperator{}, tess.acct.Username,
 				account.RoleUser); err != nil {
 				t.Errorf("SetRole: %v", err)
 			}

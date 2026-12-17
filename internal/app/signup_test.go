@@ -176,7 +176,7 @@ func TestNewSignupsRefuses(t *testing.T) {
 	if _, err := zero.Begin(t.Context(), form("sam", "", auth.Token{})); err == nil {
 		t.Error("the zero Signups' Begin succeeded")
 	}
-	if err := zero.Approve(t.Context(), app.ActorOperatorCLI, username(t, "sam")); err == nil {
+	if err := zero.Approve(t.Context(), app.ByOperator{}, username(t, "sam")); err == nil {
 		t.Error("the zero Signups' Approve succeeded")
 	}
 	var none *app.Signups
@@ -333,7 +333,7 @@ func TestSignupApproval(t *testing.T) {
 		t.Errorf("the applicant's sign-in with the right code = %T, want what a wrong code gets", res)
 	}
 
-	if err := w.signups.Approve(t.Context(), app.ActorOperatorCLI, pat.Username); err != nil {
+	if err := w.signups.Approve(t.Context(), app.ByOperator{}, pat.Username); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
 	if a, ok, err := w.accounts.Find(t.Context(), pat.Username); err != nil || !ok || a.State != account.StateActive {
@@ -351,7 +351,7 @@ func TestSignupApproval(t *testing.T) {
 	// A second applicant, declined: erased, its name free again.
 	quinn, value := w.signUp(t, form("quinn", "Hello.", auth.Token{}))
 	w.enrolFully(t, value)
-	if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, quinn.Username); err != nil {
+	if err := w.signups.Decline(t.Context(), app.ByOperator{}, quinn.Username); err != nil {
 		t.Fatalf("Decline: %v", err)
 	}
 	if _, ok := w.row(t, "quinn"); ok {
@@ -424,8 +424,8 @@ func TestSignupListOnlyEnrolled(t *testing.T) {
 	// decline either.
 	for _, name := range []string{"unready", "active", "off"} {
 		for what, run := range map[string]func(account.Username) error{
-			"Approve": func(u account.Username) error { return w.signups.Approve(t.Context(), app.ActorOperatorCLI, u) },
-			"Decline": func(u account.Username) error { return w.signups.Decline(t.Context(), app.ActorOperatorCLI, u) },
+			"Approve": func(u account.Username) error { return w.signups.Approve(t.Context(), app.ByOperator{}, u) },
+			"Decline": func(u account.Username) error { return w.signups.Decline(t.Context(), app.ByOperator{}, u) },
 		} {
 			err := run(username(t, name))
 			if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrNoApplication) {
@@ -436,10 +436,10 @@ func TestSignupListOnlyEnrolled(t *testing.T) {
 			t.Errorf("%s is gone after a refused decline", name)
 		}
 	}
-	if err := w.signups.Approve(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
+	if err := w.signups.Approve(t.Context(), app.ByOperator{}, username(t, "nobody-here")); !isNotFound(err) {
 		t.Errorf("Approve of no account = %v, want *app.NotFoundError", err)
 	}
-	if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
+	if err := w.signups.Decline(t.Context(), app.ByOperator{}, username(t, "nobody-here")); !isNotFound(err) {
 		t.Errorf("Decline of no account = %v, want *app.NotFoundError", err)
 	}
 	// More than a batch is read in batches, the oldest first.

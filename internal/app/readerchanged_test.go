@@ -66,12 +66,12 @@ func TestReaderModifiedNeverMovesBack(t *testing.T) {
 			w.settle(t, ben, func(f *app.SettingsForm) { f.Visibility = "private" })
 		}},
 		{"ann turned off", func() {
-			if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, ann.acct.Username); err != nil {
+			if err := w.accounts.Disable(t.Context(), app.ByOperator{}, ann.acct.Username); err != nil {
 				t.Fatalf("Disable: %v", err)
 			}
 		}},
 		{"ann turned on again", func() {
-			if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, ann.acct.Username); err != nil {
+			if err := w.accounts.Enable(t.Context(), app.ByOperator{}, ann.acct.Username); err != nil {
 				t.Fatalf("Enable: %v", err)
 			}
 		}},

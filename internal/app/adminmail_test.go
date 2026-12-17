@@ -111,7 +111,7 @@ func TestAdminMailRecipients(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.accounts(t)
-	n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+	n, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 		app.ToEveryAccount())
 	if err != nil || n != 3 {
 		t.Fatalf("Queue = %d, %v; want 3, nil: ana, bob and cy", n, err)
@@ -161,7 +161,7 @@ func TestAdminMailOne(t *testing.T) {
 	t.Run("goes", func(t *testing.T) {
 		w, _ := newMailingWorldAt(t)
 		w.accounts(t)
-		n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+		n, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 			app.ToAccount(adminUser(t, "bob")))
 		if err != nil || n != 1 {
 			t.Fatalf("Queue = %d, %v; want 1, nil", n, err)
@@ -177,7 +177,7 @@ func TestAdminMailOne(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w, _ := newMailingWorldAt(t)
 			w.accounts(t)
-			n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+			n, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 				app.ToAccount(adminUser(t, name)))
 			if !errors.Is(err, app.ErrAdminNoRecipient) || n != 0 {
 				t.Errorf("Queue = %d, %v; want 0, ErrAdminNoRecipient", n, err)
@@ -195,7 +195,7 @@ func TestAdminMailNobody(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.exec(t, `DELETE FROM account_addresses`)
-	n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+	n, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 		app.ToEveryAccount())
 	if err != nil || n != 0 {
 		t.Fatalf("Queue = %d, %v; want 0, nil", n, err)
@@ -231,7 +231,7 @@ func TestAdminMailRefusals(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, _ := newMailingWorldAt(t)
-			n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, c.subject, c.body, app.ToEveryAccount())
+			n, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, c.subject, c.body, app.ToEveryAccount())
 			if !errors.Is(err, c.want) || n != 0 {
 				t.Errorf("Queue = %d, %v; want 0, %v", n, err, c.want)
 			}
@@ -245,7 +245,7 @@ func TestAdminMailRefusals(t *testing.T) {
 	}
 	t.Run("the limits", func(t *testing.T) {
 		w, _ := newMailingWorldAt(t)
-		n, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, strings.Repeat("é", app.AdminSubjectMax),
+		n, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, strings.Repeat("é", app.AdminSubjectMax),
 			bytes.Repeat([]byte("a"), app.AdminBodyMax), app.ToEveryAccount())
 		if err != nil || n != 1 {
 			t.Errorf("Queue at the limits = %d, %v; want 1, nil", n, err)
@@ -257,7 +257,7 @@ func TestAdminMailRefusals(t *testing.T) {
 func TestAdminMailOffRefused(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
-	n, err := w.adminMail(t, false).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+	n, err := w.adminMail(t, false).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 		app.ToEveryAccount())
 	if !errors.Is(err, app.ErrMailOff) || n != 0 {
 		t.Errorf("Queue = %d, %v; want 0, ErrMailOff", n, err)
@@ -273,7 +273,7 @@ func TestAdminMailLog(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.accounts(t)
-	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 		app.ToEveryAccount()); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestAdminMailRechecksAtSend(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
 	w.accounts(t)
-	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 		app.ToEveryAccount()); err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestAdminBodyErasedAfterSend(t *testing.T) {
 		t.Helper()
 		w, clock := newMailingWorldAt(t)
 		w.accounts(t)
-		if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+		if _, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 			app.ToEveryAccount()); err != nil {
 			t.Fatal(err)
 		}
@@ -416,7 +416,7 @@ func TestAdminMailNeverLogsAsNewsletter(t *testing.T) {
 	t.Parallel()
 	w, clock := newMailingWorldAt(t)
 	w.accounts(t)
-	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ActorOperatorCLI, adminSubject, []byte(adminText),
+	if _, err := w.adminMail(t, true).Queue(t.Context(), app.ByOperator{}, adminSubject, []byte(adminText),
 		app.ToEveryAccount()); err != nil {
 		t.Fatal(err)
 	}

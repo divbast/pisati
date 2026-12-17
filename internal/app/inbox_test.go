@@ -489,7 +489,7 @@ func TestInboxChangesNothingOnForgery(t *testing.T) {
 		{
 			name: "a blocked key's server",
 			forge: func(t *testing.T, w *inboxWorld, alice, _ *fedtest.Account) forged {
-				if _, err := w.sender.Block(t.Context(), domain(t, "social.example")); err != nil {
+				if _, err := w.sender.Block(t.Context(), app.ByOperator{}, domain(t, "social.example")); err != nil {
 					t.Fatal(err)
 				}
 				return signedBy(t, alice, w.act(alice, "Follow", w.blogActor()))
@@ -499,7 +499,7 @@ func TestInboxChangesNothingOnForgery(t *testing.T) {
 		{
 			name: "a key's server allowed and the actor's server blocked",
 			forge: func(t *testing.T, w *inboxWorld, alice, _ *fedtest.Account) forged {
-				if _, err := w.sender.Block(t.Context(), domain(t, "blocked.example")); err != nil {
+				if _, err := w.sender.Block(t.Context(), app.ByOperator{}, domain(t, "blocked.example")); err != nil {
 					t.Fatal(err)
 				}
 				other := w.verse.Account("blocked.example", "eve")

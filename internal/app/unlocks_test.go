@@ -282,7 +282,7 @@ func TestMissingBlogAnswersAsNotFound(t *testing.T) {
 	closed := w.writer(t, "closed", account.RoleUser)
 	w.visibility(t, closed, "private", "")
 	w.passwordBlog(t, "gone", notesPhrase)
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "gone")); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, username(t, "gone")); err != nil {
 		t.Fatal(err)
 	}
 	w.passwordBlog(t, "held", notesPhrase)

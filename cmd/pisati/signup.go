@@ -92,7 +92,7 @@ func (c signupApproveCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		err = st.signups.Approve(ctx, app.ActorOperatorCLI, a.Username)
+		err = st.signups.Approve(ctx, app.ByOperator{}, a.Username)
 		switch {
 		case errors.Is(err, app.ErrNoApplication):
 			return noApplication(a.Username)
@@ -115,7 +115,7 @@ func (c signupDeclineCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		err = st.signups.Decline(ctx, app.ActorOperatorCLI, a.Username)
+		err = st.signups.Decline(ctx, app.ByOperator{}, a.Username)
 		switch {
 		case errors.Is(err, app.ErrNoApplication):
 			return noApplication(a.Username)

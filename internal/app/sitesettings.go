@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
@@ -98,23 +99,30 @@ func (s *Settings) EmbedHosts(ctx context.Context) (render.EmbedHosts, error) {
 	return loadEmbeds(ctx, s.store.Queries())
 }
 
-// AddEmbedHost adds h to the embed hosts, and queues through j, in the
+// AddEmbedHost adds h to the embed hosts, by by, as admin.ActSettings on
+// the site, and queues through j, in the
 // same transaction, the job that draws again every render the list is an
 // input of (RerenderEmbeds). It returns the list saved, and whether it
 // changed: a host the list holds already changes nothing, and queues
 // nothing. A list that holds render.MaxEmbedHosts hosts already is a
-// *ConflictError wrapping render.ErrTooManyEmbedHosts, and changes nothing.
-func (s *Settings) AddEmbedHost(ctx context.Context, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-	return s.changeEmbeds(ctx, j, h, func(q *storedb.Queries) (int64, error) {
+// *ConflictError wrapping render.ErrTooManyEmbedHosts, and changes nothing;
+// so do ByAdmin's refusals.
+func (s *Settings) AddEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool,
+	error,
+) {
+	return s.changeEmbeds(ctx, by, j, h, func(q *storedb.Queries) (int64, error) {
 		return q.AddEmbedHost(ctx, h.String())
 	})
 }
 
-// RemoveEmbedHost removes h from the embed hosts, and queues the job as
-// AddEmbedHost does. It returns the list saved, and whether it changed: a
-// host the list does not hold changes nothing, and queues nothing.
-func (s *Settings) RemoveEmbedHost(ctx context.Context, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-	return s.changeEmbeds(ctx, j, h, func(q *storedb.Queries) (int64, error) {
+// RemoveEmbedHost removes h from the embed hosts, by by, and queues the
+// job as AddEmbedHost does. It returns the list saved, and whether it
+// changed: a host the list does not hold changes nothing, and queues
+// nothing.
+func (s *Settings) RemoveEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts,
+	bool, error,
+) {
+	return s.changeEmbeds(ctx, by, j, h, func(q *storedb.Queries) (int64, error) {
 		return q.RemoveEmbedHost(ctx, h.String())
 	})
 }
@@ -122,7 +130,7 @@ func (s *Settings) RemoveEmbedHost(ctx context.Context, j Jobs, h render.EmbedHo
 // changeEmbeds runs change, which adds or removes h and says how many
 // rows it changed, in one write transaction, and queues the job when it
 // changed one: see AddEmbedHost.
-func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
+func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h render.EmbedHost,
 	change func(*storedb.Queries) (int64, error),
 ) (render.EmbedHosts, bool, error) {
 	if err := s.Made(); err != nil {
@@ -134,6 +142,9 @@ func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
 	var saved render.EmbedHosts
 	changed := false
 	err := inSQLTx(ctx, s.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+		if _, err := begin(ctx, q, by, s.clock(), admin.ActSettings, admin.Site{}); err != nil {
+			return err
+		}
 		n, err := change(q)
 		if err != nil {
 			return fmt.Errorf("the embed hosts cannot be changed in the database: %w", err)

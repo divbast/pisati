@@ -41,7 +41,7 @@ func TestErasedNotesLeaveNoBytes(t *testing.T) {
 		t.Fatal("the notes are not in the database file before they are erased, so the test proves nothing")
 	}
 
-	if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, quinn.Username); err != nil {
+	if err := w.signups.Decline(t.Context(), app.ByOperator{}, quinn.Username); err != nil {
 		t.Fatalf("Decline: %v", err)
 	}
 	if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: rae.Username}); err != nil {

@@ -430,7 +430,7 @@ func TestSetRole(t *testing.T) {
 	ctx := t.Context()
 	dana := w.create(t, "dana", account.RoleUser, app.OriginCLI)
 	w.clock.set(start.Add(time.Hour))
-	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, dana.Username, account.RoleAdmin); err != nil {
+	if err := w.accounts.SetRole(ctx, app.ByOperator{}, dana.Username, account.RoleAdmin); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	if got := w.get(t, dana.ID).Role; got != account.RoleAdmin {
@@ -443,7 +443,7 @@ func TestSetRole(t *testing.T) {
 	}
 
 	// The role it has already changes nothing, and records nothing.
-	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, dana.Username, account.RoleAdmin); err != nil {
+	if err := w.accounts.SetRole(ctx, app.ByOperator{}, dana.Username, account.RoleAdmin); err != nil {
 		t.Errorf("SetRole to the same role: %v", err)
 	}
 	w.wantKinds(t, dana.ID, app.EventRoleChanged, app.EventAccountCreated)
@@ -457,7 +457,7 @@ func TestSetRole(t *testing.T) {
 		"to owner":   {dana.Username, account.RoleOwner},
 		"from owner": {olga.Username, account.RoleAdmin},
 	} {
-		err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, c.who, c.to)
+		err := w.accounts.SetRole(ctx, app.ByOperator{}, c.who, c.to)
 		wantInvalid(t, err, app.FieldRole, app.NotAllowed)
 		if !errors.Is(err, account.ErrOwnerByTransfer) {
 			t.Errorf("%s: %v, want ErrOwnerByTransfer", name, err)
@@ -468,12 +468,12 @@ func TestSetRole(t *testing.T) {
 	}
 	w.wantKinds(t, olga.ID, app.EventAccountCreated)
 
-	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, username(t, "nobody-here"), account.RoleAdmin); err == nil {
+	if err := w.accounts.SetRole(ctx, app.ByOperator{}, username(t, "nobody-here"), account.RoleAdmin); err == nil {
 		t.Error("SetRole of no account succeeded")
 	} else if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
 		t.Errorf("SetRole of no account: %v, want *app.NotFoundError", err)
 	}
-	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, dana.Username, 0); err == nil {
+	if err := w.accounts.SetRole(ctx, app.ByOperator{}, dana.Username, 0); err == nil {
 		t.Error("SetRole to the zero Role succeeded")
 	}
 }
@@ -498,7 +498,7 @@ func TestDisableEnable(t *testing.T) {
 	memberOf(t, w.store, frank.ID, erin.ID)
 	memberOf(t, w.store, erin.ID, frank.ID)
 
-	if err := w.accounts.Disable(ctx, app.ActorOperatorCLI, erin.Username); err != nil {
+	if err := w.accounts.Disable(ctx, app.ByOperator{}, erin.Username); err != nil {
 		t.Fatalf("Disable: %v", err)
 	}
 	if got := w.get(t, erin.ID).State; got != account.StateDisabled {
@@ -525,31 +525,31 @@ func TestDisableEnable(t *testing.T) {
 	}
 
 	// Again, nothing changes, and nothing is recorded.
-	if err := w.accounts.Disable(ctx, app.ActorOperatorCLI, erin.Username); err != nil {
+	if err := w.accounts.Disable(ctx, app.ByOperator{}, erin.Username); err != nil {
 		t.Errorf("Disable again: %v", err)
 	}
 	w.wantKinds(t, erin.ID, app.EventDisabled, app.EventAccountCreated)
 
-	if err := w.accounts.Enable(ctx, app.ActorOperatorCLI, erin.Username); err != nil {
+	if err := w.accounts.Enable(ctx, app.ByOperator{}, erin.Username); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
 	if got := w.get(t, erin.ID).State; got != account.StateActive {
 		t.Errorf("state %v, want active", got)
 	}
 	w.wantKinds(t, erin.ID, app.EventEnabled, app.EventDisabled, app.EventAccountCreated)
-	if err := w.accounts.Enable(ctx, app.ActorOperatorCLI, erin.Username); err != nil {
+	if err := w.accounts.Enable(ctx, app.ByOperator{}, erin.Username); err != nil {
 		t.Errorf("Enable of an active account: %v", err)
 	}
 	w.wantKinds(t, erin.ID, app.EventEnabled, app.EventDisabled, app.EventAccountCreated)
 
 	t.Run("refused", func(t *testing.T) {
 		olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
-		err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, olga.Username)
+		err := w.accounts.Disable(t.Context(), app.ByOperator{}, olga.Username)
 		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrOwnerDisabled) {
 			t.Errorf("Disable of the owner: %v, want *app.ConflictError and ErrOwnerDisabled", err)
 		}
 		gail := w.createIn(t, "gail", account.RoleUser, account.StatePending, app.OriginSignup)
-		err = w.accounts.Enable(t.Context(), app.ActorOperatorCLI, gail.Username)
+		err = w.accounts.Enable(t.Context(), app.ByOperator{}, gail.Username)
 		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
 			t.Errorf("Enable of a pending account: %v, want *app.ConflictError and ErrAwaitingApproval", err)
 		}
@@ -559,8 +559,8 @@ func TestDisableEnable(t *testing.T) {
 		w.wantKinds(t, olga.ID, app.EventAccountCreated)
 		w.wantKinds(t, gail.ID, app.EventAccountCreated)
 		for name, f := range map[string]func() error{
-			"Disable": func() error { return w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")) },
-			"Enable":  func() error { return w.accounts.Enable(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")) },
+			"Disable": func() error { return w.accounts.Disable(t.Context(), app.ByOperator{}, username(t, "nobody-here")) },
+			"Enable":  func() error { return w.accounts.Enable(t.Context(), app.ByOperator{}, username(t, "nobody-here")) },
 		} {
 			if _, ok := errors.AsType[*app.NotFoundError](f()); !ok {
 				t.Errorf("%s of no account: want *app.NotFoundError", name)
@@ -574,7 +574,7 @@ func TestDisableRefusesPending(t *testing.T) {
 	w := newWorld(t)
 	hank := w.createIn(t, "hank", account.RoleUser, account.StatePending, app.OriginSignup)
 	session := renew(t, w.sessions, hank.ID).Value
-	err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, hank.Username)
+	err := w.accounts.Disable(t.Context(), app.ByOperator{}, hank.Username)
 	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
 		t.Errorf("Disable of a pending account: %v, want *app.ConflictError and ErrAwaitingApproval", err)
 	}
@@ -584,7 +584,7 @@ func TestDisableRefusesPending(t *testing.T) {
 	wantUser(t, w.sessions, session, hank.ID, "after the refused Disable")
 	w.wantKinds(t, hank.ID, app.EventAccountCreated)
 	// So no pending account becomes active by being turned off and on.
-	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, hank.Username); !errors.Is(err, app.ErrAwaitingApproval) {
+	if err := w.accounts.Enable(t.Context(), app.ByOperator{}, hank.Username); !errors.Is(err, app.ErrAwaitingApproval) {
 		t.Errorf("Enable of the pending account: %v, want ErrAwaitingApproval", err)
 	}
 	if got := w.get(t, hank.ID).State; got != account.StatePending {
@@ -599,7 +599,7 @@ func TestTransferOwner(t *testing.T) {
 	olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 	pat := w.create(t, "pat", account.RoleAdmin, app.OriginCLI)
 	w.enrol(t, pat.ID)
-	before, owned, err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, pat.Username)
+	before, owned, err := w.accounts.TransferOwner(ctx, app.ByOperator{}, pat.Username)
 	if err != nil {
 		t.Fatalf("TransferOwner: %v", err)
 	}
@@ -617,7 +617,7 @@ func TestTransferOwner(t *testing.T) {
 	}
 
 	// To the owner itself: nothing changes, and nothing is recorded.
-	if before, owned, err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, pat.Username); err != nil || !owned ||
+	if before, owned, err := w.accounts.TransferOwner(ctx, app.ByOperator{}, pat.Username); err != nil || !owned ||
 		before != pat.Username {
 		t.Errorf("TransferOwner to the owner = %s, %v, %v; want pat itself", before, owned, err)
 	}
@@ -626,13 +626,13 @@ func TestTransferOwner(t *testing.T) {
 	t.Run("an account that is not active is refused", func(t *testing.T) {
 		quinn := w.createIn(t, "quinn", account.RoleUser, account.StatePending, app.OriginSignup)
 		rita := w.create(t, "rita", account.RoleUser, app.OriginCLI)
-		if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, rita.Username); err != nil {
+		if err := w.accounts.Disable(t.Context(), app.ByOperator{}, rita.Username); err != nil {
 			t.Fatal(err)
 		}
 		w.enrol(t, quinn.ID)
 		w.enrol(t, rita.ID)
 		for _, who := range []account.Account{quinn, rita} {
-			_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, who.Username)
+			_, _, err := w.accounts.TransferOwner(t.Context(), app.ByOperator{}, who.Username)
 			if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, account.ErrNotActive) {
 				t.Errorf("TransferOwner to %s: %v, want *app.ConflictError and ErrNotActive", who.Username, err)
 			}
@@ -640,14 +640,14 @@ func TestTransferOwner(t *testing.T) {
 		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, quinn.ID).Role != account.RoleUser {
 			t.Error("a refused transfer moved ownership")
 		}
-		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
+		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ByOperator{}, username(t, "nobody-here")); !isNotFound(err) {
 			t.Error("TransferOwner to no account: want *app.NotFoundError")
 		}
 	})
 
 	t.Run("an account not set up is refused", func(t *testing.T) {
 		una := w.create(t, "una", account.RoleAdmin, app.OriginSignup)
-		_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, una.Username)
+		_, _, err := w.accounts.TransferOwner(t.Context(), app.ByOperator{}, una.Username)
 		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
 			t.Errorf("TransferOwner to an account not set up: %v, want *app.ConflictError and ErrNotEnrolled", err)
 		}
@@ -662,7 +662,7 @@ func TestTransferOwner(t *testing.T) {
 		w.enrol(t, sam.ID)
 		exec(t, w.store, `CREATE TRIGGER refuse_sam BEFORE UPDATE OF role ON users WHEN new.username = 'sam'
 			BEGIN SELECT RAISE(ABORT, 'refused'); END`)
-		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, sam.Username); err == nil {
+		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ByOperator{}, sam.Username); err == nil {
 			t.Fatal("TransferOwner succeeded past the refusal")
 		}
 		if w.get(t, pat.ID).Role != account.RoleOwner {
@@ -675,7 +675,7 @@ func TestTransferOwner(t *testing.T) {
 		v := newWorld(t)
 		tess := v.create(t, "tess", account.RoleAdmin, app.OriginCLI)
 		v.enrol(t, tess.ID)
-		if before, owned, err := v.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, tess.Username); err != nil || owned {
+		if before, owned, err := v.accounts.TransferOwner(t.Context(), app.ByOperator{}, tess.Username); err != nil || owned {
 			t.Fatalf("TransferOwner with no owner = %s, %v, %v; want no owner before, and no error", before, owned, err)
 		}
 		if v.get(t, tess.ID).Role != account.RoleOwner {
@@ -923,7 +923,7 @@ func TestSignOutUser(t *testing.T) {
 	insertDevice(t, w.store, uma.ID, "uma-laptop")
 	insertDevice(t, w.store, vic.ID, "vic-phone")
 
-	n, err := w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, uma.Username)
+	n, err := w.accounts.SignOutUser(ctx, app.ByOperator{}, uma.Username)
 	if err != nil || n != 2 {
 		t.Fatalf("SignOutUser = %d, %v; want 2 sessions ended", n, err)
 	}
@@ -948,16 +948,16 @@ func TestSignOutUser(t *testing.T) {
 
 	// An account with no session is signed out all the same, and the log
 	// says so: the operator asked.
-	n, err = w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, uma.Username)
+	n, err = w.accounts.SignOutUser(ctx, app.ByOperator{}, uma.Username)
 	if err != nil || n != 0 {
 		t.Errorf("SignOutUser again = %d, %v; want 0", n, err)
 	}
 	w.wantKinds(t, uma.ID, app.EventSignedOutEverywhere, app.EventSignedOutEverywhere, app.EventAccountCreated)
 
-	if _, err := w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
+	if _, err := w.accounts.SignOutUser(ctx, app.ByOperator{}, username(t, "nobody-here")); !isNotFound(err) {
 		t.Errorf("SignOutUser of no account: %v, want *app.NotFoundError", err)
 	}
-	if _, err := w.accounts.SignOutUser(ctx, 0, vic.Username); err == nil {
+	if _, err := w.accounts.SignOutUser(ctx, nil, vic.Username); err == nil {
 		t.Error("SignOutUser by no actor: no error")
 	}
 	wantUser(t, w.sessions, vics, vic.ID, "after the refusals")

@@ -123,7 +123,7 @@ func (c federationBlockCmd) Run(ctx context.Context, h Host) error {
 		return err
 	}
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		removed, err := st.fed.Block(ctx, d)
+		removed, err := st.fed.Block(ctx, app.ByOperator{}, d)
 		if err != nil {
 			return fullRefusal(err)
 		}
@@ -160,7 +160,7 @@ func (c federationDisallowCmd) Run(ctx context.Context, h Host) error {
 // listChangeOf is one of the commands that change a list: the use case,
 // the record it logs, and the line it says.
 type listChangeOf struct {
-	change func(*app.Federation, context.Context, federation.Domain) (bool, error)
+	change func(*app.Federation, context.Context, app.Changer, federation.Domain) (bool, error)
 	record func(context.Context, *slog.Logger, federation.Domain, bool)
 	line   string
 }
@@ -174,7 +174,7 @@ func changeList(ctx context.Context, h Host, a domainArgument, lc listChangeOf) 
 		return err
 	}
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		changed, err := lc.change(st.fed, ctx, d)
+		changed, err := lc.change(st.fed, ctx, app.ByOperator{}, d)
 		if err != nil {
 			return fullRefusal(err)
 		}

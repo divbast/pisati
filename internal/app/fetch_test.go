@@ -630,7 +630,7 @@ func TestFetchRefusesServersTheListsRefuse(t *testing.T) {
 	fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, "social.example", "other.example")
 	alice := fx.fed.Account("social.example", "alice")
 	bob := fx.fed.Account("other.example", "bob")
-	if _, err := fx.w.f.Block(t.Context(), domain(t, "social.example")); err != nil {
+	if _, err := fx.w.f.Block(t.Context(), app.ByOperator{}, domain(t, "social.example")); err != nil {
 		t.Fatal(err)
 	}
 	_, err := fx.fetcher.Actor(t.Context(), iriOf(t, alice.ID()))
@@ -775,7 +775,7 @@ func TestRedirectsAreDecidedBeforeTheyAreSent(t *testing.T) {
 
 	fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, "social.example", "other.example", "blocked.example")
 	keyID := fx.knowSiteKey(t)
-	if _, err := fx.w.f.Block(t.Context(), domain(t, "blocked.example")); err != nil {
+	if _, err := fx.w.f.Block(t.Context(), app.ByOperator{}, domain(t, "blocked.example")); err != nil {
 		t.Fatal(err)
 	}
 	// Few accounts, as each makes a key: a redirects as each case sets,

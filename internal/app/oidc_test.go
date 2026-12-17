@@ -754,7 +754,7 @@ func TestProviderMFA(t *testing.T) {
 		w := newOIDCWorld(t, nil)
 		w.mode(t, account.SignupOpen)
 		sess, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{"preferred_username": "gina", "amr": []string{trustMFA}}))
-		if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, sess.Account().Username); err != nil {
+		if err := w.accounts.Disable(t.Context(), app.ByOperator{}, sess.Account().Username); err != nil {
 			t.Fatal(err)
 		}
 		before := w.oidcLogs.String()

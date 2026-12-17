@@ -267,7 +267,7 @@ func TestPreviewAfterDemotion(t *testing.T) {
 		t.Fatalf("the trusted writer's preview has no style attribute, or no policy for one:\n%s", w.Body)
 	}
 
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username, account.RoleUser); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, tess.acct.Username, account.RoleUser); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	if n := p.count(`SELECT count(*) FROM river_job`); n != 0 {
@@ -474,7 +474,7 @@ func TestSuspendedCSSNotFound(t *testing.T) {
 	href, vic := sharedCSS(t, rich, account.RoleTrusted,
 		`@font-face { font-family: Lora; src: url(https://fonts.example/lora.woff2) }`)
 	rich.exec(`UPDATE blogs SET standing = 'suspended' WHERE name = 'uma'`)
-	if err := rich.accounts.SetRole(t.Context(), app.ActorOperatorCLI, vic.acct.Username, account.RoleUser); err != nil {
+	if err := rich.accounts.SetRole(t.Context(), app.ByOperator{}, vic.acct.Username, account.RoleUser); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	wantMissing(t, rich, "once the other blog's file is rewritten", href)
@@ -814,7 +814,7 @@ func TestPreviewCSSAfterDemotion(t *testing.T) {
 		t.Fatalf("the trusted writer's preview: CSS %q, CSP %q, signature %q; want the rich forms", css, csp, sig)
 	}
 
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username, account.RoleUser); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, tess.acct.Username, account.RoleUser); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	if n := p.count(`SELECT count(*) FROM river_job`); n != 0 {

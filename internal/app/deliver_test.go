@@ -577,7 +577,7 @@ func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.fed.Block(t.Context(), d); err != nil {
+			if _, err := w.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -637,7 +637,7 @@ func TestBlockedMentionGetsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.fed.Block(t.Context(), d); err != nil {
+	if _, err := w.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range w.fanOut(t, w.queue(t, e)) {
@@ -1287,7 +1287,7 @@ func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.fed.Block(t.Context(), d); err != nil {
+	if _, err := w.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range w.fanOut(t, w.queue(t, e)) {

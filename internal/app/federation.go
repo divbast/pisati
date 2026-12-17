@@ -15,6 +15,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/site"
@@ -288,13 +289,17 @@ func (f *Federation) Lists(ctx context.Context) (federation.Lists, error) {
 // counts of each post they liked or boosted changed, all in one write
 // transaction. It returns how many followers it removed. A domain that is
 // blocked already is not put there again, and the removal runs once more.
-// A full list refuses a new domain with ErrListFull.
-func (f *Federation) Block(ctx context.Context, d federation.Domain) (int, error) {
+// A full list refuses a new domain with ErrListFull. It is done by by, as
+// admin.ActSettings on the site.
+func (f *Federation) Block(ctx context.Context, by Changer, d federation.Domain) (int, error) {
 	if err := f.Made(); err != nil {
 		return 0, err
 	}
 	removed := 0
 	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
+		if _, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{}); err != nil {
+			return err
+		}
 		if _, err := f.list(ctx, q, d, listBlock); err != nil {
 			return err
 		}
@@ -340,19 +345,25 @@ func (f *Federation) Block(ctx context.Context, d federation.Domain) (int, error
 	return removed, nil
 }
 
-// Unblock takes d off the block list, and reports whether it was on it.
-func (f *Federation) Unblock(ctx context.Context, d federation.Domain) (bool, error) {
-	return f.unlist(ctx, d, listBlock)
+// Unblock takes d off the block list, by by, as Block is done, and reports
+// whether it was on it.
+func (f *Federation) Unblock(ctx context.Context, by Changer, d federation.Domain) (bool, error) {
+	return f.unlist(ctx, by, d, listBlock)
 }
 
-// Allow puts d on the allow list, and reports whether it was not on it
-// already. A full list refuses a new domain with ErrListFull.
-func (f *Federation) Allow(ctx context.Context, d federation.Domain) (bool, error) {
+// Allow puts d on the allow list, by by, as Block is done, and reports
+// whether it was not on it already. A full list refuses a new domain with
+// ErrListFull.
+func (f *Federation) Allow(ctx context.Context, by Changer, d federation.Domain) (bool, error) {
 	if err := f.Made(); err != nil {
 		return false, err
 	}
 	var changed bool
-	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) (err error) {
+	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
+		if _, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{}); err != nil {
+			return err
+		}
+		var err error
 		changed, err = f.list(ctx, q, d, listAllow)
 		return err
 	})
@@ -362,9 +373,10 @@ func (f *Federation) Allow(ctx context.Context, d federation.Domain) (bool, erro
 	return changed, nil
 }
 
-// Disallow takes d off the allow list, and reports whether it was on it.
-func (f *Federation) Disallow(ctx context.Context, d federation.Domain) (bool, error) {
-	return f.unlist(ctx, d, listAllow)
+// Disallow takes d off the allow list, by by, as Block is done, and
+// reports whether it was on it.
+func (f *Federation) Disallow(ctx context.Context, by Changer, d federation.Domain) (bool, error) {
+	return f.unlist(ctx, by, d, listAllow)
 }
 
 // list puts d on the list through q, and reports whether it was not on it
@@ -401,13 +413,16 @@ func (f *Federation) list(ctx context.Context, q *storedb.Queries, d federation.
 	return n == 1, nil
 }
 
-// unlist takes d off the list, and reports whether it was on it.
-func (f *Federation) unlist(ctx context.Context, d federation.Domain, list string) (bool, error) {
+// unlist takes d off the list, by by, and reports whether it was on it.
+func (f *Federation) unlist(ctx context.Context, by Changer, d federation.Domain, list string) (bool, error) {
 	if err := f.Made(); err != nil {
 		return false, err
 	}
 	var changed bool
 	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
+		if _, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{}); err != nil {
+			return err
+		}
 		n, err := q.DeleteFederationDomain(ctx, storedb.DeleteFederationDomainParams{Domain: d.String(), List: list})
 		if err != nil {
 			return fmt.Errorf("the %s list cannot be saved in the database: %w", list, err)

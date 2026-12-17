@@ -234,14 +234,14 @@ func TestEndedSessionCookiesNotWarned(t *testing.T) {
 	}
 	// vic's role changes: his next request gets a new ID, and the old
 	// cookie names a session that has a new one.
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, vic.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, vic.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := setCookie(t, get(rotated), sessionCookie); !ok {
 		t.Fatal("the role change gave the session no new ID")
 	}
 	get(rotated)
-	if _, err := p.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, vic.Username); err != nil {
+	if _, err := p.accounts.SignOutUser(t.Context(), app.ByOperator{}, vic.Username); err != nil {
 		t.Fatal(err)
 	}
 	get(everywhere)

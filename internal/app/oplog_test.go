@@ -329,7 +329,7 @@ func TestSessionLifeLogged(t *testing.T) {
 		sessionRecord(ended, bobID, oldest, "reason", "the account had more sessions than it may have"))
 
 	// Signed out everywhere, by the operator, and turned off.
-	if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, bob.Username); err != nil {
+	if _, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, bob.Username); err != nil {
 		t.Fatal(err)
 	}
 	if got := since(t, w.sessionLogs, n); len(got) != app.SessionsPerAccount {
@@ -345,7 +345,7 @@ func TestSessionLifeLogged(t *testing.T) {
 	c = renew(t, w.sessions, bob.ID)
 	p := publicOf(t, w.sessions, c.Value)
 	n = len(records(t, w.sessionLogs))
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, bob.Username); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, bob.Username); err != nil {
 		t.Fatal(err)
 	}
 	next("turning bob off", sessionRecord(ended, bobID, p, "reason", "account turned off"))
@@ -410,7 +410,7 @@ func TestSessionLifeLoggedOnlyOnceCommitted(t *testing.T) {
 	exec(t, w.s, `CREATE TRIGGER refuse_disabled BEFORE INSERT ON security_events WHEN new.kind = 'disabled'
 		BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 	n = len(records(t, w.sessionLogs))
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, bob.Username); err == nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, bob.Username); err == nil {
 		t.Fatal("Disable whose security event the database refuses = nil error, want one")
 	}
 	if got := since(t, w.sessionLogs, n); len(got) != 0 {
@@ -463,7 +463,7 @@ func TestEndedSessionsRemembered(t *testing.T) {
 		t.Fatal(err)
 	}
 	everywhere := renew(t, w.sessions, bob.ID).Value
-	if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, bob.Username); err != nil {
+	if _, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, bob.Username); err != nil {
 		t.Fatal(err)
 	}
 	idle := renew(t, w.sessions, bob.ID).Value

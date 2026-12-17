@@ -463,7 +463,7 @@ func TestInviteDead(t *testing.T) {
 		"the withdrawal")
 	p.wantMade(t, p.postFrom(newAddress(), "/invite/"+usedUp.Reveal(), signupFields("una", "")), "the last use")
 	clock.set(clock.now().Add(24 * time.Hour))
-	if err := p.accounts.Disable(t.Context(), app.ActorOperatorCLI, ada.Username); err != nil {
+	if err := p.accounts.Disable(t.Context(), app.ByOperator{}, ada.Username); err != nil {
 		t.Fatal(err)
 	}
 	for what, path := range map[string]string{
@@ -698,7 +698,7 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	}
 	p.page("/invite/"+adas.Reveal(), http.StatusOK)
 	p.page("/invite/"+ops.Reveal(), http.StatusOK)
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleUser); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, ada.Username, account.RoleUser); err != nil {
 		t.Fatal(err)
 	}
 	dead("an admin's invite, once it is a user", adas)
@@ -711,7 +711,7 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 		t.Error("a dead invite made an account")
 	}
 	// Its maker may again: it was withdrawn for good, and stays dead.
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleAdmin); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, ada.Username, account.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	dead("an admin's invite, once it is an admin again", adas)

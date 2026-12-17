@@ -829,6 +829,7 @@ func TestLogTextsApproved(t *testing.T) {
 		"EventCreated":                     {msg.EventCreated(en), "Account created"},
 		"ByYou":                            {msg.ByYou(en), "by you"},
 		"ByOperator":                       {msg.ByOperator(en), "by the site's operator, with the command line"},
+		"ByAdmin":                          {msg.ByAdmin(en), "by an admin of the site"},
 		"DismissButton":                    {msg.DismissButton(en), "Dismiss"},
 	} {
 		if c.got != c.want {

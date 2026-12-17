@@ -521,6 +521,7 @@ func (english) eventShareWithdrawn() string { return "Share link withdrawn" }
 func (english) eventCreated() string        { return "Account created" }
 func (english) byYou() string               { return "by you" }
 func (english) byOperator() string          { return "by the site's operator, with the command line" }
+func (english) byAdmin() string             { return "by an admin of the site" }
 func (english) dismissButton() string       { return "Dismiss" }
 
 func (english) providerSignInButton(name string) string { return "Sign in with " + name }

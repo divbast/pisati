@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
@@ -124,9 +125,10 @@ type InviteSpec struct {
 }
 
 // InviteMaker is who makes, lists or withdraws invites: *MakerSession, an
-// account signed in, or *MakerOperator, the operator with the command
-// line. Each is a pointer type, so a value of the struct alone is no
-// InviteMaker.
+// account signed in; *MakerOperator, the operator with the command line;
+// or *MakerAdmin, an admin of the site in the admin panel, who lists and
+// withdraws every invite, and makes none. Each is a pointer type, so a
+// value of the struct alone is no InviteMaker.
 //
 //sumtype:decl
 type InviteMaker interface {
@@ -142,13 +144,22 @@ type MakerSession struct {
 // invites belong to no account.
 type MakerOperator struct{}
 
+// MakerAdmin is an admin of the site, in the admin panel, with Session,
+// which is checked as ByAdmin is: it lists and withdraws every invite,
+// whoever made it, and makes none.
+type MakerAdmin struct {
+	Session Session
+}
+
 func (*MakerSession) inviteMaker()  {}
 func (*MakerOperator) inviteMaker() {}
+func (*MakerAdmin) inviteMaker()    {}
 
 // Each variant is an InviteMaker as a pointer, and only as one.
 var (
 	_ InviteMaker = (*MakerSession)(nil)
 	_ InviteMaker = (*MakerOperator)(nil)
+	_ InviteMaker = (*MakerAdmin)(nil)
 )
 
 // Invite is an invite as its maker sees it: its public ID; Maker, the
@@ -298,11 +309,14 @@ type maker struct {
 // full session, whatever its role or the invites setting now, so that an
 // account may still withdraw what it made. It returns *UnauthenticatedError
 // for a MakerSession with no session, and *ForbiddenError for one whose
-// session may not do all its account's role allows.
+// session may not do all its account's role allows, and for a MakerAdmin,
+// which makes no invite, and lists and withdraws through adminMaker.
 func makerOf(by InviteMaker) (maker, error) {
 	switch by := by.(type) {
 	case *MakerOperator:
 		return maker{}, nil
+	case *MakerAdmin:
+		return maker{}, &ForbiddenError{}
 	case *MakerSession:
 		user, ok := by.Session.User()
 		if !ok {
@@ -666,17 +680,19 @@ func (i *Invites) insert(ctx context.Context, q *storedb.Queries, m maker, spec 
 // now; for the operator, every invite, whoever made it, each naming its
 // maker. An invite is ended once it has run out of time, been withdrawn or
 // used up, or while its maker may not make invites, as inviteWorks says
-// of the settings as List reads them first. It returns makerOf's errors,
-// and stops at the first error each returns, and returns it.
+// of the settings as List reads them first. For an admin, every invite,
+// as for the operator, once panelAdmin lets its session in, else its
+// refusal. It returns makerOf's errors, and stops at the first error each
+// returns, and returns it.
 func (i *Invites) List(ctx context.Context, by InviteMaker, each func(Invite) error) error {
 	if err := i.Made(); err != nil {
 		return err
 	}
-	m, err := makerOf(by)
+	q := i.store.Queries()
+	m, err := i.lister(ctx, q, by)
 	if err != nil {
 		return err
 	}
-	q := i.store.Queries()
 	set, err := settingsIn(ctx, q)
 	if err != nil {
 		return err
@@ -813,17 +829,19 @@ func (i *Invites) page(ctx context.Context, s Session, between func()) ([]Invite
 // not, and whatever its role and the invites setting now; or, for the
 // operator, any invite, whoever made it. An invite withdrawn already
 // changes nothing. One that is not by's to withdraw, or does not exist,
-// is a *NotFoundError; and makerOf's errors are returned. An account's
-// withdrawal is told to the operator's log.
+// is a *NotFoundError; and makerOf's errors are returned. For an admin,
+// any invite, as for the operator, by admin.ActInvites on the site, checked
+// as ByAdmin is, inside the transaction, before anything else. An
+// account's withdrawal is told to the operator's log.
 func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicID) error {
 	if err := i.Made(); err != nil {
 		return err
 	}
-	m, err := makerOf(by)
-	if err != nil {
-		return err
-	}
 	return inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
+		m, err := i.withdrawer(ctx, q, by)
+		if err != nil {
+			return err
+		}
 		row, err := inviteToWithdraw(ctx, q, m, id)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -845,6 +863,40 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 		}
 		return nil
 	})
+}
+
+// lister returns who by is as List reads its invites through q: an admin
+// as the operator, every invite, once panelAdmin lets its session in now;
+// any other as makerOf says.
+func (i *Invites) lister(ctx context.Context, q *storedb.Queries, by InviteMaker) (maker, error) {
+	a, ok := by.(*MakerAdmin)
+	if !ok {
+		return makerOf(by)
+	}
+	if a == nil {
+		return maker{}, fmt.Errorf("app.Invites was given a nil maker, %s", bug)
+	}
+	if _, _, err := panelAdmin(ctx, q, a.Session, i.clock()); err != nil {
+		return maker{}, err
+	}
+	return maker{}, nil
+}
+
+// withdrawer returns who by is as Revoke withdraws an invite, inside its
+// transaction q: an admin as the operator, any invite, once begin lets it
+// do admin.ActInvites; any other as makerOf says.
+func (i *Invites) withdrawer(ctx context.Context, q *storedb.Queries, by InviteMaker) (maker, error) {
+	a, ok := by.(*MakerAdmin)
+	if !ok {
+		return makerOf(by)
+	}
+	if a == nil {
+		return maker{}, fmt.Errorf("app.Invites was given a nil maker, %s", bug)
+	}
+	if _, err := begin(ctx, q, ByAdmin{Session: a.Session}, i.clock(), admin.ActInvites, admin.Site{}); err != nil {
+		return maker{}, err
+	}
+	return maker{}, nil
 }
 
 // inviteToWithdraw returns the invite id, through q, when m may withdraw

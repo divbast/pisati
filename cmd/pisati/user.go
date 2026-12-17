@@ -630,7 +630,7 @@ func (c userRoleCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return fmt.Errorf("%q is not a role. Give admin, trusted or user", c.Role)
 		}
-		err = st.accounts.SetRole(ctx, app.ActorOperatorCLI, u, r)
+		err = st.accounts.SetRole(ctx, app.ByOperator{}, u, r)
 		switch {
 		case errors.Is(err, account.ErrOwnerByTransfer) && r == account.RoleOwner:
 			return fmt.Errorf("the owner's role is not given with pisati user role. To make %s the site's owner, run "+
@@ -661,7 +661,7 @@ func (c userDisableCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		err = st.accounts.Disable(ctx, app.ActorOperatorCLI, u)
+		err = st.accounts.Disable(ctx, app.ByOperator{}, u)
 		switch {
 		case errors.Is(err, app.ErrAwaitingApproval):
 			return awaitingApproval(u)
@@ -686,7 +686,7 @@ func (c userEnableCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		err = st.accounts.Enable(ctx, app.ActorOperatorCLI, u)
+		err = st.accounts.Enable(ctx, app.ByOperator{}, u)
 		switch {
 		case errors.Is(err, app.ErrAwaitingApproval):
 			return awaitingApproval(u)
@@ -714,7 +714,7 @@ func (c userTransferOwnerCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		before, owned, err := st.accounts.TransferOwner(ctx, app.ActorOperatorCLI, u)
+		before, owned, err := st.accounts.TransferOwner(ctx, app.ByOperator{}, u)
 		switch {
 		case errors.Is(err, account.ErrNotActive):
 			return fmt.Errorf("the account %s is not active, so it cannot own the site. Choose an active account", u)
@@ -757,7 +757,7 @@ func (c userSignOutCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		n, err := st.accounts.SignOutUser(ctx, app.ActorOperatorCLI, u)
+		n, err := st.accounts.SignOutUser(ctx, app.ByOperator{}, u)
 		switch {
 		case isNotFound(err):
 			return notFound(u)

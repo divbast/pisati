@@ -545,7 +545,7 @@ type listChange struct {
 func (c settingsAddCmd) Run(ctx context.Context, h Host) error {
 	return changeHosts(ctx, h, c.Name, c.Host, listChange{
 		change: func(ctx context.Context, s *app.Settings, j app.Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-			return s.AddEmbedHost(ctx, j, h)
+			return s.AddEmbedHost(ctx, app.ByOperator{}, j, h)
 		},
 		record: func(ctx context.Context, log *slog.Logger, h render.EmbedHost) {
 			log.WarnContext(ctx, hostAdded, "host", h.String())
@@ -558,7 +558,7 @@ func (c settingsAddCmd) Run(ctx context.Context, h Host) error {
 func (c settingsRemoveCmd) Run(ctx context.Context, h Host) error {
 	return changeHosts(ctx, h, c.Name, c.Host, listChange{
 		change: func(ctx context.Context, s *app.Settings, j app.Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-			return s.RemoveEmbedHost(ctx, j, h)
+			return s.RemoveEmbedHost(ctx, app.ByOperator{}, j, h)
 		},
 		record: func(ctx context.Context, log *slog.Logger, h render.EmbedHost) {
 			log.InfoContext(ctx, hostRemoved, "host", h.String())

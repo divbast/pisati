@@ -227,7 +227,7 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 			"no kind":                   {Actor: app.ActorAccount},
 			"a kind past the last":      {Kind: app.EventPasswordReset + 1, Actor: app.ActorAccount},
 			"no actor":                  {Kind: app.EventExported},
-			"an actor past the last":    {Kind: app.EventExported, Actor: app.ActorOperatorCLI + 1},
+			"an actor past the last":    {Kind: app.EventExported, Actor: app.ActorAdmin + 1},
 			"a sign-in with no method":  {Kind: app.EventSignedIn, Actor: app.ActorAccount},
 			"a sign-in by enrolment":    {Kind: app.EventSignedIn, Method: auth.MethodEnrolment, Actor: app.ActorAccount},
 			"a sign-in when recovered":  {Kind: app.EventSignedIn, Method: auth.MethodRecovered, Actor: app.ActorAccount},

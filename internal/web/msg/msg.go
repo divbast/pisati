@@ -738,6 +738,10 @@ func ByYou(l Lang) string { return l.text().byYou() }
 // the command line.
 func ByOperator(l Lang) string { return l.text().byOperator() }
 
+// ByAdmin says an admin of the site did what an event tells of, in the
+// admin panel.
+func ByAdmin(l Lang) string { return l.text().byAdmin() }
+
 // DismissButton is the button that stops a notice showing in this
 // session.
 func DismissButton(l Lang) string { return l.text().dismissButton() }

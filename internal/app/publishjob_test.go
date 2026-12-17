@@ -349,7 +349,7 @@ func (e *pubEnv) wantJobsDone(t *testing.T, n int) {
 func publishJobHeldWhileDisabled(t *testing.T, e *pubEnv, _ account.PublicID) {
 	id := e.schedule(t, e.alice.blog.PublicID, "Held")
 	e.until(due - time.Minute)
-	if err := e.w.accounts.Disable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
+	if err := e.w.accounts.Disable(t.Context(), app.ByOperator{}, e.alice.acct.Username); err != nil {
 		t.Fatalf("Disable: %v", err)
 	}
 	e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
@@ -360,7 +360,7 @@ func publishJobHeldWhileDisabled(t *testing.T, e *pubEnv, _ account.PublicID) {
 	if len(held) != 1 || held[0]["post"] != id.String() || held[0]["reason"] != "writer-off" {
 		t.Errorf("logged the hold %v, want once, naming the post and writer-off", held)
 	}
-	if err := e.w.accounts.Enable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
+	if err := e.w.accounts.Enable(t.Context(), app.ByOperator{}, e.alice.acct.Username); err != nil {
 		t.Fatalf("Enable: %v", err)
 	}
 	// Enabled again, the post waits for its writer: the job is

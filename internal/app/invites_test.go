@@ -405,11 +405,11 @@ func TestInviteDead(t *testing.T) {
 	w.clock.set(at.Add(24 * time.Hour))
 	w.wantDead(t, "run out of time", expiring)
 
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, ada.Username); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, ada.Username); err != nil {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "its maker turned off", madeByAda)
-	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, ada.Username); err != nil {
+	if err := w.accounts.Enable(t.Context(), app.ByOperator{}, ada.Username); err != nil {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "its maker turned on again, as it was withdrawn for good", madeByAda)
@@ -643,7 +643,7 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	works("the operator's, once admins alone make invites", ops)
 	w.signUp(t, form("by-op", "", ops))
 
-	if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleUser); err != nil {
+	if err := w.accounts.SetRole(t.Context(), app.ByOperator{}, ada.Username, account.RoleUser); err != nil {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "an admin's, once it is a user", adas)
@@ -655,7 +655,7 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 
 	dot, ds := w.maker(t, "dot", account.RoleAdmin)
 	_, dots := w.make(t, &app.MakerSession{Session: ds}, app.InviteSpec{Uses: 5})
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, dot.Username); err != nil {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "an admin's, once its account is turned off", dots)
@@ -674,10 +674,10 @@ func TestInviteDiesWithItsMakersRight(t *testing.T) {
 	}
 
 	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
-	if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, ada.Username, account.RoleAdmin); err != nil {
+	if err := w.accounts.SetRole(t.Context(), app.ByOperator{}, ada.Username, account.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+	if err := w.accounts.Enable(t.Context(), app.ByOperator{}, dot.Username); err != nil {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "a user's, once everyone makes invites again", ulas)
@@ -836,12 +836,12 @@ func TestInviteRefusedAfterDisable(t *testing.T) {
 	w := newSignupWorld(t)
 	w.mode(t, account.SignupClosed, account.InvitesByEveryone)
 	dot, ds := w.maker(t, "dot", account.RoleAdmin)
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, dot.Username); err != nil {
 		t.Fatal(err)
 	}
 	_, _, err := w.invites.Make(t.Context(), &app.MakerSession{Session: ds}, app.InviteSpec{Uses: 5})
 	wantForbidden(t, "an invite of an account turned off since its session was read", err)
-	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, dot.Username); err != nil {
+	if err := w.accounts.Enable(t.Context(), app.ByOperator{}, dot.Username); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM invites WHERE maker_id = ?`, dot.ID); n != 0 {

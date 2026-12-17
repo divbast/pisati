@@ -300,7 +300,7 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 		{
 			name: "a blocked host",
 			forge: func(t *testing.T, vx *verifying, alice, _ *fedtest.Account) (*http.Request, []byte) {
-				if _, err := vx.w.f.Block(t.Context(), domain(t, "social.example")); err != nil {
+				if _, err := vx.w.f.Block(t.Context(), app.ByOperator{}, domain(t, "social.example")); err != nil {
 					t.Fatal(err)
 				}
 				return signed(t, alice, httpsig.Cavage, http.MethodPost, pisatiBase+"/inbox", activityBody), activityBody
@@ -311,7 +311,7 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 		{
 			name: "a host not on the allow-list in that mode",
 			forge: func(t *testing.T, vx *verifying, alice, _ *fedtest.Account) (*http.Request, []byte) {
-				if _, err := vx.w.f.Allow(t.Context(), domain(t, "other.example")); err != nil {
+				if _, err := vx.w.f.Allow(t.Context(), app.ByOperator{}, domain(t, "other.example")); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := vx.w.f.Change(t.Context(), func(s *federation.Settings) error {

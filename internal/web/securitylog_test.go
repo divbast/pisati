@@ -78,7 +78,7 @@ func TestLogPage(t *testing.T) {
 	p := newPisati(t, options{clock: clock.now})
 	uma := p.account("uma", account.RoleUser)
 	clock.set(at.Add(time.Minute))
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	clock.set(at.Add(2 * time.Minute))
