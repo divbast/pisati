@@ -285,6 +285,7 @@ func createAccountCheckRow(t *testing.T, w *world, a account.Account) {
 // createAccountNotFound checks that Find and Get of no account give
 // false and no error.
 func createAccountNotFound(t *testing.T, w *world) {
+	t.Helper()
 	if _, ok, err := w.accounts.Find(t.Context(), username(t, "nobody-here")); ok || err != nil {
 		t.Errorf("Find of no account = %v, %v; want false, nil", ok, err)
 	}
@@ -300,6 +301,7 @@ func createAccountNotFound(t *testing.T, w *world) {
 // a field missing, or made by an actor its origin does not have, with an
 // error that is no app.Error, and makes no account.
 func createAccountRefusedAsBug(t *testing.T, w *world) {
+	t.Helper()
 	for name, n := range map[string]struct {
 		by app.Actor
 		a  app.NewAccount
@@ -324,6 +326,7 @@ func createAccountRefusedAsBug(t *testing.T, w *world) {
 // createAccountFailingRand checks that Create makes no account from a
 // random source that fails, runs dry or gives zeros.
 func createAccountFailingRand(t *testing.T, w *world) {
+	t.Helper()
 	for name, rnd := range map[string]io.Reader{
 		"fails":    failingRand{},
 		"runs dry": &shortRand{n: 16},

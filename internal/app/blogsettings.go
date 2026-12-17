@@ -152,7 +152,8 @@ func settingsTitleReason(typed string, err error) Reason {
 
 // parsePassword parses the password typed for a password blog, and
 // returns it, true when it is a new one to set, and its refusal as an
-// *InvalidError of FieldBlogPassword.
+// *InvalidError of FieldBlogPassword; a refusal app does not know is
+// returned as a bug, and is no *InvalidError.
 func (in SettingsForm) parsePassword() (auth.Password, bool, error) {
 	pw, err := auth.ParsePassword(in.Password)
 	switch {
@@ -401,12 +402,12 @@ func (b *Blogs) settingsSavedSpread(ctx context.Context, tx *sql.Tx, q *storedb.
 
 // settingsSavedRedraw queues, through tx, the blog of row indexed again
 // when the maths switch of set changed, and drawn again when it did or
-// the stamp its texts would be drawn for now is not the one, drawn, they
-// were drawn for.
+// current, the stamp its texts would be drawn for now, is not the one,
+// drawn, they were drawn for.
 func (b *Blogs) settingsSavedRedraw(ctx context.Context, tx *sql.Tx, q *storedb.Queries, row storedb.Blog,
-	set blog.Settings, now, drawn Stamp,
+	set blog.Settings, current, drawn Stamp,
 ) error {
-	changed := now != drawn
+	changed := current != drawn
 	if mathsColumn(set.Maths) != row.Maths {
 		if err := reindexBlog(ctx, tx, q, b.jobs, row.ID); err != nil {
 			return err
