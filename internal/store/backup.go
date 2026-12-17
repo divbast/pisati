@@ -83,48 +83,19 @@ func (s *Store) BackupTracked(ctx context.Context, dest string, made func(remove
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return explain.New(err, "the directory %s does not exist. Back up to a file in a directory that exists",
-			filepath.Clean(dir))
-	case errors.Is(err, fs.ErrPermission):
-		return explain.New(err, "the user that runs Pisati may not open the directory %s. Back up to a file in a "+
-			"directory that this user can write to", filepath.Clean(dir))
-	case err != nil:
-		return explain.New(err, "Pisati cannot open the directory %s: %s. Check that it is a directory that the user "+
-			"that runs Pisati can enter", filepath.Clean(dir), pathless(err))
+	root, err := openBackupDir(dir)
+	if err != nil {
+		return err
 	}
 	defer func() {
 		err = errors.Join(err, root.Close())
 	}()
 
-	for _, sidecar := range sidecars(name) {
-		switch _, err := root.Lstat(sidecar); {
-		case err == nil:
-			return explain.New(fs.ErrExist, "the file %s is there already, and SQLite would read it as part of the copy. "+
-				"Remove it, or back up to another path", filepath.Join(dir, sidecar))
-		case !errors.Is(err, fs.ErrNotExist):
-			return explain.New(errors.Join(fs.ErrExist, err), "Pisati cannot tell whether the file %s is there, which SQLite "+
-				"would read as part of the copy: %s", filepath.Join(dir, sidecar), pathless(err))
-		}
-	}
-	// Created here, refusing one that exists: SQLite would open an
-	// existing file and write over it. With the file and its sidecars all
-	// new, every one that exists from now on is the copy's own.
-	switch err := t.create(ctx, root, name); {
-	case err == nil:
-	case errors.Is(err, errRemoved), ctx.Err() != nil && errors.Is(err, ctx.Err()):
+	if err := noSidecars(root, dir, name); err != nil {
 		return err
-	case errors.Is(err, fs.ErrExist):
-		return explain.New(err, "the file %s is there already, and a backup is written only to a new file. Back up to "+
-			"a path where there is no file yet", dest)
-	case errors.Is(err, fs.ErrPermission):
-		return explain.New(err, "the user that runs Pisati may not create the file %s. Back up to a file in a "+
-			"directory that this user can write to", dest)
-	default:
-		return explain.New(err, "Pisati cannot create the file %s: %s. Check that the user that runs Pisati can write "+
-			"to the directory %s", dest, pathless(err), filepath.Clean(dir))
+	}
+	if err := t.createNew(ctx, root, dir, name, dest); err != nil {
+		return err
 	}
 	path := filepath.Join(dir, name)
 	if err := s.copyTo(ctx, path); err != nil {
@@ -142,6 +113,63 @@ func (s *Store) BackupTracked(ctx context.Context, dest string, made func(remove
 	if err := syncDir(ctx, root); err != nil {
 		return explain.New(err, "Pisati cannot make sure that the directory %s is written to disk: %s", filepath.Clean(dir),
 			pathless(err))
+	}
+	return nil
+}
+
+// openBackupDir opens the directory dir of a backup's destination, and
+// explains why it cannot.
+func openBackupDir(dir string) (*os.Root, error) {
+	root, err := os.OpenRoot(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, explain.New(err, "the directory %s does not exist. Back up to a file in a directory that exists",
+			filepath.Clean(dir))
+	case errors.Is(err, fs.ErrPermission):
+		return nil, explain.New(err, "the user that runs Pisati may not open the directory %s. Back up to a file in a "+
+			"directory that this user can write to", filepath.Clean(dir))
+	case err != nil:
+		return nil, explain.New(err, "Pisati cannot open the directory %s: %s. Check that it is a directory that the user "+
+			"that runs Pisati can enter", filepath.Clean(dir), pathless(err))
+	}
+	return root, nil
+}
+
+// noSidecars returns an error when a file that SQLite would read as part
+// of the copy name, in dir, is there already, or may be.
+func noSidecars(root *os.Root, dir, name string) error {
+	for _, sidecar := range sidecars(name) {
+		switch _, err := root.Lstat(sidecar); {
+		case err == nil:
+			return explain.New(fs.ErrExist, "the file %s is there already, and SQLite would read it as part of the copy. "+
+				"Remove it, or back up to another path", filepath.Join(dir, sidecar))
+		case !errors.Is(err, fs.ErrNotExist):
+			return explain.New(errors.Join(fs.ErrExist, err), "Pisati cannot tell whether the file %s is there, which SQLite "+
+				"would read as part of the copy: %s", filepath.Join(dir, sidecar), pathless(err))
+		}
+	}
+	return nil
+}
+
+// createNew creates the copy name in root, the directory dir, which dest
+// names, as t does, and explains why it cannot.
+func (t *tracked) createNew(ctx context.Context, root *os.Root, dir, name, dest string) error {
+	// Created here, refusing one that exists: SQLite would open an
+	// existing file and write over it. With the file and its sidecars all
+	// new, every one that exists from now on is the copy's own.
+	switch err := t.create(ctx, root, name); {
+	case err == nil:
+	case errors.Is(err, errRemoved), ctx.Err() != nil && errors.Is(err, ctx.Err()):
+		return err
+	case errors.Is(err, fs.ErrExist):
+		return explain.New(err, "the file %s is there already, and a backup is written only to a new file. Back up to "+
+			"a path where there is no file yet", dest)
+	case errors.Is(err, fs.ErrPermission):
+		return explain.New(err, "the user that runs Pisati may not create the file %s. Back up to a file in a "+
+			"directory that this user can write to", dest)
+	default:
+		return explain.New(err, "Pisati cannot create the file %s: %s. Check that the user that runs Pisati can write "+
+			"to the directory %s", dest, pathless(err), filepath.Clean(dir))
 	}
 	return nil
 }

@@ -285,28 +285,40 @@ func rules(light, dark *chroma.Style) ([]rule, error) {
 		if class == "" || isWrapper(t) || t == chroma.TextWhitespace {
 			continue
 		}
-		l, d := light.Get(t), dark.Get(t)
-		ownL, ownD := l.Sub(lightBg), d.Sub(darkBg)
-		if ownL.IsZero() && ownD.IsZero() {
+		r, ok := tokenRule(t, class, light, dark, lightText, darkText)
+		if !ok {
 			continue
-		}
-		r := rule{
-			token:     t,
-			class:     class,
-			darkened:  t == chroma.NameBuiltinPseudo,
-			bold:      ownL.Bold == chroma.Yes || ownD.Bold == chroma.Yes,
-			italic:    ownL.Italic == chroma.Yes || ownD.Italic == chroma.Yes,
-			underline: ownL.Underline == chroma.Yes || ownD.Underline == chroma.Yes,
-		}
-		if ownL.Colour.IsSet() || ownD.Colour.IsSet() {
-			r.colour = &pair{or(l.Colour, lightText), or(d.Colour, darkText)}
-		}
-		if ownL.Background.IsSet() || ownD.Background.IsSet() {
-			r.background = &pair{or(l.Background, lightBg.Background), or(d.Background, darkBg.Background)}
 		}
 		rs = append(rs, r)
 	}
 	return rs, nil
+}
+
+// tokenRule returns the rule of the token class t, and false when neither
+// style styles it apart from its background. lightText and darkText are
+// the text colours of the two styles.
+func tokenRule(t chroma.TokenType, class string, light, dark *chroma.Style, lightText, darkText chroma.Colour) (rule, bool) {
+	lightBg, darkBg := light.Get(chroma.Background), dark.Get(chroma.Background)
+	l, d := light.Get(t), dark.Get(t)
+	ownL, ownD := l.Sub(lightBg), d.Sub(darkBg)
+	if ownL.IsZero() && ownD.IsZero() {
+		return rule{}, false
+	}
+	r := rule{
+		token:     t,
+		class:     class,
+		darkened:  t == chroma.NameBuiltinPseudo,
+		bold:      ownL.Bold == chroma.Yes || ownD.Bold == chroma.Yes,
+		italic:    ownL.Italic == chroma.Yes || ownD.Italic == chroma.Yes,
+		underline: ownL.Underline == chroma.Yes || ownD.Underline == chroma.Yes,
+	}
+	if ownL.Colour.IsSet() || ownD.Colour.IsSet() {
+		r.colour = &pair{or(l.Colour, lightText), or(d.Colour, darkText)}
+	}
+	if ownL.Background.IsSet() || ownD.Background.IsSet() {
+		r.background = &pair{or(l.Background, lightBg.Background), or(d.Background, darkBg.Background)}
+	}
+	return r, true
 }
 
 // writeColour writes the declaration of property with light in the

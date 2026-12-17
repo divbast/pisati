@@ -139,25 +139,9 @@ func parseRFC9421(inputs, signatures []string) (Signature, error) {
 	if fieldLen(signatures) > maxField {
 		return Signature{}, refuse(ErrMalformed, "Signature field past the size limit")
 	}
-	in, err := httpsfv.UnmarshalDictionary(inputs)
+	label, list, sigs, err := rfcInputList(inputs, signatures)
 	if err != nil {
-		return Signature{}, refuse(ErrMalformed, "Signature-Input is not a dictionary")
-	}
-	if len(in.Names()) != 1 {
-		return Signature{}, refuse(ErrMalformed, "Signature-Input does not hold one signature")
-	}
-	label := in.Names()[0]
-	sigs, err := httpsfv.UnmarshalDictionary(signatures)
-	if err != nil {
-		return Signature{}, refuse(ErrMalformed, "Signature is not a dictionary")
-	}
-	if len(sigs.Names()) != 1 || sigs.Names()[0] != label {
-		return Signature{}, refuse(ErrMalformed, "Signature does not hold the one signature Signature-Input names")
-	}
-	m, _ := in.Get(label)
-	list, ok := m.(httpsfv.InnerList)
-	if !ok {
-		return Signature{}, refuse(ErrMalformed, "Signature-Input member is not an inner list")
+		return Signature{}, err
 	}
 	s := Signature{scheme: RFC9421}
 	if s.headers, err = rfcComponents(list.Items); err != nil {
@@ -166,18 +150,55 @@ func parseRFC9421(inputs, signatures []string) (Signature, error) {
 	if err := s.readRFCParams(list.Params); err != nil {
 		return Signature{}, err
 	}
-	m, _ = sigs.Get(label)
-	item, ok := m.(httpsfv.Item)
-	if !ok {
-		return Signature{}, refuse(ErrMalformed, "Signature member is not an item")
-	}
-	if s.sig, ok = item.Value.([]byte); !ok || len(s.sig) == 0 {
-		return Signature{}, refuse(ErrMalformed, "Signature member is not a byte sequence")
+	if s.sig, err = rfcSignatureBytes(sigs, label); err != nil {
+		return Signature{}, err
 	}
 	if s.params, err = httpsfv.Marshal(list); err != nil {
 		return Signature{}, refuse(ErrMalformed, "signature parameters cannot be written")
 	}
 	return s, nil
+}
+
+// rfcInputList reads the one signature Signature-Input holds, which
+// signatures must hold too: its label and its covered components and
+// parameters as an inner list, and the Signature dictionary.
+func rfcInputList(inputs, signatures []string) (string, httpsfv.InnerList, *httpsfv.Dictionary, error) {
+	in, err := httpsfv.UnmarshalDictionary(inputs)
+	if err != nil {
+		return "", httpsfv.InnerList{}, nil, refuse(ErrMalformed, "Signature-Input is not a dictionary")
+	}
+	if len(in.Names()) != 1 {
+		return "", httpsfv.InnerList{}, nil, refuse(ErrMalformed, "Signature-Input does not hold one signature")
+	}
+	label := in.Names()[0]
+	sigs, err := httpsfv.UnmarshalDictionary(signatures)
+	if err != nil {
+		return "", httpsfv.InnerList{}, nil, refuse(ErrMalformed, "Signature is not a dictionary")
+	}
+	if len(sigs.Names()) != 1 || sigs.Names()[0] != label {
+		return "", httpsfv.InnerList{}, nil, refuse(ErrMalformed, "Signature does not hold the one signature Signature-Input names")
+	}
+	m, _ := in.Get(label)
+	list, ok := m.(httpsfv.InnerList)
+	if !ok {
+		return "", httpsfv.InnerList{}, nil, refuse(ErrMalformed, "Signature-Input member is not an inner list")
+	}
+	return label, list, sigs, nil
+}
+
+// rfcSignatureBytes reads the signature sigs holds under label: a
+// byte sequence that is not empty.
+func rfcSignatureBytes(sigs *httpsfv.Dictionary, label string) ([]byte, error) {
+	m, _ := sigs.Get(label)
+	item, ok := m.(httpsfv.Item)
+	if !ok {
+		return nil, refuse(ErrMalformed, "Signature member is not an item")
+	}
+	sig, ok := item.Value.([]byte)
+	if !ok || len(sig) == 0 {
+		return nil, refuse(ErrMalformed, "Signature member is not a byte sequence")
+	}
+	return sig, nil
 }
 
 // fieldLen is the length of a field's lines joined as one.
@@ -272,15 +293,11 @@ func rfcTime(v any) (optionalTime, error) {
 	return optionalTime{unix: n, set: true}, nil
 }
 
-func (s Signature) verifyRFC9421(r Request, body []byte, key *rsa.PublicKey, now time.Time, w Window) error {
-	if s.algorithm != "" && s.algorithm != algRSAv15SHA256 {
-		return refuse(ErrAlgorithm, "alg is not rsa-v1_5-sha256")
-	}
-	if r.Target == nil {
-		return refuse(ErrCoverage, "request has no target")
-	}
+// checkRFCCovered returns an error unless s covers the method, the
+// target URI and, for a request with a body, the content digest.
+func (s Signature) checkRFCCovered(method string, body []byte) error {
 	required := []string{compMethod, compTargetURI}
-	if needsDigest(r.Method, body) {
+	if needsDigest(method, body) {
 		required = append(required, compContentDigest)
 	}
 	for _, c := range required {
@@ -288,20 +305,49 @@ func (s Signature) verifyRFC9421(r Request, body []byte, key *rsa.PublicKey, now
 			return refuse(ErrCoverage, "a required component is not covered")
 		}
 	}
+	return nil
+}
+
+// checkRFCTimes returns an error unless s was created inside the window
+// w around now and has not expired.
+func (s Signature) checkRFCTimes(now time.Time, w Window) error {
 	if !within(time.Unix(s.created.unix, 0), now, w) {
 		return refuse(ErrDate, "created outside the window")
 	}
 	if s.expires.set && !time.Unix(s.expires.unix, 0).After(now) {
 		return refuse(ErrDate, "signature expired")
 	}
-	if slices.Contains(s.headers, compContentDigest) {
-		fields := r.Header.Values("Content-Digest")
-		if len(fields) == 0 {
-			return refuse(ErrDigest, "content-digest covered, no Content-Digest field")
-		}
-		if err := CheckContentDigest(strings.Join(fields, ", "), body); err != nil {
-			return err
-		}
+	return nil
+}
+
+// checkRFCDigest checks the Content-Digest field against body when s
+// covers it.
+func (s Signature) checkRFCDigest(r Request, body []byte) error {
+	if !slices.Contains(s.headers, compContentDigest) {
+		return nil
+	}
+	fields := r.Header.Values("Content-Digest")
+	if len(fields) == 0 {
+		return refuse(ErrDigest, "content-digest covered, no Content-Digest field")
+	}
+	return CheckContentDigest(strings.Join(fields, ", "), body)
+}
+
+func (s Signature) verifyRFC9421(r Request, body []byte, key *rsa.PublicKey, now time.Time, w Window) error {
+	if s.algorithm != "" && s.algorithm != algRSAv15SHA256 {
+		return refuse(ErrAlgorithm, "alg is not rsa-v1_5-sha256")
+	}
+	if r.Target == nil {
+		return refuse(ErrCoverage, "request has no target")
+	}
+	if err := s.checkRFCCovered(r.Method, body); err != nil {
+		return err
+	}
+	if err := s.checkRFCTimes(now, w); err != nil {
+		return err
+	}
+	if err := s.checkRFCDigest(r, body); err != nil {
+		return err
 	}
 	base, err := signatureBase(r, s)
 	if err != nil {

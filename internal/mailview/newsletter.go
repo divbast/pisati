@@ -120,6 +120,23 @@ func Newsletter(l msg.Lang, f mail.Format, v NewsletterValues) (Snapshot, error)
 	if err != nil {
 		return Snapshot{}, err
 	}
+	postal := cleanText(v.Postal)
+	text := newsletterText(l, v, title, body, postal)
+	s := Snapshot{Subject: subject, Text: text, Placeholder: v.Placeholder}
+	if f == mail.FormatText {
+		return s, nil
+	}
+	s.HTML, err = newsletterHTML(l, v, title, subject, postal)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return s, nil
+}
+
+// newsletterText returns the text part of the newsletter of v: the
+// title and the body, the link to the rest of an excerpt, and the footer
+// with the cleaned postal address, as paragraphs.
+func newsletterText(l msg.Lang, v NewsletterValues, title, body, postal string) string {
 	var text []string
 	for _, part := range []string{mail.Unquoted(title), body} {
 		if part != "" {
@@ -129,12 +146,13 @@ func Newsletter(l msg.Lang, f mail.Format, v NewsletterValues) (Snapshot, error)
 	if v.Excerpt {
 		text = append(text, mail.Unquoted(msg.MailReadFullPostText(l, v.PostURL)))
 	}
-	postal := cleanText(v.Postal)
 	text = append(text, mail.Unquoted(msg.MailNewsletterFooter(l, v.Blog, v.BlogURL, v.Placeholder, postal)))
-	s := Snapshot{Subject: subject, Text: strings.Join(text, "\n\n"), Placeholder: v.Placeholder}
-	if f == mail.FormatText {
-		return s, nil
-	}
+	return strings.Join(text, "\n\n")
+}
+
+// newsletterHTML returns the HTML part of the newsletter of v, with the
+// post's title, the mail's subject and the cleaned postal address.
+func newsletterHTML(l msg.Lang, v NewsletterValues, title, subject, postal string) (string, error) {
 	n := newsletter{heading: title, body: v.Body, postURL: v.PostURL}
 	attrs := templ.Attributes{}
 	if v.Lang != "" {
@@ -159,12 +177,8 @@ func Newsletter(l msg.Lang, f mail.Format, v NewsletterValues) (Snapshot, error)
 	if postal != "" {
 		ft.postal = strings.Split(postal, "\n")
 	}
-	s.HTML, err = render(page{
+	return render(page{
 		lang: l.Code(), dir: l.Dir(), title: subject, style: stylesheet(v.Palette),
 		mainAttrs: attrs, footer: newsletterFooter(ft),
 	}, newsletterMain(n))
-	if err != nil {
-		return Snapshot{}, err
-	}
-	return s, nil
 }

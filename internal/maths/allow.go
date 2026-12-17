@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -259,11 +260,52 @@ func allowedElement(name string) bool {
 // allowedAttr reports whether the allow-list admits a, not a class, on
 // the element named el.
 func allowedAttr(el string, a attr) bool {
-	v := a.value
-	switch a.name {
+	on, known := attrElements(a.name)
+	if !known || (on != nil && !slices.Contains(on, el)) {
+		return false
+	}
+	return allowedAttrValue(a.name, a.value)
+}
+
+// attrElements returns the elements the attribute name may be on, nil
+// for any element, and false for an attribute the allow-list does not
+// hold.
+func attrElements(name string) ([]string, bool) {
+	switch name {
+	case "dir", "displaystyle", "mathbackground", "mathcolor", "mathsize", "mathvariant", "scriptlevel":
+		return nil, true
+	case "display":
+		return []string{"math"}, true
+	case "fence", "largeop", "movablelimits", "separator", "stretchy", "symmetric", "form", "maxsize", "minsize",
+		"rspace":
+		return []string{"mo"}, true
+	case "lspace":
+		return []string{"mo", "mspace", "mpadded"}, true
+	case "accent":
+		return []string{"mo", "mover", "munder", "munderover"}, true
+	case "accentunder":
+		return []string{"mover", "munder", "munderover"}, true
+	case "linethickness":
+		return []string{"mfrac"}, true
+	case "width", "height", "depth", "voffset":
+		return []string{"mspace", "mpadded"}, true
+	case "columnspan", "rowspan":
+		return []string{"mtd"}, true
+	case "notation":
+		return []string{"menclose"}, true
+	default:
+		return nil, false
+	}
+}
+
+// allowedAttrValue reports whether v is a value the allow-list admits
+// for the attribute name, which attrElements knows.
+func allowedAttrValue(name, v string) bool {
+	switch name {
 	case "dir":
-		return v == "ltr" || v == "rtl"
-	case "displaystyle":
+		return oneOf(v, "ltr", "rtl")
+	case "displaystyle", "fence", "largeop", "movablelimits", "separator", "stretchy", "symmetric", "accent",
+		"accentunder":
 		return isBoolean(v)
 	case "mathbackground", "mathcolor":
 		return hexColour.MatchString(v) || namedColour.MatchString(v)
@@ -274,33 +316,24 @@ func allowedAttr(el string, a attr) bool {
 	case "scriptlevel":
 		return levelValue.MatchString(v)
 	case "display":
-		return el == "math" && (v == "block" || v == "inline")
-	case "fence", "largeop", "movablelimits", "separator", "stretchy", "symmetric":
-		return el == "mo" && isBoolean(v)
+		return oneOf(v, "block", "inline")
 	case "form":
-		return el == "mo" && (v == "prefix" || v == "infix" || v == "postfix")
-	case "maxsize", "minsize", "rspace":
-		return el == "mo" && lengthValue.MatchString(v)
-	case "lspace":
-		return (el == "mo" || el == "mspace" || el == "mpadded") && lengthValue.MatchString(v)
-	case "accent":
-		return (el == "mo" || el == "mover" || el == "munder" || el == "munderover") && isBoolean(v)
-	case "accentunder":
-		return (el == "mover" || el == "munder" || el == "munderover") && isBoolean(v)
-	case "linethickness":
-		return el == "mfrac" && lengthValue.MatchString(v)
-	case "width", "height", "depth":
-		return (el == "mspace" || el == "mpadded") && lengthValue.MatchString(v)
+		return oneOf(v, "prefix", "infix", "postfix")
+	case "maxsize", "minsize", "rspace", "lspace", "linethickness", "width", "height", "depth":
+		return lengthValue.MatchString(v)
 	case "voffset":
-		return (el == "mspace" || el == "mpadded") && allowedSize(v, offsetValue)
+		return allowedSize(v, offsetValue)
 	case "columnspan", "rowspan":
-		return el == "mtd" && spanValue.MatchString(v)
+		return spanValue.MatchString(v)
 	case "notation":
-		return el == "menclose" && allowedNotation(v)
+		return allowedNotation(v)
 	default:
 		return false
 	}
 }
+
+// oneOf reports whether v is one of options.
+func oneOf(v string, options ...string) bool { return slices.Contains(options, v) }
 
 // allowedSize reports whether v, a voffset or a mathsize, matches form
 // and is at most Temml's default size caps either way: 20 em, 200 pt,

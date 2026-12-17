@@ -140,6 +140,46 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 			cfg.Storage.StateDir = dir
 		}
 	}
+	secretErrs, err := credentialSources(ctx, src.Credentials, merged, &cfg)
+	if err != nil {
+		return Config{}, err
+	}
+	errs = append(errs, secretErrs...)
+
+	if len(files.unread) == 0 {
+		errs = append(errs, crossProblems(merged, cfg, files.otherCase)...)
+	}
+
+	if len(errs) > 0 {
+		return Config{}, errors.Join(errs...)
+	}
+	return cfg, nil
+}
+
+// crossProblems returns the problems of settings that depend on one
+// another: a provider, a relay or Gopher given in part, and a password
+// login with no provider or at an IP address. merged is the merged layer
+// and cfg what was built from it; a setting a file holds in another
+// case, in otherCase, is not reported missing.
+func crossProblems(merged layer, cfg Config, otherCase map[string]bool) []error {
+	var errs []error
+	errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, otherCase)...)
+	errs = append(errs, missingRelay(merged.SMTP, cfg.SMTP, otherCase)...)
+	errs = append(errs, missingGopher(merged.Gopher, otherCase)...)
+	if err := passwordsWithoutProvider(cfg.Auth, merged.OIDC.Issuer); err != nil {
+		errs = append(errs, err)
+	}
+	if err := passwordsOffAtAnIP(cfg.Auth, cfg.Server.BaseURL); err != nil {
+		errs = append(errs, err)
+	}
+	return errs
+}
+
+// credentialSources sets the source of each secret that merged gives no
+// file for, from the credentials in creds, and returns what it could not
+// read. Its error is ctx's alone, when ctx stopped the reading.
+func credentialSources(ctx context.Context, creds fs.FS, merged layer, cfg *Config) ([]error, error) {
+	var errs []error
 	for _, secret := range []struct {
 		file   *string
 		source *SecretSource
@@ -156,31 +196,16 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 		if secret.file != nil {
 			continue
 		}
-		*secret.source, err = credentialSource(ctx, src.Credentials, secret.name, secret.none)
+		var err error
+		*secret.source, err = credentialSource(ctx, creds, secret.name, secret.none)
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return Config{}, err
+			return nil, err
 		}
 		if err != nil {
 			errs = append(errs, err)
 		}
 	}
-
-	if len(files.unread) == 0 {
-		errs = append(errs, missingProvider(merged.OIDC, cfg.OIDC, files.otherCase)...)
-		errs = append(errs, missingRelay(merged.SMTP, cfg.SMTP, files.otherCase)...)
-		errs = append(errs, missingGopher(merged.Gopher, files.otherCase)...)
-		if err := passwordsWithoutProvider(cfg.Auth, merged.OIDC.Issuer); err != nil {
-			errs = append(errs, err)
-		}
-		if err := passwordsOffAtAnIP(cfg.Auth, cfg.Server.BaseURL); err != nil {
-			errs = append(errs, err)
-		}
-	}
-
-	if len(errs) > 0 {
-		return Config{}, errors.Join(errs...)
-	}
-	return cfg, nil
+	return errs, nil
 }
 
 // missingCertificate reports dev.vite_cert_file and dev.vite_key_file
@@ -500,46 +525,16 @@ func build(l layer, otherCase map[string]bool) (c Config, refusedValues, missing
 	for _, s := range settings() {
 		switch k := s.kind.(type) {
 		case text:
-			v, given := deref(*k.field(&l))
-			if s.absent == reportMissing && v == "" {
-				given = false
-			}
-			if !given {
-				switch s.absent {
-				case applyDefault:
-					v = s.def
-				case reportMissing:
-					if !otherCase[s.key] {
-						missing = append(missing, notGiven(s))
-					}
-					continue
-				case leaveToRules:
-					continue
-				}
-			}
-			if err := k.apply(&c, v); err != nil {
-				refusedValues = append(refusedValues, labelled(s, err))
+			r, m := buildText(&c, &l, s, k, otherCase)
+			refusedValues = append(refusedValues, r...)
+			if m != nil {
+				missing = append(missing, m)
 			}
 		case list:
-			p := *k.field(&l)
-			var items []string
-			if p != nil {
-				items = *p
-			} else {
-				switch s.absent {
-				case applyDefault:
-					items = splitList(s.def)
-				case reportMissing:
-					if !otherCase[s.key] {
-						missing = append(missing, notGiven(s))
-					}
-					continue
-				case leaveToRules:
-					continue
-				}
-			}
-			for _, err := range k.apply(&c, items) {
-				refusedValues = append(refusedValues, labelled(s, err))
+			r, m := buildList(&c, &l, s, k, otherCase)
+			refusedValues = append(refusedValues, r...)
+			if m != nil {
+				missing = append(missing, m)
 			}
 		case refused:
 			if *k.field(&l) != nil {
@@ -548,6 +543,65 @@ func build(l layer, otherCase map[string]bool) (c Config, refusedValues, missing
 		}
 	}
 	return c, refusedValues, missing
+}
+
+// buildText applies the text setting s to c, from l's value, or the
+// default, and returns the value refused, or the problem of a setting
+// with no default that l does not give. A setting a file holds in another
+// case, in otherCase, is not reported missing.
+func buildText(c *Config, l *layer, s setting, k text, otherCase map[string]bool) (refusedValues []error, missing error) {
+	v, given := deref(*k.field(l))
+	if s.absent == reportMissing && v == "" {
+		given = false
+	}
+	if !given {
+		useDefault, missing := absentSetting(s, otherCase)
+		if !useDefault {
+			return nil, missing
+		}
+		v = s.def
+	}
+	if err := k.apply(c, v); err != nil {
+		return []error{labelled(s, err)}, nil
+	}
+	return nil, nil
+}
+
+// buildList applies the list setting s to c, as buildText does for a
+// text setting.
+func buildList(c *Config, l *layer, s setting, k list, otherCase map[string]bool) (refusedValues []error, missing error) {
+	p := *k.field(l)
+	var items []string
+	if p != nil {
+		items = *p
+	} else {
+		useDefault, missing := absentSetting(s, otherCase)
+		if !useDefault {
+			return nil, missing
+		}
+		items = splitList(s.def)
+	}
+	for _, err := range k.apply(c, items) {
+		refusedValues = append(refusedValues, labelled(s, err))
+	}
+	return refusedValues, nil
+}
+
+// absentSetting says what a setting s that no source gives takes:
+// useDefault is true when s takes its default; otherwise missing is the
+// problem of s, or nil when s is left to its rules or a file holds it in
+// another case, in otherCase.
+func absentSetting(s setting, otherCase map[string]bool) (useDefault bool, missing error) {
+	switch s.absent {
+	case applyDefault:
+		return true, nil
+	case reportMissing:
+		if !otherCase[s.key] {
+			return false, notGiven(s)
+		}
+	case leaveToRules:
+	}
+	return false, nil
 }
 
 // notGiven is the problem of s, which has no default, given by no source.

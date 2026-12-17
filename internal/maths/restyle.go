@@ -124,16 +124,10 @@ func restyle(root element) element {
 	out := element{name: root.name, attrs: make([]attr, 0, len(root.attrs)), children: make([]node, 0, len(root.children))}
 	var style string
 	for _, a := range root.attrs {
-		switch {
-		case a.name == "style":
+		if a.name == "style" {
 			style = a.value
-		case a.name == "lspace" && root.name == "mpadded" && widthPseudoValue.MatchString(a.value):
-		case a.name == "mathvariant" && a.value != "normal":
-		case (a.name == "height" || a.name == "depth") && root.name == "mpadded" && strings.HasPrefix(a.value, "-"):
-		case (a.name == "height" || a.name == "depth") && root.name == "mpadded" && strings.HasPrefix(a.value, "+"):
-			out.attrs = append(out.attrs, attr{name: a.name, value: strings.TrimPrefix(a.value, "+")})
-		default:
-			out.attrs = append(out.attrs, a)
+		} else if kept, ok := restyledAttr(root.name, a); ok {
+			out.attrs = append(out.attrs, kept)
 		}
 	}
 	if style != "" {
@@ -148,6 +142,23 @@ func restyle(root element) element {
 		}
 	}
 	return out
+}
+
+// restyledAttr returns the attribute a of the element named el as
+// [restyle] keeps it, and false when it drops it.
+func restyledAttr(el string, a attr) (attr, bool) {
+	switch {
+	case a.name == "lspace" && el == "mpadded" && widthPseudoValue.MatchString(a.value):
+		return attr{}, false
+	case a.name == "mathvariant" && a.value != "normal":
+		return attr{}, false
+	case (a.name == "height" || a.name == "depth") && el == "mpadded" && strings.HasPrefix(a.value, "-"):
+		return attr{}, false
+	case (a.name == "height" || a.name == "depth") && el == "mpadded" && strings.HasPrefix(a.value, "+"):
+		return attr{name: a.name, value: strings.TrimPrefix(a.value, "+")}, true
+	default:
+		return a, true
+	}
 }
 
 // applyStyle returns el with d's declarations mapped as [restyle] says.

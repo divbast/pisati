@@ -152,6 +152,39 @@ func Up(ctx context.Context, target Target, opt *Options) (*Lab, error) {
 	if target.Host() == "" {
 		return nil, fmt.Errorf("interop.Up was given %s, which is no target", target)
 	}
+	l, err := newLab(ctx, target, opt)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.buildCapture(ctx, opt.Source); err != nil {
+		return l, err
+	}
+	// What is pulled is not what is measured: the pull comes first, and a
+	// failure of it is left to up, which names the image it cannot get.
+	if _, err := l.compose(ctx, "pull", "--quiet", "--ignore-pull-failures"); err != nil {
+		l.logf("pulling the images: %v", err)
+	}
+	if opt.Measure {
+		l.sampler = l.StartSampling(ctx)
+	}
+	l.started = l.now()
+	if err := l.composeUp(ctx); err != nil {
+		return l, err
+	}
+	// Federation is switched on in the running site, which a first start
+	// has made the database for.
+	if _, err := l.Exec(ctx, "pisati", "/usr/local/bin/pisati", "settings", "set", "federation", "on"); err != nil {
+		return l, err
+	}
+	if err := l.makeAccounts(ctx); err != nil {
+		return l, err
+	}
+	return l, nil
+}
+
+// newLab writes the lab's certificates and files in opt.Dir, picks its
+// port, and returns the Lab for target, which holds nothing running yet.
+func newLab(ctx context.Context, target Target, opt *Options) (*Lab, error) {
 	ca, err := newAuthority(opt.Now())
 	if err != nil {
 		return nil, err
@@ -182,18 +215,12 @@ func Up(ctx context.Context, target Target, opt *Options) (*Lab, error) {
 		now: opt.Now, logf: logf, setup: setup, roots: roots, healthy: map[string]time.Duration{}, accounts: map[string]Account{},
 		env: append(slices.Clone(opt.Environ), "LAB_DIR="+opt.Dir, "LAB_PORT="+strconv.Itoa(port), "PISATI_IMAGE="+opt.Image),
 	}
-	if err := l.buildCapture(ctx, opt.Source); err != nil {
-		return l, err
-	}
-	// What is pulled is not what is measured: the pull comes first, and a
-	// failure of it is left to up, which names the image it cannot get.
-	if _, err := l.compose(ctx, "pull", "--quiet", "--ignore-pull-failures"); err != nil {
-		l.logf("pulling the images: %v", err)
-	}
-	if opt.Measure {
-		l.sampler = l.StartSampling(ctx)
-	}
-	l.started = l.now()
+	return l, nil
+}
+
+// composeUp starts the lab's services and waits, until HealthyWithin, for
+// every one to answer.
+func (l *Lab) composeUp(ctx context.Context) error {
 	// up returns only once every service that another waits for has
 	// started: Mastodon's database setup, before its web and background
 	// processes start. So it runs beside the polling, which notes each
@@ -205,25 +232,14 @@ func Up(ctx context.Context, target Target, opt *Options) (*Lab, error) {
 		_, up.err = l.compose(upCtx, "up", "--detach", "--no-build")
 	}()
 	waitCtx, cancel := context.WithTimeout(ctx, HealthyWithin)
-	err = l.waitHealthy(waitCtx, up)
+	err := l.waitHealthy(waitCtx, up)
 	cancel()
 	cancelUp()
 	<-up.done
 	if err == nil && up.err != nil && !errors.Is(up.err, context.Canceled) {
 		err = up.err
 	}
-	if err != nil {
-		return l, err
-	}
-	// Federation is switched on in the running site, which a first start
-	// has made the database for.
-	if _, err := l.Exec(ctx, "pisati", "/usr/local/bin/pisati", "settings", "set", "federation", "on"); err != nil {
-		return l, err
-	}
-	if err := l.makeAccounts(ctx); err != nil {
-		return l, err
-	}
-	return l, nil
+	return err
 }
 
 // Peaks stops reading the memory of the containers, and returns what was
@@ -367,17 +383,8 @@ func (l *Lab) waitHealthy(ctx context.Context, up *upRun) error {
 		if err != nil {
 			return err
 		}
-		for line := range strings.Lines(out) {
-			var e psEntry
-			if err := json.Unmarshal([]byte(line), &e); err != nil {
-				return fmt.Errorf("reading docker compose ps: %w", err)
-			}
-			switch {
-			case e.State == "exited" && e.ExitCode != 0, e.State == "dead":
-				return fmt.Errorf("%s stopped with exit status %d: %s", e.Service, e.ExitCode, l.logs(ctx, e.Service))
-			case slices.Contains(inCompose, e.Service) && e.Health == "healthy":
-				l.note(e.Service)
-			}
+		if err := l.notePs(ctx, out, inCompose); err != nil {
+			return err
 		}
 		for service, url := range overHTTP {
 			if l.answers(ctx, l.target.Host(), url) {
@@ -393,6 +400,25 @@ func (l *Lab) waitHealthy(ctx context.Context, up *upRun) error {
 		case <-tick.C:
 		}
 	}
+}
+
+// notePs notes each service of inCompose that out, the output of docker
+// compose ps in JSON, shows healthy, and returns an error for output it
+// cannot read, and for a service that stopped.
+func (l *Lab) notePs(ctx context.Context, out string, inCompose []string) error {
+	for line := range strings.Lines(out) {
+		var e psEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			return fmt.Errorf("reading docker compose ps: %w", err)
+		}
+		switch {
+		case e.State == "exited" && e.ExitCode != 0, e.State == "dead":
+			return fmt.Errorf("%s stopped with exit status %d: %s", e.Service, e.ExitCode, l.logs(ctx, e.Service))
+		case slices.Contains(inCompose, e.Service) && e.Health == "healthy":
+			l.note(e.Service)
+		}
+	}
+	return nil
 }
 
 // note records that service is healthy, if it was not noted before.

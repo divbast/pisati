@@ -88,20 +88,8 @@ func parse(s string) (element, error) {
 			parent := &open[len(open)-1]
 			parent.children = append(parent.children, el)
 		case xml.CharData:
-			if len(open) == 0 {
-				return element{}, fmt.Errorf("%w: text outside the math element", ErrUnchecked)
-			}
-			parent := &open[len(open)-1]
-			// Join text split by a CDATA section, so writing it again
-			// gives the same document.
-			if n := len(parent.children); n > 0 {
-				if prev, ok := parent.children[n-1].(chars); ok {
-					parent.children[n-1] = prev + chars(tok)
-					continue
-				}
-			}
-			if len(tok) > 0 {
-				parent.children = append(parent.children, chars(tok))
+			if err := addText(open, chars(tok)); err != nil {
+				return element{}, err
 			}
 		case xml.Comment:
 			return element{}, fmt.Errorf("%w: a comment", ErrUnchecked)
@@ -111,6 +99,28 @@ func parse(s string) (element, error) {
 			return element{}, fmt.Errorf("%w: a directive", ErrUnchecked)
 		}
 	}
+}
+
+// addText adds text to the innermost of the open elements, joined to the
+// text before it when that is the last thing it holds. It refuses text
+// when no element is open.
+func addText(open []element, text chars) error {
+	if len(open) == 0 {
+		return fmt.Errorf("%w: text outside the math element", ErrUnchecked)
+	}
+	parent := &open[len(open)-1]
+	// Join text split by a CDATA section, so writing it again gives the
+	// same document.
+	if n := len(parent.children); n > 0 {
+		if prev, ok := parent.children[n-1].(chars); ok {
+			parent.children[n-1] = prev + text
+			return nil
+		}
+	}
+	if len(text) > 0 {
+		parent.children = append(parent.children, text)
+	}
+	return nil
 }
 
 // start returns the element tok begins, refusing a namespace on it or

@@ -58,26 +58,9 @@ func fromMap(name string, doc map[string]any) (l layer, unknown, wrongType []err
 		table, isTable := doc[tableName].(map[string]any)
 		section := strings.ToLower(tableName)
 		if tableName != section || !knownSection(section) {
-			switch {
-			case isTable:
-				unknown = append(unknown, unknownName(name, aTable, tableName, section))
-			case knownSection(section):
-				// Fixing the case alone would give a table's name a value
-				// that is no table.
-				unknown = append(unknown, explain.New(ErrUnknown, "the configuration file %q has %s at its top "+
-					"level, but Pisati takes only tables there, with names in lower case. Write it as one table, "+
-					"[%s], with its settings in it", name, notTable(strconv.Quote(tableName), doc[tableName]), section))
-			default:
-				unknown = append(unknown, unknownName(name, aKey, tableName, section))
-			}
+			unknown = append(unknown, unknownTopLevel(name, tableName, section, doc[tableName], isTable))
 			if knownSection(section) {
-				for _, t := range tablesOf(doc[tableName]) {
-					for key := range t {
-						if s := section + "." + strings.ToLower(key); knownSetting(s) {
-							otherCase[s] = true
-						}
-					}
-				}
+				markOtherCase(otherCase, section, doc[tableName])
 			}
 			continue
 		}
@@ -98,6 +81,46 @@ func fromMap(name string, doc map[string]any) (l layer, unknown, wrongType []err
 			}
 		}
 	}
+	l, wrongTypes := readSettings(name, doc)
+	wrongType = append(wrongType, wrongTypes...)
+	return l, unknown, wrongType, otherCase
+}
+
+// unknownTopLevel returns the problem of the top-level entry tableName
+// of the file name, which is not a known section spelt in lower case:
+// value is what it holds, and isTable says whether that is a table.
+// section is tableName in lower case.
+func unknownTopLevel(name, tableName, section string, value any, isTable bool) error {
+	switch {
+	case isTable:
+		return unknownName(name, aTable, tableName, section)
+	case knownSection(section):
+		// Fixing the case alone would give a table's name a value
+		// that is no table.
+		return explain.New(ErrUnknown, "the configuration file %q has %s at its top "+
+			"level, but Pisati takes only tables there, with names in lower case. Write it as one table, "+
+			"[%s], with its settings in it", name, notTable(strconv.Quote(tableName), value), section)
+	default:
+		return unknownName(name, aKey, tableName, section)
+	}
+}
+
+// markOtherCase records in otherCase each setting of the known section
+// that value, a table or an array of tables under a misspelt name, holds
+// in another case.
+func markOtherCase(otherCase map[string]bool, section string, value any) {
+	for _, t := range tablesOf(value) {
+		for key := range t {
+			if s := section + "." + strings.ToLower(key); knownSetting(s) {
+				otherCase[s] = true
+			}
+		}
+	}
+}
+
+// readSettings returns the layer that the known sections of doc give,
+// and an error for each value of the wrong type, in the file name.
+func readSettings(name string, doc map[string]any) (l layer, wrongType []error) {
 	for _, s := range settings() {
 		section, key, _ := strings.Cut(s.key, ".")
 		// A section that holds no table, refused above, gives no setting.
@@ -116,7 +139,7 @@ func fromMap(name string, doc map[string]any) (l layer, unknown, wrongType []err
 				name, s.key, takes, notUsed))
 		}
 	}
-	return l, unknown, wrongType, otherCase
+	return l, wrongType
 }
 
 // notTable names what the file holds at its top level under name, which

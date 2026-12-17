@@ -87,6 +87,29 @@ func TestGenerateCodeCSS(t *testing.T) {
 		t.Errorf("the stylesheet holds the hex colour %s", hex)
 	}
 
+	colours, classes := checkCodeRules(t, text)
+	checkCodeClasses(t, light, dark, classes)
+
+	// Plain code's colours, and the colours of a token only the dark style
+	// colours, are GitHub's text colour in light and github-dark's text
+	// colour in dark; NameBuiltinPseudo is darkened in light alone.
+	plain := "light-dark(" + oklch(t, chromagen.LightText) + ", " + oklch(t, "#e6edf3") + ")"
+	for selector, want := range map[string]string{
+		".chroma color":     plain,
+		".chroma .ne color": "light-dark(" + oklch(t, chromagen.LightText) + ", " + oklch(t, "#f0883e") + ")",
+		".chroma .bp color": "light-dark(oklch(54.96% 0.01899 251), " + oklch(t, "#e6edf3") + ")",
+	} {
+		if got := colours[selector]; got != want {
+			t.Errorf("%s is %s, want %s", selector, got, want)
+		}
+	}
+}
+
+// checkCodeRules checks each rule of the stylesheet text and returns the
+// declared values by selector and property, and the token classes with a
+// rule.
+func checkCodeRules(t *testing.T, text string) (map[string]string, map[string]bool) {
+	t.Helper()
 	colours := map[string]string{}
 	classes := map[string]bool{}
 	chromaRule := false
@@ -121,7 +144,14 @@ func TestGenerateCodeCSS(t *testing.T) {
 	if !chromaRule {
 		t.Error("the stylesheet has no .chroma rule")
 	}
+	return colours, classes
+}
 
+// checkCodeClasses checks that every token class either style styles
+// apart from its background has a rule in classes, and no other class has
+// one.
+func checkCodeClasses(t *testing.T, light, dark *chroma.Style, classes map[string]bool) {
+	t.Helper()
 	// Every token class either style styles apart from its background
 	// has a rule, and no other class has one.
 	want := map[string]bool{}
@@ -144,20 +174,6 @@ func TestGenerateCodeCSS(t *testing.T) {
 	}
 	if classes["w"] {
 		t.Error("whitespace, which draws nothing, has a rule")
-	}
-
-	// Plain code's colours, and the colours of a token only the dark style
-	// colours, are GitHub's text colour in light and github-dark's text
-	// colour in dark; NameBuiltinPseudo is darkened in light alone.
-	plain := "light-dark(" + oklch(t, chromagen.LightText) + ", " + oklch(t, "#e6edf3") + ")"
-	for selector, want := range map[string]string{
-		".chroma color":     plain,
-		".chroma .ne color": "light-dark(" + oklch(t, chromagen.LightText) + ", " + oklch(t, "#f0883e") + ")",
-		".chroma .bp color": "light-dark(oklch(54.96% 0.01899 251), " + oklch(t, "#e6edf3") + ")",
-	} {
-		if got := colours[selector]; got != want {
-			t.Errorf("%s is %s, want %s", selector, got, want)
-		}
 	}
 }
 
