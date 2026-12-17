@@ -540,16 +540,16 @@ const (
 	GopherClosed
 )
 
-// gopherReachOf returns whether Gopher may serve the blog b of an account
-// in state writer, on a site of own, were its switch on.
-func gopherReachOf(own site.Settings, b blog.Blog, writer account.State) GopherReach {
+// gopherReachOf returns whether Gopher may serve the blog b, in standing
+// standing, of an account in state writer, on a site of own, were its
+// switch on.
+func gopherReachOf(own site.Settings, b blog.Blog, standing blog.Standing, writer account.State) GopherReach {
 	w := access.WriterOff
 	if writer == account.StateActive {
 		w = access.WriterActive
 	}
 	facts := access.Blog{
-		Owner: b.Owner, Writer: w, Visibility: b.Settings.Visibility, Gopher: blog.GopherOn,
-		Standing: blog.StandingNormal, // standing: Task 3
+		Owner: b.Owner, Writer: w, Standing: standing, Visibility: b.Settings.Visibility, Gopher: blog.GopherOn,
 	}
 	if _, ok := access.ReadGopher(own, facts).(access.Allowed); ok {
 		return GopherOpen
@@ -605,7 +605,11 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 			return err
 		}
 		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, acct.State)
-		v.Gopher = gopherReachOf(own, v.Blog, acct.State)
+		standing, ok := blog.ParseStanding(row.Standing)
+		if !ok {
+			return errors.New("a blog in the database has a standing that is none of them")
+		}
+		v.Gopher = gopherReachOf(own, v.Blog, standing, acct.State)
 		return nil
 	})
 	if err != nil {

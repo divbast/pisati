@@ -25,12 +25,11 @@ import (
 // internal/core/access/testdata/readrule.txt, whose header says what
 // each field means.
 type ruleLine struct {
-	membersOnly, visibility, writer, lock, asker, read string
-	feeds, listed, sitemap                             bool
+	membersOnly, visibility, writer, standing, lock, asker, read string
+	feeds, listed, sitemap                                       bool
 }
 
-// readRuleTable returns the lines of the read rule's table for a blog of
-// normal standing, the one standing the store has yet.
+// readRuleTable returns the lines of the read rule's table.
 func readRuleTable(t *testing.T) []ruleLine {
 	t.Helper()
 	f, err := os.Open("../core/access/testdata/readrule.txt")
@@ -53,10 +52,6 @@ func readRuleTable(t *testing.T) []ruleLine {
 		if len(fields) != 10 && len(fields) != 11 {
 			t.Fatalf("the read rule's line %q has %d fields", text, len(fields))
 		}
-		if fields[3] != "normal" { // standing: Task 3
-			continue
-		}
-		fields = slices.Delete(fields, 3, 4)
 		yes := func(s string) bool {
 			if s != "yes" && s != "no" {
 				t.Fatalf("the read rule's line %q holds %q where yes or no goes", text, s)
@@ -64,28 +59,28 @@ func readRuleTable(t *testing.T) []ruleLine {
 			return s == "yes"
 		}
 		lines = append(lines, ruleLine{
-			membersOnly: fields[0], visibility: fields[1], writer: fields[2], lock: fields[3], asker: fields[4],
-			read: fields[5], feeds: yes(fields[6]), listed: yes(fields[7]), sitemap: yes(fields[8]),
+			membersOnly: fields[0], visibility: fields[1], writer: fields[2], standing: fields[3], lock: fields[4],
+			asker: fields[5], read: fields[6], feeds: yes(fields[7]), listed: yes(fields[8]), sitemap: yes(fields[9]),
 		})
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 96 {
-		t.Fatalf("the read rule's table has %d lines, want one for each of the 96 cases", len(lines))
+	if len(lines) != 288 {
+		t.Fatalf("the read rule's table has %d lines, want one for each of the 288 cases", len(lines))
 	}
 	return lines
 }
 
 // surfaceBlog is a blog of the surfaces test: its writer, its
-// visibility and writer state as the table spells them, its unlock token
-// for a password blog, and one post in each state and a published page,
-// each with a word of its own.
+// visibility, writer state and standing as the table spells them, its
+// unlock token for a password blog, and one post in each state and a
+// published page, each with a word of its own.
 type surfaceBlog struct {
-	bw                 blogWriter
-	visibility, writer string
-	unlock             auth.Token
-	posts              []surfacePost
+	bw                           blogWriter
+	visibility, writer, standing string
+	unlock                       auth.Token
+	posts                        []surfacePost
 }
 
 // surfacePost is a post of the surfaces test: its ID, slug, state,
@@ -144,57 +139,25 @@ func allowedOf(t *testing.T, read string) access.Allowed {
 }
 
 // surfaceWorld makes, in a discovery world with the reader on, a blog for
-// each of the visibilities and writer states keep allows, each with a
-// published post, a draft, a scheduled post and a published page, and a
-// member who owns none of them.
-func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*discoveryWorld, []surfaceBlog,
-	blogWriter,
+// each of the visibilities, writer states and standings keep allows, each
+// with a published post, a draft, a scheduled post and a published page,
+// and a member who owns none of them.
+func surfaceWorld(t *testing.T, keep func(visibility, writer, standing string) bool) (*discoveryWorld,
+	[]surfaceBlog, blogWriter,
 ) {
 	t.Helper()
 	w := newDiscoveryWorld(t)
 	w.readerOn(t)
-	names := []string{"ann", "ben", "cat", "dan", "eve", "fay", "gus", "hal"}
 	var blogs []surfaceBlog
 	for i, vis := range []string{"public", "unlisted", "password", "private"} {
 		for j, writer := range []string{"active", "off"} {
-			if !keep(vis, writer) {
-				continue
-			}
-			name := names[2*i+j]
-			b := surfaceBlog{bw: w.blogOf(t, name, "blog"), visibility: vis, writer: writer}
-			for _, state := range []string{"published", "draft", "scheduled", "page"} {
-				p := surfacePost{state: state, title: name + " " + state, word: "zq" + name + state}
-				e := titled(p.title, "A note: "+p.word)
-				switch state {
-				case "page":
-					p.state, p.page = "published", true
-					e.Kind, e.Menu = post.KindPage, "1"
-					p.id = w.create(t, b.bw, e, app.HowPublish)
-				case "published":
-					p.id = w.create(t, b.bw, e, app.HowPublish)
-				case "draft":
-					p.id = w.create(t, b.bw, e, app.HowSave)
-				case "scheduled":
-					e.Date = "2099-01-01T10:00"
-					p.id = w.create(t, b.bw, e, app.HowPublish)
+			for k, standing := range []string{"normal", "hidden", "suspended"} {
+				if !keep(vis, writer, standing) {
+					continue
 				}
-				p.slug = w.slugOf(t, p.id)
-				b.posts = append(b.posts, p)
+				blogs = append(blogs, w.surfaceBlog(t, fmt.Sprintf("b%c%c%c", 'a'+i, 'a'+j, 'a'+k), vis, writer,
+					standing))
 			}
-			w.settle(t, b.bw, func(f *app.SettingsForm) {
-				if vis == "password" {
-					*f = withPhrase(*f, blogPhrase)
-				}
-				f.Visibility = vis
-			})
-			if vis == "password" {
-				u, ok := w.try(t, b.bw.blog.Name).(*app.Unlocked)
-				if !ok {
-					t.Fatalf("the unlock of %s failed", name)
-				}
-				b.unlock = u.Token
-			}
-			blogs = append(blogs, b)
 		}
 	}
 	member := w.blogOf(t, "mel", "blog")
@@ -202,8 +165,50 @@ func surfaceWorld(t *testing.T, keep func(visibility, writer string) bool) (*dis
 		if b.writer == "off" {
 			exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, b.bw.acct.ID)
 		}
+		exec(t, w.s, `UPDATE blogs SET standing = ? WHERE id = ?`, b.standing, b.bw.blog.ID)
 	}
 	return w, blogs, member
+}
+
+// surfaceBlog makes the blog name of a surfaces test, of visibility vis,
+// with its posts, to be given the writer state writer and the standing
+// standing once every blog is made.
+func (w *discoveryWorld) surfaceBlog(t *testing.T, name, vis, writer, standing string) surfaceBlog {
+	t.Helper()
+	b := surfaceBlog{bw: w.blogOf(t, name, "blog"), visibility: vis, writer: writer, standing: standing}
+	for _, state := range []string{"published", "draft", "scheduled", "page"} {
+		p := surfacePost{state: state, title: name + " " + state, word: "zq" + name + state}
+		e := titled(p.title, "A note: "+p.word)
+		switch state {
+		case "page":
+			p.state, p.page = "published", true
+			e.Kind, e.Menu = post.KindPage, "1"
+			p.id = w.create(t, b.bw, e, app.HowPublish)
+		case "published":
+			p.id = w.create(t, b.bw, e, app.HowPublish)
+		case "draft":
+			p.id = w.create(t, b.bw, e, app.HowSave)
+		case "scheduled":
+			e.Date = "2099-01-01T10:00"
+			p.id = w.create(t, b.bw, e, app.HowPublish)
+		}
+		p.slug = w.slugOf(t, p.id)
+		b.posts = append(b.posts, p)
+	}
+	w.settle(t, b.bw, func(f *app.SettingsForm) {
+		if vis == "password" {
+			*f = withPhrase(*f, blogPhrase)
+		}
+		f.Visibility = vis
+	})
+	if vis == "password" {
+		u, ok := w.try(t, b.bw.blog.Name).(*app.Unlocked)
+		if !ok {
+			t.Fatalf("the unlock of %s failed", name)
+		}
+		b.unlock = u.Token
+	}
+	return b
 }
 
 // surfacesAgree checks, for every line of the read rule's table that
@@ -221,9 +226,9 @@ func surfacesAgree(t *testing.T, keep func(ruleLine) bool) {
 			want++
 		}
 	}
-	w, blogs, member := surfaceWorld(t, func(vis, writer string) bool {
+	w, blogs, member := surfaceWorld(t, func(vis, writer, standing string) bool {
 		return slices.ContainsFunc(table, func(l ruleLine) bool {
-			return keep(l) && l.visibility == vis && l.writer == writer
+			return keep(l) && l.visibility == vis && l.writer == writer && l.standing == standing
 		})
 	})
 	checked := 0
@@ -235,7 +240,7 @@ func surfacesAgree(t *testing.T, keep func(ruleLine) bool) {
 				continue
 			}
 			for _, b := range blogs {
-				if b.visibility != line.visibility || b.writer != line.writer {
+				if b.visibility != line.visibility || b.writer != line.writer || b.standing != line.standing {
 					continue
 				}
 				a := app.Asking{Who: access.Stranger{}}
@@ -248,8 +253,8 @@ func surfacesAgree(t *testing.T, keep func(ruleLine) bool) {
 				if line.lock == "unlocked" {
 					a.Unlock = b.unlock
 				}
-				on := fmt.Sprintf("members-only %s, %s %s blog, writer %s, %s %s", line.membersOnly, line.visibility,
-					b.bw.blog.Name, line.writer, line.lock, line.asker)
+				on := fmt.Sprintf("members-only %s, %s %s blog, writer %s, %s, %s %s", line.membersOnly,
+					line.visibility, b.bw.blog.Name, line.writer, line.standing, line.lock, line.asker)
 				w.checkSurfaces(t, on, line, b, a)
 				checked++
 			}
@@ -368,7 +373,7 @@ func hitsHold(hits []app.Hit, id account.PublicID) bool {
 
 // TestEverySurfaceAgreesWithTheReadRule: for every line of the read
 // rule's hand-written table (members-only, visibility, writer state,
-// lock and asker) and every post state, each reading surface shows a
+// standing, lock and asker) and every post state, each reading surface shows a
 // post, found by a word of its own, exactly when the table says.
 func TestEverySurfaceAgreesWithTheReadRule(t *testing.T) {
 	testtier.Slow(t)
@@ -378,8 +383,8 @@ func TestEverySurfaceAgreesWithTheReadRule(t *testing.T) {
 
 // TestSurfacesAgreeWithTheReadRuleForAPublicBlog is the fast case of
 // TestEverySurfaceAgreesWithTheReadRule: a public blog of an active
-// writer, listed everywhere an open site allows, for each asker, and a
-// stranger on a members-only site, who is asked to sign in.
+// writer in each standing, for each asker, and a stranger on a
+// members-only site, who is asked to sign in.
 func TestSurfacesAgreeWithTheReadRuleForAPublicBlog(t *testing.T) {
 	t.Parallel()
 	surfacesAgree(t, func(l ruleLine) bool {

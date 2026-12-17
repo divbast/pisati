@@ -1,20 +1,22 @@
 -- name: ReaderPosts :many
 -- ReaderPosts returns at most most of the published posts, not pages, of
--- the public blogs of active accounts, after the first skip, those that
--- went public last first: each with what the reader shows of it, its
--- public revision's summary, titles and tags, and what made its render;
--- its blog's name, title, visibility and maths switch; and its writer's
--- username, state and role. It walks posts_by_first_public from its
--- newest end, so it reads the rows it shows and those it skips.
+-- the public blogs in normal standing of active accounts, after the first
+-- skip, those that went public last first: each with what the reader shows
+-- of it, its public revision's summary, titles and tags, and what made its
+-- render; its blog's name, title, visibility, standing and maths switch;
+-- and its writer's username, state and role. It walks
+-- posts_by_first_public from its newest end, so it reads the rows it shows
+-- and those it skips.
 SELECT p.id, p.slug, p.first_public_at, r.id AS revision_id, r.title, r.lang, r.dir, r.saved_at, r.rendered_at,
     r.summary, r.display_title, r.renderer_version, r.rendered_role, r.render_stamp, b.name AS blog_name,
-    b.title AS blog_title, b.visibility, b.maths, b.user_id, u.username, u.state AS writer_state,
+    b.title AS blog_title, b.visibility, b.standing, b.maths, b.user_id, u.username, u.state AS writer_state,
     u.role AS writer_role, CAST('' AS TEXT) AS written
 FROM posts AS p INDEXED BY posts_by_first_public
 CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
-WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND u.state = 'active'
+WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND b.standing = 'normal'
+    AND u.state = 'active'
 ORDER BY p.first_public_at DESC, p.id DESC
 LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 
@@ -24,7 +26,7 @@ LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 -- it.
 SELECT p.id, p.slug, p.first_public_at, r.id AS revision_id, r.title, r.lang, r.dir, r.saved_at, r.rendered_at,
     r.summary, r.display_title, r.renderer_version, r.rendered_role, r.render_stamp, b.name AS blog_name,
-    b.title AS blog_title, b.visibility, b.maths, b.user_id, u.username, u.state AS writer_state,
+    b.title AS blog_title, b.visibility, b.standing, b.maths, b.user_id, u.username, u.state AS writer_state,
     u.role AS writer_role, t.written
 FROM post_tags AS t
 CROSS JOIN posts AS p ON p.id = t.post_id AND p.blog_id = t.blog_id
@@ -32,21 +34,22 @@ CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
 WHERE t.tag_key = sqlc.arg(tag_key) AND p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public'
-    AND u.state = 'active'
+    AND b.standing = 'normal' AND u.state = 'active'
 ORDER BY p.first_public_at DESC, p.id DESC
 LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 
 -- name: ReaderFeedPosts :many
--- ReaderFeedPosts returns at most most of the published posts, not
--- pages, of the public blogs of active accounts, those that went public
--- last first, as the reader's feed lists them: each one's ID and public
--- ID, and its blog's name. It walks posts_by_first_public as ReaderPosts
--- does.
+-- ReaderFeedPosts returns at most most of the published posts, not pages,
+-- of the public blogs in normal standing of active accounts, those that
+-- went public last first, as the reader's feed lists them: each one's ID
+-- and public ID, and its blog's name. It walks posts_by_first_public as
+-- ReaderPosts does.
 SELECT p.id, p.public_id, b.name AS blog_name
 FROM posts AS p INDEXED BY posts_by_first_public
 CROSS JOIN blogs AS b ON b.id = p.blog_id
 CROSS JOIN users AS u ON u.id = b.user_id
-WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND u.state = 'active'
+WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND b.standing = 'normal'
+    AND u.state = 'active'
 ORDER BY p.first_public_at DESC, p.id DESC
 LIMIT sqlc.arg(most);
 
@@ -102,10 +105,11 @@ ORDER BY p.first_public_at DESC, p.id DESC;
 
 -- name: ListedBlogsChangedAt :one
 -- ListedBlogsChangedAt returns when what readers see of any blog the
--- reader lists, a public blog of an active account, last changed: the
--- newest changed_at among them, 0 for none. A post that leaves the reader
--- moves its blog's changed_at, which no post left there shows.
+-- reader lists, a public blog in normal standing of an active account,
+-- last changed: the newest changed_at among them, 0 for none. A post that
+-- leaves the reader moves its blog's changed_at, which no post left there
+-- shows.
 SELECT CAST(coalesce(max(b.changed_at), 0) AS INTEGER) AS changed_at
 FROM blogs AS b
 JOIN users AS u ON u.id = b.user_id
-WHERE b.visibility = 'public' AND u.state = 'active';
+WHERE b.visibility = 'public' AND b.standing = 'normal' AND u.state = 'active';

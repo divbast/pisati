@@ -218,6 +218,10 @@ func (r *Reading) readerBlogOf(row readingBlogRow, set site.Settings, changed ti
 	if err != nil {
 		return readerBlog{}, fmt.Errorf("a blog's writer's state in the database: %w", err)
 	}
+	standing, ok := blog.ParseStanding(row.Blog.Standing)
+	if !ok {
+		return readerBlog{}, errors.New("a blog in the database has a standing that is none of them")
+	}
 	writer := access.WriterOff
 	if state == account.StateActive {
 		writer = access.WriterActive
@@ -225,8 +229,8 @@ func (r *Reading) readerBlogOf(row readingBlogRow, set site.Settings, changed ti
 	return readerBlog{
 		row: row, blog: b, role: role, site: set, siteChanged: changed,
 		facts: access.Blog{
-			Owner: b.Owner, Writer: writer, Visibility: b.Settings.Visibility, Gopher: b.Settings.Gopher,
-			Standing: blog.StandingNormal, // standing: Task 3
+			Owner: b.Owner, Writer: writer, Standing: standing, Visibility: b.Settings.Visibility,
+			Gopher: b.Settings.Gopher,
 		},
 	}, nil
 }

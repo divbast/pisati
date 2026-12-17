@@ -214,6 +214,10 @@ func (s *Sitemaps) entryOf(set site.Settings, row storedb.SitemapEntriesRow) (bo
 	if !ok {
 		errs = append(errs, errors.New("its blog's visibility is not one"))
 	}
+	standing, ok := blog.ParseStanding(row.Standing)
+	if !ok {
+		errs = append(errs, errors.New("its blog's standing is not one"))
+	}
 	state, err := account.ParseState(row.WriterState)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("its writer's state: %w", err))
@@ -232,8 +236,7 @@ func (s *Sitemaps) entryOf(set site.Settings, row storedb.SitemapEntriesRow) (bo
 		writer = access.WriterActive
 	}
 	facts := access.Blog{
-		Writer: writer, Visibility: vis,
-		Standing: blog.StandingNormal, // standing: Task 3
+		Writer: writer, Standing: standing, Visibility: vis,
 	}
 	if !access.InSitemap(set, facts) {
 		return false, "", nil

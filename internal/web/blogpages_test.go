@@ -796,6 +796,29 @@ func TestUnlistedPageIsCacheableAndHidden(t *testing.T) {
 	}
 }
 
+// TestHiddenAskedNotToIndex: a public blog an admin hid still answers at
+// its own address, to any cache, with the meta of a public page, as an
+// unlisted blog does; and asks search engines not to index it.
+func TestHiddenAskedNotToIndex(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma", nil)
+	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.exec(`UPDATE blogs SET standing = 'hidden' WHERE user_id = ?`, uma.acct.ID)
+	for _, target := range []string{"/uma/", "/uma/hello"} {
+		w, doc := p.page(target, http.StatusOK)
+		wantCache(t, w, publicPage, target)
+		if got := w.Header().Get("X-Robots-Tag"); got != robotsHidden {
+			t.Errorf("%s: X-Robots-Tag %q, want %q", target, got, robotsHidden)
+		}
+		if len(byAttr(doc, "link", "rel", "canonical")) != 1 {
+			t.Errorf("%s has no canonical address", target)
+		}
+	}
+}
+
 // wantNoMeta fails the test unless doc carries none of a public page's
 // meta: no canonical address, no feed, no card and no rel=me.
 func wantNoMeta(t *testing.T, doc *html.Node, what string) {

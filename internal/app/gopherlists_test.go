@@ -112,8 +112,8 @@ func TestBlogsChangedAsTheBlogsMenu(t *testing.T) {
 }
 
 // TestBlogsLeavesOut: the list leaves out an unlisted, a private and a
-// password blog, one whose Gopher switch is off, and one whose writer is
-// off.
+// password blog, one whose Gopher switch is off, one whose writer is
+// off, and one an admin hid or suspended.
 func TestBlogsLeavesOut(t *testing.T) {
 	t.Parallel()
 	w := newGopherWorld(t)
@@ -128,6 +128,10 @@ func TestBlogsLeavesOut(t *testing.T) {
 	w.settle(t, off, func(f *app.SettingsForm) { f.Title, f.Gopher = "Switched off", blog.GopherOff })
 	sus := w.blogTitled(t, "sus", "Suspended")
 	exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, sus.acct.ID)
+	for name, standing := range map[string]string{"hid": "hidden", "sto": "suspended"} {
+		bw := w.blogTitled(t, name, name)
+		exec(t, w.s, `UPDATE blogs SET standing = ? WHERE id = ?`, standing, bw.blog.ID)
+	}
 	if got := blogNames(w.listed(t)); !slices.Equal(got, []string{"pub"}) {
 		t.Errorf("Blogs lists %v, want pub alone", got)
 	}
@@ -282,6 +286,22 @@ func TestBestInSiteSkipsSwitchedOff(t *testing.T) {
 	r, err = w.search.BestInSite(t.Context(), overGopher(), query(t, "kittiwake"), 2)
 	if err != nil || len(r.Hits) != 2 || r.Older != app.HasMore {
 		t.Errorf("BestInSite for 2 = %v, older %v, %v; want 2 and more", hitTitles(r), r.Older, err)
+	}
+}
+
+// TestSiteSearchLeavesOutHidden: Gopher's site search, as the web's,
+// leaves out a blog an admin hid, though Gopher still serves the blog
+// itself.
+func TestSiteSearchLeavesOutHidden(t *testing.T) {
+	t.Parallel()
+	w := newGopherWorld(t)
+	w.readerOn(t)
+	hid := w.blogOf(t, "hal", "blog")
+	w.publish(t, hid, titled("Hidden", "A kittiwake flew by"))
+	exec(t, w.s, `UPDATE blogs SET standing = 'hidden' WHERE id = ?`, hid.blog.ID)
+	r, err := w.search.BestInSite(t.Context(), overGopher(), query(t, "kittiwake"), 50)
+	if err != nil || len(r.Hits) != 0 {
+		t.Errorf("BestInSite = %v, %v; want no hit of the hidden blog", hitTitles(r), err)
 	}
 }
 

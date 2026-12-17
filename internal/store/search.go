@@ -48,7 +48,8 @@ FROM search_words
 JOIN search_docs AS d ON d.id = search_words.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
-WHERE search_words MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND u.state = 'active'
+WHERE search_words MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND b.standing = 'normal'
+    AND u.state = 'active'
 ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
@@ -59,7 +60,7 @@ JOIN search_docs AS d ON d.id = search_words.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE search_words MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND b.gopher_on = 1
-    AND u.state = 'active'
+    AND b.standing = 'normal' AND u.state = 'active'
 ORDER BY bm25(search_words, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
@@ -94,7 +95,8 @@ FROM search_trigram
 JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
-WHERE search_trigram MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND u.state = 'active'
+WHERE search_trigram MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND b.standing = 'normal'
+    AND u.state = 'active'
 ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
@@ -105,7 +107,7 @@ JOIN search_docs AS d ON d.id = search_trigram.rowid
 JOIN blogs AS b ON b.id = d.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE search_trigram MATCH ? AND d.audience = 'public' AND b.visibility = 'public' AND b.gopher_on = 1
-    AND u.state = 'active'
+    AND b.standing = 'normal' AND u.state = 'active'
 ORDER BY bm25(search_trigram, ?, ?, ?), d.post_id DESC, d.id DESC
 LIMIT ?`
 
@@ -200,15 +202,16 @@ func (q Searches) SearchWordsInBlog(ctx context.Context, query search.Query, blo
 	return q.words(ctx, searchWordsInBlog, query, limit, blogID)
 }
 
-// SearchWordsListed searches the public documents of every public blog of
-// an active account.
+// SearchWordsListed searches the public documents of every public blog in
+// normal standing of an active account.
 func (q Searches) SearchWordsListed(ctx context.Context, query search.Query, limit int) ([]SearchHit, error) {
 	return q.words(ctx, searchWordsListed, query, limit)
 }
 
 // SearchWordsGopher searches the public documents of every public blog
-// of an active account whose Gopher switch is on: Gopher's site-wide
-// search, which so leaves out a blog switched off before the limit.
+// in normal standing of an active account whose Gopher switch is on:
+// Gopher's site-wide search, which so leaves out a blog switched off
+// before the limit.
 func (q Searches) SearchWordsGopher(ctx context.Context, query search.Query, limit int) ([]SearchHit, error) {
 	return q.words(ctx, searchWordsGopher, query, limit)
 }

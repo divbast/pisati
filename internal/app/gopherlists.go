@@ -102,11 +102,11 @@ func (l *GopherLists) Made() error {
 }
 
 // Blogs returns the page p of Gopher's list of the site's blogs, as a
-// stranger may read it: each public blog of an active account whose
-// Gopher switch is on, GopherBlogsPageSize to a page. It answers
-// ErrSignInNeeded on a members-only site; while the reader is off, the
-// site's settings and no blogs. A page past the first that holds no blog
-// is *NotFoundError.
+// stranger may read it: each public blog in normal standing of an active
+// account whose Gopher switch is on, GopherBlogsPageSize to a page. It
+// answers ErrSignInNeeded on a members-only site; while the reader is
+// off, the site's settings and no blogs. A page past the first that holds
+// no blog is *NotFoundError.
 func (l *GopherLists) Blogs(ctx context.Context, p address.PageNumber) (BlogList, error) {
 	if err := l.Made(); err != nil {
 		return BlogList{}, err

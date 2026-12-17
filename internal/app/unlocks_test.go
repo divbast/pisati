@@ -272,8 +272,8 @@ func TestWrongPasswordHasOneAnswer(t *testing.T) {
 }
 
 // TestMissingBlogAnswersAsNotFound: a blog that does not exist, a public
-// one, a private one and a password blog whose writer is off are each
-// *NotFoundError, whatever is typed, after one verification each that hashes,
+// one, a private one, a password blog whose writer is off and one an
+// admin suspended are each *NotFoundError, whatever is typed, after one verification each that hashes,
 // as a wrong password's.
 func TestMissingBlogAnswersAsNotFound(t *testing.T) {
 	t.Parallel()
@@ -285,7 +285,9 @@ func TestMissingBlogAnswersAsNotFound(t *testing.T) {
 	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "gone")); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"nothing-here", "open", "closed", "gone"} {
+	w.passwordBlog(t, "held", notesPhrase)
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE name = 'held'`)
+	for _, name := range []string{"nothing-here", "open", "closed", "gone", "held"} {
 		for _, typed := range []string{notesPhrase, "", strings.Repeat("a", 2000)} {
 			before := w.verifier.calls.Load()
 			r, err := w.unlocks.Try(t.Context(), access.Stranger{}, blogName(t, name), typed)
