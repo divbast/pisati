@@ -445,7 +445,7 @@ func TestSaveDuringRoleChangeConverges(t *testing.T) {
 			t.Fatalf("the revision is %+v, want the trusted render the save drew", revs)
 		}
 		wantRich(t, "the revision before the job", revs[0].html)
-		jobs := rerenderJobs(t, w.s)
+		jobs := storedJobs[app.RerenderArgs](t, w.s, "rerender")
 		want := app.RerenderArgs{Scope: app.RerenderUser, ID: int64(tess.acct.ID)}
 		if len(jobs) != 1 || jobs[0].args != want {
 			t.Fatalf("the save queued %+v, want %s", jobs, describe(want))

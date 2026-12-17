@@ -5,10 +5,8 @@ package app_test
 
 import (
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"log/slog"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -63,41 +61,6 @@ func newReindexJobs(t testing.TB, s *store.Store, r *app.Renderer) *jobs.Client 
 		t.Fatal(err)
 	}
 	return c
-}
-
-// reindexJob is a reindex job as river_job holds it.
-type reindexJob struct {
-	state string
-	args  app.ReindexArgs
-}
-
-// reindexJobs returns every reindex job in s, in the order they were
-// queued.
-func reindexJobs(t testing.TB, s *store.Store) []reindexJob {
-	t.Helper()
-	rows, err := s.DB().QueryContext(t.Context(), `SELECT state, json(args) FROM river_job WHERE kind = 'reindex'
-		ORDER BY id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var all []reindexJob
-	for rows.Next() {
-		var j reindexJob
-		var args string
-		if err := rows.Scan(&j.state, &args); err != nil {
-			t.Fatal(errors.Join(err, rows.Close()))
-		}
-		dec := json.NewDecoder(strings.NewReader(args))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&j.args); err != nil {
-			t.Fatalf("the job's arguments %s: %v", args, err)
-		}
-		all = append(all, j)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		t.Fatal(err)
-	}
-	return all
 }
 
 // queuedReindex returns the reindex jobs j was given, in order.
@@ -267,7 +230,7 @@ func TestReindexAfterATextChange(t *testing.T) {
 		{Part: app.ReindexTexts, After: ids[app.ReindexBatch-1]},
 		{Part: app.ReindexTexts, After: ids[2*app.ReindexBatch-1]},
 	}
-	all := reindexJobs(t, s)
+	all := storedJobs[app.ReindexArgs](t, s, "reindex")
 	if len(all) != len(want) {
 		t.Fatalf("%d tries, want %d: %+v", len(all), len(want), all)
 	}

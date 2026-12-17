@@ -217,24 +217,25 @@ func runJobsUntilDoneEvery(t *testing.T, c *jobs.Client, s *store.Store, kind st
 	}
 }
 
-// rerenderJob is a rerender job as river_job holds it.
-type rerenderJob struct {
+// storedJob is a job as river_job holds it: its state, and its
+// arguments, of type A.
+type storedJob[A any] struct {
 	state string
-	args  app.RerenderArgs
+	args  A
 }
 
-// rerenderJobs returns every rerender job in s, in the order they were
-// queued.
-func rerenderJobs(t testing.TB, s *store.Store) []rerenderJob {
+// storedJobs returns every job of kind in s, in the order they were
+// queued, each with its arguments decoded as A.
+func storedJobs[A any](t testing.TB, s *store.Store, kind string) []storedJob[A] {
 	t.Helper()
-	rows, err := s.DB().QueryContext(t.Context(), `SELECT state, json(args) FROM river_job WHERE kind = 'rerender'
-		ORDER BY id`)
+	rows, err := s.DB().QueryContext(t.Context(), `SELECT state, json(args) FROM river_job WHERE kind = ?
+		ORDER BY id`, kind)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var all []rerenderJob
+	var all []storedJob[A]
 	for rows.Next() {
-		var j rerenderJob
+		var j storedJob[A]
 		var args string
 		if err := rows.Scan(&j.state, &args); err != nil {
 			t.Fatal(errors.Join(err, rows.Close()))

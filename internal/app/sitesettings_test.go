@@ -395,7 +395,7 @@ func TestModeChangeMakesRendersStale(t *testing.T) {
 		if err := r.QueueStale(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
-		if all := rerenderJobs(t, s); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
+		if all := storedJobs[app.RerenderArgs](t, s, "rerender"); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
 			t.Fatalf("after the mode changed, jobs %+v, want one stale job", all)
 		}
 		runJobs(t, c, 5*time.Second)
