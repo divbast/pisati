@@ -220,7 +220,7 @@ func TestCheckStart(t *testing.T) {
 	wantMany := func(what string, accounts, blogs int) {
 		t.Helper()
 		err := app.CheckStart(ctx, w.s, site.ModeSingle)
-		many, ok := errors.AsType[*app.SingleHoldsMany](err)
+		many, ok := errors.AsType[*app.SingleHoldsManyError](err)
 		if !ok || !errors.Is(err, site.ErrSingleHoldsMany) || many.Accounts != accounts || many.Blogs != blogs {
 			t.Errorf("CheckStart(single) %s: %v, want %d accounts and %d blogs", what, err, accounts, blogs)
 		}
@@ -358,8 +358,8 @@ func TestSingleModeRefusesInvites(t *testing.T) {
 		t.Errorf("the operator's invite in single mode: %v, want ErrSingleMode", err)
 	}
 	_, _, err = single.Make(t.Context(), &app.MakerSession{Session: w.sess(t, olive)}, spec)
-	if _, forbidden := errors.AsType[*app.Forbidden](err); !forbidden || !errors.Is(err, app.ErrSingleMode) {
-		t.Errorf("the owner's invite in single mode: %v, want a *app.Forbidden that wraps ErrSingleMode", err)
+	if _, forbidden := errors.AsType[*app.ForbiddenError](err); !forbidden || !errors.Is(err, app.ErrSingleMode) {
+		t.Errorf("the owner's invite in single mode: %v, want a *app.ForbiddenError that wraps ErrSingleMode", err)
 	}
 	if may, err := single.MayMake(t.Context(), w.sess(t, olive)); err != nil || may {
 		t.Errorf("MayMake for the owner in single mode = %t, %v; want false", may, err)
@@ -381,7 +381,7 @@ func TestModeChangeMakesRendersStale(t *testing.T) {
 	single := render.NewFingerprint([]string{"the tests' libraries", "base=single"})
 	s, _ := newStore(t)
 	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
-	post, _ := addPost(t, s, kit)
+	post := addPost(t, s, kit)
 	revs := addRevisions(t, s, post, 1, "About #go", int(render.CurrentVersion), account.RoleUser)
 	stamp := app.RenderStamp(multi, render.TrustSafe, render.MathsOff, starterHosts(t))
 	exec(t, s, `UPDATE revisions SET renderer_fingerprint = ?, render_stamp = ?`, multi.String(), stamp.String())
@@ -395,7 +395,7 @@ func TestModeChangeMakesRendersStale(t *testing.T) {
 		if err := r.QueueStale(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
-		if all := rerenderJobs(t, s); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
+		if all := storedJobs[app.RerenderArgs](t, s, "rerender"); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
 			t.Fatalf("after the mode changed, jobs %+v, want one stale job", all)
 		}
 		runJobs(t, c, 5*time.Second)

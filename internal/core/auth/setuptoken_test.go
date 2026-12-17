@@ -210,26 +210,11 @@ func FuzzParseSetupToken(f *testing.F) {
 		if !bytes.Equal(text, before) {
 			t.Fatalf("ParseSetupToken changed its text from %q to %q", before, text)
 		}
-		b, decodes := decodeLeniently(text)
 		if err != nil {
-			if err != auth.ErrSetupTokenShort && err != auth.ErrSetupTokenForm && err != auth.ErrSetupTokenZero && //nolint:errorlint // its sentinels come unwrapped, as its doc says
-				err != auth.ErrSetupTokenCarriageReturn { //nolint:errorlint // as above
-				t.Fatalf("ParseSetupToken(%q) error %v, which is none of its four", text, err)
-			}
-			if err == auth.ErrSetupTokenCarriageReturn && !bytes.HasSuffix(bytes.TrimSuffix(text, []byte("\n")), []byte("\r")) { //nolint:errorlint // as above
-				t.Fatalf("ParseSetupToken(%q) found a carriage return ending its line, but none does", text)
-			}
-			if tok.Configured() || tok.Matches(string(text)) {
-				t.Fatalf("ParseSetupToken(%q) refused it with %v, but gave a token", text, err)
-			}
-			if err == auth.ErrSetupTokenShort && (!decodes || len(b) >= auth.SetupTokenMinBytes) { //nolint:errorlint // as above
-				t.Fatalf("ParseSetupToken(%q) found it short, but it decodes to %d bytes, %t", text, len(b), decodes)
-			}
-			if err == auth.ErrSetupTokenZero && (!decodes || len(b) < auth.SetupTokenMinBytes || !allZero(b)) { //nolint:errorlint // as above
-				t.Fatalf("ParseSetupToken(%q) found it all zero, but it decodes to %x, %t", text, b, decodes)
-			}
+			checkRefusal(t, text, tok, err)
 			return
 		}
+		b, decodes := decodeLeniently(text)
 		if !decodes || len(b) < auth.SetupTokenMinBytes || allZero(b) {
 			t.Fatalf("ParseSetupToken(%q) took it, but it decodes to %x, %t", text, b, decodes)
 		}
@@ -254,6 +239,29 @@ func FuzzParseSetupToken(f *testing.F) {
 // allZero reports whether every byte of b is zero.
 func allZero(b []byte) bool {
 	return !slices.ContainsFunc(b, func(c byte) bool { return c != 0 })
+}
+
+// checkRefusal fails t unless err, with which ParseSetupToken refused
+// text, is one of its four and fits text, and tok is no token.
+func checkRefusal(t *testing.T, text []byte, tok auth.SetupToken, err error) {
+	t.Helper()
+	b, decodes := decodeLeniently(text)
+	if err != auth.ErrSetupTokenShort && err != auth.ErrSetupTokenForm && err != auth.ErrSetupTokenZero && //nolint:errorlint // its sentinels come unwrapped, as its doc says
+		err != auth.ErrSetupTokenCarriageReturn { //nolint:errorlint // as above
+		t.Fatalf("ParseSetupToken(%q) error %v, which is none of its four", text, err)
+	}
+	if err == auth.ErrSetupTokenCarriageReturn && !bytes.HasSuffix(bytes.TrimSuffix(text, []byte("\n")), []byte("\r")) { //nolint:errorlint // as above
+		t.Fatalf("ParseSetupToken(%q) found a carriage return ending its line, but none does", text)
+	}
+	if tok.Configured() || tok.Matches(string(text)) {
+		t.Fatalf("ParseSetupToken(%q) refused it with %v, but gave a token", text, err)
+	}
+	if err == auth.ErrSetupTokenShort && (!decodes || len(b) >= auth.SetupTokenMinBytes) { //nolint:errorlint // as above
+		t.Fatalf("ParseSetupToken(%q) found it short, but it decodes to %d bytes, %t", text, len(b), decodes)
+	}
+	if err == auth.ErrSetupTokenZero && (!decodes || len(b) < auth.SetupTokenMinBytes || !allZero(b)) { //nolint:errorlint // as above
+		t.Fatalf("ParseSetupToken(%q) found it all zero, but it decodes to %x, %t", text, b, decodes)
+	}
 }
 
 // decodeLeniently returns the bytes text spells in base64, either

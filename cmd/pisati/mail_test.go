@@ -55,6 +55,36 @@ func startMailRelay(t *testing.T, c relaytest.Config) *relaytest.Server {
 	return relaytest.Start(t, c)
 }
 
+// wantTestMessage checks srv accepted one message, pisati mail test's,
+// from noreply@blog.example to to, as the approved words have it.
+func wantTestMessage(t *testing.T, srv *relaytest.Server, to string) {
+	t.Helper()
+	msgs := srv.Messages()
+	if len(msgs) != 1 || len(msgs[0].To) != 1 || msgs[0].To[0] != to || msgs[0].From != "noreply@blog.example" {
+		t.Fatalf("the relay accepted %d messages, want one from noreply@blog.example to %s", len(msgs), to)
+	}
+	m, err := netmail.ReadMessage(bytes.NewReader(msgs[0].Raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Header.Get("Subject"); got != "Pisati test message" {
+		t.Errorf("Subject = %q, want Pisati test message", got)
+	}
+	if cte := m.Header.Get("Content-Transfer-Encoding"); cte != "quoted-printable" {
+		t.Fatalf("Content-Transfer-Encoding = %q, want quoted-printable", cte)
+	}
+	body := new(bytes.Buffer)
+	if _, err := body.ReadFrom(quotedprintable.NewReader(m.Body)); err != nil {
+		t.Fatal(err)
+	}
+	// The text is format=flowed, soft-broken at spaces: compare its words.
+	text := body.String()
+	wantText := "This message was sent by pisati mail test, to check that localhost can send mail through its relay. You can delete it."
+	if strings.Join(strings.Fields(text), " ") != wantText {
+		t.Errorf("the message reads %q, want %q", text, wantText)
+	}
+}
+
 // TestMailTestSteps: pisati mail test prints each step it passes, one a
 // line, in the approved words, and sends the approved message; when a
 // step fails it prints why, in the approved words, and exits 1. Neither
@@ -102,30 +132,7 @@ func TestMailTestSteps(t *testing.T) {
 				if r.code != 0 || r.stdout != want || r.stderr != "" {
 					t.Fatalf("mail test = %d\nstdout %q\nstderr %q\nwant 0 and stdout %q", r.code, r.stdout, r.stderr, want)
 				}
-				msgs := srv.Messages()
-				if len(msgs) != 1 || len(msgs[0].To) != 1 || msgs[0].To[0] != c.to || msgs[0].From != "noreply@blog.example" {
-					t.Fatalf("the relay accepted %d messages, want one from noreply@blog.example to %s", len(msgs), c.to)
-				}
-				m, err := netmail.ReadMessage(bytes.NewReader(msgs[0].Raw))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if got := m.Header.Get("Subject"); got != "Pisati test message" {
-					t.Errorf("Subject = %q, want Pisati test message", got)
-				}
-				if cte := m.Header.Get("Content-Transfer-Encoding"); cte != "quoted-printable" {
-					t.Fatalf("Content-Transfer-Encoding = %q, want quoted-printable", cte)
-				}
-				body := new(bytes.Buffer)
-				if _, err := body.ReadFrom(quotedprintable.NewReader(m.Body)); err != nil {
-					t.Fatal(err)
-				}
-				// The text is format=flowed, soft-broken at spaces: compare its words.
-				text := body.String()
-				wantText := "This message was sent by pisati mail test, to check that localhost can send mail through its relay. You can delete it."
-				if strings.Join(strings.Fields(text), " ") != wantText {
-					t.Errorf("the message reads %q, want %q", text, wantText)
-				}
+				wantTestMessage(t, srv, c.to)
 			})
 		}
 	})
@@ -295,8 +302,8 @@ func TestCheckFailureNeitherLineOnlyForNoMechanism(t *testing.T) {
 		err  error
 		want bool
 	}{
-		"no mechanism":         {&relay.Failure{Kind: relay.ErrAuth, Cause: relay.ErrNoMechanism}, true},
-		"another auth failure": {&relay.Failure{Kind: relay.ErrAuth, Cause: other}, false},
+		"no mechanism":         {&relay.FailureError{Kind: relay.ErrAuth, Cause: relay.ErrNoMechanism}, true},
+		"another auth failure": {&relay.FailureError{Kind: relay.ErrAuth, Cause: other}, false},
 	} {
 		got := checkFailure(c.err, config.SMTP{Port: 465})
 		if (got != nil && got.Error() == neither) != c.want {

@@ -149,7 +149,7 @@ func TestSubscribersListPages(t *testing.T) {
 }
 
 // TestSubscribersOwnerOnlyApp: another account's blog, and none, are
-// *NotFound for every use; Remove deletes the subscriber of the blog
+// *NotFoundError for every use; Remove deletes the subscriber of the blog
 // alone; with mail off nothing is shown.
 func TestSubscribersOwnerOnlyApp(t *testing.T) {
 	t.Parallel()
@@ -159,16 +159,16 @@ func TestSubscribersOwnerOnlyApp(t *testing.T) {
 	sub, _ := w.confirmedAt(t, ana, "reader@example.org", 0, 1)
 	bobs, _ := w.confirmedAt(t, bob, "other@example.org", 0, 1)
 	stranger := w.sess(t, bob)
-	var nf *app.NotFound
+	var nf *app.NotFoundError
 	for _, id := range []account.PublicID{ana.blog.PublicID, newPublicID(t)} {
 		if _, err := w.owner.List(t.Context(), stranger, id, account.PublicID{}); !errors.As(err, &nf) {
-			t.Errorf("List of a blog not bob's = %v, want *NotFound", err)
+			t.Errorf("List of a blog not bob's = %v, want *NotFoundError", err)
 		}
 		if err := w.owner.Remove(t.Context(), stranger, id, sub); !errors.As(err, &nf) {
-			t.Errorf("Remove on a blog not bob's = %v, want *NotFound", err)
+			t.Errorf("Remove on a blog not bob's = %v, want *NotFoundError", err)
 		}
 		if _, err := w.owner.Export(t.Context(), stranger, id, &bytes.Buffer{}); !errors.As(err, &nf) {
-			t.Errorf("Export of a blog not bob's = %v, want *NotFound", err)
+			t.Errorf("Export of a blog not bob's = %v, want *NotFoundError", err)
 		}
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM subscribers`); n != 2 {
@@ -192,13 +192,13 @@ func TestSubscribersOwnerOnlyApp(t *testing.T) {
 		t.Fatalf("NewSubscribers with mail off: %v", err)
 	}
 	if _, err := off.List(t.Context(), w.sess(t, bob), bob.blog.PublicID, account.PublicID{}); !errors.As(err, &nf) {
-		t.Errorf("List with mail off = %v, want *NotFound", err)
+		t.Errorf("List with mail off = %v, want *NotFoundError", err)
 	}
 	if err := off.Remove(t.Context(), w.sess(t, bob), bob.blog.PublicID, bobs); !errors.As(err, &nf) {
-		t.Errorf("Remove with mail off = %v, want *NotFound", err)
+		t.Errorf("Remove with mail off = %v, want *NotFoundError", err)
 	}
 	if _, err := off.Export(t.Context(), w.sess(t, bob), bob.blog.PublicID, &bytes.Buffer{}); !errors.As(err, &nf) {
-		t.Errorf("Export with mail off = %v, want *NotFound", err)
+		t.Errorf("Export with mail off = %v, want *NotFoundError", err)
 	}
 }
 

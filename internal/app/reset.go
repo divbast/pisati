@@ -200,13 +200,13 @@ func (r *Resets) ways() SignInWays {
 // Request asks for a reset link for the account typed names, a username
 // or an address, as it was typed. It returns nil whatever typed names,
 // once its one write transaction has committed, as Resets describes; and
-// *NotFound with mail off, or with password sign-in off.
+// *NotFoundError with mail off, or with password sign-in off.
 func (r *Resets) Request(ctx context.Context, typed string) error {
 	if err := r.Made(); err != nil {
 		return err
 	}
 	if !r.offered() {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	typed = strings.TrimSpace(typed)
 	return inTx(ctx, r.d.Store, func(q *storedb.Queries, ops *opLog) error {
@@ -362,7 +362,7 @@ func (r *Resets) Check(ctx context.Context, token string) (ResetView, bool, erro
 // from agent: a new flow, bound to the link's account, which replaces the
 // browser's, prev, and whose cookie it returns, with the ceremony's
 // options, the account's own passkeys alone listed. A link that does not
-// work, or whose account gives a code, is *NotFound, as is a site that
+// work, or whose account gives a code, is *NotFoundError, as is a site that
 // offers no passkeys.
 func (r *Resets) PasskeyOptions(ctx context.Context, token string, prev auth.Token, agent auth.Agent) (json.RawMessage,
 	http.Cookie, error,
@@ -371,7 +371,7 @@ func (r *Resets) PasskeyOptions(ctx context.Context, token string, prev auth.Tok
 		return nil, http.Cookie{}, err
 	}
 	if !r.offered() || r.d.Passkeys.ready() != nil {
-		return nil, http.Cookie{}, &NotFound{}
+		return nil, http.Cookie{}, &NotFoundError{}
 	}
 	var opts json.RawMessage
 	var c http.Cookie
@@ -381,7 +381,7 @@ func (r *Resets) PasskeyOptions(ctx context.Context, token string, prev auth.Tok
 		case err != nil:
 			return err
 		case !ok || FactorAskOf(acct) != FactorPasskey:
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		opts, c, err = r.d.Passkeys.beginStepUp(ctx, q, ops, acct, prev, agent)
 		return err
@@ -396,9 +396,9 @@ func (r *Resets) PasskeyOptions(ctx context.Context, token string, prev auth.Tok
 // password set, never without the account's second factor, as Resets
 // describes. It returns:
 //   - *ResetGone for a link that does not work, changing nothing;
-//   - *Invalid of FieldPassword for a password the rules refuse, as
+//   - *InvalidError of FieldPassword for a password the rules refuse, as
 //     Credentials says, before the factor is looked at;
-//   - the factor's refusals, as checkSecondFactor gives them: *Invalid of
+//   - the factor's refusals, as checkSecondFactor gives them: *InvalidError of
 //     FieldCurrentCode or FieldPasskey with Wrong, committing that failure
 //     alone, the link still working; and *ResetRetry for a code the
 //     throttle holds back;
@@ -427,7 +427,7 @@ func (r *Resets) Finish(ctx context.Context, in ResetForm) (ResetAnswer, error) 
 		current = &PasskeyCurrent{Flow: in.Flow, Response: in.Assertion}
 	}
 	pr, err := checkSecondFactor(ctx, r.d.SignIn, r.d.Passkeys, acct, current, in.Device)
-	if held, ok := errors.AsType[*RateLimited](err); ok {
+	if held, ok := errors.AsType[*RateLimitedError](err); ok {
 		return &ResetRetry{RetryAfter: held.RetryAfter}, nil
 	}
 	if err != nil {
@@ -438,7 +438,7 @@ func (r *Resets) Finish(ctx context.Context, in ResetForm) (ResetAnswer, error) 
 		return nil, err
 	}
 	answer, err := r.finish(ctx, in, acct, pr, h)
-	if held, ok := errors.AsType[*RateLimited](err); ok {
+	if held, ok := errors.AsType[*RateLimitedError](err); ok {
 		return &ResetRetry{RetryAfter: held.RetryAfter}, nil
 	}
 	return answer, err
@@ -479,7 +479,7 @@ func (r *Resets) finish(ctx context.Context, in ResetForm, acct account.Account,
 		return nil, err
 	}
 	if answer == nil {
-		return nil, &Invalid{Field: wrongField(pr), Reason: Wrong}
+		return nil, &InvalidError{Field: wrongField(pr), Reason: Wrong}
 	}
 	return answer, nil
 }

@@ -29,15 +29,13 @@ func addAuthor(t *testing.T, s *store.Store, user, blog int64, visibility string
 }
 
 // addDoc stores the search document of the post post, in the blog blog,
-// for audience, and returns its ID.
-func addDoc(t *testing.T, s *store.Store, post, blog int64, audience, title, tags, body string) int64 {
+// for audience.
+func addDoc(t *testing.T, s *store.Store, post, blog int64, audience, title, tags, body string) {
 	t.Helper()
-	var id int64
-	if err := s.DB().QueryRowContext(t.Context(), `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body)
-		VALUES (?, ?, ?, ?, ?, ?) RETURNING id`, post, blog, audience, title, tags, body).Scan(&id); err != nil {
+	if _, err := s.DB().ExecContext(t.Context(), `INSERT INTO search_docs (post_id, blog_id, audience, title, tags, body)
+		VALUES (?, ?, ?, ?, ?, ?)`, post, blog, audience, title, tags, body); err != nil {
 		t.Fatalf("a search document: %v", err)
 	}
-	return id
 }
 
 // matchCount returns how many documents of the index table match match.

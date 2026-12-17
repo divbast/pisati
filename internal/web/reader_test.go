@@ -92,22 +92,22 @@ func TestLandingPage(t *testing.T) {
 
 // publishedReader returns a reader site with Uma's and Bob's public
 // posts.
-func publishedReader(t *testing.T, o options) (*pisati, blogWriter, blogWriter) {
+func publishedReader(t *testing.T) *pisati {
 	t.Helper()
-	p := newPisati(t, o)
+	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", nil)
 	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain. Use &lt;b&gt;x&lt;/b&gt; here.", Date: "2026-01-02T10:00"})
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob's log", nil)
 	p.publish(bob, "dry", app.Edit{Title: "Dry", Text: "Sunny days.", Date: "2026-01-03T10:00"})
-	return p, uma, bob
+	return p
 }
 
 func TestChorusPutsTheReaderAtRoot(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.chorusOn()
 	w, doc := p.page("/", http.StatusOK)
 	wantNoScript(t, w, "the reader at /")
@@ -128,7 +128,7 @@ func TestChorusPutsTheReaderAtRoot(t *testing.T) {
 func TestReadRedirectsHomeInChorus(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.readerOn()
 	p.page("/read", http.StatusOK)
 	p.chorusOn()
@@ -140,7 +140,7 @@ func TestReadRedirectsHomeInChorus(t *testing.T) {
 func TestReaderShowsSummariesAsText(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.readerOn()
 	w, doc := p.page("/read", http.StatusOK)
 	if strings.Contains(w.Body.String(), "<b>") || len(all(doc, "b")) != 0 {
@@ -166,7 +166,7 @@ func TestReaderShowsSummariesAsText(t *testing.T) {
 func TestReaderEntryShape(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.readerOn()
 	_, doc := p.page("/read", http.StatusOK)
 	items := all(one(t, all(doc, "ol"), "the list"), "li")
@@ -216,7 +216,7 @@ func TestReaderEntryShape(t *testing.T) {
 func TestReaderEntryNamesItsWriterOnlyInChorus(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.readerOn()
 	by := msg.ReaderBy(msg.English, "bob")
 	_, doc := p.page("/read", http.StatusOK)
@@ -233,7 +233,7 @@ func TestReaderEntryNamesItsWriterOnlyInChorus(t *testing.T) {
 func TestReaderTagPage(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.readerOn()
 	_, doc := p.page("/read/tag/rain", http.StatusOK)
 	if got := text(one(t, all(doc, "h1"), "h1")); got != msg.ReaderTagHeading(msg.English, "rain") {
@@ -261,7 +261,7 @@ func TestReaderEmptySaysSo(t *testing.T) {
 func TestReaderOffIs404(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.page("/read", http.StatusNotFound)
 	p.page("/read/tag/rain", http.StatusNotFound)
 	single := newPisati(t, options{mode: sitecfg.ModeSingle})
@@ -271,7 +271,7 @@ func TestReaderOffIs404(t *testing.T) {
 func TestReaderOnAMembersOnlySite(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.readerOn()
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
 	for _, target := range []string{"/read", "/read/tag/rain", "/read/page/2", "/read/tag/nothing"} {
@@ -311,7 +311,7 @@ func TestLandingOnAMembersOnlySite(t *testing.T) {
 func TestReaderLinksNoBlogStylesheet(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.chorusOn()
 	for _, target := range []string{"/", "/read/tag/rain"} {
 		_, doc := p.page(target, http.StatusOK)
@@ -327,7 +327,7 @@ func TestReaderLinksNoBlogStylesheet(t *testing.T) {
 func TestSiteBarOnBlogPagesInChorus(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	for _, target := range []string{"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive"} {
 		if _, ok := p.siteBar(t, target); ok {
 			t.Errorf("%s has a site bar with Chorus off", target)
@@ -497,7 +497,7 @@ func TestSignUpPagesAreClosedInSingleMode(t *testing.T) {
 func TestUnreadableSiteSettingsAreNotDecidedByDefaults(t *testing.T) {
 	t.Parallel()
 
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	p.chorusOn()
 	p.exec(hide("site_settings"))
 	for _, target := range []string{"/", "/read"} {

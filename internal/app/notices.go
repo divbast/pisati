@@ -111,14 +111,14 @@ func (n *Notices) Live(ctx context.Context, s Session) ([]Notice, error) {
 // when the session gets a new ID, as a step-up gives it, and goes when the
 // session ends. A second dismissal changes nothing. A notice that is not
 // s's account's, or not there, the zero Session, and a session that has
-// ended, are *NotFound, which says nothing of whose a notice is.
+// ended, are *NotFoundError, which says nothing of whose a notice is.
 func (n *Notices) Dismiss(ctx context.Context, s Session, id account.PublicID) error {
 	if err := n.Made(); err != nil {
 		return err
 	}
 	user, ok := s.User()
 	if !ok {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	return n.store.InTx(ctx, func(q *storedb.Queries) error {
 		// A session that ended while its request ran dismisses nothing.
@@ -127,11 +127,11 @@ func (n *Notices) Dismiss(ctx context.Context, s Session, id account.PublicID) e
 			return fmt.Errorf("the session cannot be read from the database: %w", err)
 		}
 		if live != 1 {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		notice, err := q.NoticeOf(ctx, storedb.NoticeOfParams{PublicID: id.String(), UserID: int64(user)})
 		if errors.Is(err, sql.ErrNoRows) {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		if err != nil {
 			return fmt.Errorf("the notice cannot be read from the database: %w", err)

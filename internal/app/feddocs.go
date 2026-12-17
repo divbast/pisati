@@ -32,13 +32,13 @@ import (
 // worked out again.
 const NodeInfoCache = 30 * time.Minute
 
-// Gone is an address of an actor that has departed. It is not an Error:
+// GoneError is an address of an actor that has departed. It is not an Error:
 // the sealed set has no empty 410 to answer it with, so the route that
 // serves the address answers it itself.
-type Gone struct{}
+type GoneError struct{}
 
 // Error says the actor departed, naming none of it.
-func (*Gone) Error() string { return "the actor has departed" }
+func (*GoneError) Error() string { return "the actor has departed" }
 
 // ErrNothingToSend is an activity whose body cannot be built any more,
 // because what it is about is no longer there to send: a post that is not
@@ -88,7 +88,7 @@ type FedDocsDeps struct {
 // wait in the outbox. Every method that serves a document answers a
 // blog that is hidden, missing, private, disabled or not on the
 // fediverse, and every address while federation is off, with the same
-// *NotFound, by the same path: one read of the blog, then the same
+// *NotFoundError, by the same path: one read of the blog, then the same
 // answer. It is safe for concurrent use.
 type FedDocs struct {
 	store       *store.Store
@@ -177,9 +177,9 @@ type fedBlog struct {
 type blogRow = storedb.FederationBlogByIDRow
 
 // blogWhere returns the blog find reads, when federation is on and the
-// blog is on the fediverse, and *NotFound otherwise, whatever the reason:
+// blog is on the fediverse, and *NotFoundError otherwise, whatever the reason:
 // the same reads, then the same answer. A departedID that names an actor
-// that departed is *Gone, while federation is on; "" asks for none.
+// that departed is *GoneError, while federation is on; "" asks for none.
 func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*storedb.Queries) (blogRow, error)) (fedBlog, error) {
 	if err := d.Made(); err != nil {
 		return fedBlog{}, err
@@ -203,23 +203,17 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 				return err
 			}
 		}
-		if departedID != "" {
-			a, err := q.LocalActorByPublicID(ctx, departedID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("an actor cannot be read from the database: %w", err)
-			}
-			gone = err == nil && a.DepartedAt.Valid && set.Federation == site.On
-		}
-		return nil
+		gone, err = departedWhileFederating(ctx, q, departedID, set)
+		return err
 	})
 	if err != nil {
 		return fedBlog{}, err
 	}
 	if gone {
-		return fedBlog{}, &Gone{}
+		return fedBlog{}, &GoneError{}
 	}
 	if !on {
-		return fedBlog{}, &NotFound{}
+		return fedBlog{}, &NotFoundError{}
 	}
 	public, ok := account.ParsePublicID(row.PublicID)
 	if !ok {
@@ -230,6 +224,21 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 		return fedBlog{}, fmt.Errorf("a blog's name in the database: %w", err)
 	}
 	return fedBlog{ID: blog.ID(row.ID), Public: public, Name: name}, nil
+}
+
+// departedWhileFederating reports, through q, whether departedID names a
+// local actor that departed, while federation is on by set; "" asks for
+// none, and is false.
+func departedWhileFederating(ctx context.Context, q *storedb.Queries, departedID string, set federation.Settings,
+) (bool, error) {
+	if departedID == "" {
+		return false, nil
+	}
+	a, err := q.LocalActorByPublicID(ctx, departedID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("an actor cannot be read from the database: %w", err)
+	}
+	return err == nil && a.DepartedAt.Valid && set.Federation == site.On, nil
 }
 
 // byPublicID reads the blog whose public ID is id.
@@ -245,12 +254,12 @@ func (d *FedDocs) blogOf(ctx context.Context, id account.PublicID) (fedBlog, err
 	return d.blogWhere(ctx, "", byPublicID(ctx, id))
 }
 
-// actorOf is blogOf, and *Gone for an actor that departed.
+// actorOf is blogOf, and *GoneError for an actor that departed.
 func (d *FedDocs) actorOf(ctx context.Context, id account.PublicID) (fedBlog, error) {
 	return d.blogWhere(ctx, id.String(), byPublicID(ctx, id))
 }
 
-// federating returns the settings when federation is on, and *NotFound
+// federating returns the settings when federation is on, and *NotFoundError
 // when it is off.
 func (d *FedDocs) federating(ctx context.Context) (federation.Settings, error) {
 	if err := d.Made(); err != nil {
@@ -261,7 +270,7 @@ func (d *FedDocs) federating(ctx context.Context) (federation.Settings, error) {
 		return federation.Settings{}, err
 	}
 	if set.Federation != site.On {
-		return federation.Settings{}, &NotFound{}
+		return federation.Settings{}, &NotFoundError{}
 	}
 	return set, nil
 }
@@ -272,24 +281,24 @@ func absent(err error) bool {
 	if errors.Is(err, errAbsent) || errors.Is(err, ErrSignInNeeded) {
 		return true
 	}
-	if _, ok := errors.AsType[*NotFound](err); ok {
+	if _, ok := errors.AsType[*NotFoundError](err); ok {
 		return true
 	}
-	_, locked := errors.AsType[*Locked](err)
+	_, locked := errors.AsType[*LockedError](err)
 	return locked
 }
 
 // servedAs returns err as a served document answers it: an absent blog
-// or post is *NotFound.
+// or post is *NotFoundError.
 func servedAs(err error) error {
 	if absent(err) {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	return err
 }
 
 // SiteActor returns the site's own actor, which is served with no
-// signature. It is *NotFound while federation is off.
+// signature. It is *NotFoundError while federation is off.
 func (d *FedDocs) SiteActor(ctx context.Context) ([]byte, error) {
 	if _, err := d.federating(ctx); err != nil {
 		return nil, err
@@ -309,44 +318,43 @@ func (d *FedDocs) SiteActor(ctx context.Context) ([]byte, error) {
 	return activitypub.Encode(&actor)
 }
 
-// BlogActor returns the actor of the blog b. It is *NotFound for any blog
-// that is not on the fediverse, and *Gone for one that departed.
+// BlogActor returns the actor of the blog b. It is *NotFoundError for any blog
+// that is not on the fediverse, and *GoneError for one that departed.
 func (d *FedDocs) BlogActor(ctx context.Context, b account.PublicID) ([]byte, error) {
 	fb, err := d.actorOf(ctx, b)
 	if err != nil {
 		return nil, err
 	}
-	actor, _, err := d.blogActor(ctx, fb)
+	actor, err := d.blogActor(ctx, fb)
 	if err != nil {
 		return nil, servedAs(err)
 	}
 	return activitypub.Encode(&actor)
 }
 
-// blogActor builds the actor of fb, and returns the time its blog was
-// made.
-func (d *FedDocs) blogActor(ctx context.Context, fb fedBlog) (activitypub.Actor, time.Time, error) {
+// blogActor builds the actor of fb.
+func (d *FedDocs) blogActor(ctx context.Context, fb fedBlog) (activitypub.Actor, error) {
 	addrs, err := d.addrs()
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, err
+		return activitypub.Actor{}, err
 	}
 	key, err := d.fed.BlogPublicKey(ctx, fb.ID)
 	if errors.Is(err, ErrNotOnFediverse) {
-		return activitypub.Actor{}, time.Time{}, errAbsent
+		return activitypub.Actor{}, errAbsent
 	}
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, err
+		return activitypub.Actor{}, err
 	}
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
 	fr, err := d.reading.frameOf(ctx, limit, asStranger(), fb.Name, nil)
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, err
+		return activitypub.Actor{}, err
 	}
 	bp := fr.Blog
 	desc, err := apdoc.Content(bp.Description.String())
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, fmt.Errorf("a blog's description cannot be made fit for other servers: %w", err)
+		return activitypub.Actor{}, fmt.Errorf("a blog's description cannot be made fit for other servers: %w", err)
 	}
 	verification, _ := bp.Blog.Settings.Verification.URL()
 	made := millisUTC(fr.rb.row.Blog.CreatedAt)
@@ -356,9 +364,9 @@ func (d *FedDocs) blogActor(ctx context.Context, fb fedBlog) (activitypub.Actor,
 		Host: d.base.Hostname(), KeyPEM: key.PEM, Published: made,
 	})
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, fmt.Errorf("a blog's actor cannot be built: %w", err)
+		return activitypub.Actor{}, fmt.Errorf("a blog's actor cannot be built: %w", err)
 	}
-	return actor, made, nil
+	return actor, nil
 }
 
 // collection serves the collection of the blog b that at names, with n
@@ -420,10 +428,10 @@ func (d *FedDocs) Following(ctx context.Context, b account.PublicID) ([]byte, er
 // BlogPage returns the address of the page of the blog b, and true, when
 // the blog is on the fediverse; a browser that asked for its actor is
 // sent there. A blog that is not gets no page, and no error; one whose
-// actor departed is *Gone, as every address of its actor answers.
+// actor departed is *GoneError, as every address of its actor answers.
 func (d *FedDocs) BlogPage(ctx context.Context, b account.PublicID) (string, bool, error) {
 	fb, err := d.actorOf(ctx, b)
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return "", false, nil
 	}
 	if err != nil {
@@ -491,64 +499,14 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	}
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
-	var facts postFacts
-	var shown postRead
-	var mentions []storedb.PostMentionTargetsRow
-	// onFediverse says, by the public ID of each blog the post mentions,
-	// whether that blog is on the fediverse now.
-	onFediverse := map[string]bool{}
-	// addressed says, by the actor address of each remote account the post
-	// mentions, whether the post may name it: not when the blog blocked it,
-	// or its server is not admitted, as its server would then show it the
-	// post on the strength of the mention alone.
-	addressed := map[string]bool{}
+	got := postObjectFound{onFediverse: map[string]bool{}}
 	fr, err := d.reading.frameOf(ctx, limit, asStranger(), fb.Name, func(q *storedb.Queries, f readerFrame) error {
-		var err error
-		if facts, err = read(q); errors.Is(err, sql.ErrNoRows) {
-			return errAbsent
-		} else if err != nil {
-			return fmt.Errorf("a post cannot be read from the database: %w", err)
-		}
-		if facts.BlogID != f.rb.row.Blog.ID || facts.BlogPublic != fb.Public.String() || facts.Kind != post.KindPost.String() ||
-			facts.State != post.StateName(post.Published{}) || facts.Number != number {
-			return errAbsent
-		}
-		if shown, err = onePost(q.PublicPostByID(ctx, facts.ID)); err != nil {
-			return err
-		}
-		stored, err := q.PostMentionTargets(ctx, facts.ID)
-		if err != nil {
-			return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
-		}
-		// Of the mentions found, those the post's text still holds: an
-		// edit may have taken one out since.
-		now, err := publicMentions(ctx, q, d.reading.renderer.core, shown.RevisionID)
-		if err != nil {
-			return err
-		}
-		held := mentionsHeld(now)
-		for _, m := range stored {
-			if held[strings.ToLower(m.Written)] {
-				mentions = append(mentions, m)
-			}
-		}
-		if addressed, err = mentionsAddressed(ctx, q, mentions); err != nil {
-			return err
-		}
-		for _, m := range mentions {
-			if !m.BlogPublicID.Valid {
-				continue
-			}
-			if onFediverse[m.BlogPublicID.String], err = federatesIn(ctx, q, m.BlogVisibility.String, m.BlogState.String); err != nil {
-				return err
-			}
-		}
-		return nil
+		return d.postObjectFind(ctx, q, f, fb, number, read, &got)
 	})
 	if err != nil {
 		return publicObject{}, err
 	}
-	posts, err := d.reading.shown(ctx, limit, &fr, []postRead{shown})
+	posts, err := d.reading.shown(ctx, limit, &fr, []postRead{got.shown})
 	if err != nil {
 		return publicObject{}, err
 	}
@@ -558,7 +516,7 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	if err != nil {
 		return publicObject{}, err
 	}
-	num, ok := federation.ParseObjectNumber(facts.Number)
+	num, ok := federation.ParseObjectNumber(got.facts.Number)
 	if !ok {
 		return publicObject{}, errors.New("a post's object number in the database is below 1, " + bug)
 	}
@@ -566,27 +524,12 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 		Addresses: addrs, Blog: fb.Public, Post: p.ID, Number: num, Title: p.Title, Summary: p.Summary,
 		ContentHTML: content, URL: link, Lang: p.Lang, Published: p.FirstPublic, Updated: p.Changed,
 	}
-	if facts.Published.Valid {
-		in.Published = millisUTC(facts.Published.Int64)
+	if got.facts.Published.Valid {
+		in.Published = millisUTC(got.facts.Published.Int64)
 	}
-	for _, t := range p.Render.Tags {
-		key, ok := address.ParseTagKey(render.TagKey(t))
-		if !ok {
-			continue
-		}
-		in.Tags = append(in.Tags, apdoc.TagLink{Name: t, Href: d.abs(address.Tag{Blog: fb.Name, Tag: key})})
-	}
-	for _, m := range mentions {
-		switch {
-		case m.ActorIri.Valid && addressed[m.ActorIri.String]:
-			in.Mentions = append(in.Mentions, apdoc.MentionLink{Handle: m.Written, Actor: m.ActorIri.String})
-		case m.BlogPublicID.Valid && onFediverse[m.BlogPublicID.String]:
-			id, ok := account.ParsePublicID(m.BlogPublicID.String)
-			if !ok {
-				return publicObject{}, errors.New("a mentioned blog's public ID in the database is not one this Pisati writes, " + bug)
-			}
-			in.Mentions = append(in.Mentions, apdoc.MentionLink{Handle: m.Written, Actor: addrs.Actor(id)})
-		}
+	in.Tags = d.postObjectTags(fb.Name, p.Render.Tags)
+	if in.Mentions, err = postObjectMentionLinks(addrs, got); err != nil {
+		return publicObject{}, err
 	}
 	obj, err := apdoc.Post(in)
 	if err != nil {
@@ -595,7 +538,120 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	return publicObject{obj: obj, page: link}, nil
 }
 
-// objectOf returns the object ref names, or *NotFound.
+// postObjectFound is what postObject reads of a post in the reader's
+// frame: its facts, the post as shown, the mentions its text still holds,
+// and of those, by the public ID of each blog mentioned, whether that blog
+// is on the fediverse now, and by the actor address of each remote
+// account mentioned, whether the post may name it: not when the blog
+// blocked it, or its server is not admitted, as its server would then
+// show it the post on the strength of the mention alone.
+type postObjectFound struct {
+	facts       postFacts
+	shown       postRead
+	mentions    []storedb.PostMentionTargetsRow
+	onFediverse map[string]bool
+	addressed   map[string]bool
+}
+
+// postObjectFind reads, through q in the reader's frame f of the blog fb,
+// the post read finds into got, for postObject; errAbsent unless it is a
+// published post, not a page, of that blog, at the object number number.
+func (d *FedDocs) postObjectFind(ctx context.Context, q *storedb.Queries, f readerFrame, fb fedBlog, number int64,
+	read func(*storedb.Queries) (postFacts, error), got *postObjectFound,
+) error {
+	var err error
+	if got.facts, err = read(q); errors.Is(err, sql.ErrNoRows) {
+		return errAbsent
+	} else if err != nil {
+		return fmt.Errorf("a post cannot be read from the database: %w", err)
+	}
+	if !postObjectServed(got.facts, f, fb, number) {
+		return errAbsent
+	}
+	if got.shown, err = onePost(q.PublicPostByID(ctx, got.facts.ID)); err != nil {
+		return err
+	}
+	return d.postObjectMentions(ctx, q, got)
+}
+
+// postObjectServed reports whether the post of facts is a published post,
+// not a page, of the blog fb, read in its frame f, at the object number
+// number.
+func postObjectServed(facts postFacts, f readerFrame, fb fedBlog, number int64) bool {
+	return facts.BlogID == f.rb.row.Blog.ID && facts.BlogPublic == fb.Public.String() &&
+		facts.Kind == post.KindPost.String() && facts.State == post.StateName(post.Published{}) &&
+		facts.Number == number
+}
+
+// postObjectMentions reads, through q, the mentions of the post got found
+// that its text still holds, and whether each may be named, into got,
+// whose onFediverse map postObject made.
+func (d *FedDocs) postObjectMentions(ctx context.Context, q *storedb.Queries, got *postObjectFound) error {
+	stored, err := q.PostMentionTargets(ctx, got.facts.ID)
+	if err != nil {
+		return fmt.Errorf("a post's mentions cannot be read from the database: %w", err)
+	}
+	// Of the mentions found, those the post's text still holds: an
+	// edit may have taken one out since.
+	now, err := publicMentions(ctx, q, d.reading.renderer.core, got.shown.RevisionID)
+	if err != nil {
+		return err
+	}
+	held := mentionsHeld(now)
+	for _, m := range stored {
+		if held[strings.ToLower(m.Written)] {
+			got.mentions = append(got.mentions, m)
+		}
+	}
+	if got.addressed, err = mentionsAddressed(ctx, q, got.mentions); err != nil {
+		return err
+	}
+	for _, m := range got.mentions {
+		if !m.BlogPublicID.Valid {
+			continue
+		}
+		if got.onFediverse[m.BlogPublicID.String], err = federatesIn(ctx, q, m.BlogVisibility.String, m.BlogState.String); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// postObjectTags returns the links of the tags of a post of the blog
+// named blogName, those that are tags an address can name.
+func (d *FedDocs) postObjectTags(blogName blog.Name, tags []string) []apdoc.TagLink {
+	var links []apdoc.TagLink
+	for _, t := range tags {
+		key, ok := address.ParseTagKey(render.TagKey(t))
+		if !ok {
+			continue
+		}
+		links = append(links, apdoc.TagLink{Name: t, Href: d.abs(address.Tag{Blog: blogName, Tag: key})})
+	}
+	return links
+}
+
+// postObjectMentionLinks returns the links of the mentions got found that
+// the post may name: a remote account addressed, or a blog of this site
+// on the fediverse, its actor at addrs.
+func postObjectMentionLinks(addrs federation.Addresses, got postObjectFound) ([]apdoc.MentionLink, error) {
+	var links []apdoc.MentionLink
+	for _, m := range got.mentions {
+		switch {
+		case m.ActorIri.Valid && got.addressed[m.ActorIri.String]:
+			links = append(links, apdoc.MentionLink{Handle: m.Written, Actor: m.ActorIri.String})
+		case m.BlogPublicID.Valid && got.onFediverse[m.BlogPublicID.String]:
+			id, ok := account.ParsePublicID(m.BlogPublicID.String)
+			if !ok {
+				return nil, errors.New("a mentioned blog's public ID in the database is not one this Pisati writes, " + bug)
+			}
+			links = append(links, apdoc.MentionLink{Handle: m.Written, Actor: addrs.Actor(id)})
+		}
+	}
+	return links, nil
+}
+
+// objectOf returns the object ref names, or *NotFoundError.
 func (d *FedDocs) objectOf(ctx context.Context, ref federation.ObjectRef) (publicObject, error) {
 	fb, err := d.blogOf(ctx, ref.Blog)
 	if err != nil {
@@ -615,7 +671,7 @@ func (d *FedDocs) objectOf(ctx context.Context, ref federation.ObjectRef) (publi
 }
 
 // Object returns the object of a post at the address ref names. It is
-// *NotFound unless the post is a published post, not a page, whose
+// *NotFoundError unless the post is a published post, not a page, whose
 // current object number is ref's, in a blog that is on the fediverse.
 func (d *FedDocs) Object(ctx context.Context, ref federation.ObjectRef) ([]byte, error) {
 	o, err := d.objectOf(ctx, ref)
@@ -630,7 +686,7 @@ func (d *FedDocs) Object(ctx context.Context, ref federation.ObjectRef) ([]byte,
 // sent there. Any other gets no page, and no error.
 func (d *FedDocs) PostPage(ctx context.Context, ref federation.ObjectRef) (string, bool, error) {
 	o, err := d.objectOf(ctx, ref)
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return "", false, nil
 	}
 	if err != nil {
@@ -641,14 +697,14 @@ func (d *FedDocs) PostPage(ctx context.Context, ref federation.ObjectRef) (strin
 
 // WebFinger answers the lookup of r: the blog named by its handle, its
 // page or its actor, and the site by its own handle or its actor. It is
-// *NotFound for any other, and for a blog that is not on the fediverse.
+// *NotFoundError for any other, and for a blog that is not on the fediverse.
 func (d *FedDocs) WebFinger(ctx context.Context, r webfinger.Resource) ([]byte, error) {
 	if err := d.Made(); err != nil {
 		return nil, err
 	}
 	addrs, err := d.addrs()
 	if err != nil {
-		return nil, &NotFound{}
+		return nil, &NotFoundError{}
 	}
 	host := d.base.Hostname()
 	var find func(*storedb.Queries) (blogRow, error)
@@ -725,30 +781,19 @@ func (d *FedDocs) addressTarget(ctx context.Context, addrs federation.Addresses,
 	}
 	var own blog.Name
 	if d.mode == site.ModeSingle {
-		raw, err := d.store.Queries().OwnersBlog(ctx)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
+		var found bool
+		var err error
+		if own, found, err = d.addressOwnersBlog(ctx); err != nil {
+			return false, nil, err
+		} else if !found {
 			return false, none, nil
-		case err != nil:
-			return false, nil, fmt.Errorf("the owner's blog cannot be read from the database: %w", err)
-		}
-		if own, err = blog.ParseName(raw); err != nil {
-			return false, nil, fmt.Errorf("the owner's blog in the database: %w", err)
 		}
 	}
 	a, ok := address.Parse(d.mode, own, u.EscapedPath())
 	if !ok {
 		return false, none, nil
 	}
-	if red, ok := a.(address.Redirect); ok {
-		a = red.To
-	}
-	var name blog.Name
-	if home, ok := a.(address.BlogHome); ok && home.Page == (address.PageNumber{}) {
-		name = home.Blog
-	} else if _, root := a.(address.Root); root {
-		name = own
-	}
+	name := addressBlogNamed(a, own)
 	if name == (blog.Name{}) {
 		return false, none, nil
 	}
@@ -756,6 +801,38 @@ func (d *FedDocs) addressTarget(ctx context.Context, addrs federation.Addresses,
 		row, err := q.FederationBlogByName(ctx, name.String())
 		return blogRow(row), err
 	}, nil
+}
+
+// addressOwnersBlog returns the name of the site owner's blog, which a
+// site in single mode serves at its root, and false while there is none.
+func (d *FedDocs) addressOwnersBlog(ctx context.Context) (blog.Name, bool, error) {
+	raw, err := d.store.Queries().OwnersBlog(ctx)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return blog.Name{}, false, nil
+	case err != nil:
+		return blog.Name{}, false, fmt.Errorf("the owner's blog cannot be read from the database: %w", err)
+	}
+	own, err := blog.ParseName(raw)
+	if err != nil {
+		return blog.Name{}, false, fmt.Errorf("the owner's blog in the database: %w", err)
+	}
+	return own, true, nil
+}
+
+// addressBlogNamed returns the blog whose actor the address a names, read
+// through a redirect: the blog whose first page it is, or own for the
+// root; and the zero Name for any other.
+func addressBlogNamed(a address.Address, own blog.Name) blog.Name {
+	if red, ok := a.(address.Redirect); ok {
+		a = red.To
+	}
+	if home, ok := a.(address.BlogHome); ok && home.Page == (address.PageNumber{}) {
+		return home.Blog
+	} else if _, root := a.(address.Root); root {
+		return own
+	}
+	return blog.Name{}
 }
 
 // actorAddress returns the address of the local actor row, the site's or
@@ -800,59 +877,51 @@ func (d *FedDocs) Body(ctx context.Context, row storedb.Outbox, at time.Time) ([
 	if err != nil {
 		return nil, err
 	}
-	var doc activitypub.Document
+	var act activitypub.Activity
 	switch OutboxKind(row.Kind) {
 	case OutboxCreate, OutboxUpdate:
-		act, err := d.postActivity(ctx, row, at)
-		if err != nil {
-			return nil, err
-		}
-		doc = &act
+		act, err = d.postActivity(ctx, row, at)
 	case OutboxDelete:
-		if row.PostID.Valid || !row.ObjectIri.Valid {
-			return nil, errors.New("a delete in the outbox names a post or no object, " + bug)
-		}
-		addrs, err := d.addrs()
-		if err != nil {
-			return nil, err
-		}
-		ref, ok := addrs.ParseObject(row.ObjectIri.String)
-		if !ok || addrs.Actor(ref.Blog) != from {
-			return nil, errors.New("a delete in the outbox names an object that is not one of its actor's, " + bug)
-		}
-		act, err := apdoc.Delete(from, row.ObjectIri.String)
-		if err != nil {
-			return nil, fmt.Errorf("a delete cannot be built: %w", err)
-		}
-		doc = &act
+		act, err = d.deleteActivity(row, from)
 	case OutboxAccept, OutboxReject:
-		act, err := d.answer(row, from)
-		if err != nil {
-			return nil, err
-		}
-		doc = &act
+		act, err = d.answer(row, from)
 	case OutboxQuoteReject:
-		act, err := d.quoteReject(row, from)
-		if err != nil {
-			return nil, err
-		}
-		doc = &act
+		act, err = d.quoteReject(row, from)
 	case OutboxActorUpdate:
-		act, err := d.actorUpdate(ctx, actor, at)
-		if err != nil {
-			return nil, err
-		}
-		doc = &act
+		act, err = d.actorUpdate(ctx, actor, at)
 	case OutboxActorDelete:
-		act, err := apdoc.ActorDelete(from)
-		if err != nil {
-			return nil, fmt.Errorf("an actor's deletion cannot be built: %w", err)
+		if act, err = apdoc.ActorDelete(from); err != nil {
+			err = fmt.Errorf("an actor's deletion cannot be built: %w", err)
 		}
-		doc = &act
 	default:
 		return nil, errors.New("an outbox row's kind is none of the kinds, " + bug)
 	}
-	return activitypub.Encode(doc)
+	if err != nil {
+		return nil, err
+	}
+	return activitypub.Encode(&act)
+}
+
+// deleteActivity builds the Delete the outbox row holds, from its actor's
+// address from and the object's address, so that it is built after the
+// post is gone or has moved to another blog.
+func (d *FedDocs) deleteActivity(row storedb.Outbox, from string) (activitypub.Activity, error) {
+	if row.PostID.Valid || !row.ObjectIri.Valid {
+		return activitypub.Activity{}, errors.New("a delete in the outbox names a post or no object, " + bug)
+	}
+	addrs, err := d.addrs()
+	if err != nil {
+		return activitypub.Activity{}, err
+	}
+	ref, ok := addrs.ParseObject(row.ObjectIri.String)
+	if !ok || addrs.Actor(ref.Blog) != from {
+		return activitypub.Activity{}, errors.New("a delete in the outbox names an object that is not one of its actor's, " + bug)
+	}
+	act, err := apdoc.Delete(from, row.ObjectIri.String)
+	if err != nil {
+		return activitypub.Activity{}, fmt.Errorf("a delete cannot be built: %w", err)
+	}
+	return act, nil
 }
 
 // postActivity builds the Create or the Update of the post a row names.
@@ -872,7 +941,7 @@ func (d *FedDocs) postActivity(ctx context.Context, row storedb.Outbox, at time.
 		r, err := q.FederationBlogByID(ctx, p.BlogID)
 		return r, err
 	})
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return activitypub.Activity{}, ErrNothingToSend
 	}
 	if err != nil {
@@ -971,13 +1040,13 @@ func (d *FedDocs) actorUpdate(ctx context.Context, row storedb.LocalActor, at ti
 		r, err := q.FederationBlogByID(ctx, row.BlogID.Int64)
 		return r, err
 	})
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return activitypub.Activity{}, ErrNothingToSend
 	}
 	if err != nil {
 		return activitypub.Activity{}, err
 	}
-	actor, _, err := d.blogActor(ctx, fb)
+	actor, err := d.blogActor(ctx, fb)
 	if absent(err) {
 		return activitypub.Activity{}, ErrNothingToSend
 	}

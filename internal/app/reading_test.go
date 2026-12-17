@@ -263,7 +263,7 @@ func reversed(s []string) []string {
 
 // TestPagePastTheLastIsNotFound: the first page of a blog with no post is
 // an empty home; a page past the last of the home, the archive or a tag is
-// *NotFound.
+// *NotFoundError.
 func TestPagePastTheLastIsNotFound(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
@@ -329,7 +329,7 @@ func TestPostShowsThePublicVersionOnly(t *testing.T) {
 }
 
 // TestDraftsAndScheduledAreMissingToTheirWriterToo: a draft, one that
-// was published once, and a scheduled post are *NotFound by their slug,
+// was published once, and a scheduled post are *NotFoundError by their slug,
 // to their writer too, and no home lists them.
 func TestDraftsAndScheduledAreMissingToTheirWriterToo(t *testing.T) {
 	t.Parallel()
@@ -357,7 +357,7 @@ func TestDraftsAndScheduledAreMissingToTheirWriterToo(t *testing.T) {
 }
 
 // TestPrivateAnswersAsMissing: to a stranger and to another member, each
-// page of a private blog is the same *NotFound as a blog that does not
+// page of a private blog is the same *NotFoundError as a blog that does not
 // exist, and reads no post: it answers so with the posts table gone.
 func TestPrivateAnswersAsMissing(t *testing.T) {
 	t.Parallel()
@@ -388,7 +388,7 @@ func TestPrivateAnswersAsMissing(t *testing.T) {
 	}
 }
 
-// TestOldSlugRedirects: a post's old slug, in its blog, is *Moved to its
+// TestOldSlugRedirects: a post's old slug, in its blog, is *MovedError to its
 // address now: its new slug, or its slug in the blog it moved to.
 func TestOldSlugRedirects(t *testing.T) {
 	t.Parallel()
@@ -401,8 +401,8 @@ func TestOldSlugRedirects(t *testing.T) {
 	w.saved(t, bw, id, 1, e, app.HowPublish)
 	_, err := w.reading.Post(t.Context(), stranger(), bw.blog.Name, old)
 	want := address.Post{Blog: bw.blog.Name, Slug: w.slugOf(t, id)}
-	if m, ok := errors.AsType[*app.Moved](err); !ok || m.To != address.Address(want) {
-		t.Fatalf("Post(old slug) = %v, want *Moved to %+v", err, want)
+	if m, ok := errors.AsType[*app.MovedError](err); !ok || m.To != address.Address(want) {
+		t.Fatalf("Post(old slug) = %v, want *MovedError to %+v", err, want)
 	}
 
 	second, err := w.blogs.Make(t.Context(), w.sess(t, bw), "alice-two")
@@ -414,14 +414,14 @@ func TestOldSlugRedirects(t *testing.T) {
 	for _, s := range []post.Slug{old, want.Slug} {
 		_, err = w.reading.Post(t.Context(), stranger(), bw.blog.Name, s)
 		to := address.Post{Blog: second.Name, Slug: w.slugOf(t, id)}
-		if m, ok := errors.AsType[*app.Moved](err); !ok || m.To != address.Address(to) {
-			t.Errorf("Post(%s) after the move = %v, want *Moved to %+v", s, err, to)
+		if m, ok := errors.AsType[*app.MovedError](err); !ok || m.To != address.Address(to) {
+			t.Errorf("Post(%s) after the move = %v, want *MovedError to %+v", s, err, to)
 		}
 	}
 }
 
-// TestOldSlugNeverNamesAHiddenBlog: an old slug is *NotFound, never
-// *Moved, when the post moved into a blog the asker may not read, private
+// TestOldSlugNeverNamesAHiddenBlog: an old slug is *NotFoundError, never
+// *MovedError, when the post moved into a blog the asker may not read, private
 // or locked, when it is no longer published, and when its writer is off.
 func TestOldSlugNeverNamesAHiddenBlog(t *testing.T) {
 	t.Parallel()
@@ -453,7 +453,7 @@ func TestOldSlugNeverNamesAHiddenBlog(t *testing.T) {
 		wantNotFound(t, "a stranger's old slug into a "+name+" blog", err)
 	}
 	if _, err := w.reading.Post(ctx, asMember(bw), bw.blog.Name, private); !isMoved(err) {
-		t.Errorf("the writer's old slug into their private blog = %v, want *Moved", err)
+		t.Errorf("the writer's old slug into their private blog = %v, want *MovedError", err)
 	}
 
 	id, old := w.publish(t, bw, titled("Gone", "Text"))
@@ -474,42 +474,44 @@ func TestOldSlugNeverNamesAHiddenBlog(t *testing.T) {
 }
 
 func isMoved(err error) bool {
-	_, ok := errors.AsType[*app.Moved](err)
+	_, ok := errors.AsType[*app.MovedError](err)
 	return ok
 }
 
+// blogPhrase is the password readers of passwordBlog's blogs type.
+const blogPhrase = "a long blog password"
+
 // passwordBlog makes the account name with a public blog, then makes it
-// a password blog whose readers type phrase, with a post tagged alpha,
-// and returns the writer and the post's slug.
-func (w *readingWorld) passwordBlog(t *testing.T, name, phrase string) (blogWriter, post.Slug) {
+// a password blog whose readers type blogPhrase, with a post tagged
+// alpha, and returns the writer and the post's slug.
+func (w *readingWorld) passwordBlog(t *testing.T, name string) (blogWriter, post.Slug) {
 	t.Helper()
 	bw := w.blogOf(t, name, "blog")
 	_, slug := w.publish(t, bw, titled("Locked in", "Text #alpha"))
 	w.settle(t, bw, func(f *app.SettingsForm) {
-		*f = withPhrase(*f, phrase)
+		*f = withPhrase(*f, blogPhrase)
 		f.Visibility = "password"
 	})
 	return bw, slug
 }
 
 // TestPasswordBlogIsLockedUntilUnlocked: every page of a password blog
-// is *Locked, holding the blog's name and no more, until the asker's
+// is *LockedError, holding the blog's name and no more, until the asker's
 // browser holds an unlock of it; then it is served, kept by no shared
 // cache; another blog's unlock opens nothing. The unlock form is the
-// blog's name while locked, and *Moved to its home once unlocked.
+// blog's name while locked, and *MovedError to its home once unlocked.
 func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
-	const phrase = "a long blog password"
-	bw, slug := w.passwordBlog(t, "alice", phrase)
-	other, _ := w.passwordBlog(t, "bob", phrase)
+	bw, slug := w.passwordBlog(t, "alice")
+	other, _ := w.passwordBlog(t, "bob")
 	tag := tagKey(t, "alpha")
 	ctx := t.Context()
 
 	for page, err := range w.everyPage(t, stranger(), bw.blog.Name, slug, tag) {
-		l, ok := errors.AsType[*app.Locked](err)
-		if !ok || *l != (app.Locked{Blog: bw.blog.Name}) {
-			t.Errorf("a stranger's %s = %v, want *Locked naming the blog", page, err)
+		l, ok := errors.AsType[*app.LockedError](err)
+		if !ok || *l != (app.LockedError{Blog: bw.blog.Name}) {
+			t.Errorf("a stranger's %s = %v, want *LockedError naming the blog", page, err)
 		}
 		if strings.Contains(err.Error(), bw.blog.Name.String()) {
 			t.Errorf("%s's error %q names the blog", page, err)
@@ -519,18 +521,18 @@ func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 		t.Errorf("Unlock while locked = %v, %v; want the blog's name", name, err)
 	}
 
-	bobs, ok := w.try(t, other.blog.Name, phrase).(*app.Unlocked)
+	bobs, ok := w.try(t, other.blog.Name).(*app.Unlocked)
 	if !ok {
 		t.Fatal("bob's blog did not unlock")
 	}
 	withBobs := app.Asking{Who: access.Stranger{}, Unlock: bobs.Token}
 	for page, err := range w.everyPage(t, withBobs, bw.blog.Name, slug, tag) {
-		if _, ok := errors.AsType[*app.Locked](err); !ok {
-			t.Errorf("%s with another blog's unlock = %v, want *Locked", page, err)
+		if _, ok := errors.AsType[*app.LockedError](err); !ok {
+			t.Errorf("%s with another blog's unlock = %v, want *LockedError", page, err)
 		}
 	}
 
-	alices, ok := w.try(t, bw.blog.Name, phrase).(*app.Unlocked)
+	alices, ok := w.try(t, bw.blog.Name).(*app.Unlocked)
 	if !ok {
 		t.Fatal("alice's blog did not unlock")
 	}
@@ -544,15 +546,15 @@ func TestPasswordBlogIsLockedUntilUnlocked(t *testing.T) {
 		t.Errorf("an unlocked home is %+v, want kept by no shared cache, hidden", h.Allowed)
 	}
 	_, err := w.reading.Unlock(ctx, unlocked, bw.blog.Name)
-	if m, ok := errors.AsType[*app.Moved](err); !ok || m.To != address.Address(address.BlogHome{Blog: bw.blog.Name}) {
-		t.Errorf("Unlock once unlocked = %v, want *Moved to the blog's home", err)
+	if m, ok := errors.AsType[*app.MovedError](err); !ok || m.To != address.Address(address.BlogHome{Blog: bw.blog.Name}) {
+		t.Errorf("Unlock once unlocked = %v, want *MovedError to the blog's home", err)
 	}
 }
 
-// try is Try by a stranger of typed at the blog named b.
-func (w *readingWorld) try(t *testing.T, b blog.Name, typed string) app.UnlockResult {
+// try is Try by a stranger of blogPhrase at the blog named b.
+func (w *readingWorld) try(t *testing.T, b blog.Name) app.UnlockResult {
 	t.Helper()
-	r, err := w.unlocks.Try(t.Context(), access.Stranger{}, b, typed)
+	r, err := w.unlocks.Try(t.Context(), access.Stranger{}, b, blogPhrase)
 	if err != nil {
 		t.Fatalf("Try: %v", err)
 	}
@@ -565,14 +567,14 @@ func (w *readingWorld) try(t *testing.T, b blog.Name, typed string) app.UnlockRe
 func TestOwnerNeedsNoPassword(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
-	bw, slug := w.passwordBlog(t, "alice", "a long blog password")
+	bw, slug := w.passwordBlog(t, "alice")
 	for page, err := range w.everyPage(t, asMember(bw), bw.blog.Name, slug, tagKey(t, "alpha")) {
 		if err != nil {
 			t.Errorf("the writer's %s = %v, want it served", page, err)
 		}
 	}
 	if _, err := w.reading.Unlock(t.Context(), asMember(bw), bw.blog.Name); !isMoved(err) {
-		t.Errorf("the writer's Unlock = %v, want *Moved", err)
+		t.Errorf("the writer's Unlock = %v, want *MovedError", err)
 	}
 	open := w.blogOf(t, "bob", "blog")
 	for name, a := range map[string]app.Asking{"the writer": asMember(open), "a stranger": stranger()} {
@@ -615,7 +617,7 @@ func TestMembersOnlyAsksStrangersToSignIn(t *testing.T) {
 }
 
 // TestWriterOffIsMissingEverywhere: a blog whose writer's account is
-// disabled is *NotFound on every page, to its writer too.
+// disabled is *NotFoundError on every page, to its writer too.
 func TestWriterOffIsMissingEverywhere(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
@@ -631,7 +633,7 @@ func TestWriterOffIsMissingEverywhere(t *testing.T) {
 
 // TestTagListsPublicTagsOnly: a tag page lists the posts whose public
 // revision has the tag, as a post first wrote it; a tag that only a
-// draft, or only a published post's newer saved copy, has is *NotFound.
+// draft, or only a published post's newer saved copy, has is *NotFoundError.
 func TestTagListsPublicTagsOnly(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
@@ -652,7 +654,7 @@ func TestTagListsPublicTagsOnly(t *testing.T) {
 }
 
 // TestTagWithNoPublishedPostIsNotFound: a tag no post has, and a tag only
-// a page has, are *NotFound.
+// a page has, are *NotFoundError.
 func TestTagWithNoPublishedPostIsNotFound(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)

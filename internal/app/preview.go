@@ -134,7 +134,7 @@ func (p *Posts) Preview(ctx context.Context, s Session, id account.PublicID) (Pr
 
 // SharedPreview returns the draft the share link t shows, as Preview
 // does, as PreviewShared, found as Shares.View finds it, in the same read
-// transaction as the post: *NotFound for a link that does not work, as
+// transaction as the post: *NotFoundError for a link that does not work, as
 // View says.
 func (p *Posts) SharedPreview(ctx context.Context, t auth.Token) (Preview, error) {
 	if err := p.Made(); err != nil {
@@ -156,18 +156,18 @@ func (p *Posts) SharedPreview(ctx context.Context, t auth.Token) (Preview, error
 }
 
 // sharedPost returns, through q, the row of the post shared shows, with
-// its blog: the post of that ID, in a blog of the writer's. *NotFound
+// its blog: the post of that ID, in a blog of the writer's. *NotFoundError
 // when there is none, as when it was deleted or moved since.
 func sharedPost(ctx context.Context, q *storedb.Queries, shared SharedPost) (storedb.OwnedPostRow, error) {
 	row, err := q.OwnedPost(ctx, storedb.OwnedPostParams{PublicID: shared.PublicID.String(), UserID: int64(shared.Writer)})
 	if errors.Is(err, sql.ErrNoRows) {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	if err != nil {
 		return storedb.OwnedPostRow{}, fmt.Errorf("a shared post cannot be read from the database: %w", err)
 	}
 	if row.ID != int64(shared.Post) {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	return row, nil
 }
@@ -311,7 +311,7 @@ func blogTextsFresh(row storedb.Blog, cssRole sql.NullString, role account.Role,
 		return false
 	}
 	stored := StoredBlogTexts{
-		Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
+		Description: StoredHTML{s: row.DescriptionHTML}, Signature: StoredHTML{s: row.SignatureHTML},
 		Version: version, Role: made, Stamp: Stamp{s: row.RenderStamp},
 	}
 	return FreshBlogTexts(stored, role, BlogTextsStamp(fp, render.TrustOf(role), embeds))
@@ -342,7 +342,7 @@ func workingFresh(r previewRead) bool {
 		return false
 	}
 	stored := StoredRender{
-		Body: StoredHTML{s: r.working.Html}, Version: version, Role: role, Stamp: Stamp{s: r.working.Stamp},
+		Body: StoredHTML{s: r.working.HTML}, Version: version, Role: role, Stamp: Stamp{s: r.working.Stamp},
 	}
 	return Fresh(stored, r.role, r.stamp())
 }
@@ -385,7 +385,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		return storedb.WorkingRenderRow{}, false, err
 	}
 	drawn := storedb.WorkingRenderRow{
-		Version: r.row.Version, Stamp: stamp.String(), Html: cols.html, ExcerptHtml: cols.excerpt,
+		Version: r.row.Version, Stamp: stamp.String(), HTML: cols.html, ExcerptHTML: cols.excerpt,
 		Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths, NeedsCode: cols.code,
 		NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
 		SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
@@ -397,8 +397,22 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 	if outcome == mathsTransient {
 		return drawn, true, nil
 	}
+	kept, err := p.keepWorking(ctx, read, r, cols, stamp)
+	if err == nil && kept && p.afterKeep != nil {
+		p.afterKeep()
+	}
+	return drawn, kept, err
+}
+
+// keepWorking keeps cols, the working copy r read drawn for stamp, in a
+// write transaction, when the post read finds, its writer's role, the
+// blog's maths switch and the embed hosts are still what it was drawn
+// for, and reports whether it kept it.
+func (p *Posts) keepWorking(ctx context.Context, read func(*storedb.Queries) (storedb.OwnedPostRow, error),
+	r previewRead, cols renderColumns, stamp Stamp,
+) (bool, error) {
 	kept := false
-	err = inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
+	err := inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
 		now, err := read(q)
 		if err != nil {
 			return err
@@ -417,7 +431,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 			return nil
 		}
 		if err := q.SetWorkingRender(ctx, storedb.SetWorkingRenderParams{
-			PostID: now.ID, Version: now.Version, Stamp: stamp.String(), Html: cols.html, ExcerptHtml: cols.excerpt,
+			PostID: now.ID, Version: now.Version, Stamp: stamp.String(), HTML: cols.html, ExcerptHTML: cols.excerpt,
 			Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths,
 			NeedsCode: cols.code, NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
 			SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
@@ -428,10 +442,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		kept = true
 		return nil
 	})
-	if err == nil && kept && p.afterKeep != nil {
-		p.afterKeep()
-	}
-	return drawn, kept, err
+	return kept, err
 }
 
 // previewOf returns r as a Preview, every render in it fresh, of the mode
@@ -468,7 +479,7 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 	}
 	return Preview{
 		Blog: BlogPage{
-			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
+			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHTML}, Signature: StoredHTML{s: r.blogRow.SignatureHTML},
 			DescriptionText:   descText,
 			DescriptionStyles: r.blogRow.DescriptionNeedsStyles == 1, SignatureStyles: r.blogRow.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(r.blogRow.SignatureFrameOrigins),
@@ -479,7 +490,7 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 			Post: was, Copy: workingCopyOf(r.row, was, held, loc), Zone: b.Settings.Zone,
 		},
 		Render: PostRender{
-			Body: StoredHTML{s: r.working.Html}, Trust: trustOfRole(r.working.RenderedRole),
+			Body: StoredHTML{s: r.working.HTML}, Trust: trustOfRole(r.working.RenderedRole),
 			DisplayTitle: r.working.DisplayTitle, Tags: tags,
 			Maths: r.working.NeedsMaths == 1, Styles: r.working.NeedsStyles == 1,
 			Frames: strings.Fields(r.working.FrameOrigins), Media: strings.Fields(r.working.MediaOrigins),

@@ -112,7 +112,7 @@ func resolveSrcset(set string, page *url.URL) string {
 		} else {
 			descriptors, rest = cutDescriptors(rest)
 		}
-		resolved := resolve(addr, page)
+		resolved := resolveSrcsetAddress(addr, page)
 		changed = changed || resolved != addr
 		parts = append(parts, strings.Trim(resolved+" "+descriptors, asciiSpace))
 	}
@@ -120,6 +120,16 @@ func resolveSrcset(set string, page *url.URL) string {
 		return set
 	}
 	return strings.Join(parts, ", ")
+}
+
+// resolveSrcsetAddress resolves a srcset candidate's address against
+// page, with any comma the result ends with written as %2C. Resolving can
+// leave a comma at the end, as 0,# becomes .../0, when the empty fragment
+// is dropped, and srcset parsing would take that comma for a separator.
+func resolveSrcsetAddress(addr string, page *url.URL) string {
+	resolved := resolve(addr, page)
+	kept := strings.TrimRight(resolved, ",")
+	return kept + strings.Repeat("%2C", len(resolved)-len(kept))
 }
 
 // cutDescriptors splits s, which follows a srcset candidate's address,

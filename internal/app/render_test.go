@@ -176,7 +176,7 @@ func TestDemotionNeverServesRichRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantSafe(t, "the render made in its place", again.Body.String())
-	if jobs := rerenderJobs(t, w.store); len(jobs) != 1 ||
+	if jobs := storedJobs[app.RerenderArgs](t, w.store, "rerender"); len(jobs) != 1 ||
 		jobs[0].args != (app.RerenderArgs{Scope: app.RerenderUser, ID: int64(tess.ID)}) {
 		t.Errorf("jobs %+v, want the one that draws tess's posts again", jobs)
 	}

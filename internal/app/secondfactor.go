@@ -53,7 +53,7 @@ func FactorAskOf(a account.Account) FactorAsk {
 //   - for FactorCode, current is what was typed, a *TypedCurrent: a code
 //     of the app, or one of the recovery codes, judged here by SignIn's
 //     throttle at the account's name (AccountName), as a sign-in's code
-//     is; a code the throttle holds back is a *RateLimited. Anything else
+//     is; a code the throttle holds back is a *RateLimitedError. Anything else
 //     typed is answered and counted as a wrong code. The change's
 //     transaction checks it, and takes it when it is right: a recovery
 //     code so spent records no event of its own, as the change's own
@@ -64,7 +64,7 @@ func FactorAskOf(a account.Account) FactorAsk {
 //   - for FactorProvider, current is not looked at: the session's recent
 //     step-up stands for the factor.
 //
-// A credential of the other kind is *Forbidden.
+// A credential of the other kind is *ForbiddenError.
 func checkSecondFactor(ctx context.Context, signIn *SignIn, passkeys *Passkeys, acct account.Account, current Current,
 	device DeviceCookie,
 ) (proof, error) {
@@ -72,13 +72,13 @@ func checkSecondFactor(ctx context.Context, signIn *SignIn, passkeys *Passkeys, 
 	case FactorCode:
 		typed, ok := current.(*TypedCurrent)
 		if !ok || typed == nil {
-			return nil, &Forbidden{}
+			return nil, &ForbiddenError{}
 		}
 		return signIn.factorCode(ctx, acct, typed.Value, device)
 	case FactorPasskey:
 		c, ok := current.(*PasskeyCurrent)
 		if !ok || c == nil {
-			return nil, &Forbidden{}
+			return nil, &ForbiddenError{}
 		}
 		return passkeys.passkeyProofOf(c)
 	case FactorProvider:
@@ -93,7 +93,7 @@ func checkSecondFactor(ctx context.Context, signIn *SignIn, passkeys *Passkeys, 
 // returns it as a proof, read as a code of the app when auth.ParseCode
 // takes it, else as a recovery code when auth.ParseRecoveryCode takes it,
 // else as a code of no form, which matches nothing. A code the throttle
-// holds back is a *RateLimited, logged as held back.
+// holds back is a *RateLimitedError, logged as held back.
 func (s *SignIn) factorCode(ctx context.Context, acct account.Account, typed string, device DeviceCookie) (proof,
 	error,
 ) {
@@ -111,7 +111,7 @@ func (s *SignIn) factorCode(ctx context.Context, acct account.Account, typed str
 			return nil, err
 		}
 		s.tell(ctx, at, &Throttled{RetryAfter: wait})
-		return nil, &RateLimited{RetryAfter: wait}
+		return nil, &RateLimitedError{RetryAfter: wait}
 	}
 	if c, err := auth.ParseCode(typed); err == nil {
 		return &factorCodeProof{code: &TOTPCode{Code: c}}, nil
@@ -128,7 +128,7 @@ func (s *SignIn) factorCode(ctx context.Context, acct account.Account, typed str
 // against the account's app, or spent as one of its recovery codes, and
 // its outcome recorded. A wrong one is a failure, whose refusal ops holds
 // for the operator's log, and false; a code the throttle no longer admits
-// is a *RateLimited.
+// is a *RateLimitedError.
 func (s *SignIn) holdFactorCode(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, code SecondCode,
 	device DeviceCookie,
 ) (bool, error) {
@@ -139,7 +139,7 @@ func (s *SignIn) holdFactorCode(ctx context.Context, q *storedb.Queries, ops *op
 		return false, err
 	}
 	if !admitted {
-		return false, &RateLimited{RetryAfter: wait}
+		return false, &RateLimitedError{RetryAfter: wait}
 	}
 	var right bool
 	switch c := code.(type) {
@@ -162,7 +162,7 @@ func (s *SignIn) holdFactorCode(ctx context.Context, q *storedb.Queries, ops *op
 	case err != nil:
 		return false, err
 	case !admitted:
-		return false, &RateLimited{RetryAfter: wait}
+		return false, &RateLimitedError{RetryAfter: wait}
 	case !right:
 		ops.add(func(ctx context.Context) { s.refusedLog(ctx, at, acct.PublicID.String()) })
 	}

@@ -154,14 +154,14 @@ func newFlowWorld(t *testing.T) *flowWorld {
 }
 
 // start starts a flow of kind k for user 1 with st, replacing prev's, and
-// returns its cookie and token.
-func (w *flowWorld) start(t *testing.T, prev auth.Token, k app.FlowKind, st app.FlowState) (http.Cookie, auth.Token) {
+// returns its token.
+func (w *flowWorld) start(t *testing.T, prev auth.Token, k app.FlowKind, st app.FlowState) auth.Token {
 	t.Helper()
 	c, err := w.flows.Start(t.Context(), prev, k, app.ForUser(1), firefoxOnMac, st)
 	if err != nil {
 		t.Fatalf("Start(%s): %v", k, err)
 	}
-	return c, token(t, c.Value)
+	return token(t, c.Value)
 }
 
 // load loads t's flow of kind k, failing the test on an error.
@@ -298,7 +298,7 @@ func TestFlowCookie(t *testing.T) {
 func TestFlowBoundToBrowser(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	if f, ok := w.load(t, tok, app.FlowSecondStep); !ok {
 		t.Fatal("the browser's own token loads no flow")
 	} else if st, isSecond := f.State.(*app.SecondStepState); !isSecond || st.First != app.FirstPassword {
@@ -366,7 +366,7 @@ func TestFlowSealed(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
 	st := confirmedSetup(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
+	tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
 	var id int64
 	var payload []byte
 	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT id, payload FROM flows`).Scan(&id, &payload); err != nil {
@@ -403,7 +403,7 @@ func TestFlowRoundTripKeepsSecrets(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
 	st := totpSetup(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
+	tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
 	f, ok := w.load(t, tok, app.FlowTOTPSetup)
 	if !ok {
 		t.Fatal("no flow")
@@ -473,12 +473,12 @@ func TestFlowPasskeyRoundTrip(t *testing.T) {
 		t.Fatalf("the passkey waiting on its codes loaded as %+v, %t", f.State, ok)
 	}
 	begun := &app.PasskeyState{Purpose: app.PasskeyAdd, CredentialChecked: true}
-	_, tok = w.start(t, tok, app.FlowPasskey, begun)
+	tok = w.start(t, tok, app.FlowPasskey, begun)
 	if f, ok = w.load(t, tok, app.FlowPasskey); !ok || !sameState(f.State, begun) {
 		t.Fatalf("an add begun after the current credential loaded as %+v, %t", f.State, ok)
 	}
 	second := &app.SecondStepState{First: app.FirstPassword, Passkey: ceremonyData(t)}
-	_, tok = w.start(t, tok, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok = w.start(t, tok, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	if err := w.flows.Save(t.Context(), tok, second); err != nil {
 		t.Fatalf("Save of a second step's passkey challenge: %v", err)
 	}
@@ -494,7 +494,7 @@ func TestFlowPasskeyRoundTrip(t *testing.T) {
 func TestFlowFailWith(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep,
+	tok := w.start(t, auth.Token{}, app.FlowSecondStep,
 		&app.SecondStepState{First: app.FirstPassword, Passkey: ceremonyData(t)})
 	cleared := &app.SecondStepState{First: app.FirstPassword}
 	for want := 1; want >= 0; want-- {
@@ -516,7 +516,7 @@ func TestFlowFailWith(t *testing.T) {
 	}); err == nil {
 		t.Error("FailWith of the zero Claimed: no error")
 	}
-	_, other := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	other := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	w.claim(t, other, app.FlowSecondStep, func(q *storedb.Queries, c app.Claimed) error {
 		if _, err := w.flows.FailWith(t.Context(), q, c, 2, totpSetup(t)); err == nil {
 			t.Error("FailWith with a state of another kind: no error")
@@ -530,7 +530,7 @@ func TestFlowFailWith(t *testing.T) {
 func TestFlowLiveKind(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
+	tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if k, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || !live || k != app.FlowTOTPSetup {
 		t.Errorf("LiveKind = %s, %t, %v; want totp-setup", k, live, err)
 	}
@@ -543,7 +543,7 @@ func TestFlowLiveKind(t *testing.T) {
 	if _, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || live {
 		t.Errorf("LiveKind of a spent flow = %t, %v; want none", live, err)
 	}
-	_, tok = w.start(t, tok, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok = w.start(t, tok, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	w.clock.set(at.Add(app.SecondStepLifetime))
 	if _, live, err := w.flows.LiveKind(t.Context(), tok); err != nil || live {
 		t.Errorf("LiveKind of an expired flow = %t, %v; want none", live, err)
@@ -553,7 +553,7 @@ func TestFlowLiveKind(t *testing.T) {
 func TestFlowSave(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
+	tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if err := w.flows.Save(t.Context(), tok, &app.SecondStepState{First: app.FirstPassword}); !errors.Is(err, app.ErrFlowGone) {
 		t.Errorf("Save of another kind's state: %v, want ErrFlowGone", err)
 	}
@@ -591,7 +591,7 @@ func TestFlowSave(t *testing.T) {
 func TestFlowAttempts(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	const limit = 5
 	for n := 1; n <= limit; n++ {
 		// The claim commits first here, so that the flow loads as spent
@@ -629,7 +629,7 @@ func TestFlowAttempts(t *testing.T) {
 		t.Error("a flow at its limit was claimed again")
 	}
 
-	_, other := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	other := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	if w.claim(t, other, app.FlowTOTPSetup, nil) {
 		t.Error("a second step was claimed as a flow of another kind")
 	}
@@ -672,7 +672,7 @@ func TestFlowAttempts(t *testing.T) {
 		t.Errorf("after a stale Fail and Spend: %d attempts, spent %t; want 1 and not spent", f.Attempts, f.Spent)
 	}
 
-	_, third := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	third := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	w.claim(t, third, app.FlowSecondStep, func(q *storedb.Queries, c app.Claimed) error {
 		left, err := w.flows.Fail(t.Context(), q, c, 1)
 		if err != nil || left != 0 {
@@ -691,7 +691,7 @@ func TestFlowAttempts(t *testing.T) {
 func TestFlowClaimOnce(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	const submits = 8
 	var winners atomic.Int64
 	together(t, submits, func() {
@@ -754,8 +754,8 @@ func TestFlowSpentKept(t *testing.T) {
 func TestFlowReplaced(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, first := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
-	_, second := w.start(t, first, app.FlowTOTPSetup, totpSetup(t))
+	first := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	second := w.start(t, first, app.FlowTOTPSetup, totpSetup(t))
 	if _, ok := w.load(t, first, app.FlowSecondStep); ok {
 		t.Error("the first flow still loads after the second replaced it")
 	}
@@ -766,7 +766,7 @@ func TestFlowReplaced(t *testing.T) {
 		t.Errorf("%d flows stored, want the one", n)
 	}
 	// A prev that names no flow, as one swept, replaces nothing.
-	_, third := w.start(t, randomToken(t), app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	third := w.start(t, randomToken(t), app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	if _, ok := w.load(t, second, app.FlowTOTPSetup); !ok {
 		t.Error("a Start with another browser's token ended this browser's flow")
 	}
@@ -913,7 +913,7 @@ func TestStartRefuses(t *testing.T) {
 func TestFlowLoadRefusesDamage(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	var id int64
 	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT id FROM flows`).Scan(&id); err != nil {
 		t.Fatal(err)
@@ -972,7 +972,7 @@ func TestFlowRowBoundToItsState(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newFlowWorld(t)
-			_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+			tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 			exec(t, w.s, change, idOf(t, w, tok))
 			for _, k := range []app.FlowKind{app.FlowSecondStep, app.FlowTOTPSetup} {
 				if f, ok, err := w.flows.Load(t.Context(), tok, k); ok {
@@ -994,8 +994,8 @@ func TestFlowRowBoundToItsState(t *testing.T) {
 
 	t.Run("tokens swapped between rows", func(t *testing.T) {
 		w := newFlowWorld(t)
-		_, a := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
-		_, b := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstProvider})
+		a := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+		b := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstProvider})
 		ida, idb := idOf(t, w, a), idOf(t, w, b)
 		da, db := a.Digest(), b.Digest()
 		exec(t, w.s, `UPDATE flows SET id_hash = x'00' WHERE id = ?`, ida)
@@ -1016,7 +1016,7 @@ func TestFlowSweep(t *testing.T) {
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
 		INSERT INTO flows (id_hash, kind, user_id, payload, first_factor, agent_browser, agent_system, created_at, expires_at)
 		SELECT randomblob(32), 'second-step', 1, x'00', 'password', 'other', 'other', ?, ? FROM n`, ms(at), ms(at.Add(time.Minute)))
-	_, live := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
+	live := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	if n, err := w.flows.Sweep(t.Context()); err != nil || n != 0 {
 		t.Errorf("Sweep before any expired = %d, %v; want 0", n, err)
 	}
@@ -1116,33 +1116,55 @@ func sameState(a, b app.FlowState) bool {
 		return ok && x.First == y.First && sameCeremony(x.Passkey, y.Passkey)
 	case *app.PasskeyState:
 		y, ok := b.(*app.PasskeyState)
-		return ok && x.Purpose == y.Purpose && x.CredentialChecked == y.CredentialChecked && sameCeremony(x.Data, y.Data) &&
-			string(x.Made.ID) == string(y.Made.ID) && string(x.Made.PublicKey) == string(y.Made.PublicKey) &&
-			x.Name == y.Name && sameCodes(x.Codes, y.Codes)
+		return ok && samePasskeyState(x, y)
 	case *app.TOTPSetupState:
 		y, ok := b.(*app.TOTPSetupState)
-		if !ok || string(x.Key.Raw()) != string(y.Key.Raw()) || x.Confirmed != y.Confirmed || x.Used != y.Used ||
-			x.Drift != y.Drift || x.CredentialChecked != y.CredentialChecked {
-			return false
-		}
-		return sameCodes(x.Codes, y.Codes)
+		return ok && sameTOTPSetupState(x, y)
 	case *app.NewCodesState:
 		y, ok := b.(*app.NewCodesState)
 		return ok && sameCodes(x.Codes, y.Codes)
 	case *app.ProviderState:
 		y, ok := b.(*app.ProviderState)
-		return ok && x.Purpose == y.Purpose && x.State == y.State && x.Nonce == y.Nonce && x.Verifier == y.Verifier &&
-			x.Started.Equal(y.Started) && x.Invite.Digest() == y.Invite.Digest() && x.Next == y.Next
+		return ok && sameProviderState(x, y)
 	case *app.ProviderAccountState:
 		y, ok := b.(*app.ProviderAccountState)
-		return ok && x.Issuer == y.Issuer && x.Subject == y.Subject && x.MFA == y.MFA &&
-			x.Invite.Digest() == y.Invite.Digest() && x.Suggested == y.Suggested && x.Next == y.Next
+		return ok && sameProviderAccountState(x, y)
 	case *app.InviteState:
 		y, ok := b.(*app.InviteState)
 		return ok && x.Made.Digest() == y.Made.Digest()
 	default:
 		return false
 	}
+}
+
+// samePasskeyState reports whether x and y are the same passkey ceremony.
+func samePasskeyState(x, y *app.PasskeyState) bool {
+	return x.Purpose == y.Purpose && x.CredentialChecked == y.CredentialChecked && sameCeremony(x.Data, y.Data) &&
+		string(x.Made.ID) == string(y.Made.ID) && string(x.Made.PublicKey) == string(y.Made.PublicKey) &&
+		x.Name == y.Name && sameCodes(x.Codes, y.Codes)
+}
+
+// sameTOTPSetupState reports whether x and y are the same set-up of an
+// app.
+func sameTOTPSetupState(x, y *app.TOTPSetupState) bool {
+	if string(x.Key.Raw()) != string(y.Key.Raw()) || x.Confirmed != y.Confirmed || x.Used != y.Used ||
+		x.Drift != y.Drift || x.CredentialChecked != y.CredentialChecked {
+		return false
+	}
+	return sameCodes(x.Codes, y.Codes)
+}
+
+// sameProviderState reports whether x and y are the same provider flow.
+func sameProviderState(x, y *app.ProviderState) bool {
+	return x.Purpose == y.Purpose && x.State == y.State && x.Nonce == y.Nonce && x.Verifier == y.Verifier &&
+		x.Started.Equal(y.Started) && x.Invite.Digest() == y.Invite.Digest() && x.Next == y.Next
+}
+
+// sameProviderAccountState reports whether x and y are the same provider
+// account waiting for its username.
+func sameProviderAccountState(x, y *app.ProviderAccountState) bool {
+	return x.Issuer == y.Issuer && x.Subject == y.Subject && x.MFA == y.MFA &&
+		x.Invite.Digest() == y.Invite.Digest() && x.Suggested == y.Suggested && x.Next == y.Next
 }
 
 // sameCeremony reports whether a and b are the same ceremony's data: its
@@ -1197,6 +1219,112 @@ func sameCodes(a, b []auth.RecoveryCode) bool {
 // itself, or not at all, whatever the bytes; and every variant, for an
 // account or none, comes back whole from its encoding.
 func FuzzFlowState(f *testing.F) {
+	addFlowStateSeeds(f)
+	f.Fuzz(func(t *testing.T, payload []byte, user int64, digestIn []byte, first uint8, key, codes []byte, confirmed bool,
+		used int64, drift int8,
+	) {
+		if k, who, d, st, err := app.DecodeFlow(payload); err == nil {
+			again, err := app.EncodeFlow(k, who, d, st)
+			if err != nil {
+				t.Fatalf("a decoded flow of %s does not encode: %v", k, err)
+			}
+			k2, who2, d2, back, err := app.DecodeFlow(again)
+			if err != nil || k2 != k || who2 != who || d2 != d || !sameState(st, back) {
+				t.Fatalf("a decoded flow of %s does not come back from its encoding: %v", k, err)
+			}
+		}
+
+		// Every variant, built from the input, round trips.
+		who := app.ForNoUser()
+		if user > 0 {
+			who = app.ForUser(auth.UserID(user))
+		}
+		var d auth.Digest
+		copy(d[:], digestIn)
+		// The fourth bit of first says whether the set-up began after the
+		// current credential, as the sign-in and security page begins one.
+		setup := &app.TOTPSetupState{
+			Confirmed: confirmed, Used: auth.Step(used), Drift: auth.Drift(drift), CredentialChecked: first&4 != 0,
+		}
+		if len(key) >= 20 {
+			if tk, err := auth.NewTOTPKey([20]byte(key[:20])); err == nil {
+				setup.Key = tk
+			}
+		}
+		for i := 0; i+15 <= len(codes) && len(setup.Codes) < auth.RecoveryCodesPerSet; i += 15 {
+			if c, err := auth.NewRecoveryCode([15]byte(codes[i : i+15])); err == nil {
+				setup.Codes = append(setup.Codes, c)
+			}
+		}
+		// A passkey's ceremony, its challenge the key's bytes, its purpose
+		// the low bits of first, and, when the set-up holds codes, a
+		// passkey made with the digest's bytes as its ID, waiting on them.
+		ceremony := webauthn.SessionData{
+			Challenge: base64URL(key), RelyingPartyID: "blog.example", UserID: digestIn, UserVerification: "required",
+		}
+		passkey := &app.PasskeyState{
+			Purpose: app.PasskeyPurpose(first % 4), Data: ceremony, CredentialChecked: first&4 != 0, Codes: setup.Codes,
+		}
+		if len(setup.Codes) > 0 {
+			passkey.Made = webauthn.Credential{ID: digestIn, PublicKey: key}
+			passkey.Name = account.DefaultPasskeyName()
+		}
+		// A second step holds a passkey's ceremony only with its challenge.
+		second := &app.SecondStepState{First: app.FirstFactor(first % 4)}
+		if confirmed && ceremony.Challenge != "" {
+			second.Passkey = ceremony
+		}
+		// A provider flow, its state, nonce and verifier from the digest's
+		// and the key's bytes, begun at used, carrying the key as its next
+		// page; and a provider account, its subject the key's bytes.
+		padded := func(b []byte) string {
+			var p [32]byte
+			copy(p[:], b)
+			return base64URL(p[:])
+		}
+		provider := &app.ProviderState{
+			Purpose: app.ProviderPurpose(first % 4), State: padded(digestIn), Nonce: padded(key), Verifier: padded(codes),
+			Started: time.UnixMilli(used).UTC(), Next: string(key),
+		}
+		providerAccount := &app.ProviderAccountState{
+			Issuer: "https://id.example", Subject: string(key), Next: string(digestIn),
+		}
+		if confirmed {
+			providerAccount.MFA = account.ProviderMFAAsserted
+		}
+		// An invite step, its invite the digest's bytes as a token, when
+		// they make one, and none when confirmed is false.
+		invite := &app.InviteState{}
+		if confirmed {
+			if tok, ok := auth.ParseToken(base64URL(d[:])); ok {
+				invite.Made = tok
+			}
+		}
+		for k, st := range map[app.FlowKind]app.FlowState{
+			app.FlowSecondStep:      second,
+			app.FlowTOTPSetup:       setup,
+			app.FlowNewCodes:        &app.NewCodesState{Codes: setup.Codes},
+			app.FlowPasskey:         passkey,
+			app.FlowProvider:        provider,
+			app.FlowProviderAccount: providerAccount,
+			app.FlowInvite:          invite,
+		} {
+			b, err := app.EncodeFlow(k, who, d, st)
+			if err != nil {
+				continue
+			}
+			k2, who2, d2, back, err := app.DecodeFlow(b)
+			if err != nil || k2 != k || who2 != who || d2 != d || !sameState(st, back) {
+				t.Fatalf("a flow of %s does not come back from its encoding: %v", k, err)
+			}
+		}
+	})
+}
+
+// addFlowStateSeeds adds FuzzFlowState's seeds: a flow of every kind, as
+// EncodeFlow writes it, and payloads its rules refuse.
+func addFlowStateSeeds(f *testing.F) {
+	f.Helper()
 	// The seeds' keys, codes and digest are counted bytes, and their
 	// payloads are encoded as the test runs, so that no key is spelt in
 	// the source.
@@ -1305,105 +1433,6 @@ func FuzzFlowState(f *testing.F) {
 	f.Add(append(append([]byte{}, second...), "{}"...), int64(2), digestBytes, uint8(9), []byte{}, []byte{}, false,
 		int64(1), int8(-1))
 	f.Add([]byte(`null`), int64(1), make([]byte, 32), uint8(2), []byte{}, []byte{}, false, int64(0), int8(-2))
-	f.Fuzz(func(t *testing.T, payload []byte, user int64, digestIn []byte, first uint8, key, codes []byte, confirmed bool,
-		used int64, drift int8,
-	) {
-		if k, who, d, st, err := app.DecodeFlow(payload); err == nil {
-			again, err := app.EncodeFlow(k, who, d, st)
-			if err != nil {
-				t.Fatalf("a decoded flow of %s does not encode: %v", k, err)
-			}
-			k2, who2, d2, back, err := app.DecodeFlow(again)
-			if err != nil || k2 != k || who2 != who || d2 != d || !sameState(st, back) {
-				t.Fatalf("a decoded flow of %s does not come back from its encoding: %v", k, err)
-			}
-		}
-
-		// Every variant, built from the input, round trips.
-		who := app.ForNoUser()
-		if user > 0 {
-			who = app.ForUser(auth.UserID(user))
-		}
-		var d auth.Digest
-		copy(d[:], digestIn)
-		// The fourth bit of first says whether the set-up began after the
-		// current credential, as the sign-in and security page begins one.
-		setup := &app.TOTPSetupState{
-			Confirmed: confirmed, Used: auth.Step(used), Drift: auth.Drift(drift), CredentialChecked: first&4 != 0,
-		}
-		if len(key) >= 20 {
-			if tk, err := auth.NewTOTPKey([20]byte(key[:20])); err == nil {
-				setup.Key = tk
-			}
-		}
-		for i := 0; i+15 <= len(codes) && len(setup.Codes) < auth.RecoveryCodesPerSet; i += 15 {
-			if c, err := auth.NewRecoveryCode([15]byte(codes[i : i+15])); err == nil {
-				setup.Codes = append(setup.Codes, c)
-			}
-		}
-		// A passkey's ceremony, its challenge the key's bytes, its purpose
-		// the low bits of first, and, when the set-up holds codes, a
-		// passkey made with the digest's bytes as its ID, waiting on them.
-		ceremony := webauthn.SessionData{
-			Challenge: base64URL(key), RelyingPartyID: "blog.example", UserID: digestIn, UserVerification: "required",
-		}
-		passkey := &app.PasskeyState{
-			Purpose: app.PasskeyPurpose(first % 4), Data: ceremony, CredentialChecked: first&4 != 0, Codes: setup.Codes,
-		}
-		if len(setup.Codes) > 0 {
-			passkey.Made = webauthn.Credential{ID: digestIn, PublicKey: key}
-			passkey.Name = account.DefaultPasskeyName()
-		}
-		// A second step holds a passkey's ceremony only with its challenge.
-		second := &app.SecondStepState{First: app.FirstFactor(first % 4)}
-		if confirmed && ceremony.Challenge != "" {
-			second.Passkey = ceremony
-		}
-		// A provider flow, its state, nonce and verifier from the digest's
-		// and the key's bytes, begun at used, carrying the key as its next
-		// page; and a provider account, its subject the key's bytes.
-		padded := func(b []byte) string {
-			var p [32]byte
-			copy(p[:], b)
-			return base64URL(p[:])
-		}
-		provider := &app.ProviderState{
-			Purpose: app.ProviderPurpose(first % 4), State: padded(digestIn), Nonce: padded(key), Verifier: padded(codes),
-			Started: time.UnixMilli(used).UTC(), Next: string(key),
-		}
-		providerAccount := &app.ProviderAccountState{
-			Issuer: "https://id.example", Subject: string(key), Next: string(digestIn),
-		}
-		if confirmed {
-			providerAccount.MFA = account.ProviderMFAAsserted
-		}
-		// An invite step, its invite the digest's bytes as a token, when
-		// they make one, and none when confirmed is false.
-		invite := &app.InviteState{}
-		if confirmed {
-			if tok, ok := auth.ParseToken(base64URL(d[:])); ok {
-				invite.Made = tok
-			}
-		}
-		for k, st := range map[app.FlowKind]app.FlowState{
-			app.FlowSecondStep:      second,
-			app.FlowTOTPSetup:       setup,
-			app.FlowNewCodes:        &app.NewCodesState{Codes: setup.Codes},
-			app.FlowPasskey:         passkey,
-			app.FlowProvider:        provider,
-			app.FlowProviderAccount: providerAccount,
-			app.FlowInvite:          invite,
-		} {
-			b, err := app.EncodeFlow(k, who, d, st)
-			if err != nil {
-				continue
-			}
-			k2, who2, d2, back, err := app.DecodeFlow(b)
-			if err != nil || k2 != k || who2 != who || d2 != d || !sameState(st, back) {
-				t.Fatalf("a flow of %s does not come back from its encoding: %v", k, err)
-			}
-		}
-	})
 }
 
 // TestFlowFirstFactorKept: a second step's row keeps its first factor
@@ -1411,7 +1440,7 @@ func FuzzFlowState(f *testing.F) {
 func TestFlowFirstFactorKept(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
+	tok := w.start(t, auth.Token{}, app.FlowSecondStep, &app.SecondStepState{First: app.FirstPassword})
 	d := tok.Digest()
 	column := func() string {
 		t.Helper()
@@ -1435,7 +1464,7 @@ func TestFlowFirstFactorKept(t *testing.T) {
 	if st, isStep := f.State.(*app.SecondStepState); err != nil || !ok || !isStep || st.First != app.FirstProvider {
 		t.Errorf("Load after the Save = %+v, %t, %v; want the provider's step", f, ok, err)
 	}
-	_, setup := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
+	setup := w.start(t, auth.Token{}, app.FlowTOTPSetup, totpSetup(t))
 	ds := setup.Digest()
 	if n := count(t, w.s, `SELECT count(*) FROM flows WHERE id_hash = ? AND first_factor IS NULL`, ds[:]); n != 1 {
 		t.Error("a TOTP set-up names a first factor")
@@ -1450,7 +1479,7 @@ func TestFlowSaveClaimed(t *testing.T) {
 	t.Parallel()
 	w := newFlowWorld(t)
 	st := totpSetup(t)
-	_, tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
+	tok := w.start(t, auth.Token{}, app.FlowTOTPSetup, st)
 	confirmed := confirmedSetup(t)
 	confirmed.Key = st.Key
 	if !w.claim(t, tok, app.FlowTOTPSetup, func(q *storedb.Queries, c app.Claimed) error {

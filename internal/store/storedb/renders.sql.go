@@ -62,9 +62,9 @@ type BlogBlogInputsRow struct {
 	Signature    string
 	AccentHue    int64
 	WriterRole   string
-	CssSource    sql.NullString
-	CssRole      sql.NullString
-	CssUpdatedAt sql.NullInt64
+	CSSSource    sql.NullString
+	CSSRole      sql.NullString
+	CSSUpdatedAt sql.NullInt64
 }
 
 // BlogBlogInputs returns the blog blog_id when its ID is above after,
@@ -87,9 +87,9 @@ func (q *Queries) BlogBlogInputs(ctx context.Context, arg BlogBlogInputsParams) 
 			&i.Signature,
 			&i.AccentHue,
 			&i.WriterRole,
-			&i.CssSource,
-			&i.CssRole,
-			&i.CssUpdatedAt,
+			&i.CSSSource,
+			&i.CSSRole,
+			&i.CSSUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -121,9 +121,9 @@ type BlogInputByIDRow struct {
 	Signature    string
 	AccentHue    int64
 	WriterRole   string
-	CssSource    sql.NullString
-	CssRole      sql.NullString
-	CssUpdatedAt sql.NullInt64
+	CSSSource    sql.NullString
+	CSSRole      sql.NullString
+	CSSUpdatedAt sql.NullInt64
 }
 
 // BlogInputByID returns the blog id with what renders its texts, as
@@ -140,9 +140,9 @@ func (q *Queries) BlogInputByID(ctx context.Context, id int64) (BlogInputByIDRow
 		&i.Signature,
 		&i.AccentHue,
 		&i.WriterRole,
-		&i.CssSource,
-		&i.CssRole,
-		&i.CssUpdatedAt,
+		&i.CSSSource,
+		&i.CSSRole,
+		&i.CSSUpdatedAt,
 	)
 	return i, err
 }
@@ -158,7 +158,7 @@ type BlogRenderMadeRow struct {
 	RendererVersion int64
 	RenderedRole    string
 	RenderStamp     string
-	CssRole         sql.NullString
+	CSSRole         sql.NullString
 }
 
 // BlogRenderMade returns what the rendered description and signature of
@@ -171,7 +171,7 @@ func (q *Queries) BlogRenderMade(ctx context.Context, id int64) (BlogRenderMadeR
 		&i.RendererVersion,
 		&i.RenderedRole,
 		&i.RenderStamp,
-		&i.CssRole,
+		&i.CSSRole,
 	)
 	return i, err
 }
@@ -442,9 +442,9 @@ type SafeBlogInputsRow struct {
 	Signature    string
 	AccentHue    int64
 	WriterRole   string
-	CssSource    sql.NullString
-	CssRole      sql.NullString
-	CssUpdatedAt sql.NullInt64
+	CSSSource    sql.NullString
+	CSSRole      sql.NullString
+	CSSUpdatedAt sql.NullInt64
 }
 
 // SafeBlogInputs returns at most most of the blogs above after whose
@@ -467,9 +467,9 @@ func (q *Queries) SafeBlogInputs(ctx context.Context, arg SafeBlogInputsParams) 
 			&i.Signature,
 			&i.AccentHue,
 			&i.WriterRole,
-			&i.CssSource,
-			&i.CssRole,
-			&i.CssUpdatedAt,
+			&i.CSSSource,
+			&i.CSSRole,
+			&i.CSSUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -569,8 +569,8 @@ type SetWorkingRenderParams struct {
 	PostID          int64
 	Version         int64
 	Stamp           string
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -592,8 +592,8 @@ func (q *Queries) SetWorkingRender(ctx context.Context, arg SetWorkingRenderPara
 		arg.PostID,
 		arg.Version,
 		arg.Stamp,
-		arg.Html,
-		arg.ExcerptHtml,
+		arg.HTML,
+		arg.ExcerptHTML,
 		arg.Summary,
 		arg.DisplayTitle,
 		arg.Tags,
@@ -637,9 +637,9 @@ type StaleBlogInputsRow struct {
 	Signature    string
 	AccentHue    int64
 	WriterRole   string
-	CssSource    sql.NullString
-	CssRole      sql.NullString
-	CssUpdatedAt sql.NullInt64
+	CSSSource    sql.NullString
+	CSSRole      sql.NullString
+	CSSUpdatedAt sql.NullInt64
 }
 
 // StaleBlogInputs returns at most most of the blogs above after whose
@@ -671,9 +671,9 @@ func (q *Queries) StaleBlogInputs(ctx context.Context, arg StaleBlogInputsParams
 			&i.Signature,
 			&i.AccentHue,
 			&i.WriterRole,
-			&i.CssSource,
-			&i.CssRole,
-			&i.CssUpdatedAt,
+			&i.CSSSource,
+			&i.CSSRole,
+			&i.CSSUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -845,9 +845,9 @@ type UserBlogInputsRow struct {
 	Signature    string
 	AccentHue    int64
 	WriterRole   string
-	CssSource    sql.NullString
-	CssRole      sql.NullString
-	CssUpdatedAt sql.NullInt64
+	CSSSource    sql.NullString
+	CSSRole      sql.NullString
+	CSSUpdatedAt sql.NullInt64
 }
 
 // UserBlogInputs returns at most most of the blogs above after of the
@@ -870,9 +870,9 @@ func (q *Queries) UserBlogInputs(ctx context.Context, arg UserBlogInputsParams) 
 			&i.Signature,
 			&i.AccentHue,
 			&i.WriterRole,
-			&i.CssSource,
-			&i.CssRole,
-			&i.CssUpdatedAt,
+			&i.CSSSource,
+			&i.CSSRole,
+			&i.CSSUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -965,8 +965,8 @@ WHERE post_id = ?
 type WorkingRenderRow struct {
 	Version         int64
 	Stamp           string
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -989,8 +989,8 @@ func (q *Queries) WorkingRender(ctx context.Context, postID int64) (WorkingRende
 	err := row.Scan(
 		&i.Version,
 		&i.Stamp,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,

@@ -413,7 +413,7 @@ func TestReaderSearchNeedsTheReader(t *testing.T) {
 	t.Parallel()
 
 	en := msg.English
-	p, _, _ := publishedReader(t, options{})
+	p := publishedReader(t)
 	target := searchFor("/read/search", "rain")
 	w, _ := p.page(target, http.StatusNotFound)
 	wantCache(t, w, noStore, "the reader's search while the reader is off")

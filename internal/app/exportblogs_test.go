@@ -374,13 +374,7 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 			On: true, Format: "text", Content: "excerpt", HoldMinutes: 30, Postal: "1 Example Road, Town",
 		},
 	}
-	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
-		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
-	}
-	nb.Created = made
-	if !reflect.DeepEqual(nb, wantNotes) {
-		t.Errorf("notes' blog.json is\n%+v\nwant\n%+v", nb, wantNotes)
-	}
+	wantExportedNotes(t, nb, wantNotes)
 	if ab := u.blogOfZip(t, "blogs/alice/blog.json"); ab.Name != "alice" || ab.PublicID != alice.blog.PublicID.String() ||
 		ab.Verification != "" || ab.Maths != "off" || ab.Accent != 250 {
 		t.Errorf("alice's blog.json is %+v, want her own blog's, with no verification link", ab)
@@ -432,6 +426,27 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 		[]byte(bob.acct.PublicID.String()), []byte(bob.blog.PublicID.String()),
 	}
 	secrets = append(secrets, encodings(digest[:])...)
+	wantExportKeepsSecrets(t, u, hash, secrets)
+}
+
+// wantExportedNotes fails t unless the notes blog's blog.json, nb, was
+// made at want's time, in UTC, and is otherwise want.
+func wantExportedNotes(t *testing.T, nb, want exportedBlog) {
+	t.Helper()
+	made := want.Created
+	if !nb.Created.Equal(made) || nb.Created.Location() != time.UTC {
+		t.Errorf("notes was made at %v, want %v in UTC", nb.Created, made)
+	}
+	nb.Created = made
+	if !reflect.DeepEqual(nb, want) {
+		t.Errorf("notes' blog.json is\n%+v\nwant\n%+v", nb, want)
+	}
+}
+
+// wantExportKeepsSecrets fails t when the zip u holds any of secrets, or
+// the salt or digest of the PHC string hash, each alone.
+func wantExportKeepsSecrets(t *testing.T, u unzipped, hash string, secrets [][]byte) {
+	t.Helper()
 	// The hash's salt and digest, each alone.
 	if parts := strings.Split(hash, "$"); len(parts) == 6 {
 		secrets = append(secrets, []byte(parts[4]), []byte(parts[5]))

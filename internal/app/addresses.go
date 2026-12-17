@@ -188,29 +188,29 @@ func (a *Addresses) MailOn() bool {
 
 // page returns nil when s may see the email page: mail is on, and its
 // account is not waiting to be approved or set up. Mail off is
-// *NotFound; a pending account is *Forbidden; the zero Session is
-// *Unauthenticated.
+// *NotFoundError; a pending account is *ForbiddenError; the zero Session is
+// *UnauthenticatedError.
 func (a *Addresses) page(s Session) error {
 	if err := a.Made(); err != nil {
 		return err
 	}
 	if !a.d.MailOn {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	if _, ok := s.User(); !ok {
-		return &Unauthenticated{}
+		return &UnauthenticatedError{}
 	}
 	return mayHaveAddress(s.Account().State)
 }
 
 // mayHaveAddress returns nil for an account in state st that may have an
-// address, active or disabled, and *Forbidden for a pending one.
+// address, active or disabled, and *ForbiddenError for a pending one.
 func mayHaveAddress(st account.State) error {
 	switch st {
 	case account.StateActive, account.StateDisabled:
 		return nil
 	case account.StatePending:
-		return &Forbidden{}
+		return &ForbiddenError{}
 	}
 	return fmt.Errorf("an account has the state %d, which app.Addresses does not know, %s", st, bug)
 }
@@ -305,12 +305,12 @@ func (a *Addresses) userLookup(acct account.Account) []byte {
 // Change asks to add or change the address of s's account to in.Address,
 // once in.Current, its second factor, is right, as checkSecondFactor
 // checks it, from the browser whose device cookie is device. It returns:
-//   - page's errors, and sensitive's: *StepUpRequired for a session that
+//   - page's errors, and sensitive's: *StepUpRequiredError for a session that
 //     has not signed in recently;
-//   - *Invalid of FieldEmail with Malformed for an address
+//   - *InvalidError of FieldEmail with Malformed for an address
 //     mailkit.ParseAddress refuses, before the factor is looked at;
-//   - the factor's answers: *Invalid of FieldCurrentCode or FieldPasskey
-//     with Wrong, committing that failure alone, and *RateLimited;
+//   - the factor's answers: *InvalidError of FieldCurrentCode or FieldPasskey
+//     with Wrong, committing that failure alone, and *RateLimitedError;
 //   - otherwise, after one write transaction that upserts the account's
 //     change window and the address's taken window in every case: an
 //     *AddressTooMany past the change window, changing nothing; else, as
@@ -331,7 +331,7 @@ func (a *Addresses) Change(ctx context.Context, s Session, in ChangeForm, device
 	}
 	proposed, err := mailkit.ParseAddress(in.Address)
 	if err != nil {
-		return nil, &Invalid{Field: FieldEmail, Reason: Malformed}
+		return nil, &InvalidError{Field: FieldEmail, Reason: Malformed}
 	}
 	pr, err := checkSecondFactor(ctx, a.d.SignIn, a.d.Passkeys, s.Account(), in.Current, device)
 	if err != nil {
@@ -361,52 +361,16 @@ func guardAddress(acct account.Account) error {
 func (a *Addresses) change(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account,
 	proposed mailkit.Address,
 ) (AddressAnswer, error) {
-	now := a.d.Clock()
-	changes, err := openWindow(ctx, q, mail.WindowChange, a.userLookup(acct), now)
+	f, err := a.changeFacts(ctx, q, acct, proposed)
 	if err != nil {
 		return nil, err
 	}
-	admitted := changes.admits()
-	if admitted {
-		changes.take()
-	}
-	if err := changes.store(ctx, q, now); err != nil {
-		return nil, err
-	}
-	lookup := a.d.Keys.AddressLookup(proposed)
-	cur, hasCurrent, err := a.current(ctx, q, acct.ID)
-	if err != nil {
-		return nil, err
-	}
-	owner, holder, err := ownerOf(ctx, q, lookup, acct.ID)
-	if err != nil {
-		return nil, err
-	}
-	plan := mail.PlanChange(cur.addr, proposed, owner)
-	_, taken := plan.(mail.TellTaken)
-	// The address's window is written for every request, and counts only a
-	// notice it lets go to the holder.
-	tries, err := openWindow(ctx, q, mail.WindowTaken, lookup, now)
-	if err != nil {
-		return nil, err
-	}
-	tell := tries.admits()
-	if taken && admitted && tell {
-		tries.take()
-	}
-	if err := tries.store(ctx, q, now); err != nil {
-		return nil, err
-	}
-	if !admitted {
+	if !f.admitted {
 		return &AddressTooMany{}, nil
 	}
-	var old *mailkit.Address
-	if hasCurrent {
-		old = &cur.addr
-	}
-	switch p := plan.(type) {
+	switch p := f.plan.(type) {
 	case mail.ConfirmNew:
-		id, err := a.pending(ctx, q, acct.ID, proposed, lookup, old, now)
+		id, err := a.pending(ctx, q, acct.ID, proposed, f.lookup, f.old, f.now)
 		if err != nil {
 			return nil, err
 		}
@@ -425,17 +389,17 @@ func (a *Addresses) change(ctx context.Context, q *storedb.Queries, ops *opLog, 
 		// nor the old inbox tells it apart from an address no one holds.
 		// No confirmation is sent, so its row never has the link that
 		// confirms it, and it ends as any pending change does.
-		id, err := a.pending(ctx, q, acct.ID, proposed, lookup, old, now)
+		id, err := a.pending(ctx, q, acct.ID, proposed, f.lookup, f.old, f.now)
 		if err != nil {
 			return nil, err
 		}
-		if hasCurrent {
+		if f.old != nil {
 			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressChanging, Change: id}); err != nil {
 				return nil, err
 			}
 		}
-		if tell {
-			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressTaken, User: holder}); err != nil {
+		if f.tell {
+			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindAddressTaken, User: f.holder}); err != nil {
 				return nil, err
 			}
 		}
@@ -443,8 +407,70 @@ func (a *Addresses) change(ctx context.Context, q *storedb.Queries, ops *opLog, 
 	case mail.Unchanged:
 		return &AddressUnchanged{}, nil
 	default:
-		return nil, fmt.Errorf("mail.PlanChange gave %T, which app does not know, %s", plan, bug)
+		return nil, fmt.Errorf("mail.PlanChange gave %T, which app does not know, %s", f.plan, bug)
 	}
+}
+
+// addressChangeFacts is what a change of an account's address is decided
+// on, as changeFacts gathers it: the time; whether the account's window
+// admitted the change; the proposed address's keyed hash; the account's
+// current address, nil for none; the plan; the account holding the
+// proposed address; and whether its window lets a notice go to it.
+type addressChangeFacts struct {
+	now      time.Time
+	admitted bool
+	lookup   []byte
+	old      *mailkit.Address
+	plan     mail.Plan
+	holder   auth.UserID
+	tell     bool
+}
+
+// changeFacts gathers, through q, the facts change decides on, and writes
+// both windows: the account's, which counts the change when it admits
+// it, and the proposed address's, which is written for every request and
+// counts only a notice it lets go to the holder.
+func (a *Addresses) changeFacts(ctx context.Context, q *storedb.Queries, acct account.Account,
+	proposed mailkit.Address,
+) (addressChangeFacts, error) {
+	f := addressChangeFacts{now: a.d.Clock()}
+	changes, err := openWindow(ctx, q, mail.WindowChange, a.userLookup(acct), f.now)
+	if err != nil {
+		return addressChangeFacts{}, err
+	}
+	f.admitted = changes.admits()
+	if f.admitted {
+		changes.take()
+	}
+	if err := changes.store(ctx, q, f.now); err != nil {
+		return addressChangeFacts{}, err
+	}
+	f.lookup = a.d.Keys.AddressLookup(proposed)
+	cur, hasCurrent, err := a.current(ctx, q, acct.ID)
+	if err != nil {
+		return addressChangeFacts{}, err
+	}
+	if hasCurrent {
+		f.old = &cur.addr
+	}
+	var owner mail.Owner
+	if owner, f.holder, err = ownerOf(ctx, q, f.lookup, acct.ID); err != nil {
+		return addressChangeFacts{}, err
+	}
+	f.plan = mail.PlanChange(cur.addr, proposed, owner)
+	_, taken := f.plan.(mail.TellTaken)
+	tries, err := openWindow(ctx, q, mail.WindowTaken, f.lookup, f.now)
+	if err != nil {
+		return addressChangeFacts{}, err
+	}
+	f.tell = tries.admits()
+	if taken && f.admitted && f.tell {
+		tries.take()
+	}
+	if err := tries.store(ctx, q, f.now); err != nil {
+		return addressChangeFacts{}, err
+	}
+	return f, nil
 }
 
 // ownerOf returns who holds the address whose keyed hash is lookup, as
@@ -598,7 +624,7 @@ func (a *Addresses) confirmable(ctx context.Context, q *storedb.Queries, token s
 		return storedb.AddressChangeRow{}, false, err
 	}
 	err = mayHaveAddress(st)
-	if _, pending := errors.AsType[*Forbidden](err); pending {
+	if _, pending := errors.AsType[*ForbiddenError](err); pending {
 		return storedb.AddressChangeRow{}, false, nil
 	}
 	if err != nil {
@@ -746,6 +772,49 @@ func (a *Addresses) setAddress(ctx context.Context, q *storedb.Queries, user aut
 	return nil
 }
 
+// reportAftermath does, through q, what Report does always once the
+// reported change ch of the account user, whose public ID is public, is
+// ended and undone: it cancels any other change that waits and ends
+// every change confirmed after ch, signs every session and browser of
+// the account out, records address-reported and mails each active owner
+// and admin with a confirmed address, the account itself excepted.
+func (a *Addresses) reportAftermath(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID,
+	public account.PublicID, ch storedb.AddressChangeRow, now time.Time,
+) error {
+	// A request made since, by whoever made the reported change, must
+	// not bring it back, nor may a change made since: its report link
+	// went to an address the reported change gave the account.
+	if err := cancelPending(ctx, q, user); err != nil {
+		return err
+	}
+	if _, err := q.EndLaterAddressChanges(ctx, storedb.EndLaterAddressChangesParams{
+		UserID: ch.UserID, ID: ch.ID, EndedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
+	}); err != nil {
+		return fmt.Errorf("an account's later address changes cannot be ended in the database: %w", err)
+	}
+	if _, err := a.d.Sessions.endAll(ctx, q, ops, user, public, endSignedOutEverywhere); err != nil {
+		return err
+	}
+	if err := revokeDevices(ctx, q, user, DeviceCookie{}); err != nil {
+		return err
+	}
+	if err := a.d.Log.in(q, ops).record(ctx, user, Event{At: now, Kind: EventAddressReported, Actor: ActorAccount}); err != nil {
+		return err
+	}
+	admins, err := q.PrivilegedWithAddress(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the site's admins cannot be read from the database: %w", err)
+	}
+	for _, id := range admins {
+		if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{
+			Kind: mail.KindAddressReported, User: auth.UserID(id), Change: ch.ID,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // reportable returns the change the report link whose token is token
 // reports, if it still may be at now: mail is on, the token is one, its
 // link has not ended nor been used, and no report has ended its change;
@@ -832,36 +901,8 @@ func (a *Addresses) Report(ctx context.Context, token string) (bool, error) {
 				return err
 			}
 		}
-		// A request made since, by whoever made the reported change, must
-		// not bring it back, nor may a change made since: its report link
-		// went to an address the reported change gave the account.
-		if err := cancelPending(ctx, q, user); err != nil {
+		if err := a.reportAftermath(ctx, q, ops, user, public, ch, now); err != nil {
 			return err
-		}
-		if _, err := q.EndLaterAddressChanges(ctx, storedb.EndLaterAddressChangesParams{
-			UserID: ch.UserID, ID: ch.ID, EndedAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
-		}); err != nil {
-			return fmt.Errorf("an account's later address changes cannot be ended in the database: %w", err)
-		}
-		if _, err := a.d.Sessions.endAll(ctx, q, ops, user, public, endSignedOutEverywhere); err != nil {
-			return err
-		}
-		if err := revokeDevices(ctx, q, user, DeviceCookie{}); err != nil {
-			return err
-		}
-		if err := a.d.Log.in(q, ops).record(ctx, user, Event{At: now, Kind: EventAddressReported, Actor: ActorAccount}); err != nil {
-			return err
-		}
-		admins, err := q.PrivilegedWithAddress(ctx, int64(user))
-		if err != nil {
-			return fmt.Errorf("the site's admins cannot be read from the database: %w", err)
-		}
-		for _, id := range admins {
-			if err := a.d.Mail.queue(ctx, q, ops, OutboxMessage{
-				Kind: mail.KindAddressReported, User: auth.UserID(id), Change: ch.ID,
-			}); err != nil {
-				return err
-			}
 		}
 		done = true
 		return nil
@@ -950,7 +991,7 @@ func openWindow(ctx context.Context, q *storedb.Queries, w mail.Window, lookup [
 }
 
 // admits reports whether o has counted fewer than its limit.
-func (o window) admits() bool { return o.count < int64(o.most) }
+func (o *window) admits() bool { return o.count < int64(o.most) }
 
 // take counts one request more in o.
 func (o *window) take() { o.count++ }
@@ -958,7 +999,7 @@ func (o *window) take() { o.count++ }
 // store writes o's row, its last request now. Every request writes it,
 // whether it was counted or not, so that each does the same work whatever
 // it comes to.
-func (o window) store(ctx context.Context, q *storedb.Queries, now time.Time) error {
+func (o *window) store(ctx context.Context, q *storedb.Queries, now time.Time) error {
 	if err := q.SetMailWindow(ctx, storedb.SetMailWindowParams{
 		Lookup: o.lookup, Purpose: o.w.String(), Count: o.count, WindowStart: o.start, LastAt: now.UnixMilli(),
 	}); err != nil {

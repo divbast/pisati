@@ -125,7 +125,7 @@ type readerRow = storedb.ReaderPostsRow
 // Page returns the reader's page p for who, of the posts with the tag t,
 // or of every post for the zero TagKey. It asks the read rule
 // (access.ReadSite) first: ErrSignInNeeded for a Stranger on a
-// members-only site. It is *NotFound while the reader is off, in single
+// members-only site. It is *NotFoundError while the reader is off, in single
 // mode, past page ReaderDepth, for a tag no listed post has, and for an
 // empty page past the first. Each entry is a published post, never a
 // page, of a blog access.Listed allows, and its summary and display title
@@ -158,7 +158,7 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 			return err
 		}
 		if p.Number() > ReaderDepth {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		listed, err := listedBlogsChanged(walk, q)
 		if err != nil {
@@ -171,23 +171,8 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 			return err
 		}
 		fresh.fp = r.reading.renderer.fingerprint()
-		most, skip := pageQuery(p, ReaderPageSize)
-		if t == (address.TagKey{}) {
-			rows, err = q.ReaderPosts(walk, storedb.ReaderPostsParams{Most: most, Skip: skip})
-		} else {
-			var tagged []storedb.ReaderTaggedPostsRow
-			tagged, err = q.ReaderTaggedPosts(walk, storedb.ReaderTaggedPostsParams{
-				TagKey: t.String(), Most: most, Skip: skip,
-			})
-			rows = make([]readerRow, len(tagged))
-			for i, row := range tagged {
-				rows[i] = readerRow(row)
-			}
-		}
-		if err != nil {
-			return fmt.Errorf("the reader's posts cannot be read from the database: %w", err)
-		}
-		return nil
+		rows, err = readerPageRows(walk, q, t, p)
+		return err
 	})
 	if err != nil {
 		return ReaderPage{}, walkError(ctx, walk, err)
@@ -197,7 +182,7 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 		page.Older = NoMore
 	}
 	if len(rows) == 0 && (t != (address.TagKey{}) || p.Number() > 1) {
-		return ReaderPage{}, &NotFound{}
+		return ReaderPage{}, &NotFoundError{}
 	}
 	if page.Entries, err = r.entries(ctx, limit, &page, fresh, rows); err != nil {
 		return ReaderPage{}, err
@@ -205,9 +190,33 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 	return page, nil
 }
 
+// readerPageRows reads, through q, the rows of the reader's page p, of
+// the posts with the tag t, or of every post for the zero TagKey.
+func readerPageRows(ctx context.Context, q *storedb.Queries, t address.TagKey, p address.PageNumber) ([]readerRow, error) {
+	most, skip := pageQuery(p, ReaderPageSize)
+	var rows []readerRow
+	var err error
+	if t == (address.TagKey{}) {
+		rows, err = q.ReaderPosts(ctx, storedb.ReaderPostsParams{Most: most, Skip: skip})
+	} else {
+		var tagged []storedb.ReaderTaggedPostsRow
+		tagged, err = q.ReaderTaggedPosts(ctx, storedb.ReaderTaggedPostsParams{
+			TagKey: t.String(), Most: most, Skip: skip,
+		})
+		rows = make([]readerRow, len(tagged))
+		for i, row := range tagged {
+			rows[i] = readerRow(row)
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the reader's posts cannot be read from the database: %w", err)
+	}
+	return rows, nil
+}
+
 // readSite returns the read rule's answer for who on a site of set: the
 // Allowed, ErrSignInNeeded for a Stranger on a members-only site, and
-// *NotFound when the reader is off or the site is in single mode, which
+// *NotFoundError when the reader is off or the site is in single mode, which
 // the rule answers first.
 func (r *Reader) readSite(set site.Settings, who access.Asker) (access.Allowed, error) {
 	var allowed access.Allowed
@@ -220,7 +229,7 @@ func (r *Reader) readSite(set site.Settings, who access.Asker) (access.Allowed, 
 		return access.Allowed{}, errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
 	}
 	if r.mode == site.ModeSingle || set.Reader != site.On {
-		return access.Allowed{}, &NotFound{}
+		return access.Allowed{}, &NotFoundError{}
 	}
 	return allowed, nil
 }

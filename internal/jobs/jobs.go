@@ -151,42 +151,11 @@ func DefaultOptions() Options {
 
 // problems returns an error for each field of o outside its range.
 func (o Options) problems() []error {
-	var errs []error
-	if o.Workers < 1 || o.Workers > river.QueueNumWorkersMax {
-		errs = append(errs, badOptions("Workers is %d, but it must be from 1 to %d", o.Workers, river.QueueNumWorkersMax))
-	}
-	for _, w := range []struct {
-		name  string
-		value int
-	}{
-		{"DeliveryWorkers", o.DeliveryWorkers},
-		{"MailWorkers", o.MailWorkers},
-		{"BulkWorkers", o.BulkWorkers},
-	} {
-		if w.value < 1 || w.value > river.QueueNumWorkersMax {
-			errs = append(errs, badOptions("%s is %d, but it must be from 1 to %d", w.name, w.value,
-				river.QueueNumWorkersMax))
-		}
-	}
+	errs := o.workerProblems()
 	if o.MaxAttempts < 1 {
 		errs = append(errs, badOptions("MaxAttempts is %d, but it must be at least 1", o.MaxAttempts))
 	}
-	for _, d := range []struct {
-		name  string
-		value time.Duration
-	}{
-		{"JobTimeout", o.JobTimeout},
-		{"RescueAfter", o.RescueAfter},
-		{"BackoffBase", o.BackoffBase},
-		{"Drain", o.Drain},
-		{"Reserve", o.Reserve},
-		{"KeepDone", o.KeepDone},
-		{"KeepDead", o.KeepDead},
-	} {
-		if d.value <= 0 {
-			errs = append(errs, badOptions("%s is %v, but it must be longer than 0", d.name, d.value))
-		}
-	}
+	errs = append(errs, o.durationProblems()...)
 	if o.RescueAfter > 0 && o.RescueAfter <= o.JobTimeout {
 		errs = append(errs, badOptions("RescueAfter is %v, but it must be longer than JobTimeout, %v", o.RescueAfter,
 			o.JobTimeout))
@@ -204,6 +173,52 @@ func (o Options) problems() []error {
 	}
 	if math.IsNaN(o.Jitter) || o.Jitter < 0 || o.Jitter >= 1 {
 		errs = append(errs, badOptions("Jitter is %v, but it must be at least 0 and below 1", o.Jitter))
+	}
+	return errs
+}
+
+// workerProblems returns an error for each worker count of o outside
+// its range.
+func (o Options) workerProblems() []error {
+	var errs []error
+	if o.Workers < 1 || o.Workers > river.QueueNumWorkersMax {
+		errs = append(errs, badOptions("Workers is %d, but it must be from 1 to %d", o.Workers, river.QueueNumWorkersMax))
+	}
+	for _, w := range []struct {
+		name  string
+		value int
+	}{
+		{"DeliveryWorkers", o.DeliveryWorkers},
+		{"MailWorkers", o.MailWorkers},
+		{"BulkWorkers", o.BulkWorkers},
+	} {
+		if w.value < 1 || w.value > river.QueueNumWorkersMax {
+			errs = append(errs, badOptions("%s is %d, but it must be from 1 to %d", w.name, w.value,
+				river.QueueNumWorkersMax))
+		}
+	}
+	return errs
+}
+
+// durationProblems returns an error for each of o's durations that is not
+// longer than 0.
+func (o Options) durationProblems() []error {
+	var errs []error
+	for _, d := range []struct {
+		name  string
+		value time.Duration
+	}{
+		{"JobTimeout", o.JobTimeout},
+		{"RescueAfter", o.RescueAfter},
+		{"BackoffBase", o.BackoffBase},
+		{"Drain", o.Drain},
+		{"Reserve", o.Reserve},
+		{"KeepDone", o.KeepDone},
+		{"KeepDead", o.KeepDead},
+	} {
+		if d.value <= 0 {
+			errs = append(errs, badOptions("%s is %v, but it must be longer than 0", d.name, d.value))
+		}
 	}
 	return errs
 }

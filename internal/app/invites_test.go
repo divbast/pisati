@@ -71,16 +71,16 @@ func oneInvite(t *testing.T, list []app.Invite, id account.PublicID) app.Invite 
 }
 
 // wantDead fails the test unless the invite tok works for nothing: its
-// page is *NotFound, and so is a sign-up with it, which makes nothing.
+// page is *NotFoundError, and so is a sign-up with it, which makes nothing.
 func (w *signupWorld) wantDead(t *testing.T, what string, tok auth.Token) {
 	t.Helper()
 	if _, err := w.invites.Check(t.Context(), tok); !isNotFound(err) {
-		t.Errorf("%s: Check = %v, want *app.NotFound", what, err)
+		t.Errorf("%s: Check = %v, want *app.NotFoundError", what, err)
 	}
 	before := w.accountCount(t)
 	for _, name := range []string{"newcomer", "Bad_Name", "admin"} {
 		if _, err := w.signups.Begin(t.Context(), form(name, "", tok)); !isNotFound(err) {
-			t.Errorf("%s: Begin as %s = %v, want *app.NotFound", what, name, err)
+			t.Errorf("%s: Begin as %s = %v, want *app.NotFoundError", what, name, err)
 		}
 	}
 	if n := w.accountCount(t); n != before {
@@ -195,15 +195,7 @@ func TestInviteMake(t *testing.T) {
 	if n := count(t, w.s, `SELECT count(*) FROM invites WHERE instr(public_id || hex(token_hash), ?) > 0`, tok.Reveal()); n != 0 {
 		t.Error("the invite's token is stored as it is")
 	}
-	for uses, ok := range map[int]bool{0: false, 1: true, 100: true, 101: false, -1: false} {
-		_, _, err := w.invites.Make(t.Context(), by, app.InviteSpec{Expiry: app.Expiry1Day, Uses: uses})
-		if ok && err != nil {
-			t.Errorf("Make of %d uses: %v", uses, err)
-		}
-		if !ok {
-			wantInvalid(t, err, app.FieldUses, app.NotAllowed)
-		}
-	}
+	inviteMakeCheckUses(t, w, by)
 	_, _, err := w.invites.Make(t.Context(), by, app.InviteSpec{Expiry: 200, Uses: 1})
 	if _, isAppError := errors.AsType[app.Error](err); err == nil || isAppError {
 		t.Errorf("Make of an expiry no constant names = %v, want an error that is a bug's", err)
@@ -217,8 +209,8 @@ func TestInviteMake(t *testing.T) {
 		w.make(t, by, app.InviteSpec{Uses: 1})
 	}
 	_, _, err = w.invites.Make(t.Context(), by, app.InviteSpec{Uses: 1})
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrInvitesFull) {
-		t.Errorf("the 21st invite: %v, want *app.Conflict wrapping app.ErrInvitesFull", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrInvitesFull) {
+		t.Errorf("the 21st invite: %v, want *app.ConflictError wrapping app.ErrInvitesFull", err)
 	}
 	if err := w.invites.Revoke(t.Context(), by, inv.ID); err != nil {
 		t.Fatalf("Revoke: %v", err)
@@ -231,11 +223,11 @@ func TestInviteMake(t *testing.T) {
 		auth.MethodPassword, firefoxOnMac).Value)}, app.InviteSpec{Uses: 1})
 	wantForbidden(t, "a session signed in with a password alone", err)
 	_, _, err = w.invites.Make(t.Context(), by, app.InviteSpec{Uses: 1})
-	if _, ok := errors.AsType[*app.StepUpRequired](err); !ok {
-		t.Errorf("a session that stepped up %s ago: %v, want *app.StepUpRequired", auth.StepUpWindow+time.Second, err)
+	if _, ok := errors.AsType[*app.StepUpRequiredError](err); !ok {
+		t.Errorf("a session that stepped up %s ago: %v, want *app.StepUpRequiredError", auth.StepUpWindow+time.Second, err)
 	}
 	if _, _, err := w.invites.Make(t.Context(), &app.MakerSession{}, app.InviteSpec{Uses: 1}); !isUnauthenticated(err) {
-		t.Errorf("Make with no session: %v, want *app.Unauthenticated", err)
+		t.Errorf("Make with no session: %v, want *app.UnauthenticatedError", err)
 	}
 
 	// A user makes one only while every account may.
@@ -274,7 +266,29 @@ func TestInviteMake(t *testing.T) {
 		t.Errorf("%d invites by the operator, want %d", n, app.InvitesPerAccount+1)
 	}
 
-	logged := w.inviteLogs.String()
+	inviteMakeCheckLog(t, w.inviteLogs.String(), tok, userInvite, ada, ula)
+}
+
+// inviteMakeCheckUses checks that Make takes 1 to 100 uses, and refuses
+// any other number as *InvalidError of FieldUses with NotAllowed.
+func inviteMakeCheckUses(t *testing.T, w *signupWorld, by app.InviteMaker) {
+	t.Helper()
+	for uses, ok := range map[int]bool{0: false, 1: true, 100: true, 101: false, -1: false} {
+		_, _, err := w.invites.Make(t.Context(), by, app.InviteSpec{Expiry: app.Expiry1Day, Uses: uses})
+		if ok && err != nil {
+			t.Errorf("Make of %d uses: %v", uses, err)
+		}
+		if !ok {
+			wantInvalid(t, err, app.FieldUses, app.NotAllowed)
+		}
+	}
+}
+
+// inviteMakeCheckLog checks logged, the operator's log after
+// TestInviteMake: one record of each invite made, naming ada's and ula's
+// public IDs and that of userInvite, and never tok.
+func inviteMakeCheckLog(t *testing.T, logged string, tok auth.Token, userInvite app.Invite, ada, ula account.Account) {
+	t.Helper()
 	if got, want := strings.Count(logged, `"msg":"invite made on the invites page"`), app.InvitesPerAccount+2; got != want {
 		t.Errorf("%d records of an invite made, want %d, one an invite an account made:\n%s", got, want, logged)
 	}
@@ -381,7 +395,7 @@ func TestInviteDead(t *testing.T) {
 	w.wantDead(t, "used up", usedUp)
 	w.wantDead(t, "no invite's", token(t, strings.Repeat("Q", 43)))
 	if _, err := w.invites.Check(t.Context(), auth.Token{}); !isNotFound(err) {
-		t.Errorf("Check of the zero Token = %v, want *app.NotFound", err)
+		t.Errorf("Check of the zero Token = %v, want *app.NotFoundError", err)
 	}
 
 	w.clock.set(at.Add(24*time.Hour - time.Millisecond))
@@ -506,7 +520,7 @@ func TestInviteSweep(t *testing.T) {
 }
 
 // TestInviteRevoke: an account withdraws its own invites, with any full
-// session, stepped up or not; no one else's, which are *NotFound to it, as the operator's are. The
+// session, stepped up or not; no one else's, which are *NotFoundError to it, as the operator's are. The
 // operator withdraws any. An account's withdrawal is told to the
 // operator's log once, with the maker's public ID; one of an invite
 // withdrawn already changes nothing.
@@ -527,7 +541,7 @@ func TestInviteRevoke(t *testing.T) {
 
 	for what, id := range map[string]account.PublicID{"ada's": adas.ID, "the operator's": opInvite.ID} {
 		if err := w.invites.Revoke(t.Context(), &app.MakerSession{Session: stale}, id); !isNotFound(err) {
-			t.Errorf("ula withdraws %s invite: %v, want *app.NotFound", what, err)
+			t.Errorf("ula withdraws %s invite: %v, want *app.NotFoundError", what, err)
 		}
 	}
 	// The operator withdraws any invite, ada's among them.
@@ -553,7 +567,7 @@ func TestInviteRevoke(t *testing.T) {
 		t.Errorf("want one record of the withdrawal, naming ula and the invite:\n%s", logged)
 	}
 	if err := w.invites.Revoke(t.Context(), &app.MakerSession{}, inv.ID); !isUnauthenticated(err) {
-		t.Errorf("Revoke with no session: %v, want *app.Unauthenticated", err)
+		t.Errorf("Revoke with no session: %v, want *app.UnauthenticatedError", err)
 	}
 	enrolling := w.session(t, renewWith(t, w.sessions, ula.ID, auth.MethodEnrolment, firefoxOnMac).Value)
 	if err := w.invites.List(t.Context(), &app.MakerSession{Session: enrolling}, func(app.Invite) error { return nil }); err == nil {
@@ -766,7 +780,7 @@ func TestInvitesPage(t *testing.T) {
 		t.Errorf("the last invite of the page is %s, want %s", page[len(page)-1].ID, oldest)
 	}
 	if _, err := w.invites.Page(t.Context(), app.Session{}); !isUnauthenticated(err) {
-		t.Errorf("Page with no session = %v, want *app.Unauthenticated", err)
+		t.Errorf("Page with no session = %v, want *app.UnauthenticatedError", err)
 	}
 }
 
@@ -807,7 +821,7 @@ func TestMakeJudgesTheRoleAsItIsNow(t *testing.T) {
 	ada, s := w.maker(t, "ada", account.RoleAdmin)
 	exec(t, w.s, `UPDATE users SET role = 'user' WHERE id = ?`, ada.ID)
 	if _, _, err := w.invites.Make(t.Context(), &app.MakerSession{Session: s}, app.InviteSpec{Uses: 1}); !isForbidden(err) {
-		t.Errorf("Make by a session read while its account was an admin, once it is a user: %v, want *app.Forbidden", err)
+		t.Errorf("Make by a session read while its account was an admin, once it is a user: %v, want *app.ForbiddenError", err)
 	}
 }
 

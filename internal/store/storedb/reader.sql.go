@@ -41,8 +41,8 @@ type FeedPostsByIDRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -96,8 +96,8 @@ func (q *Queries) FeedPostsByID(ctx context.Context, arg FeedPostsByIDParams) ([
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,
@@ -156,8 +156,8 @@ type FeedPostsOfBlogRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -199,8 +199,8 @@ func (q *Queries) FeedPostsOfBlog(ctx context.Context, arg FeedPostsOfBlogParams
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,
@@ -262,8 +262,8 @@ type FeedTaggedPostsOfBlogRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -304,8 +304,8 @@ func (q *Queries) FeedTaggedPostsOfBlog(ctx context.Context, arg FeedTaggedPosts
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,

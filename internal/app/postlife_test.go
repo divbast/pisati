@@ -25,7 +25,7 @@ import (
 
 // TestForeignPostIsMissing: every Posts method given bob's post or blog
 // from another account's session, a user's, an admin's or the owner's,
-// and given an ID no post or blog has from bob's own, is *app.NotFound,
+// and given an ID no post or blog has from bob's own, is *app.NotFoundError,
 // each the same error; and bob's post is left as it was.
 func TestForeignPostIsMissing(t *testing.T) {
 	t.Parallel()
@@ -74,8 +74,8 @@ func TestForeignPostIsMissing(t *testing.T) {
 		}
 		for _, other := range sessions {
 			err := c.do(w.sess(t, other), target)
-			if _, ok := errors.AsType[*app.NotFound](err); !ok {
-				t.Errorf("%s of bob's by %s: %v, want *app.NotFound", c.name, other.acct.Username, err)
+			if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+				t.Errorf("%s of bob's by %s: %v, want *app.NotFoundError", c.name, other.acct.Username, err)
 				continue
 			}
 			if first == "" {
@@ -85,8 +85,8 @@ func TestForeignPostIsMissing(t *testing.T) {
 			}
 		}
 		err := c.do(w.sess(t, bob), newPublicID(t))
-		if _, ok := errors.AsType[*app.NotFound](err); !ok || err.Error() != first {
-			t.Errorf("%s of an ID nothing has: %v, want the same *app.NotFound", c.name, err)
+		if _, ok := errors.AsType[*app.NotFoundError](err); !ok || err.Error() != first {
+			t.Errorf("%s of an ID nothing has: %v, want the same *app.NotFoundError", c.name, err)
 		}
 	}
 	if r := w.row(t, bobs); r.body != "Bob's text" || r.version != 1 || r.state != "published" {
@@ -97,8 +97,8 @@ func TestForeignPostIsMissing(t *testing.T) {
 	}
 }
 
-// TestPostsNeedAFullSession: no session is *app.Unauthenticated, and a
-// session that may only enrol is *app.Forbidden, for every method.
+// TestPostsNeedAFullSession: no session is *app.UnauthenticatedError, and a
+// session that may only enrol is *app.ForbiddenError, for every method.
 func TestPostsNeedAFullSession(t *testing.T) {
 	t.Parallel()
 	w := newPostWorld(t)
@@ -110,9 +110,9 @@ func TestPostsNeedAFullSession(t *testing.T) {
 		s    app.Session
 		want func(error) bool
 	}{
-		{"no session", app.Session{}, func(err error) bool { _, ok := errors.AsType[*app.Unauthenticated](err); return ok }},
+		{"no session", app.Session{}, func(err error) bool { _, ok := errors.AsType[*app.UnauthenticatedError](err); return ok }},
 		{"an enrolling session", w.session(t, enrolling), func(err error) bool {
-			_, ok := errors.AsType[*app.Forbidden](err)
+			_, ok := errors.AsType[*app.ForbiddenError](err)
 			return ok
 		}},
 	} {
@@ -186,12 +186,12 @@ func TestDeletePost(t *testing.T) {
 		t.Errorf("the other post is %+v, want it kept", r)
 	}
 	if _, err := w.posts.Get(t.Context(), w.sess(t, alice), id); !isNotFound(err) {
-		t.Errorf("Get of the deleted post: %v, want *app.NotFound", err)
+		t.Errorf("Get of the deleted post: %v, want *app.NotFoundError", err)
 	}
 }
 
 // TestLimits: a blog's 51st page and its 10,001st post are refused as
-// *app.Conflict, wrapping the core's reason, and nothing is made.
+// *app.ConflictError, wrapping the core's reason, and nothing is made.
 func TestLimits(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -212,14 +212,14 @@ func TestLimits(t *testing.T) {
 	page := app.Edit{Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"}
 	insert("page", post.MaxPages)
 	_, _, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), page, app.HowSave)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPageLimit) {
-		t.Errorf("the 51st page: %v, want *app.Conflict wrapping post.ErrPageLimit", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrPageLimit) {
+		t.Errorf("the 51st page: %v, want *app.ConflictError wrapping post.ErrPageLimit", err)
 	}
 	// A post turned into a page counts as a page.
 	id := w.create(t, alice, text("a post"), app.HowSave)
 	_, err = w.posts.Save(t.Context(), w.sess(t, alice), id, 1, page, app.HowSave)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPageLimit) {
-		t.Errorf("a post made the 51st page: %v, want *app.Conflict wrapping post.ErrPageLimit", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrPageLimit) {
+		t.Errorf("a post made the 51st page: %v, want *app.ConflictError wrapping post.ErrPageLimit", err)
 	}
 	// The pages count once: with them, the blog holds 9,999, and takes
 	// one more post.
@@ -230,8 +230,8 @@ func TestLimits(t *testing.T) {
 	}
 	_, _, err = w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("one more"),
 		app.HowAutosave)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrPostLimit) {
-		t.Errorf("the 10,001st post: %v, want *app.Conflict wrapping post.ErrPostLimit", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrPostLimit) {
+		t.Errorf("the 10,001st post: %v, want *app.ConflictError wrapping post.ErrPostLimit", err)
 	}
 	if n := w.count(t, `SELECT count(*) FROM posts`); n != post.MaxPosts {
 		t.Errorf("%d posts, want %d", n, post.MaxPosts)
@@ -445,7 +445,7 @@ func TestSaveDuringRoleChangeConverges(t *testing.T) {
 			t.Fatalf("the revision is %+v, want the trusted render the save drew", revs)
 		}
 		wantRich(t, "the revision before the job", revs[0].html)
-		jobs := rerenderJobs(t, w.s)
+		jobs := storedJobs[app.RerenderArgs](t, w.s, "rerender")
 		want := app.RerenderArgs{Scope: app.RerenderUser, ID: int64(tess.acct.ID)}
 		if len(jobs) != 1 || jobs[0].args != want {
 			t.Fatalf("the save queued %+v, want %s", jobs, describe(want))

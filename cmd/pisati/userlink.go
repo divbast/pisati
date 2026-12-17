@@ -68,7 +68,7 @@ func (c userCreateCmd) Run(ctx context.Context, h Host) error {
 		a, link, err := st.accounts.CreateWithLink(ctx, app.ActorOperatorCLI, app.NewAccount{
 			Username: u, Role: r, State: account.StateActive, Origin: app.OriginCLI,
 		})
-		if inv, ok := errors.AsType[*app.Invalid](err); ok && inv.Field == app.FieldUsername && inv.Reason == app.Taken {
+		if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldUsername && inv.Reason == app.Taken {
 			return fmt.Errorf("the username %s is taken, or was used by an account that was deleted. Choose another", u)
 		}
 		switch {

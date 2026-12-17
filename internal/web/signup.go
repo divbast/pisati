@@ -78,7 +78,7 @@ func (v noteView) describedBy(l msg.Lang) string {
 // username's form, the username's rules, as its hint words them; for a
 // reserved one, that it is reserved; for one an account has, or had, that
 // it is taken.
-func usernameProblem(l msg.Lang, inv *app.Invalid) (string, bool) {
+func usernameProblem(l msg.Lang, inv *app.InvalidError) (string, bool) {
 	if inv.Field != app.FieldUsername {
 		return "", false
 	}
@@ -98,7 +98,7 @@ func usernameProblem(l msg.Lang, inv *app.Invalid) (string, bool) {
 // of inv, a refusal of a note, and whether it is one: for a note too long,
 // how long it may be, as its hint words it; for one left out, or of what
 // is not text, the reason's own words.
-func noteProblem(l msg.Lang, inv *app.Invalid) (string, bool) {
+func noteProblem(l msg.Lang, inv *app.InvalidError) (string, bool) {
 	if inv.Field != app.FieldNote {
 		return "", false
 	}
@@ -112,19 +112,19 @@ func noteProblem(l msg.Lang, inv *app.Invalid) (string, bool) {
 	return "", false
 }
 
-// invalidsIn returns every *app.Invalid that err holds, through its joins
+// invalidsIn returns every *app.InvalidError that err holds, through its joins
 // and the errors that wrap several, as a sign-up's refusal of a name and
 // a note together holds two.
-func invalidsIn(err error) []*app.Invalid {
+func invalidsIn(err error) []*app.InvalidError {
 	if j, ok := err.(interface{ Unwrap() []error }); ok {
-		var out []*app.Invalid
+		var out []*app.InvalidError
 		for _, e := range j.Unwrap() {
 			out = append(out, invalidsIn(e)...)
 		}
 		return out
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok {
-		return []*app.Invalid{inv}
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok {
+		return []*app.InvalidError{inv}
 	}
 	return nil
 }
@@ -182,7 +182,7 @@ func (s *Site) signupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
-	if _, closed := errors.AsType[*app.Forbidden](err); closed {
+	if _, closed := errors.AsType[*app.ForbiddenError](err); closed {
 		s.problem(w, r, http.StatusForbidden, msg.SignupTitle(l), msg.SignupClosed(l))
 		return
 	}
@@ -233,7 +233,7 @@ func (s *Site) invitePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := s.invites.Check(r.Context(), tok)
-	if _, dead := errors.AsType[*app.NotFound](err); dead {
+	if _, dead := errors.AsType[*app.NotFoundError](err); dead {
 		s.deadInvite(w, r)
 		return
 	}
@@ -283,7 +283,7 @@ func (s *Site) invitePost(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, enrolPath)
 		return
 	}
-	if _, dead := errors.AsType[*app.NotFound](err); dead {
+	if _, dead := errors.AsType[*app.NotFoundError](err); dead {
 		s.deadInvite(w, r)
 		return
 	}

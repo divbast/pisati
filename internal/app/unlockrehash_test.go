@@ -54,17 +54,17 @@ func blogHash(t *testing.T, w *unlockWorld, id blog.ID) string {
 	return h
 }
 
-// tryWith is u's Try of phrase for the blog name, by a stranger, which
+// tryWith is u's Try of phrase for the blog notes, by a stranger, which
 // must unlock it.
-func tryWith(t *testing.T, u *app.Unlocks, name, phrase string) *app.Unlocked {
+func tryWith(t *testing.T, u *app.Unlocks, phrase string) *app.Unlocked {
 	t.Helper()
-	r, err := u.Try(t.Context(), access.Stranger{}, blogName(t, name), phrase)
+	r, err := u.Try(t.Context(), access.Stranger{}, blogName(t, "notes"), phrase)
 	if err != nil {
-		t.Fatalf("Try(%s): %v", name, err)
+		t.Fatalf("Try(notes): %v", err)
 	}
 	got, ok := r.(*app.Unlocked)
 	if !ok {
-		t.Fatalf("Try(%s) with its password = %#v, want *app.Unlocked", name, r)
+		t.Fatalf("Try(notes) with its password = %#v, want *app.Unlocked", r)
 	}
 	return got
 }
@@ -106,7 +106,7 @@ func TestRightPasswordUpgradesAnOutdatedHash(t *testing.T) {
 
 	h := &countingVerifier{inner: newHasher(t, testPepper(t))}
 	u := upgradingUnlocks(t, w, h, &logBuffer{})
-	after := tryWith(t, u, "notes", notesPhrase)
+	after := tryWith(t, u, notesPhrase)
 	upgraded := wantTodaysHash(t, w, h, notes.blog.ID, notesPhrase)
 	if upgraded == old {
 		t.Fatal("the outdated hash is still the blog's")
@@ -129,7 +129,7 @@ func TestRightPasswordUpgradesAnOutdatedHash(t *testing.T) {
 		t.Error("another blog's hash changed")
 	}
 
-	tryWith(t, u, "notes", notesPhrase)
+	tryWith(t, u, notesPhrase)
 	if got := blogHash(t, w, notes.blog.ID); got != upgraded {
 		t.Error("the next right password hashed it again")
 	}
@@ -158,11 +158,11 @@ func TestTryOverlappingAnUpgradeStillUnlocks(t *testing.T) {
 		if m, ok := v.(auth.Match); !ok || !m.NeedsRehash {
 			t.Errorf("the verdict was %#v, want a match that needs a rehash", v)
 		}
-		first = tryWith(t, u, "notes", notesPhrase)
+		first = tryWith(t, u, notesPhrase)
 		landed = blogHash(t, w, notes.blog.ID)
 	}
 	work.after.Store(&f)
-	second := tryWith(t, u, "notes", notesPhrase)
+	second := tryWith(t, u, notesPhrase)
 	if first == nil {
 		t.Fatal("the overlapping try never ran")
 	}
@@ -181,7 +181,7 @@ func TestTryOverlappingAnUpgradeStillUnlocks(t *testing.T) {
 	if n := unlockRows(t, w, notes.blog.ID); n != 2 {
 		t.Errorf("%d unlocks stored, want 2", n)
 	}
-	tryWith(t, u, "notes", notesPhrase)
+	tryWith(t, u, notesPhrase)
 	if got := blogHash(t, w, notes.blog.ID); got != upgraded {
 		t.Error("a later right password replaced the upgraded hash")
 	}
@@ -207,7 +207,7 @@ func TestUnlockStandsWhenTheUpgradeFails(t *testing.T) {
 	old := blogHash(t, w, notes.blog.ID)
 	logs := &logBuffer{}
 	u := upgradingUnlocks(t, w, failingHash{newHasher(t, testPepper(t))}, logs)
-	tok := tryWith(t, u, "notes", notesPhrase).Token
+	tok := tryWith(t, u, notesPhrase).Token
 	if got := w.holds(t, notes.blog.ID, tok); got != access.Unlocked {
 		t.Errorf("Holds = %v, want Unlocked", got)
 	}
@@ -257,7 +257,7 @@ func TestPasswordChangedAgainAfterAnUpgradeIsWrong(t *testing.T) {
 	// check against that new hash, the writer sets another password.
 	change := func(auth.Verdict) { w.visibility(t, notes, "password", otherPhrase) }
 	upgrade := func(auth.Verdict) {
-		tryWith(t, u, "notes", notesPhrase)
+		tryWith(t, u, notesPhrase)
 		work.after.Store(&change)
 	}
 	work.after.Store(&upgrade)
@@ -278,5 +278,5 @@ func TestPasswordChangedAgainAfterAnUpgradeIsWrong(t *testing.T) {
 			t.Fatalf("guess %d after the change: Try = %#v, %v; want *WrongPassword", i+1, r, err)
 		}
 	}
-	tryWith(t, u, "notes", otherPhrase)
+	tryWith(t, u, otherPhrase)
 }

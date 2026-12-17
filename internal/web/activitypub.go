@@ -114,7 +114,7 @@ func (s *Site) siteActor(w http.ResponseWriter, r *http.Request) {
 type docAddress struct {
 	// actor is the blog page of the blog whose actor the address is, or
 	// whose collection or object it is: the page a browser is sent to, and
-	// whether there is one, or *app.Gone for an actor that departed.
+	// whether there is one, or *app.GoneError for an actor that departed.
 	actor func(context.Context) (string, bool, error)
 	// page, when not nil, is the page a browser is sent to in place of
 	// actor's, and whether there is one: a post's, for its object.
@@ -122,8 +122,8 @@ type docAddress struct {
 	// browsed is whether a browser is sent to the page, as it is for an
 	// actor and an object, and not for a collection.
 	browsed bool
-	// doc is the document, *app.NotFound for one not served, and
-	// *app.Gone for an actor that departed.
+	// doc is the document, *app.NotFoundError for one not served, and
+	// *app.GoneError for an actor that departed.
 	doc func(context.Context) ([]byte, error)
 }
 
@@ -219,7 +219,7 @@ func (s *Site) signed(w http.ResponseWriter, r *http.Request) bool {
 // alone, as the Verifier's errors do.
 func (s *Site) signatureRefused(w http.ResponseWriter, r *http.Request, err error) {
 	var status int
-	_, notAdmitted := errors.AsType[*app.NotAdmitted](err)
+	_, notAdmitted := errors.AsType[*app.NotAdmittedError](err)
 	switch {
 	case errors.Is(err, app.ErrFederationOff):
 		s.notFound(w, r)
@@ -264,11 +264,11 @@ func (s *Site) departed(w http.ResponseWriter, r *http.Request, b account.Public
 // every status but a page's 200, 304 and 404; 404 with noDocument for a
 // document not served; and the server's fault for any other.
 func (s *Site) documentFailed(w http.ResponseWriter, r *http.Request, err error) {
-	if _, gone := errors.AsType[*app.Gone](err); gone {
+	if _, gone := errors.AsType[*app.GoneError](err); gone {
 		w.WriteHeader(http.StatusGone)
 		return
 	}
-	if _, missing := errors.AsType[*app.NotFound](err); missing {
+	if _, missing := errors.AsType[*app.NotFoundError](err); missing {
 		markPrivate(r)
 		writeDocument(w, http.StatusNotFound, []byte(noDocument))
 		return

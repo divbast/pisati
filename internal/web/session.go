@@ -92,16 +92,7 @@ const agentChanged = "a session's request came from another browser or system th
 // NewBadCookies did not make, is a bug, and SessionMiddleware panics on
 // it.
 func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger) httpx.Middleware {
-	name := sessions.CookieName()
-	if name == "" {
-		panic("web.SessionMiddleware was given Sessions that app.NewSessions did not make, which is a bug in Pisati")
-	}
-	if !bad.made() {
-		panic("web.SessionMiddleware was given no BadCookies that web.NewBadCookies made, which is a bug in Pisati")
-	}
-	if log == nil {
-		panic("web.SessionMiddleware was given no logger, which is a bug in Pisati")
-	}
+	name := sessionMiddlewareCookie(sessions, bad, log)
 	changes := newAgentChanges()
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,16 +103,10 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 				return
 			}
 			ctx := r.Context()
-			// failed answers 500 for err, and reports whether it did, for
-			// the caller to log: not when the client has gone, as there is
-			// no one to answer then, and nothing went wrong to log.
-			failed := func(err error) bool {
-				if errors.Is(err, context.Canceled) {
-					return false
+			loadErr := func(err error) {
+				if sessionAnswerFailed(w, err) {
+					log.ErrorContext(ctx, loadFailed, "error", err)
 				}
-				w.Header().Set("Cache-Control", "no-store")
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-				return true
 			}
 			signedOut := func() {
 				expired := sessions.Clear()
@@ -136,17 +121,13 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 			}
 			sess, ok, err := sessions.Load(ctx, t)
 			if err != nil {
-				if failed(err) {
-					log.ErrorContext(ctx, loadFailed, "error", err)
-				}
+				loadErr(err)
 				return
 			}
 			if !ok {
 				ended, err := sessions.Ended(ctx, t)
 				if err != nil {
-					if failed(err) {
-						log.ErrorContext(ctx, loadFailed, "error", err)
-					}
+					loadErr(err)
 					return
 				}
 				if !ended {
@@ -156,45 +137,97 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 				return
 			}
 			if sess.RotateDue() {
-				rotated, err := sessions.Rotate(ctx, sess, sess.Method(), app.StepUpKept)
-				if errors.Is(err, app.ErrSessionGone) {
-					// The ID names no session any more; its cookie is the
-					// other request's answer's to set.
-					next.ServeHTTP(w, r)
-					return
-				}
-				if err != nil {
-					if failed(err) {
-						log.ErrorContext(ctx, rotateFailed, "error", err)
-					}
-					return
-				}
-				http.SetCookie(w, &rotated)
-				// Our own cookie's value: it always parses.
-				t, _ = auth.ParseToken(rotated.Value)
-				if sess, ok, err = sessions.Load(ctx, t); err != nil {
-					if failed(err) {
-						log.ErrorContext(ctx, loadFailed, "error", err)
-					}
-					return
-				}
-				if !ok {
-					next.ServeHTTP(w, r)
+				if sess, ok = rotateSession(w, r, next, sessions, sess, log); !ok {
 					return
 				}
 			}
-			switch now := auth.ReadAgent(r.UserAgent()); {
-			case now == sess.Agent():
-				changes.back(sess.PublicID())
-			case changes.changed(sess.PublicID(), now):
-				signedIn := sess.Agent()
-				log.WarnContext(ctx, agentChanged, "account", sess.Account().PublicID.String(),
-					"session", sess.PublicID().String(), "signed_in_browser", signedIn.Browser.String(),
-					"signed_in_system", signedIn.System.String(), "browser", now.Browser.String(), "system",
-					now.System.String())
-			}
+			sessionNoteAgent(ctx, log, changes, sess, auth.ReadAgent(r.UserAgent()))
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionKey{}, sess)))
 		})
+	}
+}
+
+// rotateSession gives sess its new ID, as SessionMiddleware says, and
+// sets its cookie on w. It returns the session under its new ID and true
+// when the request goes on with it. Otherwise it has served r through
+// next with no session, or answered it, and returns false.
+func rotateSession(w http.ResponseWriter, r *http.Request, next http.Handler, sessions *app.Sessions, sess app.Session,
+	log *slog.Logger,
+) (app.Session, bool) {
+	ctx := r.Context()
+	rotated, err := sessions.Rotate(ctx, sess, sess.Method(), app.StepUpKept)
+	if errors.Is(err, app.ErrSessionGone) {
+		// The ID names no session any more; its cookie is the other
+		// request's answer's to set.
+		next.ServeHTTP(w, r)
+		return app.Session{}, false
+	}
+	if err != nil {
+		if sessionAnswerFailed(w, err) {
+			log.ErrorContext(ctx, rotateFailed, "error", err)
+		}
+		return app.Session{}, false
+	}
+	http.SetCookie(w, &rotated)
+	// Our own cookie's value: it always parses.
+	t, _ := auth.ParseToken(rotated.Value)
+	sess, ok, err := sessions.Load(ctx, t)
+	if err != nil {
+		if sessionAnswerFailed(w, err) {
+			log.ErrorContext(ctx, loadFailed, "error", err)
+		}
+		return app.Session{}, false
+	}
+	if !ok {
+		next.ServeHTTP(w, r)
+		return app.Session{}, false
+	}
+	return sess, true
+}
+
+// sessionMiddlewareCookie returns the name of the session cookie of
+// sessions, and panics, as SessionMiddleware says, on a nil sessions, bad
+// or log, the zero Sessions, or a BadCookies that NewBadCookies did not
+// make.
+func sessionMiddlewareCookie(sessions *app.Sessions, bad *BadCookies, log *slog.Logger) string {
+	name := sessions.CookieName()
+	if name == "" {
+		panic("web.SessionMiddleware was given Sessions that app.NewSessions did not make, which is a bug in Pisati")
+	}
+	if !bad.made() {
+		panic("web.SessionMiddleware was given no BadCookies that web.NewBadCookies made, which is a bug in Pisati")
+	}
+	if log == nil {
+		panic("web.SessionMiddleware was given no logger, which is a bug in Pisati")
+	}
+	return name
+}
+
+// sessionAnswerFailed answers 500 for err, and reports whether it did,
+// for the caller to log: not when the client has gone, as there is no one
+// to answer then, and nothing went wrong to log.
+func sessionAnswerFailed(w http.ResponseWriter, err error) bool {
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	return true
+}
+
+// sessionNoteAgent compares now, the browser and system of a request, with
+// those sess signed in with: it forgets a change when they are the same
+// again, and logs one the first time they differ.
+func sessionNoteAgent(ctx context.Context, log *slog.Logger, changes *agentChanges, sess app.Session, now auth.Agent) {
+	switch {
+	case now == sess.Agent():
+		changes.back(sess.PublicID())
+	case changes.changed(sess.PublicID(), now):
+		signedIn := sess.Agent()
+		log.WarnContext(ctx, agentChanged, "account", sess.Account().PublicID.String(),
+			"session", sess.PublicID().String(), "signed_in_browser", signedIn.Browser.String(),
+			"signed_in_system", signedIn.System.String(), "browser", now.Browser.String(), "system",
+			now.System.String())
 	}
 }
 

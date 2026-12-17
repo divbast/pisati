@@ -140,42 +140,7 @@ func checkMailForm(t *testing.T, s string) {
 	var walk func(n *html.Node, code bool)
 	walk = func(n *html.Node, code bool) {
 		if n.Type == html.ElementNode {
-			for _, a := range n.Attr {
-				if a.Key != "class" {
-					continue
-				}
-				switch {
-				case n.Data == "pre" && a.Val == "chroma" && !code:
-					code = true
-				case n.Data == "span" && code:
-				default:
-					t.Errorf("the mail form holds a class %q on a %s: %q", a.Val, n.Data, s)
-				}
-			}
-			switch n.Data {
-			case "script", "iframe", "object", "embed", "form", "frame", "frameset", "base", "meta", "link", "style":
-				t.Errorf("the mail form holds a %s: %q", n.Data, s)
-			}
-			for _, a := range n.Attr {
-				if strings.HasPrefix(strings.ToLower(a.Key), "on") {
-					t.Errorf("the mail form holds an attribute %s: %q", a.Key, s)
-				}
-				if !urlAttrs[a.Key] {
-					continue
-				}
-				// A browser drops tabs and line breaks from an address,
-				// and controls and spaces from its start.
-				v := strings.Map(func(r rune) rune {
-					if r == '\t' || r == '\n' || r == '\r' {
-						return -1
-					}
-					return r
-				}, a.Val)
-				v = strings.ToLower(strings.TrimLeftFunc(v, func(r rune) bool { return r <= ' ' }))
-				if strings.HasPrefix(v, "javascript:") || strings.HasPrefix(v, "vbscript:") {
-					t.Errorf("the mail form holds a script address in %s: %q", a.Key, s)
-				}
-			}
+			code = checkMailElement(t, n, code, s)
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c, code)
@@ -184,6 +149,51 @@ func checkMailForm(t *testing.T, s string) {
 	for _, n := range nodes {
 		walk(n, false)
 	}
+}
+
+// checkMailElement fails the test when the element n of s, inside a pre
+// of chroma's when code is true, is a script or a frame, or holds an
+// event handler, a script address, or a class but chroma's. It reports
+// whether n's children are inside a pre of chroma's.
+func checkMailElement(t *testing.T, n *html.Node, code bool, s string) bool {
+	t.Helper()
+	for _, a := range n.Attr {
+		if a.Key != "class" {
+			continue
+		}
+		switch {
+		case n.Data == "pre" && a.Val == "chroma" && !code:
+			code = true
+		case n.Data == "span" && code:
+		default:
+			t.Errorf("the mail form holds a class %q on a %s: %q", a.Val, n.Data, s)
+		}
+	}
+	switch n.Data {
+	case "script", "iframe", "object", "embed", "form", "frame", "frameset", "base", "meta", "link", "style":
+		t.Errorf("the mail form holds a %s: %q", n.Data, s)
+	}
+	for _, a := range n.Attr {
+		if strings.HasPrefix(strings.ToLower(a.Key), "on") {
+			t.Errorf("the mail form holds an attribute %s: %q", a.Key, s)
+		}
+		if !urlAttrs[a.Key] {
+			continue
+		}
+		// A browser drops tabs and line breaks from an address,
+		// and controls and spaces from its start.
+		v := strings.Map(func(r rune) rune {
+			if r == '\t' || r == '\n' || r == '\r' {
+				return -1
+			}
+			return r
+		}, a.Val)
+		v = strings.ToLower(strings.TrimLeftFunc(v, func(r rune) bool { return r <= ' ' }))
+		if strings.HasPrefix(v, "javascript:") || strings.HasPrefix(v, "vbscript:") {
+			t.Errorf("the mail form holds a script address in %s: %q", a.Key, s)
+		}
+	}
+	return code
 }
 
 // FuzzMailContent: Content never panics, and what it gives parses and

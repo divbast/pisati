@@ -16,7 +16,7 @@ import (
 // TestSelectorRoundTrip writes each place's selector, in both modes, and
 // reads it back as the same place.
 func TestSelectorRoundTrip(t *testing.T) {
-	mia := blogName(t, "mia")
+	mia := miaBlog(t)
 	sea := tagKey(t, "海")
 	long := tagKey(t, strings.Repeat("海", 100))
 	tests := []struct {
@@ -88,7 +88,7 @@ func TestTopRoundTrip(t *testing.T) {
 
 // TestParseSelector reads selectors as clients send them.
 func TestParseSelector(t *testing.T) {
-	mia := blogName(t, "mia")
+	mia := miaBlog(t)
 	sea := address.Tag{Blog: mia, Tag: tagKey(t, "海")}
 	home := gophersite.Web{Address: address.BlogHome{Blog: mia}}
 	keeper := gophersite.Web{Address: address.Post{Blog: mia, Slug: slugOf(t, "lighthouse-keeper")}}
@@ -136,7 +136,7 @@ func TestParseSelector(t *testing.T) {
 
 // TestParseSelectorRefuses names nothing for a selector no place has.
 func TestParseSelectorRefuses(t *testing.T) {
-	mia := blogName(t, "mia")
+	mia := miaBlog(t)
 	tests := []struct {
 		name string
 		m    site.Mode

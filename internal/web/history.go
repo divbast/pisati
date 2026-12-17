@@ -179,7 +179,7 @@ func (s *Site) restoreRevision(w http.ResponseWriter, r *http.Request) {
 	}
 	base, err := strconv.ParseUint(form.Get(string(versionField)), 10, 64)
 	if err != nil {
-		s.WriteError(w, r, &app.Invalid{Field: versionField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: versionField, Reason: app.Malformed})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())

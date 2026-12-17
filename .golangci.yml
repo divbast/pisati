@@ -15,31 +15,50 @@ linters:
     - containedctx
     - contextcheck
     - depguard
+    - dupl
     - errcheck
+    - errname
     - errorlint
     - exhaustive
     - forbidigo
     - gochecknoglobals
     - gochecknoinits
     - gochecksumtype
+    - gocritic
+    - gocyclo
+    - godot
     - gomoddirectives
     - gosec
     - govet
     - iface
+    - intrange
     - ireturn
+    - misspell
     - musttag
+    - nestif
     - nilerr
     - nilnil
     - noctx
     - nolintlint
+    - perfsprint
+    - predeclared
     - reassign
+    - recvcheck
     - revive
     - rowserrcheck
     - sloglint
     - staticcheck
     - testpackage
+    - unconvert
+    - unparam
+    - unused
+    - usestdlibvars
     - usetesting
   settings:
+    staticcheck:
+      checks: ["all"]
+    gocyclo:
+      min-complexity: 15
     govet:
       enable:
         - nilness
@@ -707,6 +726,23 @@ linters:
       require-specific: true
   exclusions:
     rules:
+      # gocyclo holds production code to 15 and tests to 30. golangci-lint
+      # takes one limit per linter, so the limit is 15 and this rule drops
+      # a test's findings from 16 to 30.
+      - path: _test\.go$
+        linters:
+          - gocyclo
+        text: '^cyclomatic complexity (1[6-9]|2[0-9]|30) of func '
+      # An enum's name switch lists one case per constant, so exhaustive
+      # can check it; its complexity is the number of constants, so these
+      # four are exempt from gocyclo by name. A function joins this list
+      # only when it is a switch over an enum's constants that exhaustive
+      # must check and that cannot stay under 15, and only after the
+      # maintainer approves adding it, named here one by one.
+      - path: '^internal/(core/mail/kind|app/securitylog|app/session|web/securitylog)\.go$'
+        linters:
+          - gocyclo
+        text: '^cyclomatic complexity \d+ of func `(\(Kind\)\.String|\(EventKind\)\.String|\(endReason\)\.String|\(\*Site\)\.eventText)` is high '
       # The commands' main packages, where main wires everything once, and
       # the tests. A package under a command, as cmd/genicons/internal/,
       # is linted like any other.

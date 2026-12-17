@@ -57,7 +57,7 @@ func confirmable(sess app.Session) bool {
 func (s *Site) confirmPage(w http.ResponseWriter, r *http.Request) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
-		s.WriteError(w, r, &app.Unauthenticated{})
+		s.WriteError(w, r, &app.UnauthenticatedError{})
 		return
 	}
 	if sess.Scope() != account.ScopeFull {
@@ -104,7 +104,7 @@ func (s *Site) showConfirm(w http.ResponseWriter, r *http.Request, status int, v
 // operator has turned password sign-in off, it is the site's 404.
 func (s *Site) confirmPost(w http.ResponseWriter, r *http.Request) {
 	if !s.ways.Passwords.Allows() {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	form, ok := s.readForm(w, r, passwordField, codeField, nextField)

@@ -51,7 +51,7 @@ const (
 )
 
 // ErrSingleMode is an invite asked for on a site in single mode, which
-// has one account: Make and MakeOnPage refuse it, as a *Forbidden for an
+// has one account: Make and MakeOnPage refuse it, as a *ForbiddenError for an
 // account, and make nothing.
 var ErrSingleMode = errors.New("the site is in single mode, so it has one account and makes no invite")
 
@@ -203,29 +203,14 @@ type Invites struct {
 // NewInvites returns the Invites d describes, or an error naming each of
 // d's fields that is missing.
 func NewInvites(d InvitesDeps) (*Invites, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewInvites was given no InvitesDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Logger == nil {
-		missing("Logger", "the operator's log")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if d.Rand == nil {
-		missing("Rand", "a random source")
-	}
-	if d.Flows != nil && d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made, or nil for none")
-	}
-	if d.Mode.String() == "" {
-		missing("Mode", "one of the site's modes")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewInvites", "InvitesDeps",
+		depNeed{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		depNeed{"Logger", "the operator's log", d.Logger == nil},
+		depNeed{"Clock", "a clock", d.Clock == nil},
+		depNeed{"Rand", "a random source", d.Rand == nil},
+		depNeed{"Flows", "Flows that NewFlows made, or nil for none", d.Flows != nil && d.Flows.Made() != nil},
+		depNeed{"Mode", "one of the site's modes", d.Mode.String() == ""},
+	); err != nil {
 		return nil, err
 	}
 	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand, flows: d.Flows, mode: d.Mode}, nil
@@ -309,11 +294,11 @@ type maker struct {
 	account account.Account
 }
 
-// makerOf returns who by is, once by may list and withdraw its invites:
-// any full session, whatever its role or the invites setting now, so that
-// an account may still withdraw what it made. It returns *Unauthenticated
-// for a MakerSession with no session, and *Forbidden for one whose session
-// may not do all its account's role allows.
+// makerOf returns who by is, once by may list and withdraw its invites: any
+// full session, whatever its role or the invites setting now, so that an
+// account may still withdraw what it made. It returns *UnauthenticatedError
+// for a MakerSession with no session, and *ForbiddenError for one whose
+// session may not do all its account's role allows.
 func makerOf(by InviteMaker) (maker, error) {
 	switch by := by.(type) {
 	case *MakerOperator:
@@ -321,12 +306,12 @@ func makerOf(by InviteMaker) (maker, error) {
 	case *MakerSession:
 		user, ok := by.Session.User()
 		if !ok {
-			return maker{}, &Unauthenticated{}
+			return maker{}, &UnauthenticatedError{}
 		}
 		switch scope := by.Session.Scope(); scope {
 		case account.ScopeFull:
 		case account.ScopeEnrol, account.ScopeRecover:
-			return maker{}, &Forbidden{}
+			return maker{}, &ForbiddenError{}
 		default:
 			return maker{}, fmt.Errorf("a session has the scope %d, which app does not know, %s", scope, bug)
 		}
@@ -360,16 +345,16 @@ func (i *Invites) MayMake(ctx context.Context, s Session) (bool, error) {
 // says of the site's invites setting now, and while it has fewer than
 // InvitesPerAccount that still work, counted in the same transaction; the
 // operator, with the command line, at any time. It returns:
-//   - *Unauthenticated for a MakerSession with no session, *Forbidden for
-//     one whose session may not do all its role allows, whose account is
-//     not active as the transaction reads it, or whose role may not make
-//     invites, and *StepUpRequired for one that has not just
-//     stepped up;
-//   - *Invalid of FieldUses with NotAllowed for uses outside 1 to
+//   - *UnauthenticatedError for a MakerSession with no session,
+//     *ForbiddenError for one whose session may not do all its role allows,
+//     whose account is not active as the transaction reads it, or whose
+//     role may not make invites, and *StepUpRequiredError for one that has
+//     not just stepped up;
+//   - *InvalidError of FieldUses with NotAllowed for uses outside 1 to
 //     MaxInviteUses;
-//   - a *Conflict wrapping ErrInvitesFull for an account at its bound;
+//   - a *ConflictError wrapping ErrInvitesFull for an account at its bound;
 //   - ErrSingleMode on a site in single mode, for the operator, and for an
-//     account a *Forbidden that wraps it, before anything else.
+//     account a *ForbiddenError that wraps it, before anything else.
 //
 // An expiry that is none of the constants is a bug, and an error. An
 // account's invite is told to the operator's log.
@@ -403,7 +388,7 @@ func (i *Invites) mayMake(ctx context.Context, by InviteMaker, spec InviteSpec) 
 	}
 	if i.mode == site.ModeSingle {
 		if m.id.Valid {
-			return maker{}, time.Time{}, fmt.Errorf("%w: %w", &Forbidden{}, ErrSingleMode)
+			return maker{}, time.Time{}, fmt.Errorf("%w: %w", &ForbiddenError{}, ErrSingleMode)
 		}
 		return maker{}, time.Time{}, ErrSingleMode
 	}
@@ -415,60 +400,71 @@ func (i *Invites) mayMake(ctx context.Context, by InviteMaker, spec InviteSpec) 
 		case err != nil:
 			return maker{}, time.Time{}, err
 		case !may:
-			return maker{}, time.Time{}, &Forbidden{}
+			return maker{}, time.Time{}, &ForbiddenError{}
 		}
-		return maker{}, time.Time{}, &StepUpRequired{}
+		return maker{}, time.Time{}, &StepUpRequiredError{}
 	}
 	switch {
 	case spec.Expiry.Lifetime() == 0:
 		return maker{}, time.Time{}, fmt.Errorf("app.Invites.Make was given the expiry %d, which is none of the "+
 			"expiries, %s", spec.Expiry, bug)
 	case spec.Uses < MinInviteUses || spec.Uses > MaxInviteUses:
-		return maker{}, time.Time{}, &Invalid{Field: FieldUses, Reason: NotAllowed}
+		return maker{}, time.Time{}, &InvalidError{Field: FieldUses, Reason: NotAllowed}
 	}
 	return m, now, nil
+}
+
+// mayInviteIn returns nil when the account id, as q reads it at now, is
+// active, its role may make invites, and it has fewer than
+// InvitesPerAccount that still work, and the error that says why not
+// otherwise.
+func mayInviteIn(ctx context.Context, q *storedb.Queries, id int64, now time.Time) error {
+	set, err := settingsIn(ctx, q)
+	if err != nil {
+		return err
+	}
+	// The role and the state as they are now, which the operator may
+	// have changed since the session was read: an account turned off
+	// in between has had its invites withdrawn, and makes none.
+	standing, err := q.UserStanding(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &UnauthenticatedError{}
+	}
+	if err != nil {
+		return fmt.Errorf("the account's role cannot be read from the database: %w", err)
+	}
+	role, err := account.ParseRole(standing.Role)
+	if err != nil {
+		return fmt.Errorf("an account in the database cannot be read: %w", err)
+	}
+	state, err := account.ParseState(standing.State)
+	if err != nil {
+		return fmt.Errorf("an account in the database cannot be read: %w", err)
+	}
+	if state != account.StateActive || !account.CanInvite(role, set) {
+		return &ForbiddenError{}
+	}
+	live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: sql.NullInt64{Int64: id, Valid: true}, Now: now.UnixMilli()})
+	if err != nil {
+		return fmt.Errorf("the account's invites cannot be counted in the database: %w", err)
+	}
+	if live >= InvitesPerAccount {
+		return fmt.Errorf("%w: %w", &ConflictError{}, ErrInvitesFull)
+	}
+	return nil
 }
 
 // makeIn makes the invite spec describes, by m, at now, through q, the
 // transaction Make runs, and holds in ops the operator's record of an
 // account's invite: once the account, as q reads it, is active, its role
 // may make invites, and it has fewer than InvitesPerAccount that still
-// work. An account that is not active is *Forbidden, and makes nothing.
+// work. An account that is not active is *ForbiddenError, and makes nothing.
 func (i *Invites) makeIn(ctx context.Context, q *storedb.Queries, ops *opLog, m maker, spec InviteSpec, now time.Time) (
 	Invite, auth.Token, error,
 ) {
 	if m.id.Valid {
-		set, err := settingsIn(ctx, q)
-		if err != nil {
+		if err := mayInviteIn(ctx, q, m.id.Int64, now); err != nil {
 			return Invite{}, auth.Token{}, err
-		}
-		// The role and the state as they are now, which the operator may
-		// have changed since the session was read: an account turned off
-		// in between has had its invites withdrawn, and makes none.
-		standing, err := q.UserStanding(ctx, m.id.Int64)
-		if errors.Is(err, sql.ErrNoRows) {
-			return Invite{}, auth.Token{}, &Unauthenticated{}
-		}
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("the account's role cannot be read from the database: %w", err)
-		}
-		role, err := account.ParseRole(standing.Role)
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
-		}
-		state, err := account.ParseState(standing.State)
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
-		}
-		if state != account.StateActive || !account.CanInvite(role, set) {
-			return Invite{}, auth.Token{}, &Forbidden{}
-		}
-		live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: m.id, Now: now.UnixMilli()})
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("the account's invites cannot be counted in the database: %w", err)
-		}
-		if live >= InvitesPerAccount {
-			return Invite{}, auth.Token{}, fmt.Errorf("%w: %w", &Conflict{}, ErrInvitesFull)
 		}
 	}
 	made, tok, err := i.insert(ctx, q, m, spec, now, now.Add(spec.Expiry.Lifetime()))
@@ -534,19 +530,13 @@ func (i *Invites) Step(ctx context.Context, s Session, flow auth.Token) (InviteS
 	}
 	var step InviteStep
 	err = inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
-		if d := flow.Digest(); d != (auth.Digest{}) {
-			sf, ok, err := i.flows.read(ctx, q, d, FlowInvite)
-			if err != nil {
-				return err
-			}
-			if st, mine := inviteStepOf(sf.flow, user); ok && !sf.flow.Spent && mine {
-				step.made = st.Made
-			}
-		}
 		var err error
+		if step.made, err = i.inviteStepMade(ctx, q, flow, user); err != nil {
+			return err
+		}
 		step.Flow, err = i.flows.start(ctx, q, ops, flow, FlowInvite, ForUser(user), s.Agent(), &InviteState{})
 		if errors.Is(err, ErrAccountGone) {
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		return err
 	})
@@ -554,6 +544,27 @@ func (i *Invites) Step(ctx context.Context, s Session, flow auth.Token) (InviteS
 		return InviteStep{}, err
 	}
 	return step, nil
+}
+
+// inviteStepMade returns, through q, the token of the invite that flow's
+// step of the invites page of user has made, for Step to show once; the
+// zero Token when flow names no unspent step of user, or its form has
+// made nothing.
+func (i *Invites) inviteStepMade(ctx context.Context, q *storedb.Queries, flow auth.Token, user auth.UserID) (
+	auth.Token, error,
+) {
+	d := flow.Digest()
+	if d == (auth.Digest{}) {
+		return auth.Token{}, nil
+	}
+	sf, ok, err := i.flows.read(ctx, q, d, FlowInvite)
+	if err != nil {
+		return auth.Token{}, err
+	}
+	if st, mine := inviteStepOf(sf.flow, user); ok && !sf.flow.Spent && mine {
+		return st.Made, nil
+	}
+	return auth.Token{}, nil
 }
 
 // inviteStepOf returns f's state as a step of the invites page of user,
@@ -588,7 +599,7 @@ func (i *Invites) MakeOnPage(ctx context.Context, s Session, flow auth.Token, sp
 	if may, err := i.MayMake(ctx, s); err != nil {
 		return err
 	} else if !may {
-		return &Forbidden{}
+		return &ForbiddenError{}
 	}
 	user, _ := s.User()
 	return inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
@@ -802,7 +813,7 @@ func (i *Invites) page(ctx context.Context, s Session, between func()) ([]Invite
 // not, and whatever its role and the invites setting now; or, for the
 // operator, any invite, whoever made it. An invite withdrawn already
 // changes nothing. One that is not by's to withdraw, or does not exist,
-// is a *NotFound; and makerOf's errors are returned. An account's
+// is a *NotFoundError; and makerOf's errors are returned. An account's
 // withdrawal is told to the operator's log.
 func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicID) error {
 	if err := i.Made(); err != nil {
@@ -816,7 +827,7 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 		row, err := inviteToWithdraw(ctx, q, m, id)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
-			return &NotFound{}
+			return &NotFoundError{}
 		case err != nil:
 			return fmt.Errorf("the invite cannot be read from the database: %w", err)
 		case row.Revoked:
@@ -849,7 +860,7 @@ func inviteToWithdraw(ctx context.Context, q *storedb.Queries, m maker, id accou
 
 // Check returns what the page of the invite t shows, and changes nothing,
 // so that a chat's preview of the link leaves it as it was. An invite that
-// does not work is a *NotFound: one that does not exist, has run out of
+// does not work is a *NotFoundError: one that does not exist, has run out of
 // time, been withdrawn or used up, or whose maker is an account that may
 // no longer make invites, as inviteWorks judges it now; and the zero Token
 // is one too, which reads no database.
@@ -858,7 +869,7 @@ func (i *Invites) Check(ctx context.Context, t auth.Token) (InviteView, error) {
 		return InviteView{}, err
 	}
 	if t.Digest() == (auth.Digest{}) {
-		return InviteView{}, &NotFound{}
+		return InviteView{}, &NotFoundError{}
 	}
 	q := i.store.Queries()
 	set, err := settingsIn(ctx, q)
@@ -870,7 +881,7 @@ func (i *Invites) Check(ctx context.Context, t auth.Token) (InviteView, error) {
 	case err != nil:
 		return InviteView{}, err
 	case !ok:
-		return InviteView{}, &NotFound{}
+		return InviteView{}, &NotFoundError{}
 	}
 	return InviteView{Expires: time.UnixMilli(row.ExpiresAt).UTC()}, nil
 }

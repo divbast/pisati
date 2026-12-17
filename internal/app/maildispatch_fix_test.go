@@ -102,7 +102,7 @@ func TestNewMailNotHeldByLaterDispatch(t *testing.T) {
 	keys, _ := newKeyring(t, s)
 	synctest.Test(t, func(t *testing.T) {
 		w := newMailWorld(t, s, keys, time.Now)
-		f := &fakeRelay{reply: tryLater}
+		f := &fakeRelay{reply: errTryLater}
 		c := w.dispatchJobs(t, f)
 		q, err := app.NewMailQueue(app.MailQueueDeps{On: true, Store: s, Jobs: c, Clock: time.Now, Log: w.log})
 		if err != nil {
@@ -126,7 +126,7 @@ func TestSweepNotHeldByLaterDispatch(t *testing.T) {
 	keys, _ := newKeyring(t, s)
 	synctest.Test(t, func(t *testing.T) {
 		w := newMailWorld(t, s, keys, time.Now)
-		f := &fakeRelay{reply: tryLater}
+		f := &fakeRelay{reply: errTryLater}
 		c := w.dispatchJobs(t, f)
 		q, err := app.NewMailQueue(app.MailQueueDeps{On: true, Store: s, Jobs: c, Clock: time.Now, Log: w.log})
 		if err != nil {
@@ -202,7 +202,7 @@ func TestDispatchRelayFaultBacksOffAll(t *testing.T) {
 		u := w.user(t, name, account.RoleUser, account.StateActive, name+"@example.org")
 		w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: u})
 	}
-	f := &fakeRelay{open: &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}}
+	f := &fakeRelay{open: &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}}
 	err := dispatch(t, w.worker(t, f, "relay.example", 465))
 	snooze, ok := errors.AsType[*river.JobSnoozeError](err)
 	if !ok || snooze.Duration < 24*time.Second || snooze.Duration > 36*time.Second {

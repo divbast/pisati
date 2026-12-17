@@ -394,7 +394,7 @@ func (q *Queries) Mailing(ctx context.Context, id int64) (Mailing, error) {
 		&i.DueAt,
 		&i.CutoffAt,
 		&i.Subject,
-		&i.Html,
+		&i.HTML,
 		&i.Text,
 		&i.Placeholder,
 		&i.Total,
@@ -541,8 +541,8 @@ type NewsletterPostRow struct {
 	Slug        string
 	MailSkip    int64
 	Title       sql.NullString
-	Html        sql.NullString
-	ExcerptHtml sql.NullString
+	HTML        sql.NullString
+	ExcerptHTML sql.NullString
 	Lang        sql.NullString
 	Dir         sql.NullString
 }
@@ -563,8 +563,8 @@ func (q *Queries) NewsletterPost(ctx context.Context, id int64) (NewsletterPostR
 		&i.Slug,
 		&i.MailSkip,
 		&i.Title,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Lang,
 		&i.Dir,
 	)
@@ -712,7 +712,7 @@ WHERE id = ?7 AND state = 'waiting'
 
 type StartMailingParams struct {
 	Subject     sql.NullString
-	Html        []byte
+	HTML        []byte
 	Text        []byte
 	Placeholder sql.NullString
 	Total       int64
@@ -727,7 +727,7 @@ type StartMailingParams struct {
 func (q *Queries) StartMailing(ctx context.Context, arg StartMailingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, startMailing,
 		arg.Subject,
-		arg.Html,
+		arg.HTML,
 		arg.Text,
 		arg.Placeholder,
 		arg.Total,

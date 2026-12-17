@@ -11,8 +11,9 @@ import (
 )
 
 // buildWith returns build information whose dependencies are every
-// render module at the version v, beside a module renders do not use.
-func buildWith(v string) *debug.BuildInfo {
+// render module at the one version, beside a module renders do not use.
+func buildWith() *debug.BuildInfo {
+	const v = "v1.0.0"
 	info := &debug.BuildInfo{}
 	for _, path := range renderModules() {
 		info.Deps = append(info.Deps, &debug.Module{Path: path, Version: v})
@@ -28,42 +29,42 @@ func buildWith(v string) *debug.BuildInfo {
 // says where every blog's links start, and with nothing else.
 func TestRenderFingerprint(t *testing.T) {
 	const temml = "temml's source"
-	base := renderFingerprint(coresite.ModeMulti, buildWith("v1.0.0"), temml)
+	base := renderFingerprint(coresite.ModeMulti, buildWith(), temml)
 	if base.String() == "" {
 		t.Fatal("the fingerprint is empty")
 	}
-	if again := renderFingerprint(coresite.ModeMulti, buildWith("v1.0.0"), temml); again != base {
+	if again := renderFingerprint(coresite.ModeMulti, buildWith(), temml); again != base {
 		t.Fatalf("the same build gives %q, then %q", base, again)
 	}
 	for i, path := range renderModules() {
-		info := buildWith("v1.0.0")
+		info := buildWith()
 		info.Deps[i].Version = "v1.0.1"
 		if renderFingerprint(coresite.ModeMulti, info, temml) == base {
 			t.Errorf("a new version of %s leaves the fingerprint as it was", path)
 		}
-		info = buildWith("v1.0.0")
+		info = buildWith()
 		info.Deps[i].Replace = &debug.Module{Path: "example.org/fork", Version: "v1.0.0"}
 		if renderFingerprint(coresite.ModeMulti, info, temml) == base {
 			t.Errorf("a replacement of %s leaves the fingerprint as it was", path)
 		}
 	}
-	if renderFingerprint(coresite.ModeMulti, buildWith("v1.0.0"), temml+" changed") == base {
+	if renderFingerprint(coresite.ModeMulti, buildWith(), temml+" changed") == base {
 		t.Error("another Temml leaves the fingerprint as it was")
 	}
-	other := buildWith("v1.0.0")
+	other := buildWith()
 	other.Deps[len(other.Deps)-1].Version = "v9.9.9"
 	if renderFingerprint(coresite.ModeMulti, other, temml) != base {
 		t.Error("a module renders do not use changes the fingerprint")
 	}
 	for _, path := range []string{"golang.org/x/text"} {
-		before, after := buildWith("v1.0.0"), buildWith("v1.0.0")
+		before, after := buildWith(), buildWith()
 		before.Deps = append(before.Deps, &debug.Module{Path: path, Version: "v1.0.0"})
 		after.Deps = append(after.Deps, &debug.Module{Path: path, Version: "v1.0.1"})
 		if renderFingerprint(coresite.ModeMulti, before, temml) == renderFingerprint(coresite.ModeMulti, after, temml) {
 			t.Errorf("a new version of %s leaves the fingerprint as it was", path)
 		}
 	}
-	before, after := buildWith("v1.0.0"), buildWith("v1.0.0")
+	before, after := buildWith(), buildWith()
 	before.GoVersion, after.GoVersion = "go1.26.0", "go1.26.1"
 	if renderFingerprint(coresite.ModeMulti, before, temml) == renderFingerprint(coresite.ModeMulti, after, temml) {
 		t.Error("another Go toolchain leaves the fingerprint as it was")
@@ -71,7 +72,7 @@ func TestRenderFingerprint(t *testing.T) {
 	if renderFingerprint(coresite.ModeMulti, nil, temml) == base {
 		t.Error("a build with no information has the same fingerprint as one with every module")
 	}
-	if renderFingerprint(coresite.ModeSingle, buildWith("v1.0.0"), temml) == base {
+	if renderFingerprint(coresite.ModeSingle, buildWith(), temml) == base {
 		t.Error("the site's other mode leaves the fingerprint as it was")
 	}
 }

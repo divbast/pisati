@@ -179,11 +179,11 @@ func (w *mailWorld) change(t *testing.T, user auth.UserID, kind, to, old string)
 	return id
 }
 
-// blog stores a public blog of owner, titled title, whose newsletter is
-// in format.
-func (w *mailWorld) blog(t *testing.T, owner auth.UserID, title string, format mail.Format) int64 {
+// blog stores a public blog of owner, ana-writes titled Ana Writes,
+// whose newsletter is in format.
+func (w *mailWorld) blog(t *testing.T, owner auth.UserID, format mail.Format) int64 {
 	t.Helper()
-	name := strings.ToLower(strings.ReplaceAll(title, " ", "-"))
+	const name, title = "ana-writes", "Ana Writes"
 	return w.id(t, `INSERT INTO blogs (public_id, user_id, name, title, description, visibility, maths, signature,
 		renderer_version, renderer_fingerprint, rendered_role, render_stamp, created_at, mail_on, mail_format)
 		VALUES (?, ?, ?, ?, '', 'public', 0, '', 0, '', 'user', 'old', 1, 1, ?) RETURNING id`,
@@ -354,8 +354,8 @@ func (c fakeConn) Send(_ context.Context, m relay.Message) error {
 
 func (fakeConn) Close() error { return nil }
 
-// tryLater is the relay's temporary refusal of a recipient.
-var tryLater = &relay.Refusal{Reply: mailkit.ParseReply(451, "4.3.0 Try again later"), Stage: mail.StageRcpt}
+// errTryLater is the relay's temporary refusal of a recipient.
+var errTryLater = &relay.RefusalError{Reply: mailkit.ParseReply(451, "4.3.0 Try again later"), Stage: mail.StageRcpt}
 
 // TestDispatchSendsAndDeletes: a message queued is sent, once, to its
 // recipient's address, and its row is gone; with nothing left to send,
@@ -393,7 +393,7 @@ func TestDispatchRetriesThenDrops(t *testing.T) {
 		w := newMailWorld(t, s, keys, time.Now)
 		ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 		w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
-		f := &fakeRelay{reply: tryLater}
+		f := &fakeRelay{reply: errTryLater}
 		wk := w.worker(t, f, "relay.example", 465)
 		start := time.Now()
 		if err := dispatch(t, wk); err != nil {
@@ -432,7 +432,7 @@ func TestDispatchSnoozesOnRelayFault(t *testing.T) {
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
-	f := &fakeRelay{open: &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}}
+	f := &fakeRelay{open: &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}}
 	err := dispatch(t, w.worker(t, f, "relay.example", 465))
 	if snooze, ok := errors.AsType[*river.JobSnoozeError](err); !ok || snooze.Duration < 24*time.Second ||
 		snooze.Duration > 36*time.Second {
@@ -640,7 +640,7 @@ func TestMailSweeps(t *testing.T) {
 	now := clock.now()
 	w.exec(t, `INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (?, ?, 1, ?), (?, ?, 1, ?)`,
 		ana, lookup(t), now.UnixMilli(), bob, lookup(t), now.Add(time.Minute).UnixMilli())
-	blog := w.blog(t, ana, "Ana Writes", mail.FormatText)
+	blog := w.blog(t, ana, mail.FormatText)
 	w.subscriber(t, blog, "sub@example.org")
 	w.pendingReplyTo(t, blog, "replies@example.org")
 	w.change(t, ana, "add", "new@example.org", "")
@@ -681,7 +681,7 @@ func TestMailSweepsKeepWhatLives(t *testing.T) {
 	now := clock.now()
 	w.exec(t, `INSERT INTO reset_tokens (user_id, token, made_at, expires_at) VALUES (?, ?, 1, ?)`, ana, lookup(t),
 		now.Add(time.Minute).UnixMilli())
-	blog := w.blog(t, ana, "Ana Writes", mail.FormatText)
+	blog := w.blog(t, ana, mail.FormatText)
 	w.subscriber(t, blog, "sub@example.org")
 	w.pendingReplyTo(t, blog, "replies@example.org")
 	w.change(t, ana, "add", "new@example.org", "")
@@ -758,18 +758,18 @@ var everyKind = []kindCase{
 		return app.OutboxMessage{Kind: mail.KindAddressReported, User: anaOf(t, w), Change: ch}
 	}},
 	{kind: mail.KindSubscribeConfirm, token: `SELECT confirm_token FROM subscribers`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
-		blog := w.blog(t, anaOf(t, w), "Ana Writes", mail.FormatHTML)
+		blog := w.blog(t, anaOf(t, w), mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")
 		return app.OutboxMessage{Kind: mail.KindSubscribeConfirm, Subscriber: w.subscriber(t, blog, "ana@example.org")}
 	}},
 	{kind: mail.KindTest, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		ana := anaOf(t, w)
-		blog := w.blog(t, ana, "Ana Writes", mail.FormatHTML)
+		blog := w.blog(t, ana, mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")
 		return app.OutboxMessage{Kind: mail.KindTest, User: ana, Post: w.publicPost(t, blog, "Hello", "<p>A new post.</p>")}
 	}},
 	{kind: mail.KindReplyToConfirm, token: `SELECT token FROM blog_reply_to`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
-		blog := w.blog(t, anaOf(t, w), "Ana Writes", mail.FormatText)
+		blog := w.blog(t, anaOf(t, w), mail.FormatText)
 		w.pendingReplyTo(t, blog, "ana@example.org")
 		return app.OutboxMessage{Kind: mail.KindReplyToConfirm, Blog: blog}
 	}},
@@ -873,27 +873,34 @@ func readable(t *testing.T, raw []byte) (string, string) {
 	}
 	var text, html string
 	if media == "multipart/alternative" {
-		mr := multipart.NewReader(m.Body, params["boundary"])
-		for {
-			p, err := mr.NextRawPart()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := decodedPart(t, p.Header.Get("Content-Transfer-Encoding"), p)
-			if strings.HasPrefix(p.Header.Get("Content-Type"), "text/html") {
-				html = body
-			} else {
-				text = body
-			}
-		}
+		text, html = alternativeParts(t, m.Body, params["boundary"])
 	} else {
 		text = decodedPart(t, m.Header.Get("Content-Transfer-Encoding"), m.Body)
 	}
 	fmt.Fprintf(&b, "HTML part: %t\n\n%s", html != "", text)
 	return b.String(), text
+}
+
+// alternativeParts returns the plain text and the HTML parts of r, a
+// multipart/alternative body with boundary, decoded.
+func alternativeParts(t *testing.T, r io.Reader, boundary string) (text, html string) {
+	t.Helper()
+	mr := multipart.NewReader(r, boundary)
+	for {
+		p, err := mr.NextRawPart()
+		if errors.Is(err, io.EOF) {
+			return text, html
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := decodedPart(t, p.Header.Get("Content-Transfer-Encoding"), p)
+		if strings.HasPrefix(p.Header.Get("Content-Type"), "text/html") {
+			html = body
+		} else {
+			text = body
+		}
+	}
 }
 
 // decodedPart returns r, a part in encoding, decoded.

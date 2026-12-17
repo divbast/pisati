@@ -26,19 +26,19 @@ func statusOf(t *testing.T, err error) int {
 		return http.StatusInternalServerError
 	}
 	switch e := e.(type) {
-	case *app.NotFound:
+	case *app.NotFoundError:
 		return http.StatusNotFound
-	case *app.Forbidden:
+	case *app.ForbiddenError:
 		return http.StatusForbidden
-	case *app.Unauthenticated:
+	case *app.UnauthenticatedError:
 		return http.StatusUnauthorized
-	case *app.StepUpRequired:
+	case *app.StepUpRequiredError:
 		return http.StatusSeeOther
-	case *app.Invalid:
+	case *app.InvalidError:
 		return http.StatusBadRequest
-	case *app.Conflict:
+	case *app.ConflictError:
 		return http.StatusConflict
-	case *app.RateLimited:
+	case *app.RateLimitedError:
 		return http.StatusTooManyRequests
 	default:
 		t.Errorf("an app.Error the switch does not know: %T", e)
@@ -53,27 +53,27 @@ func TestErrorSwitchIsExhaustive(t *testing.T) {
 		status  int
 		message string
 	}{
-		{err: &app.NotFound{}, status: http.StatusNotFound, message: "the page or the item asked for does not exist"},
-		{err: &app.Forbidden{}, status: http.StatusForbidden, message: "the signed-in user may not do this"},
+		{err: &app.NotFoundError{}, status: http.StatusNotFound, message: "the page or the item asked for does not exist"},
+		{err: &app.ForbiddenError{}, status: http.StatusForbidden, message: "the signed-in user may not do this"},
 		{
-			err: &app.Unauthenticated{}, status: http.StatusUnauthorized,
+			err: &app.UnauthenticatedError{}, status: http.StatusUnauthorized,
 			message: "this needs a user to be signed in, and none is",
 		},
 		{
-			err: &app.StepUpRequired{}, status: http.StatusSeeOther,
+			err: &app.StepUpRequiredError{}, status: http.StatusSeeOther,
 			message: "this needs the signed-in user to confirm that it is them, as their last sign-in was too long ago",
 		},
 		{
-			err:     &app.Invalid{Field: "title", Reason: app.TooLong},
+			err:     &app.InvalidError{Field: "title", Reason: app.TooLong},
 			status:  http.StatusBadRequest,
 			message: "the input title is too long",
 		},
 		{
-			err: &app.Conflict{}, status: http.StatusConflict,
+			err: &app.ConflictError{}, status: http.StatusConflict,
 			message: "the change does not agree with what is stored already: for example, it uses a name that is taken",
 		},
 		{
-			err:     &app.RateLimited{RetryAfter: 30 * time.Second},
+			err:     &app.RateLimitedError{RetryAfter: 30 * time.Second},
 			status:  http.StatusTooManyRequests,
 			message: "the request came too often: try again after 30s",
 		},
@@ -106,14 +106,14 @@ func TestErrorSwitchIsExhaustive(t *testing.T) {
 	})
 
 	t.Run("the fields reach the caller", func(t *testing.T) {
-		err := fmt.Errorf("sign in: %w", &app.RateLimited{RetryAfter: 90 * time.Second})
-		if rl, ok := errors.AsType[*app.RateLimited](err); !ok || rl.RetryAfter != 90*time.Second {
-			t.Errorf("AsType[*RateLimited] = %v, %t; want RetryAfter 1m30s", rl, ok)
+		err := fmt.Errorf("sign in: %w", &app.RateLimitedError{RetryAfter: 90 * time.Second})
+		if rl, ok := errors.AsType[*app.RateLimitedError](err); !ok || rl.RetryAfter != 90*time.Second {
+			t.Errorf("AsType[*RateLimitedError] = %v, %t; want RetryAfter 1m30s", rl, ok)
 		}
 		const slug app.Field = "slug"
-		err = fmt.Errorf("save: %w", &app.Invalid{Field: slug, Reason: app.Malformed})
-		if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != slug || inv.Reason != app.Malformed {
-			t.Errorf("AsType[*Invalid] = %v, %t", inv, ok)
+		err = fmt.Errorf("save: %w", &app.InvalidError{Field: slug, Reason: app.Malformed})
+		if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != slug || inv.Reason != app.Malformed {
+			t.Errorf("AsType[*InvalidError] = %v, %t", inv, ok)
 		}
 	})
 
@@ -121,8 +121,8 @@ func TestErrorSwitchIsExhaustive(t *testing.T) {
 		// A typed nil pointer is still an error whose message does not
 		// panic.
 		for _, err := range []app.Error{
-			(*app.NotFound)(nil), (*app.Forbidden)(nil), (*app.Unauthenticated)(nil), (*app.StepUpRequired)(nil),
-			(*app.Invalid)(nil), (*app.Conflict)(nil), (*app.RateLimited)(nil),
+			(*app.NotFoundError)(nil), (*app.ForbiddenError)(nil), (*app.UnauthenticatedError)(nil), (*app.StepUpRequiredError)(nil),
+			(*app.InvalidError)(nil), (*app.ConflictError)(nil), (*app.RateLimitedError)(nil),
 		} {
 			if msg := err.Error(); msg == "" || strings.HasPrefix(msg, "app: ") {
 				t.Errorf("%T(nil).Error() = %q, want a message in plain words", err, msg)
@@ -178,7 +178,7 @@ func TestReasonsAreAClosedSet(t *testing.T) {
 		if message(t, r) == "" {
 			t.Errorf("Reason %s has no message", r)
 		}
-		err := &app.Invalid{Field: "title", Reason: r}
+		err := &app.InvalidError{Field: "title", Reason: r}
 		if want := "the input title " + name; err.Error() != want {
 			t.Errorf("Error() = %q, want %q", err.Error(), want)
 		}
@@ -189,8 +189,8 @@ func TestReasonsAreAClosedSet(t *testing.T) {
 			t.Errorf("Reason(%d).String() = %q, want the unspecified reason", r, got)
 		}
 	}
-	if got := (&app.Invalid{Field: "title"}).Error(); got != "the input title is refused, for no reason given" {
-		t.Errorf("Invalid without a Reason: %q", got)
+	if got := (&app.InvalidError{Field: "title"}).Error(); got != "the input title is refused, for no reason given" {
+		t.Errorf("InvalidError without a Reason: %q", got)
 	}
 }
 
@@ -209,11 +209,11 @@ func TestRetryAfterSeconds(t *testing.T) {
 		{after: 90 * time.Second, want: 90},
 		{after: time.Duration(math.MaxInt64), want: math.MaxInt64/int64(time.Second) + 1},
 	} {
-		if got := (&app.RateLimited{RetryAfter: tc.after}).RetryAfterSeconds(); got != tc.want {
+		if got := (&app.RateLimitedError{RetryAfter: tc.after}).RetryAfterSeconds(); got != tc.want {
 			t.Errorf("RetryAfterSeconds(%v) = %d, want %d", tc.after, got, tc.want)
 		}
 	}
-	if got := (*app.RateLimited)(nil).RetryAfterSeconds(); got != 0 {
+	if got := (*app.RateLimitedError)(nil).RetryAfterSeconds(); got != 0 {
 		t.Errorf("nil RetryAfterSeconds() = %d, want 0", got)
 	}
 }

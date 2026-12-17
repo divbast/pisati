@@ -250,7 +250,7 @@ func TestIgnoredMarksMatchThePlan(t *testing.T) {
 // TestTokensReturnsTheCallbacksError stops each row at each of its
 // tokens in turn.
 func TestTokensReturnsTheCallbacksError(t *testing.T) {
-	stop := errStop{}
+	stop := stopError{}
 	for name, tt := range tableRows {
 		for k := 1; k <= len(tt.want); k++ {
 			calls := 0
@@ -268,9 +268,9 @@ func TestTokensReturnsTheCallbacksError(t *testing.T) {
 	}
 }
 
-type errStop struct{}
+type stopError struct{}
 
-func (errStop) Error() string { return "stop" }
+func (stopError) Error() string { return "stop" }
 
 // wordlike reports whether every rune of s is a letter, a mark or a
 // decimal digit.

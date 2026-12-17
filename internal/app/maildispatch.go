@@ -359,19 +359,7 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 	}
 	now := w.d.Clock()
 	if now.UnixMilli() >= row.CutoffAt {
-		// A message past its cut-off is dropped even when its recipient
-		// cannot be read: the log then names no one.
-		var who []any
-		if to, ok, err := resolveRecipient(ctx, q, refsOf(kind, row)); err != nil {
-			r.errs = append(r.errs, err)
-		} else if ok {
-			who = to.who
-		}
-		if err := w.delete(ctx, row); err != nil {
-			return err
-		}
-		w.d.Log.InfoContext(ctx, droppedMsg, append([]any{"kind", kind.String()}, who...)...)
-		return nil
+		return r.dropPastCutoff(ctx, q, kind, row)
 	}
 	p, send, err := w.build(ctx, q, kind, row, now)
 	if _, ok := errors.AsType[unbuildable](err); ok {
@@ -407,6 +395,31 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		r.errs = append(r.errs, fmt.Errorf("a message of kind %s could not be written, %s: %w", kind, bug, sendErr))
 		return w.retry(ctx, row)
 	}
+	return r.settleSend(ctx, kind, row, p, sendErr)
+}
+
+// dropPastCutoff drops the message row, of kind kind, past its cut-off,
+// and logs it, even when its recipient cannot be read, through q: the
+// log then names no one.
+func (r *run) dropPastCutoff(ctx context.Context, q *storedb.Queries, kind mail.Kind, row storedb.MailOutbox) error {
+	w := r.w
+	var who []any
+	if to, ok, err := resolveRecipient(ctx, q, refsOf(kind, row)); err != nil {
+		r.errs = append(r.errs, err)
+	} else if ok {
+		who = to.who
+	}
+	if err := w.delete(ctx, row); err != nil {
+		return err
+	}
+	w.d.Log.InfoContext(ctx, droppedMsg, append([]any{"kind", kind.String()}, who...)...)
+	return nil
+}
+
+// settleSend records what came of sending p, the message row of kind
+// kind, which the relay answered with sendErr.
+func (r *run) settleSend(ctx context.Context, kind mail.Kind, row storedb.MailOutbox, p prepared, sendErr error) error {
+	w := r.w
 	switch outcomeOf(sendErr).(type) {
 	case mail.Accepted:
 		return w.sent(ctx, row, p)
@@ -590,71 +603,126 @@ func (w *DispatchWorker) accountMessage(ctx context.Context, q *storedb.Queries,
 		Site: set.Name.String(), Base: strings.TrimSuffix(w.d.Mail.Base.String(), "/"), Username: to.account.Username,
 		At: time.UnixMilli(row.CreatedAt).UTC(),
 	}
-	var save func(context.Context, *storedb.Queries) error
-	switch k {
-	case mail.KindRecoveryUsed:
-		n, err := q.CountRecoveryCodes(ctx, to.account.ID)
-		if err != nil {
-			return builder{}, fmt.Errorf("an account's recovery codes cannot be counted in the database: %w", err)
-		}
-		v.CodesLeft = int(n)
-	case mail.KindSecondStepFailed, mail.KindNewBrowser:
-		if v.Agent, v.At, err = noticeAgent(ctx, q, row); err != nil {
-			return builder{}, err
-		}
-	case mail.KindAdminReset:
-		switch row.Detail {
-		case ResetPassword.String():
-			v.Reset = ResetPassword
-		case ResetMethods.String():
-			v.Reset = ResetMethods
-		default:
-			return builder{}, unbuildablef("an admin reset in the outbox says it reset %q, which is nothing, %s", row.Detail, bug)
-		}
-	case mail.KindReset:
-		var t auth.Token
-		if t, v.Link, err = w.link(resetPath); err != nil {
-			return builder{}, err
-		}
-		user, digest := to.account.ID, t.Digest()
-		save = func(ctx context.Context, q *storedb.Queries) error {
-			return wrap(q.SetResetToken(ctx, storedb.SetResetTokenParams{
-				UserID: user, Token: digest[:], MadeAt: now.UnixMilli(), ExpiresAt: now.Add(ResetLinkLife).UnixMilli(),
-			}), "a reset link's token")
-		}
-	case mail.KindAddressConfirm:
-		var t auth.Token
-		if t, v.Link, err = w.link(addressPath); err != nil {
-			return builder{}, err
-		}
-		change, digest := to.change.ID, t.Digest()
-		save = func(ctx context.Context, q *storedb.Queries) error {
-			_, err := q.SetAddressConfirmToken(ctx, storedb.SetAddressConfirmTokenParams{ID: change, ConfirmToken: digest[:]})
-			return wrap(err, "an address's confirmation token")
-		}
-	case mail.KindAddressChanging, mail.KindAddressRemoved:
-		var t auth.Token
-		if t, v.Link, err = w.link(reportPath); err != nil {
-			return builder{}, err
-		}
-		v.At = time.UnixMilli(to.change.CreatedAt).UTC()
-		change, digest := to.change.ID, t.Digest()
-		save = func(ctx context.Context, q *storedb.Queries) error {
-			_, err := q.SetAddressReportToken(ctx, storedb.SetAddressReportTokenParams{ID: change, ReportToken: digest[:]})
-			return wrap(err, "an address change's report token")
-		}
-	case mail.KindAddressReported:
-		if v.Username, err = reporterOf(ctx, q, row); err != nil {
-			return builder{}, err
-		}
-	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
-		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
+	b, err := w.accountDetail(ctx, q, k, row, to, now, &v)
+	if err != nil {
+		return builder{}, err
 	}
 	parts, err := w.d.Text.Account(k, v)
 	if err != nil {
 		return builder{}, unbuildablef("a message of kind %s cannot be written, %s: %w", k, bug, err)
 	}
-	return builder{from: set.Name.String(), parts: parts, save: save}, nil
+	b.from, b.parts = set.Name.String(), parts
+	return b, nil
+}
+
+// accountDetail fills in v what the account message row, of kind k, to
+// to, says beside what every account message says, and returns the
+// message's builder with what saves its link when it carries one.
+func (w *DispatchWorker) accountDetail(ctx context.Context, q *storedb.Queries, k mail.Kind, row storedb.MailOutbox,
+	to recipient, now time.Time, v *AccountMail,
+) (builder, error) {
+	var err error
+	var save func(context.Context, *storedb.Queries) error
+	switch k {
+	case mail.KindRecoveryUsed:
+		v.CodesLeft, err = recoveryCodesLeft(ctx, q, to.account.ID)
+		return builder{}, err
+	case mail.KindSecondStepFailed, mail.KindNewBrowser:
+		v.Agent, v.At, err = noticeAgent(ctx, q, row)
+		return builder{}, err
+	case mail.KindAdminReset:
+		v.Reset, err = adminResetOf(row.Detail)
+		return builder{}, err
+	case mail.KindReset:
+		save, err = w.resetLinkSave(v, to, now)
+		return builder{save: save}, err
+	case mail.KindAddressConfirm:
+		save, err = w.addressConfirmSave(v, to)
+		return builder{save: save}, err
+	case mail.KindAddressChanging, mail.KindAddressRemoved:
+		save, err = w.addressReportSave(v, to)
+		return builder{save: save}, err
+	case mail.KindAddressReported:
+		v.Username, err = reporterOf(ctx, q, row)
+		return builder{}, err
+	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
+		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
+	}
+	return builder{}, nil
+}
+
+// recoveryCodesLeft counts, through q, the recovery codes the account user
+// has left.
+func recoveryCodesLeft(ctx context.Context, q *storedb.Queries, user int64) (int, error) {
+	n, err := q.CountRecoveryCodes(ctx, user)
+	if err != nil {
+		return 0, fmt.Errorf("an account's recovery codes cannot be counted in the database: %w", err)
+	}
+	return int(n), nil
+}
+
+// adminResetOf returns what an admin reset in the outbox, whose detail is
+// detail, reset.
+func adminResetOf(detail string) (ResetKind, error) {
+	switch detail {
+	case ResetPassword.String():
+		return ResetPassword, nil
+	case ResetMethods.String():
+		return ResetMethods, nil
+	default:
+		return 0, unbuildablef("an admin reset in the outbox says it reset %q, which is nothing, %s", detail, bug)
+	}
+}
+
+// resetLinkSave puts a new reset link in v, for the account of to, and
+// returns what stores its token, made at now, once it is accepted.
+func (w *DispatchWorker) resetLinkSave(v *AccountMail, to recipient, now time.Time,
+) (func(context.Context, *storedb.Queries) error, error) {
+	t, link, err := w.link(resetPath)
+	if err != nil {
+		return nil, err
+	}
+	v.Link = link
+	user, digest := to.account.ID, t.Digest()
+	return func(ctx context.Context, q *storedb.Queries) error {
+		return wrap(q.SetResetToken(ctx, storedb.SetResetTokenParams{
+			UserID: user, Token: digest[:], MadeAt: now.UnixMilli(), ExpiresAt: now.Add(ResetLinkLife).UnixMilli(),
+		}), "a reset link's token")
+	}, nil
+}
+
+// addressConfirmSave puts a new link that confirms the address change of
+// to in v, and returns what stores its token once it is accepted.
+func (w *DispatchWorker) addressConfirmSave(v *AccountMail, to recipient,
+) (func(context.Context, *storedb.Queries) error, error) {
+	t, link, err := w.link(addressPath)
+	if err != nil {
+		return nil, err
+	}
+	v.Link = link
+	change, digest := to.change.ID, t.Digest()
+	return func(ctx context.Context, q *storedb.Queries) error {
+		_, err := q.SetAddressConfirmToken(ctx, storedb.SetAddressConfirmTokenParams{ID: change, ConfirmToken: digest[:]})
+		return wrap(err, "an address's confirmation token")
+	}, nil
+}
+
+// addressReportSave puts a new link that reports the address change of
+// to in v, with the time the change was made, and returns what stores its
+// token once it is accepted.
+func (w *DispatchWorker) addressReportSave(v *AccountMail, to recipient,
+) (func(context.Context, *storedb.Queries) error, error) {
+	t, link, err := w.link(reportPath)
+	if err != nil {
+		return nil, err
+	}
+	v.Link = link
+	v.At = time.UnixMilli(to.change.CreatedAt).UTC()
+	change, digest := to.change.ID, t.Digest()
+	return func(ctx context.Context, q *storedb.Queries) error {
+		_, err := q.SetAddressReportToken(ctx, storedb.SetAddressReportTokenParams{ID: change, ReportToken: digest[:]})
+		return wrap(err, "an address change's report token")
+	}, nil
 }
 
 // wrap returns err, saying what could not be stored, or nil.

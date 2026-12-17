@@ -100,8 +100,7 @@ func sameSubmit(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 	if h == HowAutosave {
 		return true, nil
 	}
-	if !sameDate(was.Date, e.date) || was.Kind != e.kind || was.Menu != e.menu || (e.slug != post.Slug{} && e.slug != was.Slug) ||
-		(e.blog != account.PublicID{} && e.blog.String() != row.BlogPublicID) {
+	if !sameSettings(row, was, e) {
 		return false, nil
 	}
 	switch h {
@@ -124,6 +123,15 @@ func sameSubmit(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 	case HowAutosave:
 	}
 	return true, nil
+}
+
+// sameSettings reports whether e holds the settings of the post row,
+// which was: its date, kind, menu place, slug and blog, a slug or blog
+// left out matching any.
+func sameSettings(row storedb.OwnedPostRow, was post.Post, e parsedEdit) bool {
+	return sameDate(was.Date, e.date) && was.Kind == e.kind && was.Menu == e.menu &&
+		(e.slug == post.Slug{} || e.slug == was.Slug) &&
+		(e.blog == account.PublicID{} || e.blog.String() == row.BlogPublicID)
 }
 
 // sameDate reports whether a and b are the same instant, or both none.

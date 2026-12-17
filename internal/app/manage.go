@@ -127,38 +127,13 @@ type Manage struct {
 // NewManage returns the Manage d describes, or an error naming each of
 // d's fields that is missing.
 func NewManage(d ManageDeps) (*Manage, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewManage was given no ManageDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Credentials.Made() != nil {
-		missing("Credentials", "Credentials that NewCredentials made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.SignIn.Made() != nil {
-		missing("SignIn", "a SignIn that NewSignIn made")
-	}
-	if d.Hasher == nil {
-		missing("Hasher", "the password hasher, a Hasher")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewManage", "ManageDeps",
+		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
+			depNeed{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			depNeed{"Hasher", "the password hasher, a Hasher", d.Hasher == nil},
+			depNeed{"Clock", "a clock", d.Clock == nil},
+		)...,
+	); err != nil {
 		return nil, err
 	}
 	return &Manage{
@@ -194,10 +169,10 @@ func (m *Manage) gate(s Session) error {
 // second steps after a password, as endSecondSteps says, and gives
 // s a new ID, its step-up kept; it returns the new session cookie. It
 // returns:
-//   - the gate's errors, and *Forbidden for an account with no password;
-//   - *Invalid of FieldPasswordAgain with Mismatch when again is not raw,
+//   - the gate's errors, and *ForbiddenError for an account with no password;
+//   - *InvalidError of FieldPasswordAgain with Mismatch when again is not raw,
 //     compared in constant time, before any other rule;
-//   - *Invalid of FieldPassword for a password the rules refuse, as
+//   - *InvalidError of FieldPassword for a password the rules refuse, as
 //     Credentials says;
 //   - the current credential's answers, as proveCurrent gives them.
 func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, raw, again string,
@@ -208,10 +183,10 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 	}
 	a := s.Account()
 	if !a.Methods.Password {
-		return http.Cookie{}, &Forbidden{}
+		return http.Cookie{}, &ForbiddenError{}
 	}
 	if subtle.ConstantTimeCompare([]byte(raw), []byte(again)) != 1 {
-		return http.Cookie{}, &Invalid{Field: FieldPasswordAgain, Reason: Mismatch}
+		return http.Cookie{}, &InvalidError{Field: FieldPasswordAgain, Reason: Mismatch}
 	}
 	p, err := m.creds.checkPassword(raw, a.Username)
 	if err != nil {
@@ -228,7 +203,7 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 	var c http.Cookie
 	err = m.change(ctx, s, pr, device, func(q *storedb.Queries, ops *opLog, now account.Account) error {
 		if !now.Methods.Password {
-			return &Conflict{}
+			return &ConflictError{}
 		}
 		if err := m.creds.setPassword(ctx, q, now.ID, h); err != nil {
 			return err
@@ -258,9 +233,9 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 // transaction, which records method-removed for the password, raising
 // the change's notice, ends the account's second steps after a password,
 // and gives s a new ID, its step-up kept; it returns the new session
-// cookie. A removal the rules refuse is a *Conflict that
+// cookie. A removal the rules refuse is a *ConflictError that
 // wraps account.ErrLastMethod or account.ErrBelowRule; one of a password
-// the account no longer holds a *Conflict. It returns the gate's errors,
+// the account no longer holds a *ConflictError. It returns the gate's errors,
 // and the current credential's answers, as proveCurrent gives them.
 func (m *Manage) RemovePassword(ctx context.Context, s Session, current string, device DeviceCookie) (http.Cookie, error) {
 	return m.remove(ctx, s, current, device, account.RemovePassword, auth.FactorPassword,
@@ -282,10 +257,10 @@ func (m *Manage) RemoveTOTP(ctx context.Context, s Session, current string, devi
 		})
 }
 
-// remove removes x, the factor f, from s's account with clear, as
+// remove removes x, the factor f, from s's account with drop, as
 // RemovePassword describes.
 func (m *Manage) remove(ctx context.Context, s Session, current string, device DeviceCookie, x account.Removal,
-	f auth.Factor, clear func(*storedb.Queries, auth.UserID) error,
+	f auth.Factor, drop func(*storedb.Queries, auth.UserID) error,
 ) (http.Cookie, error) {
 	if err := m.gate(s); err != nil {
 		return http.Cookie{}, err
@@ -298,7 +273,7 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 	if err != nil {
 		return http.Cookie{}, err
 	}
-	return remover{store: m.store, signIn: m.signIn, log: m.log, sessions: m.sessions}.remove(ctx, s, pr, device, x, f, clear)
+	return remover{store: m.store, signIn: m.signIn, log: m.log, sessions: m.sessions}.remove(ctx, s, pr, device, x, f, drop)
 }
 
 // remover removes a factor from an account once its current credential
@@ -312,11 +287,11 @@ type remover struct {
 	sessions *Sessions
 }
 
-// remove removes x, the factor f, from s's account with clear, once pr,
+// remove removes x, the factor f, from s's account with drop, once pr,
 // the current credential checked before it, holds, as
 // Manage.RemovePassword describes.
 func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceCookie, x account.Removal, f auth.Factor,
-	clear func(*storedb.Queries, auth.UserID) error,
+	drop func(*storedb.Queries, auth.UserID) error,
 ) (http.Cookie, error) {
 	var c http.Cookie
 	err := changeWith(ctx, r.store, r.signIn, s, pr, device, nil, func(q *storedb.Queries, ops *opLog, now account.Account) error {
@@ -325,7 +300,7 @@ func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceC
 		if err := removal(now, x); err != nil {
 			return err
 		}
-		if err := clear(q, now.ID); err != nil {
+		if err := drop(q, now.ID); err != nil {
 			return err
 		}
 		log := r.log.in(q, ops)
@@ -339,7 +314,7 @@ func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceC
 		var err error
 		c, err = r.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
 		if errors.Is(err, ErrSessionGone) {
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		return err
 	})
@@ -350,9 +325,9 @@ func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceC
 }
 
 // removal returns nil when a may remove x, as account.Account.CanRemove
-// judges it; a *Conflict that wraps account.ErrLastMethod or
+// judges it; a *ConflictError that wraps account.ErrLastMethod or
 // account.ErrBelowRule, as it says, when the rules refuse it; and a
-// *Conflict when a holds no x, as when another request removed it
+// *ConflictError when a holds no x, as when another request removed it
 // meanwhile.
 func removal(a account.Account, x account.Removal) error {
 	err := a.CanRemove(x)
@@ -360,18 +335,18 @@ func removal(a account.Account, x account.Removal) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, account.ErrLastMethod), errors.Is(err, account.ErrBelowRule), errors.Is(err, account.ErrInvalid):
-		return fmt.Errorf("%w: %w", &Conflict{}, err)
+		return fmt.Errorf("%w: %w", &ConflictError{}, err)
 	}
 	return fmt.Errorf("account.Account.CanRemove refused a removal for a reason app does not know, %s: %w", bug, err)
 }
 
 // rotate gives s a new ID through q, its method and step-up kept, as a
 // change of how its account signs in does, and returns its cookie: an
-// *Unauthenticated when s has ended meanwhile.
+// *UnauthenticatedError when s has ended meanwhile.
 func (m *Manage) rotate(ctx context.Context, q *storedb.Queries, ops *opLog, s Session) (http.Cookie, error) {
 	c, err := m.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
 	if errors.Is(err, ErrSessionGone) {
-		return http.Cookie{}, &Unauthenticated{}
+		return http.Cookie{}, &UnauthenticatedError{}
 	}
 	return c, err
 }
@@ -379,8 +354,8 @@ func (m *Manage) rotate(ctx context.Context, q *storedb.Queries, ops *opLog, s S
 // change runs fn, a change of s's account, in one write transaction, once
 // pr, the current credential checked before it, holds there, as
 // SignIn.holdCurrent says, with the account as that transaction reads it:
-// *Unauthenticated when it has gone. A code that is not right there
-// commits its failure alone, and is *Invalid of FieldCurrentCode with
+// *UnauthenticatedError when it has gone. A code that is not right there
+// commits its failure alone, and is *InvalidError of FieldCurrentCode with
 // Wrong; a password changed since it was checked counts a failure too, as
 // SignIn.countChanged says.
 func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceCookie,
@@ -392,14 +367,14 @@ func (m *Manage) change(ctx context.Context, s Session, pr proof, device DeviceC
 // changeWith is Manage.change for any use case whose changes ask for the
 // current credential, with the store st its transaction runs in and the
 // SignIn signIn whose checks hold pr: a code, or a passkey, that is not
-// right there commits its failure alone, and is *Invalid of the field
+// right there commits its failure alone, and is *InvalidError of the field
 // wrongField names, with Wrong. A guard that is not nil judges the
 // account as the transaction reads it before pr is held, so that a change
 // the account's state refuses there, as a removal another one has
 // overtaken, is refused for that, and takes no credential; its error
 // rolls the transaction back. A change sent once another submit has
 // given s a new ID, as the first of a form sent twice does, is checked for
-// first, and is *Unauthenticated: it changes nothing, and counts nothing.
+// first, and is *UnauthenticatedError: it changes nothing, and counts nothing.
 func changeWith(ctx context.Context, st *store.Store, signIn *SignIn, s Session, pr proof, device DeviceCookie,
 	guard func(account.Account) error, fn func(*storedb.Queries, *opLog, account.Account) error,
 ) error {
@@ -427,14 +402,14 @@ func changeOnce(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 		} else if !held {
 			// Another submit has given s a new ID, as the first of a form
 			// sent twice does: this one changes nothing, and counts nothing.
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		now, ok, err := accountIn(ctx, q, signIn.accounts.ways, user)
 		switch {
 		case err != nil:
 			return err
 		case !ok:
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		if guard != nil {
 			if err := guard(now); err != nil {
@@ -460,7 +435,7 @@ func changeOnce(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 		return err
 	}
 	if wrong {
-		return &Invalid{Field: wrongField(pr), Reason: Wrong}
+		return &InvalidError{Field: wrongField(pr), Reason: Wrong}
 	}
 	return nil
 }
@@ -478,9 +453,9 @@ func changeOnce(ctx context.Context, st *store.Store, signIn *SignIn, s Session,
 // so the code the first took counts no failure: it returns the zero
 // http.Cookie, so the browser keeps the cookie the first gave it, and nil.
 // The throttle still judges it first, as it judges every code: one it
-// holds back is a *RateLimited.
+// holds back is a *RateLimitedError.
 //
-// It returns the gate's errors, *Forbidden for an account whose current
+// It returns the gate's errors, *ForbiddenError for an account whose current
 // credential is a passkey, whose set-up Passkeys.SetUpTOTP begins, and
 // the current credential's answers, as proveCurrent gives them.
 func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev auth.Token, device DeviceCookie) (http.Cookie,
@@ -491,7 +466,7 @@ func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev 
 	}
 	a := s.Account()
 	if Asks(a) == AskPasskey {
-		return http.Cookie{}, &Forbidden{}
+		return http.Cookie{}, &ForbiddenError{}
 	}
 	pr, err := m.signIn.proveCurrent(ctx, s, current, device)
 	if err != nil {
@@ -528,7 +503,7 @@ func (m *Manage) SetUpTOTP(ctx context.Context, s Session, current string, prev 
 // browser's, prev, and whose cookie it returns. Nothing changes until
 // SaveRecoveryCodes: the account's codes work as before, and the page
 // shows the same new set however often it is loaded. It returns the
-// gate's errors, *Forbidden for an account with no password or no app,
+// gate's errors, *ForbiddenError for an account with no password or no app,
 // which has no codes, and the current credential's answers, as
 // checkCurrent gives them.
 func (m *Manage) NewRecoveryCodes(ctx context.Context, s Session, current string, prev auth.Token,
@@ -539,7 +514,7 @@ func (m *Manage) NewRecoveryCodes(ctx context.Context, s Session, current string
 	}
 	a := s.Account()
 	if !a.Methods.Password || !a.Methods.TOTP {
-		return http.Cookie{}, &Forbidden{}
+		return http.Cookie{}, &ForbiddenError{}
 	}
 	pr, err := m.signIn.proveCurrent(ctx, s, current, device)
 	if err != nil {
@@ -552,7 +527,7 @@ func (m *Manage) NewRecoveryCodes(ctx context.Context, s Session, current string
 	var c http.Cookie
 	err = m.change(ctx, s, pr, device, func(q *storedb.Queries, ops *opLog, now account.Account) error {
 		if !now.Methods.Password || !now.Methods.TOTP {
-			return &Conflict{}
+			return &ConflictError{}
 		}
 		var err error
 		c, err = m.flows.start(ctx, q, ops, prev, FlowNewCodes, ForUser(now.ID), s.Agent(), &NewCodesState{Codes: set})
@@ -599,7 +574,7 @@ func newCodesOf(f Flow, user auth.UserID) (*NewCodesState, bool) {
 // it done; records recovery-codes-made, which raises the change's notice;
 // and spends the flow. Until then the old codes work, and only the new
 // ones after. It returns nil for a flow another save has spent already;
-// *Invalid of FieldCodesSaved with Required when saved is not
+// *InvalidError of FieldCodesSaved with Required when saved is not
 // CodesSavedTicked, which changes nothing, so that the page shows the
 // same codes again; ErrFlowGone when flow names no such set, live and of
 // the account, or the account has lost its password or its app
@@ -626,7 +601,7 @@ func (m *Manage) SaveRecoveryCodes(ctx context.Context, s Session, flow auth.Tok
 			// A save sent twice: the first spent the flow.
 			return nil
 		case saved != CodesSavedTicked:
-			return &Invalid{Field: FieldCodesSaved, Reason: Required}
+			return &InvalidError{Field: FieldCodesSaved, Reason: Required}
 		}
 		now, ok, err := accountIn(ctx, q, m.signIn.accounts.ways, user)
 		switch {
@@ -648,7 +623,7 @@ func (m *Manage) SaveRecoveryCodes(ctx context.Context, s Session, flow auth.Tok
 
 // RevokeSession signs out the session of s's account whose public ID is
 // id, as its list of sessions names it, and records session-revoked. It
-// returns *NotFound when id names no other live session of the account:
+// returns *NotFoundError when id names no other live session of the account:
 // none, another account's, or s itself, which the sign-out form ends; and
 // the gate's errors.
 func (m *Manage) RevokeSession(ctx context.Context, s Session, id account.PublicID) error {
@@ -661,7 +636,7 @@ func (m *Manage) RevokeSession(ctx context.Context, s Session, id account.Public
 		case err != nil:
 			return err
 		case !ended:
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		user, _ := s.User()
 		return m.log.in(q, ops).record(ctx, user, Event{Kind: EventSessionRevoked, Actor: ActorAccount, Agent: s.Agent()})

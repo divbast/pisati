@@ -17,7 +17,7 @@ import (
 )
 
 // The failures a Relay reports. Open's and Send's errors wrap them, in a
-// *Failure that holds the cause, but for ErrNoSMTPUTF8 and ErrMessage,
+// *FailureError that holds the cause, but for ErrNoSMTPUTF8 and ErrMessage,
 // which Send returns as they are. None of their texts holds an address.
 var (
 	// ErrConnect is a relay that cannot be reached, or that stopped
@@ -45,32 +45,32 @@ var (
 	ErrMessage = errors.New("relay: the message cannot be written")
 )
 
-// Failure is a failure to reach, secure or sign in to the relay, or to
+// FailureError is a failure to reach, secure or sign in to the relay, or to
 // keep talking to it. Kind is ErrConnect, ErrTLS, ErrNoStartTLS or
 // ErrAuth, and Cause is what went wrong: for ErrAuth, the relay's
-// *Refusal when it refused the username or password.
-type Failure struct {
+// *RefusalError when it refused the username or password.
+type FailureError struct {
 	Kind  error
 	Cause error
 }
 
 // Error returns Kind's text, then Cause's.
-func (f *Failure) Error() string {
+func (f *FailureError) Error() string {
 	return f.Kind.Error() + ": " + f.Cause.Error()
 }
 
 // Unwrap returns Kind and Cause, so that errors.Is and errors.As find
 // either.
-func (f *Failure) Unwrap() []error {
+func (f *FailureError) Unwrap() []error {
 	return []error{f.Kind, f.Cause}
 }
 
-// Refusal is an answer of the relay that was not the one asked for: a
+// RefusalError is an answer of the relay that was not the one asked for: a
 // refusal of the connection, of a command or of a message. Reply is its
 // code and enhanced status code; Stage the point of the session it
 // answered; Text the reply's text after its enhanced status code, its
 // lines joined by spaces, as the relay wrote it.
-type Refusal struct {
+type RefusalError struct {
 	Reply mailkit.Reply
 	Stage mail.Stage
 	Text  string
@@ -78,7 +78,7 @@ type Refusal struct {
 
 // Error names the stage and the codes. It leaves the text out: a relay's
 // text often repeats the address it refused.
-func (r *Refusal) Error() string {
+func (r *RefusalError) Error() string {
 	s := "relay: the relay refused at " + r.Stage.String() + " with " + strconv.Itoa(r.Reply.Code)
 	if r.Reply.Enhanced != "" {
 		s += " " + r.Reply.Enhanced
@@ -89,9 +89,9 @@ func (r *Refusal) Error() string {
 // stageConnect is the stage of every answer before the first message.
 const stageConnect = mail.StageConnect
 
-// refusalOf returns the *Refusal of the SMTP answer err holds, at stage
+// refusalOf returns the *RefusalError of the SMTP answer err holds, at stage
 // at, and whether it holds one.
-func refusalOf(err error, at mail.Stage) (*Refusal, bool) {
+func refusalOf(err error, at mail.Stage) (*RefusalError, bool) {
 	tp, ok := errors.AsType[*textproto.Error](err)
 	if !ok {
 		return nil, false
@@ -106,7 +106,7 @@ func refusalOf(err error, at mail.Stage) (*Refusal, bool) {
 			lines = append(lines, line)
 		}
 	}
-	return &Refusal{Reply: reply, Stage: at, Text: strings.Join(lines, " ")}, true
+	return &RefusalError{Reply: reply, Stage: at, Text: strings.Join(lines, " ")}, true
 }
 
 // ioError reports whether err is a failure of the connection itself: it

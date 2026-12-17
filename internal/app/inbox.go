@@ -195,12 +195,9 @@ func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte, admi
 	if set.Federation != site.On {
 		return InboxMissing{}, nil
 	}
-	if !activitypub.IsDocumentType(r.Header.Get("Content-Type")) {
-		return InboxUnsupported{}, nil
-	}
-	doc, err := activitypub.Decode(body, activitypub.InboxLimits())
-	if err != nil {
-		return InboxMalformed{}, nil //nolint:nilerr // a body that does not decode is the sender's, answered 400
+	doc, refused := inboxDecoded(r, body)
+	if refused != nil {
+		return refused, nil
 	}
 	pending, err := in.ver.Parse(ctx, r)
 	if answer, ok := parseAnswer(err); ok {
@@ -215,12 +212,10 @@ func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte, admi
 		in.dropped(ctx, host, "the document is not an activity")
 		return InboxAccepted{}, nil
 	}
-	lists, err := in.fed.Lists(ctx)
-	if err != nil {
+	switch forbidden, err := in.receiveForbidden(ctx, act, set); {
+	case err != nil:
 		return nil, err
-	}
-	// An activity with no actor is about no one: Classify drops it below.
-	if !act.Actor.IsZero() && lists.Admit(act.Actor.Host(), set.Mode) != federation.Admitted {
+	case forbidden:
 		return InboxForbidden{}, nil
 	}
 	intent := federation.Classify(*act, in.addrs)
@@ -236,10 +231,58 @@ func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte, admi
 		in.dropped(ctx, host, "the account is not one this site holds")
 		return InboxAccepted{}, nil
 	}
-	verified, err := pending.Check(ctx, body)
+	return in.receiveSigned(ctx, inboxReceipt{pending: pending, act: *act, intent: intent, host: host, known: known},
+		body, admit)
+}
+
+// inboxDecoded decodes body, the body of the request r to the inbox, and
+// returns the document; or the answer to a body that is not one:
+// InboxUnsupported for a type that is not an ActivityPub document's, and
+// InboxMalformed for a body that does not decode, which is the sender's,
+// answered 400.
+func inboxDecoded(r *http.Request, body []byte) (activitypub.Document, InboxAnswer) {
+	if !activitypub.IsDocumentType(r.Header.Get("Content-Type")) {
+		return nil, InboxUnsupported{}
+	}
+	doc, err := activitypub.Decode(body, activitypub.InboxLimits())
+	if err != nil {
+		return nil, InboxMalformed{}
+	}
+	return doc, nil
+}
+
+// receiveForbidden reports whether the lists keep out the server of the
+// actor of act, with federation set so. An activity with no actor is
+// about no one: Classify drops it later.
+func (in *Inbox) receiveForbidden(ctx context.Context, act *activitypub.Activity, set federation.Settings) (bool, error) {
+	lists, err := in.fed.Lists(ctx)
+	if err != nil {
+		return false, err
+	}
+	return !act.Actor.IsZero() && lists.Admit(act.Actor.Host(), set.Mode) != federation.Admitted, nil
+}
+
+// inboxReceipt is an activity Receive has decoded and classified, before
+// its signature is checked: the signature's pending check, the activity,
+// what federation makes of it, the server of the key that signed it, and
+// whether the site holds its actor.
+type inboxReceipt struct {
+	pending Pending
+	act     activitypub.Activity
+	intent  federation.Intent
+	host    string
+	known   bool
+}
+
+// receiveSigned checks the signature of the activity rc over body, and
+// its actor, admits its server by admit, and carries it out, as Receive's
+// last steps.
+func (in *Inbox) receiveSigned(ctx context.Context, rc inboxReceipt, body []byte, admit HostAdmit) (InboxAnswer, error) {
+	host := rc.host
+	verified, err := rc.pending.Check(ctx, body)
 	switch {
 	case errors.Is(err, ErrKeyGone):
-		return InboxAccepted{}, in.gone(ctx, pending, *act, intent)
+		return InboxAccepted{}, in.gone(ctx, rc.pending, rc.act, rc.intent)
 	case errors.Is(err, ErrKeyUnavailable):
 		in.log.DebugContext(ctx, "a key of a signature from another server cannot be fetched now", "host", host)
 		return InboxUnavailable{RetryAfter: jobs.DefaultOptions().BackoffBase}, nil
@@ -249,7 +292,7 @@ func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte, admi
 	case err != nil:
 		return nil, err
 	}
-	if verified.Actor.IRI != act.Actor {
+	if verified.Actor.IRI != rc.act.Actor {
 		in.log.DebugContext(ctx, "an activity's actor is not the account that signed it", "host", host)
 		return InboxUnauthorized{}, nil
 	}
@@ -259,13 +302,14 @@ func (in *Inbox) Receive(ctx context.Context, r *http.Request, body []byte, admi
 			return InboxTooMany{RetryAfter: wait}, nil
 		}
 	}
-	return InboxAccepted{}, in.carryOut(ctx, received{act: *act, actor: verified.Actor.ID, host: host, known: known}, intent)
+	return InboxAccepted{}, in.carryOut(ctx, received{act: rc.act, actor: verified.Actor.ID, host: host, known: rc.known},
+		rc.intent)
 }
 
 // parseAnswer returns the answer to err, the Verifier's Parse's, and
 // true; or false when err is nil or the server's fault.
 func parseAnswer(err error) (InboxAnswer, bool) {
-	if _, ok := errors.AsType[*NotAdmitted](err); ok {
+	if _, ok := errors.AsType[*NotAdmittedError](err); ok {
 		return InboxForbidden{}, true
 	}
 	switch {

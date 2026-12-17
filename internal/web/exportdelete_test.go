@@ -198,6 +198,37 @@ func TestExportPage(t *testing.T) {
 	wantRedirect(t, p.do(request{target: exportPath}), "/login?next=%2Faccount%2Fexport", "no session")
 }
 
+// wantAliceExport checks doc, the account.json of a's export, is alice's,
+// with her passkey, this session, her invite, a log that holds, with the
+// export last, and her provider, Example ID, linked at 1 ms.
+func wantAliceExport(t *testing.T, doc webExport, a account.Account) {
+	t.Helper()
+	if doc.Username != "alice" || doc.PublicID != a.PublicID.String() || len(doc.Passkeys) != 1 ||
+		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact || len(doc.Invites) != 1 {
+		t.Errorf("account.json holds %+v, want alice's, with her passkey, this session and a log that holds", doc)
+	}
+	if doc.Provider == nil || doc.Provider.Name != "Example ID" || !doc.Provider.Linked.Equal(time.UnixMilli(1)) {
+		t.Errorf("the provider is %+v, want Example ID, linked at 1 ms", doc.Provider)
+	}
+	if n := len(doc.SecurityLog); n == 0 || doc.SecurityLog[n-1].Kind != "exported" {
+		t.Errorf("the log exported is %+v, want the export last", doc.SecurityLog)
+	}
+}
+
+// wantZipHoldsNone checks zip, an export's bytes, holds none of secrets,
+// each of which must not be empty.
+func wantZipHoldsNone(t *testing.T, zip []byte, secrets [][]byte) {
+	t.Helper()
+	for i, secret := range secrets {
+		if len(secret) == 0 {
+			t.Fatalf("secret number %d is empty, which proves nothing", i+1)
+		}
+		if bytes.Contains(zip, secret) {
+			t.Errorf("the zip holds secret number %d of %d", i+1, len(secrets))
+		}
+	}
+}
+
 // TestExportZip: the export page's form answers with the zip, as an
 // attachment named pisati-<username>-<date>.zip, which no cache keeps:
 // for an account with no blog, exactly two files, account.json, which
@@ -259,17 +290,7 @@ func TestExportZip(t *testing.T) {
 	if got := string(files["README.md"]); got != msg.ExportReadme(msg.English)+"\n" {
 		t.Errorf("README.md holds %q, want the catalogue's ExportReadme", got)
 	}
-	doc := decodeExport(t, files["account.json"])
-	if doc.Username != "alice" || doc.PublicID != a.PublicID.String() || len(doc.Passkeys) != 1 ||
-		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact || len(doc.Invites) != 1 {
-		t.Errorf("account.json holds %+v, want alice's, with her passkey, this session and a log that holds", doc)
-	}
-	if doc.Provider == nil || doc.Provider.Name != "Example ID" || !doc.Provider.Linked.Equal(time.UnixMilli(1)) {
-		t.Errorf("the provider is %+v, want Example ID, linked at 1 ms", doc.Provider)
-	}
-	if n := len(doc.SecurityLog); n == 0 || doc.SecurityLog[n-1].Kind != "exported" {
-		t.Errorf("the log exported is %+v, want the export last", doc.SecurityLog)
-	}
+	wantAliceExport(t, decodeExport(t, files["account.json"]), a)
 	secrets := [][]byte{
 		hash, key.Raw(), []byte(key.Base32()), credID, cred, []byte(c.Value), inviteToken, []byte("alice-subject"),
 		[]byte("https://id.example"),
@@ -278,14 +299,7 @@ func TestExportZip(t *testing.T) {
 		d := code.Digest()
 		secrets = append(secrets, []byte(code.Reveal()), d[:])
 	}
-	for i, secret := range secrets {
-		if len(secret) == 0 {
-			t.Fatalf("secret number %d is empty, which proves nothing", i+1)
-		}
-		if bytes.Contains(w.Body.Bytes(), secret) {
-			t.Errorf("the zip holds secret number %d of %d", i+1, len(secrets))
-		}
-	}
+	wantZipHoldsNone(t, w.Body.Bytes(), secrets)
 	if n := p.exports(a); n != 1 {
 		t.Errorf("%d exported events, want 1", n)
 	}
@@ -301,7 +315,7 @@ func TestExportZip(t *testing.T) {
 		t.Fatalf("POST %s of a broken chain = %d, want 200", exportPath, w.Code)
 	}
 	_, files = zipOf(t, w)
-	doc = decodeExport(t, files["account.json"])
+	doc := decodeExport(t, files["account.json"])
 	if doc.SecurityLogIntact || len(doc.SecurityLog) != 3 {
 		t.Errorf("a broken chain's export holds %d events, intact %t; want all 3, not intact", len(doc.SecurityLog),
 			doc.SecurityLogIntact)
@@ -502,6 +516,241 @@ func precedes(a, b *html.Node) bool {
 	return false
 }
 
+// wantTablesClassified checks each of tables is either held, a table
+// whose foreign keys lead to an account, as held says, or listed as the
+// site's own, River's or the search index's, and not both.
+func wantTablesClassified(t *testing.T, tables map[string][]fk, held map[string]bool) {
+	t.Helper()
+	for name := range tables {
+		_, site := siteTables[name]
+		switch {
+		case held[name] && site:
+			t.Errorf("%s is listed as the site's own, but its foreign keys lead to an account", name)
+		case !held[name] && !site && !isRiverTable(name) && !isIndexTable(name):
+			t.Errorf("the table %s holds no foreign key that leads to an account, and is not listed as the site's own: "+
+				"add it to siteTables, saying why no account's row is in it, or give it its foreign key", name)
+		}
+	}
+}
+
+// wantAliceIndexed checks each search index of p finds want of alice's
+// documents, when says when, and passes its integrity check.
+func wantAliceIndexed(t *testing.T, p *pisati, alice account.Account, when string, want int) {
+	t.Helper()
+	for _, index := range []string{"search_words", "search_trigram"} {
+		var n int
+		if err := p.store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM `+index+` WHERE `+index+` MATCH ?`,
+			`"`+alice.PublicID.String()+`"`).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %s finds %d of alice's documents (%v), want %d", when, index, n, err, want)
+		}
+		if _, err := p.store.DB().ExecContext(t.Context(),
+			`INSERT INTO `+index+` (`+index+`, rank) VALUES ('integrity-check', 1)`); err != nil {
+			t.Errorf("%s: the integrity check of %s: %v", when, index, err)
+		}
+	}
+}
+
+// deletionRows is what TestDeleteErasesAtOnce compares each table's rows
+// after the deletion with: every table's rows before it, alice's among
+// them by table, and the ID hashes of her sessions.
+type deletionRows struct {
+	before      map[string][]row
+	theirs      map[string]map[string]bool
+	aliceHashes [][]byte
+}
+
+// valuesOf returns the values of column col of alice's rows of table.
+func (d deletionRows) valuesOf(table, col string) []any {
+	return columnOf(d.before, d.theirs, table, col)
+}
+
+// sortedRowKeys returns the key of each of rows, sorted.
+func sortedRowKeys(rows []row) []string {
+	keys := make([]string, 0, len(rows))
+	for _, r := range rows {
+		keys = append(keys, r.key())
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// heldLeft checks after, the rows of name, a table alice's rows are in,
+// are its rows before but hers, each foreign key of keys that set null
+// on her deletion set null.
+func (d deletionRows) heldLeft(t *testing.T, name string, keys []fk, after []row) {
+	t.Helper()
+	var want []string
+	for _, r := range d.before[name] {
+		if d.theirs[name][r.key()] {
+			continue
+		}
+		kept := maps.Clone(r)
+		for _, k := range keys {
+			if k.onDelete == "SET NULL" && kept[k.from] != nil &&
+				slices.ContainsFunc(d.valuesOf(k.table, k.to), func(v any) bool { return v == kept[k.from] }) {
+				kept[k.from] = nil
+			}
+		}
+		want = append(want, kept.key())
+	}
+	slices.Sort(want)
+	if got := sortedRowKeys(after); !slices.Equal(got, want) {
+		t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
+	}
+}
+
+// remoteActorsLeft checks after, the rows of name, remote_actors: every
+// account of another server that no row names once alice is deleted
+// goes, those only her rows named among them; those another row names
+// stay.
+func (d deletionRows) remoteActorsLeft(t *testing.T, name string, after []row) {
+	t.Helper()
+	others := map[any]bool{}
+	for _, table := range []string{"followers", "reactions", "post_mentions"} {
+		for _, r := range d.before[table] {
+			if r["actor_id"] != nil && !d.theirs[table][r.key()] {
+				others[r["actor_id"]] = true
+			}
+		}
+	}
+	var want []string
+	for _, r := range d.before[name] {
+		if others[r["id"]] {
+			want = append(want, r.key())
+		}
+	}
+	slices.Sort(want)
+	if got := sortedRowKeys(after); !slices.Equal(got, want) {
+		t.Errorf("remote_actors after the deletion:\n%q\nwant those no row of another account names:\n%q", got, want)
+	}
+}
+
+// tombstonesLeft checks after, the rows of name, username_tombstones,
+// gained alice's username and each of her blogs' names.
+func (d deletionRows) tombstonesLeft(t *testing.T, name string, after []row) {
+	t.Helper()
+	names := []any{"alice"}
+	names = append(names, d.valuesOf("blogs", "name")...)
+	if len(after) != len(d.before[name])+len(names) {
+		t.Errorf("the tombstones are %v, want %d more: %v", after, len(names), names)
+	}
+	for _, n := range names {
+		if !slices.ContainsFunc(after, func(r row) bool { return len(r) == 1 && r["username"] == n }) {
+			t.Errorf("the tombstones are %v, want %v among them", after, n)
+		}
+	}
+}
+
+// siteSettingsLeft checks after, the rows of name, site_settings: only
+// when the site's pages changed moves, as alice's blogs left the reader
+// and the sitemap.
+func (d deletionRows) siteSettingsLeft(t *testing.T, name string, after []row) {
+	t.Helper()
+	if len(after) != 1 || len(d.before[name]) != 1 {
+		t.Fatalf("site_settings holds %d rows after and %d before, want 1", len(after), len(d.before[name]))
+	}
+	was, now := maps.Clone(d.before[name][0]), maps.Clone(after[0])
+	wasAt, okWas := was["changed_at"].(int64)
+	nowAt, okNow := now["changed_at"].(int64)
+	if !okWas || !okNow {
+		t.Fatalf("site_settings' changed_at is %T before and %T after, want integers", was["changed_at"],
+			now["changed_at"])
+	}
+	if nowAt < wasAt {
+		t.Errorf("the deletion moved the site's changed_at back, from %d to %d", wasAt, nowAt)
+	}
+	delete(was, "changed_at")
+	delete(now, "changed_at")
+	if was.key() != now.key() {
+		t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
+	}
+}
+
+// localActorsLeft checks after, the rows of name, local_actors: the actor
+// of alice's blog never signed, so it leaves nothing: no address of it
+// was ever handed out with a key.
+func (d deletionRows) localActorsLeft(t *testing.T, name string, after []row) {
+	t.Helper()
+	blogs := d.valuesOf("blogs", "id")
+	var want []string
+	for _, r := range d.before[name] {
+		if slices.ContainsFunc(blogs, func(v any) bool { return v == r["blog_id"] }) {
+			if r["public_key"] != nil {
+				t.Fatalf("an actor of alice's holds a key, which this case does not cover: %v", r)
+			}
+			continue
+		}
+		want = append(want, r.key())
+	}
+	slices.Sort(want)
+	if got := sortedRowKeys(after); !slices.Equal(got, want) {
+		t.Errorf("local_actors after the deletion:\n%q\nwant:\n%q", got, want)
+	}
+}
+
+// endedSessionsLeft checks after, the rows of name, ended_sessions,
+// gained each of alice's sessions.
+func (d deletionRows) endedSessionsLeft(t *testing.T, name string, after []row) {
+	t.Helper()
+	if len(after) != len(d.before[name])+len(d.aliceHashes) {
+		t.Errorf("%d ended sessions, want the %d before and alice's %d", len(after), len(d.before[name]),
+			len(d.aliceHashes))
+	}
+	for _, h := range d.aliceHashes {
+		if !slices.ContainsFunc(after, func(r row) bool {
+			b, ok := r["id_hash"].([]byte)
+			return ok && bytes.Equal(b, h)
+		}) {
+			t.Error("a session of alice's is not among the ended ones")
+		}
+	}
+}
+
+// unchanged checks after, the rows of name, a table that holds no
+// account's rows, are its rows before.
+func (d deletionRows) unchanged(t *testing.T, name string, after []row) {
+	t.Helper()
+	if !slices.Equal(sortedRowKeys(after), sortedRowKeys(d.before[name])) {
+		t.Errorf("the deletion changed %s, which holds no account's rows", name)
+	}
+}
+
+// wantNoAliceIn checks no row of after, the rows of name, holds alice's
+// name, public ID or user handle.
+func wantNoAliceIn(t *testing.T, name string, after []row, alice account.Account, handle []byte) {
+	t.Helper()
+	for _, r := range after {
+		for col, v := range r {
+			s, isText := v.(string)
+			b, isBytes := v.([]byte)
+			if isText && (strings.Contains(s, "alice") || s == alice.PublicID.String()) ||
+				isBytes && (bytes.Equal(b, handle) || bytes.Contains(b, []byte(alice.PublicID.String()))) {
+				t.Errorf("%s.%s still holds alice's name, public ID or handle", name, col)
+			}
+		}
+	}
+}
+
+// wantOneDeletionRecord checks the operator's log of p holds one record of
+// alice's deletion, at INFO, naming her by her public ID and saying who
+// deleted her.
+func wantOneDeletionRecord(t *testing.T, p *pisati, alice account.Account) {
+	t.Helper()
+	deleted := 0
+	for _, r := range p.records() {
+		if r["msg"] == accountDeleted {
+			deleted++
+			if r["level"] != "INFO" || r["account"] != alice.PublicID.String() ||
+				r["by"] != "the account's own user, on its delete page" {
+				t.Errorf("the record of the deletion is %v", r)
+			}
+		}
+	}
+	if deleted != 1 {
+		t.Errorf("%d records of the deletion, want 1", deleted)
+	}
+}
+
 // TestDeleteErasesAtOnce: a deletion erases every row the account holds,
 // in every table the schema has, at once: each table whose foreign keys
 // lead to the account by cascades loses the account's rows and nothing
@@ -538,50 +787,24 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 	// held is each table an account's rows are in; theirs, alice's rows
 	// in each.
 	held := heldTables(tables)
-	for name := range tables {
-		_, site := siteTables[name]
-		switch {
-		case held[name] && site:
-			t.Errorf("%s is listed as the site's own, but its foreign keys lead to an account", name)
-		case !held[name] && !site && !isRiverTable(name) && !isIndexTable(name):
-			t.Errorf("the table %s holds no foreign key that leads to an account, and is not listed as the site's own: "+
-				"add it to siteTables, saying why no account's row is in it, or give it its foreign key", name)
-		}
-	}
-	theirs := accountRows(tables, before, held, alice.ID)
-	// valuesOf returns the values of column col of alice's rows of table.
-	valuesOf := func(table, col string) []any { return columnOf(before, theirs, table, col) }
+	wantTablesClassified(t, tables, held)
+	d := deletionRows{before: before, theirs: accountRows(tables, before, held, alice.ID)}
 	for name := range held {
-		if len(theirs[name]) == 0 {
+		if len(d.theirs[name]) == 0 {
 			t.Errorf("alice holds no row in %s before the deletion, which proves nothing of it: give her one in holds",
 				name)
 		}
 	}
-	var aliceHashes [][]byte
-	for _, v := range valuesOf("sessions", "id_hash") {
+	for _, v := range d.valuesOf("sessions", "id_hash") {
 		h, ok := v.([]byte)
 		if !ok {
 			t.Fatalf("a session's ID hash is %T, want bytes", v)
 		}
-		aliceHashes = append(aliceHashes, h)
+		d.aliceHashes = append(d.aliceHashes, h)
 	}
 
 	// alice's documents, found in both indexes before the deletion.
-	wantIndexed := func(when string, want int) {
-		t.Helper()
-		for _, index := range []string{"search_words", "search_trigram"} {
-			var n int
-			if err := p.store.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM `+index+` WHERE `+index+` MATCH ?`,
-				`"`+alice.PublicID.String()+`"`).Scan(&n); err != nil || n != want {
-				t.Errorf("%s: %s finds %d of alice's documents (%v), want %d", when, index, n, err, want)
-			}
-			if _, err := p.store.DB().ExecContext(t.Context(),
-				`INSERT INTO `+index+` (`+index+`, rank) VALUES ('integrity-check', 1)`); err != nil {
-				t.Errorf("%s: the integrity check of %s: %v", when, index, err)
-			}
-		}
-	}
-	wantIndexed("before the deletion", 2)
+	wantAliceIndexed(t, p, alice, "before the deletion", 2)
 
 	w := p.deleteForm(c, "alice")
 	if w.Code != http.StatusOK {
@@ -592,159 +815,28 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 		after := p.tableRows(name)
 		switch {
 		case held[name]:
-			var want []string
-			for _, r := range before[name] {
-				if theirs[name][r.key()] {
-					continue
-				}
-				kept := maps.Clone(r)
-				for _, k := range keys {
-					if k.onDelete == "SET NULL" && kept[k.from] != nil &&
-						slices.ContainsFunc(valuesOf(k.table, k.to), func(v any) bool { return v == kept[k.from] }) {
-						kept[k.from] = nil
-					}
-				}
-				want = append(want, kept.key())
-			}
-			got := make([]string, 0, len(after))
-			for _, r := range after {
-				got = append(got, r.key())
-			}
-			slices.Sort(want)
-			slices.Sort(got)
-			if !slices.Equal(got, want) {
-				t.Errorf("%s after the deletion:\n%q\nwant:\n%q", name, got, want)
-			}
+			d.heldLeft(t, name, keys, after)
 		case name == "remote_actors":
-			// Every account of another server that no row names once alice
-			// is deleted goes, those only her rows named among them; those
-			// another row names stay.
-			named := func(mine bool) map[any]bool {
-				out := map[any]bool{}
-				for _, table := range []string{"followers", "reactions", "post_mentions"} {
-					for _, r := range before[table] {
-						if r["actor_id"] != nil && theirs[table][r.key()] == mine {
-							out[r["actor_id"]] = true
-						}
-					}
-				}
-				return out
-			}
-			others := named(false)
-			var want, got []string
-			for _, r := range before[name] {
-				if others[r["id"]] {
-					want = append(want, r.key())
-				}
-			}
-			for _, r := range after {
-				got = append(got, r.key())
-			}
-			slices.Sort(want)
-			slices.Sort(got)
-			if !slices.Equal(got, want) {
-				t.Errorf("remote_actors after the deletion:\n%q\nwant those no row of another account names:\n%q", got, want)
-			}
+			d.remoteActorsLeft(t, name, after)
 		case isIndexTable(name):
 			// Checked as a whole below, by FTS5, against search_docs.
 		case name == "username_tombstones":
-			// alice's username and each of her blogs' names.
-			names := []any{"alice"}
-			names = append(names, valuesOf("blogs", "name")...)
-			if len(after) != len(before[name])+len(names) {
-				t.Errorf("the tombstones are %v, want %d more: %v", after, len(names), names)
-			}
-			for _, n := range names {
-				if !slices.ContainsFunc(after, func(r row) bool { return len(r) == 1 && r["username"] == n }) {
-					t.Errorf("the tombstones are %v, want %v among them", after, n)
-				}
-			}
+			d.tombstonesLeft(t, name, after)
 		case name == "site_settings":
-			// Only when the site's pages changed moves, as alice's blogs
-			// left the reader and the sitemap.
-			if len(after) != 1 || len(before[name]) != 1 {
-				t.Fatalf("site_settings holds %d rows after and %d before, want 1", len(after), len(before[name]))
-			}
-			was, now := maps.Clone(before[name][0]), maps.Clone(after[0])
-			wasAt, okWas := was["changed_at"].(int64)
-			nowAt, okNow := now["changed_at"].(int64)
-			if !okWas || !okNow {
-				t.Fatalf("site_settings' changed_at is %T before and %T after, want integers", was["changed_at"],
-					now["changed_at"])
-			}
-			if nowAt < wasAt {
-				t.Errorf("the deletion moved the site's changed_at back, from %d to %d", wasAt, nowAt)
-			}
-			delete(was, "changed_at")
-			delete(now, "changed_at")
-			if was.key() != now.key() {
-				t.Errorf("the deletion changed site_settings beyond its changed_at:\n%v\nwant:\n%v", now, was)
-			}
+			d.siteSettingsLeft(t, name, after)
 		case name == "local_actors":
-			// The actor of alice's blog never signed, so it leaves nothing:
-			// no address of it was ever handed out with a key.
-			blogs := valuesOf("blogs", "id")
-			var want []string
-			for _, r := range before[name] {
-				if slices.ContainsFunc(blogs, func(v any) bool { return v == r["blog_id"] }) {
-					if r["public_key"] != nil {
-						t.Fatalf("an actor of alice's holds a key, which this case does not cover: %v", r)
-					}
-					continue
-				}
-				want = append(want, r.key())
-			}
-			got := make([]string, 0, len(after))
-			for _, r := range after {
-				got = append(got, r.key())
-			}
-			slices.Sort(want)
-			slices.Sort(got)
-			if !slices.Equal(got, want) {
-				t.Errorf("local_actors after the deletion:\n%q\nwant:\n%q", got, want)
-			}
+			d.localActorsLeft(t, name, after)
 		case name == "ended_sessions":
-			if len(after) != len(before[name])+len(aliceHashes) {
-				t.Errorf("%d ended sessions, want the %d before and alice's %d", len(after), len(before[name]),
-					len(aliceHashes))
-			}
-			for _, h := range aliceHashes {
-				if !slices.ContainsFunc(after, func(r row) bool {
-					b, ok := r["id_hash"].([]byte)
-					return ok && bytes.Equal(b, h)
-				}) {
-					t.Error("a session of alice's is not among the ended ones")
-				}
-			}
+			d.endedSessionsLeft(t, name, after)
 		default:
-			got, want := make([]string, 0), make([]string, 0)
-			for _, r := range after {
-				got = append(got, r.key())
-			}
-			for _, r := range before[name] {
-				want = append(want, r.key())
-			}
-			slices.Sort(got)
-			slices.Sort(want)
-			if !slices.Equal(got, want) {
-				t.Errorf("the deletion changed %s, which holds no account's rows", name)
-			}
+			d.unchanged(t, name, after)
 		}
 		if name == "username_tombstones" {
 			continue
 		}
-		for _, r := range after {
-			for col, v := range r {
-				s, isText := v.(string)
-				b, isBytes := v.([]byte)
-				if isText && (strings.Contains(s, "alice") || s == alice.PublicID.String()) ||
-					isBytes && (bytes.Equal(b, handle) || bytes.Contains(b, []byte(alice.PublicID.String()))) {
-					t.Errorf("%s.%s still holds alice's name, public ID or handle", name, col)
-				}
-			}
-		}
+		wantNoAliceIn(t, name, after, alice, handle)
 	}
-	wantIndexed("after the deletion", 0)
+	wantAliceIndexed(t, p, alice, "after the deletion", 0)
 	if n := p.users("bob"); n != 1 {
 		t.Error("deleting alice took bob")
 	}
@@ -764,19 +856,7 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 		t.Errorf(`Clear-Site-Data %q, want "cache", "storage"`, got)
 	}
 	wantCache(t, w, noStore, "the deletion")
-	deleted := 0
-	for _, r := range p.records() {
-		if r["msg"] == accountDeleted {
-			deleted++
-			if r["level"] != "INFO" || r["account"] != alice.PublicID.String() ||
-				r["by"] != "the account's own user, on its delete page" {
-				t.Errorf("the record of the deletion is %v", r)
-			}
-		}
-	}
-	if deleted != 1 {
-		t.Errorf("%d records of the deletion, want 1", deleted)
-	}
+	wantOneDeletionRecord(t, p, alice)
 	if v, found, err := logtest.NameIn(p.logs.String(), "alice"); err != nil || found {
 		t.Errorf("the operator's log names the deleted account, in %q (%v):\n%s", v, err, p.logs.String())
 	}

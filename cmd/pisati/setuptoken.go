@@ -60,7 +60,7 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 	case config.NoSecret:
 		return auth.SetupToken{}, nil
 	case config.Generated:
-		return auth.SetupToken{}, fmt.Errorf("the setup token was to be generated, as only the main key ever is, which " +
+		return auth.SetupToken{}, errors.New("the setup token was to be generated, as only the main key ever is, which " +
 			"is a bug in Pisati")
 	case config.FromFile:
 		// A token pasted in place of its file's path would be shown. A
@@ -93,27 +93,33 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 	if err != nil {
 		return auth.SetupToken{}, err
 	}
-	// Each refusal ends with the command that makes a token, as the approved
-	// one does, and report adds no full stop after it.
 	tok, err := auth.ParseSetupToken(text)
+	if err != nil {
+		return auth.SetupToken{}, setupTokenRefusal(err, in)
+	}
+	return tok, nil
+}
+
+// setupTokenRefusal returns the refusal of the setup token in in, which
+// auth.ParseSetupToken refused with err, a non-nil error. Each refusal
+// ends with the command that makes a token, as the approved one does, and
+// report adds no full stop after it.
+func setupTokenRefusal(err error, in string) error {
 	switch {
 	case errors.Is(err, auth.ErrSetupTokenShort):
-		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s is too short. %s", in,
-			setupTokenHow)}
+		return &asWrittenError{err: explain.New(err, "the setup token in %s is too short. %s", in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenZero):
-		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s holds only zero bytes, which "+
+		return &asWrittenError{err: explain.New(err, "the setup token in %s holds only zero bytes, which "+
 			"are not random. %s", in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenCarriageReturn):
-		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s ends its line with a carriage "+
+		return &asWrittenError{err: explain.New(err, "the setup token in %s ends its line with a carriage "+
 			"return, as some editors on Windows write it. Save the file with a line feed alone at the end, or none. %s",
 			in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenForm):
-		return auth.SetupToken{}, &asWritten{err: explain.New(err, "the setup token in %s is not written in base64, on "+
+		return &asWrittenError{err: explain.New(err, "the setup token in %s is not written in base64, on "+
 			"one line. Pisati does not show what it holds. %s", in, setupTokenHow)}
-	case err != nil:
-		return auth.SetupToken{}, err
 	}
-	return tok, nil
+	return err
 }
 
 // readSetupTokenFile reads the setup token's file at path, as

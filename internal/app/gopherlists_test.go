@@ -55,12 +55,12 @@ func blogNames(l app.BlogList) []string {
 	return out
 }
 
-// listed is Blogs' page n, failing the test on an error.
-func (w *gopherWorld) listed(t *testing.T, n int) app.BlogList {
+// listed is Blogs' first page, failing the test on an error.
+func (w *gopherWorld) listed(t *testing.T) app.BlogList {
 	t.Helper()
-	l, err := w.lists.Blogs(t.Context(), pageNumber(t, n))
+	l, err := w.lists.Blogs(t.Context(), pageNumber(t, 1))
 	if err != nil {
-		t.Fatalf("Blogs(%d): %v", n, err)
+		t.Fatalf("Blogs(1): %v", err)
 	}
 	return l
 }
@@ -79,7 +79,7 @@ func TestBlogsAlphabetical(t *testing.T) {
 		f.Title, f.Description, f.Lang = "Banana", "A *ripe* one", "fr"
 	})
 	w.blogTitled(t, "amy", "apple")
-	l := w.listed(t, 1)
+	l := w.listed(t)
 	if got := blogNames(l); !slices.Equal(got, []string{"amy", "bob", "eve"}) {
 		t.Errorf("Blogs lists %v, want amy (apple), bob (Banana), eve (Éclair)", got)
 	}
@@ -106,7 +106,7 @@ func TestBlogsChangedAsTheBlogsMenu(t *testing.T) {
 	if got := w.home(t, stranger(), bw, 1).Changed; !got.Equal(drawn) {
 		t.Fatalf("the blog's menu changed at %v, want %v, when its post was drawn again", got, drawn)
 	}
-	if l := w.listed(t, 1); len(l.Blogs) != 1 || !l.Blogs[0].Changed.Equal(drawn) {
+	if l := w.listed(t); len(l.Blogs) != 1 || !l.Blogs[0].Changed.Equal(drawn) {
 		t.Errorf("Blogs = %+v, want amy's entry changed at %v, as its menu", l.Blogs, drawn)
 	}
 }
@@ -123,26 +123,26 @@ func TestBlogsLeavesOut(t *testing.T) {
 		bw := w.blogTitled(t, name, name)
 		w.settle(t, bw, func(f *app.SettingsForm) { f.Visibility = vis })
 	}
-	w.passwordBlog(t, "pas", "a long blog password")
+	w.passwordBlog(t, "pas")
 	off := w.blogTitled(t, "swi", "Switched off")
 	w.settle(t, off, func(f *app.SettingsForm) { f.Title, f.Gopher = "Switched off", blog.GopherOff })
 	sus := w.blogTitled(t, "sus", "Suspended")
 	exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, sus.acct.ID)
-	if got := blogNames(w.listed(t, 1)); !slices.Equal(got, []string{"pub"}) {
+	if got := blogNames(w.listed(t)); !slices.Equal(got, []string{"pub"}) {
 		t.Errorf("Blogs lists %v, want pub alone", got)
 	}
 }
 
 // TestBlogsReaderOff: with the reader off, the list has the site's
-// settings and no blogs, a second page is *NotFound, and Gopher's site
-// search is *NotFound; on a members-only site both ask to sign in. A
-// page past the last is *NotFound, and the first is never.
+// settings and no blogs, a second page is *NotFoundError, and Gopher's site
+// search is *NotFoundError; on a members-only site both ask to sign in. A
+// page past the last is *NotFoundError, and the first is never.
 func TestBlogsReaderOff(t *testing.T) {
 	t.Parallel()
 	w := newGopherWorld(t)
 	w.blogTitled(t, "pub", "Public")
 	ctx, q := t.Context(), query(t, "anything")
-	l := w.listed(t, 1)
+	l := w.listed(t)
 	if len(l.Blogs) != 0 || l.Site.Reader != site.Off || l.Site.Name.String() != "Pisati" {
 		t.Errorf("with the reader off, Blogs = %v with %+v; want none, with the site's settings", blogNames(l), l.Site)
 	}
@@ -208,7 +208,7 @@ func TestTagsCountPublishedOnly(t *testing.T) {
 }
 
 // TestTagsPages: 501 tags make a page of 500 and a second of one; a third
-// page is *NotFound, and a blog with no tags has an empty first page.
+// page is *NotFoundError, and a blog with no tags has an empty first page.
 func TestTagsPages(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -287,7 +287,7 @@ func TestBestInSiteSkipsSwitchedOff(t *testing.T) {
 
 // TestWebSearchStillFindsSwitchedOff: the web's site search, and its
 // search of the blog, still find a blog whose Gopher switch is off;
-// Gopher's search of that blog is *NotFound, and of a blog it serves
+// Gopher's search of that blog is *NotFoundError, and of a blog it serves
 // finds its posts.
 func TestWebSearchStillFindsSwitchedOff(t *testing.T) {
 	testtier.Slow(t)

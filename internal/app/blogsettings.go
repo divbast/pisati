@@ -19,7 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// The fields the blog use cases name in an Invalid.
+// The fields the blog use cases name in an InvalidError.
 const (
 	// FieldBlogName is a blog's name, as it is made, or as it is typed to
 	// confirm its deletion.
@@ -82,25 +82,18 @@ type parsedSettings struct {
 }
 
 // parse parses every field of in, and returns each refusal as an
-// *Invalid of its field, wrapping the core's reason, so that the page
+// *InvalidError of its field, wrapping the core's reason, so that the page
 // says every one at once.
 func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 	var p parsedSettings
 	var errs []error
 	refuse := func(f Field, r Reason, cause error) {
-		errs = append(errs, fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause))
+		errs = append(errs, settingsRefusal(f, r, cause))
 	}
 	s := &p.settings
 	var err error
 	if s.Title, err = blog.ParseTitle(in.Title); err != nil {
-		switch {
-		case errors.Is(err, blog.ErrTitleLength) && strings.TrimSpace(in.Title) == "":
-			refuse(FieldTitle, Required, err)
-		case errors.Is(err, blog.ErrTitleLength):
-			refuse(FieldTitle, TooLong, err)
-		default:
-			refuse(FieldTitle, Malformed, err)
-		}
+		refuse(FieldTitle, settingsTitleReason(in.Title, err), err)
 	}
 	if s.Description, err = blog.ParseDescription(in.Description); err != nil {
 		refuse(FieldDescription, TooLong, err)
@@ -110,19 +103,9 @@ func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 		refuse(FieldVisibility, Malformed, errors.New("the visibility is not one of the choices"))
 	}
 	if s.Visibility.NeedsPassword() && in.Password != "" {
-		p.password, err = auth.ParsePassword(in.Password)
-		switch {
-		case errors.Is(err, auth.ErrPasswordTooLong):
-			refuse(FieldBlogPassword, TooLong, err)
-		case errors.Is(err, auth.ErrPasswordNotUTF8):
-			refuse(FieldBlogPassword, Malformed, err)
-		case errors.Is(err, auth.ErrPasswordTooShort):
-			refuse(FieldBlogPassword, TooShort, err)
-		case err != nil:
-			errs = append(errs, fmt.Errorf("auth.ParsePassword refused a password for a reason app does not know, %s: %w",
-				bug, err))
-		default:
-			p.newPassword = true
+		p.password, p.newPassword, err = in.parsePassword()
+		if err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if s.Format, ok = blog.ParseFormat(in.Format); !ok {
@@ -144,26 +127,79 @@ func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 	if s.Signature, err = blog.ParseSignature(in.Signature); err != nil {
 		refuse(FieldSignature, TooLong, err)
 	}
+	return p, append(errs, in.parseLook(s)...)
+}
+
+// settingsRefusal returns an *InvalidError of the field f with the reason r,
+// wrapping the core's cause.
+func settingsRefusal(f Field, r Reason, cause error) error {
+	return fmt.Errorf("%w: %w", &InvalidError{Field: f, Reason: r}, cause)
+}
+
+// settingsTitleReason returns the reason for the refusal err of the title
+// typed: Required when it is empty, TooLong when it is too long, and
+// Malformed otherwise.
+func settingsTitleReason(typed string, err error) Reason {
+	switch {
+	case errors.Is(err, blog.ErrTitleLength) && strings.TrimSpace(typed) == "":
+		return Required
+	case errors.Is(err, blog.ErrTitleLength):
+		return TooLong
+	default:
+		return Malformed
+	}
+}
+
+// parsePassword parses the password typed for a password blog, and
+// returns it, true when it is a new one to set, and its refusal as an
+// *InvalidError of FieldBlogPassword; a refusal app does not know is
+// returned as a bug, and is no *InvalidError.
+func (in SettingsForm) parsePassword() (auth.Password, bool, error) {
+	pw, err := auth.ParsePassword(in.Password)
+	switch {
+	case errors.Is(err, auth.ErrPasswordTooLong):
+		return pw, false, settingsRefusal(FieldBlogPassword, TooLong, err)
+	case errors.Is(err, auth.ErrPasswordNotUTF8):
+		return pw, false, settingsRefusal(FieldBlogPassword, Malformed, err)
+	case errors.Is(err, auth.ErrPasswordTooShort):
+		return pw, false, settingsRefusal(FieldBlogPassword, TooShort, err)
+	case err != nil:
+		return pw, false, fmt.Errorf("auth.ParsePassword refused a password for a reason app does not know, %s: %w",
+			bug, err)
+	default:
+		return pw, true, nil
+	}
+}
+
+// parseLook parses the look, verification, feed and Gopher fields of in
+// into s, and returns each refusal as parse does.
+func (in SettingsForm) parseLook(s *blog.Settings) []error {
+	var errs []error
+	malformed := func(f Field, cause error) {
+		errs = append(errs, settingsRefusal(f, Malformed, cause))
+	}
+	var err error
+	var ok bool
 	if s.Look.Accent, err = blog.ParseAccentHue(in.Accent); err != nil {
-		refuse(FieldAccent, Malformed, err)
+		malformed(FieldAccent, err)
 	}
 	if s.Look.Width, ok = blog.ParseWidth(in.Width); !ok {
-		refuse(FieldWidth, Malformed, errors.New("the width is not one of the choices"))
+		malformed(FieldWidth, errors.New("the width is not one of the choices"))
 	}
 	if s.Look.Scheme, ok = blog.ParseScheme(in.Scheme); !ok {
-		refuse(FieldScheme, Malformed, errors.New("the scheme is not one of the choices"))
+		malformed(FieldScheme, errors.New("the scheme is not one of the choices"))
 	}
 	if s.Verification, err = blog.ParseVerification(in.Verification); err != nil {
-		refuse(FieldVerification, Malformed, err)
+		malformed(FieldVerification, err)
 	}
 	if s.Feed, ok = blog.ParseFeedContent(in.Feed); !ok {
-		refuse(FieldFeed, Malformed, errors.New("the feed content is not one of the choices"))
+		malformed(FieldFeed, errors.New("the feed content is not one of the choices"))
 	}
 	s.Gopher = in.Gopher
 	if s.Gopher.String() == "" {
 		errs = append(errs, fmt.Errorf("app.Blogs was given a Gopher switch that is none, %s", bug))
 	}
-	return p, errs
+	return errs
 }
 
 // gopherColumn returns g as the database holds it: 1 for on, 0 for off.
@@ -190,7 +226,7 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 }
 
 // SaveSettings replaces the settings of the blog id of the account of s
-// with in, every field parsed by its rule. Every refusal is an *Invalid
+// with in, every field parsed by its rule. Every refusal is an *InvalidError
 // of its field, joined, and saves nothing:
 //   - FieldTitle: Required when empty, TooLong past blog.MaxTitleChars,
 //     Malformed for more than one line of plain text;
@@ -223,48 +259,20 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		return err
 	}
 	p, refused := in.parse(b.zones)
-	var hash auth.Hash
-	if len(refused) == 0 && p.newPassword {
-		if hash, err = b.hasher.Hash(ctx, p.password); err != nil {
-			return err
-		}
+	hash, drawn, err := b.settingsBeforeSave(ctx, s, id, p, refused)
+	if err != nil {
+		return err
 	}
 	set := p.settings
-	// The texts are drawn before the write transaction, as highlighting
-	// may take a second, for the writer's role and the embed hosts read
-	// first; the transaction keeps them as drawn, stamped so, and queues
-	// the blog drawn again when either changed between.
-	var drawn drawnSettingsTexts
-	if len(refused) == 0 {
-		if drawn, err = b.drawTexts(ctx, s, id, set); err != nil {
-			return err
-		}
-		if b.afterDraw != nil {
-			b.afterDraw()
-		}
-	}
 	return inSQLTx(ctx, b.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
 		row, err := ownedBlog(ctx, q, s, id)
 		if err != nil {
 			return err
 		}
-		errs := slices.Clone(refused)
-		if set.Visibility.NeedsPassword() && !p.newPassword && in.Password == "" && !row.PasswordHash.Valid {
-			errs = append(errs, &Invalid{Field: FieldBlogPassword, Reason: Required})
-		}
-		if err := errors.Join(errs...); err != nil {
+		if err := settingsRefused(refused, p, in, row); err != nil {
 			return err
 		}
-		// The hash readers' passwords are checked against: none but for a
-		// password blog, whose new one replaces the one kept.
-		var readers sql.NullString
-		switch {
-		case !set.Visibility.NeedsPassword():
-		case p.newPassword:
-			readers = sql.NullString{String: hash.PHC(), Valid: true}
-		default:
-			readers = row.PasswordHash
-		}
+		readers := settingsReadersHash(p, hash, row)
 		role, err := roleOf(ctx, q, acct.ID)
 		if err != nil {
 			return err
@@ -279,58 +287,136 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		hue := int64(set.Look.Accent.Degrees())
 		now := b.clock()
 		if _, err := q.UpdateBlogSettings(ctx, storedb.UpdateBlogSettingsParams{
-			Title: set.Title.String(), Description: set.Description.String(), DescriptionHtml: texts.description,
+			Title: set.Title.String(), Description: set.Description.String(), DescriptionHTML: texts.description,
 			Visibility: set.Visibility.String(), PasswordHash: readers, Format: set.Format.String(),
 			Lang: set.Lang.String(), Dir: set.Dir.String(), TimeZone: set.Zone.Name(), Maths: mathsColumn(set.Maths),
-			Signature: set.Signature.String(), SignatureHtml: texts.sig, DescriptionNeedsStyles: texts.descStyles,
+			Signature: set.Signature.String(), SignatureHTML: texts.sig, DescriptionNeedsStyles: texts.descStyles,
 			SignatureNeedsStyles: texts.sigStyles, SignatureFrameOrigins: texts.sigFrames,
 			SignatureMediaOrigins: texts.sigMedia, AccentHue: hue, Width: set.Look.Width.String(),
-			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
+			Scheme: set.Look.Scheme.String(), VerificationURL: sql.NullString{String: link, Valid: link != ""},
 			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: fp.String(),
 			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), FeedContent: set.Feed.String(),
 			ChangedAt: now.UnixMilli(), GopherOn: gopherColumn(set.Gopher), ID: row.ID,
 		}); err != nil {
 			return fmt.Errorf("the blog's settings cannot be saved in the database: %w", err)
 		}
-		// Its name, description and verification link are what other
-		// servers show of the blog's actor: a new one is sent to them.
-		if set.Title.String() != row.Title || set.Description.String() != row.Description ||
-			(sql.NullString{String: link, Valid: link != ""}) != row.VerificationUrl {
-			if err := queueActorUpdate(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
-				return err
-			}
-		}
-		// A new password, or another visibility, ends every unlock: a reader
-		// let in under the old ones types the password again.
-		if p.newPassword || set.Visibility.String() != row.Visibility {
-			if err := endUnlocks(ctx, q, row.ID); err != nil {
-				return err
-			}
-		}
-		// Another visibility moves the blog onto or off the reader and the
-		// sitemap, and either visibility or the Gopher switch onto or off
-		// Gopher's list of blogs, whose posts' times cannot show it.
-		if set.Visibility.String() != row.Visibility || gopherColumn(set.Gopher) != row.GopherOn {
-			if err := siteChanged(ctx, q, b.clock()); err != nil {
-				return err
-			}
+		if err := b.settingsSavedSpread(ctx, tx, q, row, p, link, now); err != nil {
+			return err
 		}
 		if hue != row.AccentHue {
 			if err := renameCSS(ctx, q, row.ID, hue, role, b.clock()); err != nil {
 				return err
 			}
 		}
-		changed := BlogTextsStamp(fp, render.TrustOf(role), embeds) != drawn.stamp
-		if mathsColumn(set.Maths) != row.Maths {
-			if err := reindexBlog(ctx, tx, q, b.jobs, row.ID); err != nil {
-				return err
-			}
-		}
-		if changed || mathsColumn(set.Maths) != row.Maths {
-			return queueRerender(ctx, tx, b.jobs, RerenderArgs{Scope: RerenderBlog, ID: row.ID})
-		}
-		return nil
+		return b.settingsSavedRedraw(ctx, tx, q, row, set, BlogTextsStamp(fp, render.TrustOf(role), embeds), drawn.stamp)
 	})
+}
+
+// settingsBeforeSave does, for SaveSettings, what goes before its write
+// transaction when nothing was refused: it hashes a new password, and
+// draws the texts of p. The texts are drawn before the write transaction,
+// as highlighting may take a second, for the writer's role and the embed
+// hosts read first; the transaction keeps them as drawn, stamped so, and
+// queues the blog drawn again when either changed between.
+func (b *Blogs) settingsBeforeSave(ctx context.Context, s Session, id account.PublicID, p parsedSettings,
+	refused []error,
+) (auth.Hash, drawnSettingsTexts, error) {
+	var hash auth.Hash
+	var drawn drawnSettingsTexts
+	if len(refused) != 0 {
+		return hash, drawn, nil
+	}
+	var err error
+	if p.newPassword {
+		if hash, err = b.hasher.Hash(ctx, p.password); err != nil {
+			return hash, drawn, err
+		}
+	}
+	if drawn, err = b.drawTexts(ctx, s, id, p.settings); err != nil {
+		return hash, drawn, err
+	}
+	if b.afterDraw != nil {
+		b.afterDraw()
+	}
+	return hash, drawn, nil
+}
+
+// settingsRefused returns the refusals of the form in, parsed as p, for
+// the blog row, joined: those refused when parsed, and Required for the
+// password of a password blog when none is typed and none is set.
+func settingsRefused(refused []error, p parsedSettings, in SettingsForm, row storedb.Blog) error {
+	errs := slices.Clone(refused)
+	if p.settings.Visibility.NeedsPassword() && !p.newPassword && in.Password == "" && !row.PasswordHash.Valid {
+		errs = append(errs, &InvalidError{Field: FieldBlogPassword, Reason: Required})
+	}
+	return errors.Join(errs...)
+}
+
+// settingsReadersHash returns the hash readers' passwords are checked
+// against: none but for a password blog, whose new one, hash, replaces
+// the one row keeps.
+func settingsReadersHash(p parsedSettings, hash auth.Hash, row storedb.Blog) sql.NullString {
+	switch {
+	case !p.settings.Visibility.NeedsPassword():
+		return sql.NullString{}
+	case p.newPassword:
+		return sql.NullString{String: hash.PHC(), Valid: true}
+	default:
+		return row.PasswordHash
+	}
+}
+
+// settingsSavedSpread does, through q, what follows from saving the
+// settings p over those of row, with the verification link link, at now:
+// the blog's actor is sent again, unlocks end, and the site's pages are
+// marked changed, each when what it depends on changed.
+func (b *Blogs) settingsSavedSpread(ctx context.Context, tx *sql.Tx, q *storedb.Queries, row storedb.Blog,
+	p parsedSettings, link string, now time.Time,
+) error {
+	set := p.settings
+	// Its name, description and verification link are what other
+	// servers show of the blog's actor: a new one is sent to them.
+	if set.Title.String() != row.Title || set.Description.String() != row.Description ||
+		(sql.NullString{String: link, Valid: link != ""}) != row.VerificationURL {
+		if err := queueActorUpdate(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
+			return err
+		}
+	}
+	// A new password, or another visibility, ends every unlock: a reader
+	// let in under the old ones types the password again.
+	if p.newPassword || set.Visibility.String() != row.Visibility {
+		if err := endUnlocks(ctx, q, row.ID); err != nil {
+			return err
+		}
+	}
+	// Another visibility moves the blog onto or off the reader and the
+	// sitemap, and either visibility or the Gopher switch onto or off
+	// Gopher's list of blogs, whose posts' times cannot show it.
+	if set.Visibility.String() != row.Visibility || gopherColumn(set.Gopher) != row.GopherOn {
+		if err := siteChanged(ctx, q, b.clock()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// settingsSavedRedraw queues, through tx, the blog of row indexed again
+// when the maths switch of set changed, and drawn again when it did or
+// current, the stamp its texts would be drawn for now, is not the one,
+// drawn, they were drawn for.
+func (b *Blogs) settingsSavedRedraw(ctx context.Context, tx *sql.Tx, q *storedb.Queries, row storedb.Blog,
+	set blog.Settings, current, drawn Stamp,
+) error {
+	changed := current != drawn
+	if mathsColumn(set.Maths) != row.Maths {
+		if err := reindexBlog(ctx, tx, q, b.jobs, row.ID); err != nil {
+			return err
+		}
+	}
+	if changed || mathsColumn(set.Maths) != row.Maths {
+		return queueRerender(ctx, tx, b.jobs, RerenderArgs{Scope: RerenderBlog, ID: row.ID})
+	}
+	return nil
 }
 
 // drawnSettingsTexts are a blog's texts drawn for a settings save: the
@@ -405,7 +491,7 @@ func renameCSS(ctx context.Context, q *storedb.Queries, id, hue int64, role acco
 // SaveCSS replaces the custom CSS of the blog id of the account of s with
 // src, rewritten for the writer's trust now (render.RewriteCSS), in one
 // write transaction, with the blog's CSS file named again for the bytes
-// served, and the time of the save as when the blog changed. CSS longer than render.MaxCSSBytes is an *Invalid of FieldCSS
+// served, and the time of the save as when the blog changed. CSS longer than render.MaxCSSBytes is an *InvalidError of FieldCSS
 // with TooLong, and CSS that can't be read one with Malformed and the
 // line of the first token that can't be; each saves nothing. It returns
 // ownedBlog's errors too.
@@ -428,10 +514,10 @@ func (b *Blogs) SaveCSS(ctx context.Context, s Session, id account.PublicID, src
 		}
 		css, err := render.RewriteCSS(src, render.TrustOf(role))
 		if errors.Is(err, render.ErrCSSTooLong) {
-			return fmt.Errorf("%w: %w", &Invalid{Field: FieldCSS, Reason: TooLong}, err)
+			return fmt.Errorf("%w: %w", &InvalidError{Field: FieldCSS, Reason: TooLong}, err)
 		}
 		if syntax, ok := errors.AsType[*render.CSSSyntaxError](err); ok {
-			return fmt.Errorf("%w: %w", &Invalid{Field: FieldCSS, Reason: Malformed, Line: syntax.Line}, err)
+			return fmt.Errorf("%w: %w", &InvalidError{Field: FieldCSS, Reason: Malformed, Line: syntax.Line}, err)
 		}
 		if err != nil {
 			return fmt.Errorf("render.RewriteCSS refused CSS for a reason app does not know, %s: %w", bug, err)

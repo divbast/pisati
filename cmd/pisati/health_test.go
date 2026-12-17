@@ -50,6 +50,36 @@ func fakeHealthz(t *testing.T, status *atomic.Int32) (int, *atomic.Pointer[[]str
 	return portOf(t, ln), asked
 }
 
+// silentHealthz listens on a port of 127.0.0.1, which it returns, and
+// accepts connections there that it never answers, until the test ends.
+func silentHealthz(t *testing.T) int {
+	t.Helper()
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			accepted <- conn
+		}
+		close(accepted)
+	}()
+	t.Cleanup(func() {
+		if err := ln.Close(); err != nil {
+			t.Error(err)
+		}
+		for conn := range accepted {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	return portOf(t, ln)
+}
+
 func TestHealthCommand(t *testing.T) {
 	testtier.Slow(t)
 	t.Run("serve running", func(t *testing.T) {
@@ -148,31 +178,7 @@ func TestHealthCommand(t *testing.T) {
 	})
 
 	t.Run("no answer within 4 seconds", func(t *testing.T) {
-		// A listener that accepts connections and never answers.
-		var lc net.ListenConfig
-		ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		accepted := make(chan net.Conn, 1)
-		go func() {
-			conn, err := ln.Accept()
-			if err == nil {
-				accepted <- conn
-			}
-			close(accepted)
-		}()
-		t.Cleanup(func() {
-			if err := ln.Close(); err != nil {
-				t.Error(err)
-			}
-			for conn := range accepted {
-				if err := conn.Close(); err != nil {
-					t.Error(err)
-				}
-			}
-		})
-		port := portOf(t, ln)
+		port := silentHealthz(t)
 		s := newSite(t)
 		s.env["PISATI_SERVER_INTERNAL_LISTEN"] = fmt.Sprintf("127.0.0.1:%d", port)
 		start := time.Now()

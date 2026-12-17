@@ -59,25 +59,25 @@ type Asking struct {
 	Via    Surface
 }
 
-// Locked is a page of a password blog the asker has not unlocked: they
+// LockedError is a page of a password blog the asker has not unlocked: they
 // type its password at its unlock form first. It names the blog and
 // nothing else of it.
-type Locked struct {
+type LockedError struct {
 	Blog blog.Name
 }
 
 // Error says the blog asks for its password, naming none of it.
-func (*Locked) Error() string { return "the blog asks for its password" }
+func (*LockedError) Error() string { return "the blog asks for its password" }
 
-// Moved is a page that is now at the address To: a post's old address,
+// MovedError is a page that is now at the address To: a post's old address,
 // sent on to where the post is now, or an unlock form whose blog the
 // asker may read already, sent on to its home.
-type Moved struct {
+type MovedError struct {
 	To address.Address
 }
 
 // Error says the page moved, naming neither address.
-func (*Moved) Error() string { return "the page is at another address now" }
+func (*MovedError) Error() string { return "the page is at another address now" }
 
 // Frame is what every page of a blog shows around its posts, and how it
 // may be served: the blog as its pages show it, its facts as the read

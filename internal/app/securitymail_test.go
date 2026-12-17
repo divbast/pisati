@@ -67,19 +67,17 @@ func (w *signInWorld) wantMail(t *testing.T, what string, user auth.UserID, want
 	}
 }
 
-// signInByTOTP signs name in with alicePhrase and key's code from agent,
+// signInByTOTP signs alice in with alicePhrase and key's code from agent,
 // with device, a minute after the clock's time, failing the test unless
 // it signs in.
-func (w *signInWorld) signInByTOTP(t *testing.T, name string, key auth.TOTPKey, agent auth.Agent,
-	device app.DeviceCookie,
-) *app.SignedIn {
+func (w *signInWorld) signInByTOTP(t *testing.T, key auth.TOTPKey, agent auth.Agent, device app.DeviceCookie) *app.SignedIn {
 	t.Helper()
 	w.clock.set(w.now().Add(time.Minute))
-	tok := w.toSecondStep(t, name, auth.Token{})
+	tok := w.toSecondStep(t, "alice", auth.Token{})
 	r := w.secondWith(t, app.CodeAttempt{Flow: tok, Code: w.totpCode(t, key), Agent: agent, Device: device})
 	in, ok := r.(*app.SignedIn)
 	if !ok {
-		t.Fatalf("the sign-in of %s from %v = %T, want *app.SignedIn", name, agent, r)
+		t.Fatalf("the sign-in of alice from %v = %T, want *app.SignedIn", agent, r)
 	}
 	return in
 }
@@ -100,10 +98,10 @@ func TestEveryNoticeMails(t *testing.T) {
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	w.mail.address(t, alice.ID, "alice@example.org")
-	w.signInByTOTP(t, "alice", key, firefoxOnMac, app.DeviceCookie{})
+	w.signInByTOTP(t, key, firefoxOnMac, app.DeviceCookie{})
 	w.wantMail(t, "the first sign-in ever", alice.ID)
 
-	w.signInByTOTP(t, "alice", key, safariOnIOS, app.DeviceCookie{})
+	w.signInByTOTP(t, key, safariOnIOS, app.DeviceCookie{})
 	want := []string{"new-browser for new-browser"}
 	w.wantMail(t, "a new browser", alice.ID, want...)
 
@@ -144,11 +142,11 @@ func TestNewBrowserAlert(t *testing.T) {
 		w := newSignInWorld(t)
 		alice, key, _ := w.alice(t)
 		w.mail.address(t, alice.ID, "alice@example.org")
-		w.signInByTOTP(t, "alice", key, firefoxOnMac, app.DeviceCookie{})
+		w.signInByTOTP(t, key, firefoxOnMac, app.DeviceCookie{})
 		w.wantMail(t, "the first sign-in ever", alice.ID)
-		in := w.signInByTOTP(t, "alice", key, safariOnIOS, app.DeviceCookie{})
+		in := w.signInByTOTP(t, key, safariOnIOS, app.DeviceCookie{})
 		w.wantMail(t, "a new browser", alice.ID, alert...)
-		w.signInByTOTP(t, "alice", key, safariOnIOS, w.wantDevice(t, in.Device, alice.ID))
+		w.signInByTOTP(t, key, safariOnIOS, w.wantDevice(t, in.Device, alice.ID))
 		w.wantMail(t, "a browser the account knows", alice.ID, alert...)
 	})
 	t.Run("passkey", func(t *testing.T) {
@@ -211,8 +209,8 @@ func TestNoAddressNoMail(t *testing.T) {
 	t.Parallel()
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
-	w.signInByTOTP(t, "alice", key, firefoxOnMac, app.DeviceCookie{})
-	w.signInByTOTP(t, "alice", key, safariOnIOS, app.DeviceCookie{})
+	w.signInByTOTP(t, key, firefoxOnMac, app.DeviceCookie{})
+	w.signInByTOTP(t, key, safariOnIOS, app.DeviceCookie{})
 	w.record(t, alice.ID, app.Event{Kind: app.EventRecoveryCodeUsed, Actor: app.ActorAccount, Agent: safariOnIOS})
 	w.toSecondStep(t, "alice", auth.Token{})
 	if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "alice"), app.ResetPassword,
@@ -252,8 +250,8 @@ func TestDispatchedAlertNamesBrowser(t *testing.T) {
 	w := newSignInWorld(t)
 	alice, key, _ := w.alice(t)
 	w.mail.address(t, alice.ID, "alice@example.org")
-	w.signInByTOTP(t, "alice", key, firefoxOnMac, app.DeviceCookie{})
-	w.signInByTOTP(t, "alice", key, firefoxOnLinux, app.DeviceCookie{})
+	w.signInByTOTP(t, key, firefoxOnMac, app.DeviceCookie{})
+	w.signInByTOTP(t, key, firefoxOnLinux, app.DeviceCookie{})
 	srv, r := startTestRelay(t, relaytest.Config{}, mailRelaySeed)
 	if err := dispatch(t, w.mail.worker(t, r, srv.Host, srv.Port)); err != nil {
 		t.Fatalf("Work: %v", err)

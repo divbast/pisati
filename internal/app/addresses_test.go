@@ -231,8 +231,8 @@ func TestChangeNeedsStepUpAndFactor(t *testing.T) {
 	value := w.signedIn(t, alice)
 	w.clock.set(w.now().Add(auth.StepUpWindow))
 	stale := loaded(t, w.sessions, value, "alice's old session")
-	if _, err := w.change(t, stale, "alice@example.org", typed(codeAt(t, key, w.now()).Reveal())); !errors.As(err, new(*app.StepUpRequired)) {
-		t.Errorf("a change by a session that has not stepped up: %v, want *app.StepUpRequired", err)
+	if _, err := w.change(t, stale, "alice@example.org", typed(codeAt(t, key, w.now()).Reveal())); !errors.As(err, new(*app.StepUpRequiredError)) {
+		t.Errorf("a change by a session that has not stepped up: %v, want *app.StepUpRequiredError", err)
 	}
 	s := w.fresh(t, alice)
 	if _, err := w.change(t, s, "not an address", typed(codeAt(t, key, w.now()).Reveal())); err == nil {
@@ -290,7 +290,7 @@ func TestChangeNeedsStepUpAndFactor(t *testing.T) {
 	_, err = w.change(t, cs, "cora2@example.org", &app.PasskeyCurrent{Flow: token(t, c.Value), Response: string(foreign)})
 	wantInvalid(t, err, app.FieldPasskey, app.Wrong)
 	if _, err := w.change(t, cs, "cora2@example.org", typed("123456")); !isForbidden(err) {
-		t.Errorf("a code typed for a passkey account: %v, want *app.Forbidden", err)
+		t.Errorf("a code typed for a passkey account: %v, want *app.ForbiddenError", err)
 	}
 
 	olaf := w.providerOnly(t, "olaf", account.RoleUser)
@@ -949,13 +949,13 @@ func TestPendingAccountForbidden(t *testing.T) {
 	pat := w.account(t, "pat", account.RoleUser, account.StatePending)
 	s := loaded(t, w.sessions, renewWith(t, w.sessions, pat.ID, auth.MethodPasskey, firefoxOnMac).Value, "pat's session")
 	if _, err := w.addrs.Show(t.Context(), s); !isForbidden(err) {
-		t.Errorf("Show: %v, want *app.Forbidden", err)
+		t.Errorf("Show: %v, want *app.ForbiddenError", err)
 	}
 	if _, err := w.change(t, s, "pat@example.org", nil); !isForbidden(err) {
-		t.Errorf("Change: %v, want *app.Forbidden", err)
+		t.Errorf("Change: %v, want *app.ForbiddenError", err)
 	}
 	if err := w.addrs.Remove(t.Context(), s, nil, app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("Remove: %v, want *app.Forbidden", err)
+		t.Errorf("Remove: %v, want *app.ForbiddenError", err)
 	}
 }
 
@@ -1020,8 +1020,8 @@ func TestMailOffShowsNothing(t *testing.T) {
 	pia := w.providerOnly(t, "pia", account.RoleUser)
 	w.mustChange(t, w.fresh(t, pia), "pia@example.org", nil)
 	tok := w.confirmLink(t, w.pendingID(t, pia.ID))
-	if _, err := off.Show(t.Context(), w.fresh(t, pia)); !errors.As(err, new(*app.NotFound)) {
-		t.Errorf("Show with mail off: %v, want *app.NotFound", err)
+	if _, err := off.Show(t.Context(), w.fresh(t, pia)); !errors.As(err, new(*app.NotFoundError)) {
+		t.Errorf("Show with mail off: %v, want *app.NotFoundError", err)
 	}
 	if _, ok, err := off.CheckConfirm(t.Context(), tok); err != nil || ok {
 		t.Errorf("CheckConfirm with mail off: %t, %v", ok, err)

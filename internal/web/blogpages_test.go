@@ -132,8 +132,8 @@ func postTitles(doc *html.Node) []string {
 
 // pagedBlog makes uma's public blog, titled Uma's notes, with eleven
 // posts, one more than a page holds: p01, dated first, tagged #rain, to
-// p11, dated last; and returns uma.
-func pagedBlog(p *pisati, r account.Role) blogWriter {
+// p11, dated last.
+func pagedBlog(p *pisati, r account.Role) {
 	p.t.Helper()
 	uma := p.writer("uma", r)
 	p.setBlog(uma, "Uma's notes", nil)
@@ -144,7 +144,6 @@ func pagedBlog(p *pisati, r account.Role) blogWriter {
 		}
 		p.publish(uma, fmt.Sprintf("p%02d", i), e)
 	}
-	return uma
 }
 
 func TestReadingAddressesReachTheirPages(t *testing.T) {
@@ -749,20 +748,26 @@ func TestPublicPageMeta(t *testing.T) {
 				t.Errorf("%s: og:description %q", c.target, got)
 			}
 		} else {
-			// A blog's description is Markdown; its card and meta hold its
-			// plain text.
-			const plain = "Notes on rain and storms #weather"
-			if got, _ := metaContent(doc, "og:description"); got != plain {
-				t.Errorf("%s: og:description %q, want %q", c.target, got, plain)
-			}
-			var named string
-			for _, m := range byAttr(doc, "meta", "name", "description") {
-				named, _ = attr(m, "content")
-			}
-			if named != plain {
-				t.Errorf("%s: the meta description %q, want %q", c.target, named, plain)
-			}
+			checkBlogDescription(t, doc, c.target)
 		}
+	}
+}
+
+// checkBlogDescription fails t unless the card and the meta description
+// of the blog's page doc at target hold its description's plain text: a
+// blog's description is Markdown.
+func checkBlogDescription(t *testing.T, doc *html.Node, target string) {
+	t.Helper()
+	const plain = "Notes on rain and storms #weather"
+	if got, _ := metaContent(doc, "og:description"); got != plain {
+		t.Errorf("%s: og:description %q, want %q", target, got, plain)
+	}
+	var named string
+	for _, m := range byAttr(doc, "meta", "name", "description") {
+		named, _ = attr(m, "content")
+	}
+	if named != plain {
+		t.Errorf("%s: the meta description %q, want %q", target, named, plain)
 	}
 }
 
@@ -959,7 +964,7 @@ func TestBusyPageIs503WithRetryAfter(t *testing.T) {
 	// Every other outcome a reading page may meet.
 	p.testRoutes(func(mux *http.ServeMux) {
 		for path, err := range map[string]error{
-			"/missing": &app.NotFound{},
+			"/missing": &app.NotFoundError{},
 			"/sign-in": app.ErrSignInNeeded,
 			"/failed":  errors.New("the database is gone"),
 		} {

@@ -98,7 +98,7 @@ func TestTransientMathsFailureRetriesTheRerender(t *testing.T) {
 			t.Parallel()
 			s, _ := newStore(t)
 			lee := addWriter(t, s, "lee", account.RoleUser, render.MathsOn)
-			post, _ := addPost(t, s, lee)
+			post := addPost(t, s, lee)
 			addRevisions(t, s, post, 1, c.text, 0, account.RoleUser)
 			o := testEngineOptions()
 			if c.transient {
@@ -112,7 +112,7 @@ func TestTransientMathsFailureRetriesTheRerender(t *testing.T) {
 				t.Fatalf("logged %d tries in 2 s, want the first alone", len(tries))
 			}
 			// Tried again later: the job waits, not completed.
-			all := rerenderJobs(t, s)
+			all := storedJobs[app.RerenderArgs](t, s, "rerender")
 			if len(all) != 1 || (all[0].state == "completed") == c.transient {
 				t.Errorf("jobs %+v, want the one, completed only when its maths failed for its TeX", all)
 			}
@@ -132,7 +132,7 @@ func TestTransientMathsFailureInAWideScopeQueuesThePost(t *testing.T) {
 			t.Parallel()
 			s, _ := newStore(t)
 			lee := addWriter(t, s, "lee", account.RoleUser, render.MathsOn)
-			post, _ := addPost(t, s, lee)
+			post := addPost(t, s, lee)
 			addRevisions(t, s, post, 2, "Maths: $x$", 0, account.RoleUser)
 			r, _ := newRendererOf(t, s, testFingerprint(), noTimeEngineOptions())
 			jc := newRerenderJobs(t, s, r)
@@ -146,8 +146,8 @@ func TestTransientMathsFailureInAWideScopeQueuesThePost(t *testing.T) {
 			}
 			queue(t, s, jc, args)
 			runJobs(t, jc, 2*time.Second)
-			var wide, posts []rerenderJob
-			for _, j := range rerenderJobs(t, s) {
+			var wide, posts []storedJob[app.RerenderArgs]
+			for _, j := range storedJobs[app.RerenderArgs](t, s, "rerender") {
 				switch {
 				case j.args.Scope == scope:
 					wide = append(wide, j)

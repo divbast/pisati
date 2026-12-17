@@ -124,7 +124,7 @@ func (k ResetKind) purpose() (LinkPurpose, bool) {
 }
 
 // The refusals of a reset that the account's state does not allow, each
-// beside a *Conflict.
+// beside a *ConflictError.
 var (
 	// ErrResetNeedsMethods is a reset of the password alone of an account
 	// that would keep no second factor beside a new password: one that
@@ -254,29 +254,14 @@ type Links struct {
 // NewLinks returns the Links d describes, or an error naming each of d's
 // fields that is missing.
 func NewLinks(d LinksDeps) (*Links, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewLinks was given no LinksDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.Logger == nil {
-		missing("Logger", "the operator's log")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewLinks", "LinksDeps",
+		depNeed{"Store", "a store that store.Open returned", d.Store.DB() == nil},
+		depNeed{"Sessions", "Sessions that NewSessions made", d.Sessions.Made() != nil},
+		depNeed{"Log", "a SecurityLog that NewSecurityLog made", d.Log.Made() != nil},
+		depNeed{"Throttle", "a Throttle that NewThrottle made", d.Throttle.Made() != nil},
+		depNeed{"Logger", "the operator's log", d.Logger == nil},
+		depNeed{"Clock", "a clock", d.Clock == nil},
+	); err != nil {
 		return nil, err
 	}
 	return &Links{
@@ -298,7 +283,7 @@ func (l *Links) Made() error {
 // Check returns what the page of the one-time link t shows, and changes
 // nothing: a link that does not exist, has expired or been used, been
 // replaced by a newer one, or whose account is turned off, is a
-// *NotFound, as each is a link that does not work, and the zero Token is
+// *NotFoundError, as each is a link that does not work, and the zero Token is
 // one too, which reads no database.
 func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
 	if err := l.Made(); err != nil {
@@ -306,11 +291,11 @@ func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
 	}
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return LinkView{}, &NotFound{}
+		return LinkView{}, &NotFoundError{}
 	}
 	row, err := l.store.Queries().LiveLink(ctx, storedb.LiveLinkParams{TokenHash: digest[:], Now: l.clock().UnixMilli()})
 	if errors.Is(err, sql.ErrNoRows) {
-		return LinkView{}, &NotFound{}
+		return LinkView{}, &NotFoundError{}
 	}
 	if err != nil {
 		return LinkView{}, fmt.Errorf("the one-time link cannot be read from the database: %w", err)
@@ -332,7 +317,7 @@ func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
 		return LinkView{}, fmt.Errorf("a one-time link in the database cannot be read: %w", err)
 	}
 	if st == account.StateDisabled {
-		return LinkView{}, &NotFound{}
+		return LinkView{}, &NotFoundError{}
 	}
 	return LinkView{Username: u, Purpose: p}, nil
 }
@@ -361,7 +346,7 @@ var errLinkTurnedOff = errors.New("the one-time link's account is turned off")
 //   - the browser gets a new device cookie for the account, as OWASP's
 //     device-cookie scheme gives one when a reset link is used.
 //
-// A link that does not work, as Check says, is a *NotFound, and changes
+// A link that does not work, as Check says, is a *NotFoundError, and changes
 // nothing; but one that prev, a session still under the ID it was loaded
 // by, is the session of, as when the browser posts the link's form again
 // once it has set prev's cookie, is the zero UsedLink: the browser goes
@@ -374,18 +359,13 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 	}
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return UsedLink{}, &NotFound{}
+		return UsedLink{}, &NotFoundError{}
 	}
 	var used UsedLink
 	err := inTx(ctx, l.store, func(q *storedb.Queries, ops *opLog) error {
 		row, err := q.SpendLink(ctx, storedb.SpendLinkParams{TokenHash: digest[:], Now: l.clock().UnixMilli()})
 		if errors.Is(err, sql.ErrNoRows) {
-			if here, err := spentHere(ctx, q, prev, digest); err != nil {
-				return err
-			} else if here {
-				return errSpentHere
-			}
-			return &NotFound{}
+			return linkNotSpent(ctx, q, prev, digest)
 		}
 		if err != nil {
 			return fmt.Errorf("the one-time link cannot be spent in the database: %w", err)
@@ -394,14 +374,9 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 		if err != nil {
 			return fmt.Errorf("a one-time link in the database cannot be read: %w", err)
 		}
-		acct, ok, err := accountIn(ctx, q, l.ways, auth.UserID(row.UserID))
-		switch {
-		case err != nil:
+		acct, err := l.linkAccount(ctx, q, auth.UserID(row.UserID))
+		if err != nil {
 			return err
-		case !ok:
-			return &NotFound{}
-		case acct.State == account.StateDisabled:
-			return errLinkTurnedOff
 		}
 		used, err = l.spend(ctx, q, ops, acct, p, prev, agent, device)
 		if err != nil || used.SignIn {
@@ -414,7 +389,7 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 	})
 	switch {
 	case errors.Is(err, errLinkTurnedOff):
-		return UsedLink{}, &NotFound{}
+		return UsedLink{}, &NotFoundError{}
 	case errors.Is(err, errSpentHere):
 		return UsedLink{}, nil
 	}
@@ -422,6 +397,34 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 		return UsedLink{}, err
 	}
 	return used, nil
+}
+
+// linkNotSpent returns why a one-time link whose token hashes to digest
+// was not spent, through q: errSpentHere when prev is the session it
+// started, and *NotFoundError otherwise.
+func linkNotSpent(ctx context.Context, q *storedb.Queries, prev Session, digest auth.Digest) error {
+	if here, err := spentHere(ctx, q, prev, digest); err != nil {
+		return err
+	} else if here {
+		return errSpentHere
+	}
+	return &NotFoundError{}
+}
+
+// linkAccount returns, through q, the account user a spent one-time link
+// is for: *NotFoundError when there is none, and errLinkTurnedOff when it is
+// disabled.
+func (l *Links) linkAccount(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.Account, error) {
+	acct, ok, err := accountIn(ctx, q, l.ways, user)
+	switch {
+	case err != nil:
+		return account.Account{}, err
+	case !ok:
+		return account.Account{}, &NotFoundError{}
+	case acct.State == account.StateDisabled:
+		return account.Account{}, errLinkTurnedOff
+	}
+	return acct, nil
 }
 
 // errSpentHere is a one-time link posted again from the session it
@@ -485,7 +488,7 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	case err != nil:
 		return UsedLink{}, err
 	case !ok:
-		return UsedLink{}, &NotFound{}
+		return UsedLink{}, &NotFoundError{}
 	}
 	// An account that the reset left with nothing to set up, as one that
 	// kept a passkey or a link to the provider while password sign-in is
@@ -541,17 +544,8 @@ func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct accou
 	steps, held := passwordSteps, acct.Methods.Password
 	if k == ResetMethods {
 		steps, held = allSteps, acct.Methods != (account.Methods{})
-		if _, err := q.ClearTOTP(ctx, int64(user)); err != nil {
-			return fmt.Errorf("the account's TOTP key cannot be removed from the database: %w", err)
-		}
-		if err := q.DeleteRecoveryCodes(ctx, int64(user)); err != nil {
-			return fmt.Errorf("the account's recovery codes cannot be deleted from the database: %w", err)
-		}
-		if err := q.DeleteUserPasskeys(ctx, int64(user)); err != nil {
-			return fmt.Errorf("the account's passkeys cannot be deleted from the database: %w", err)
-		}
-		if err := q.DeleteUserIdentities(ctx, int64(user)); err != nil {
-			return fmt.Errorf("the account's linked provider accounts cannot be unlinked in the database: %w", err)
+		if err := resetMethodsCleared(ctx, q, user); err != nil {
+			return err
 		}
 	}
 	if _, err := sessions.endAll(ctx, q, log.ops, user, acct.PublicID, why); err != nil {
@@ -573,6 +567,25 @@ func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct accou
 		return nil
 	}
 	return log.queueMail(ctx, OutboxMessage{Kind: mail.KindAdminReset, User: user, Detail: k.String()})
+}
+
+// resetMethodsCleared removes, through q, every way the account user
+// signs in but its password: its TOTP key, its recovery codes, its
+// passkeys and its linked provider accounts.
+func resetMethodsCleared(ctx context.Context, q *storedb.Queries, user auth.UserID) error {
+	if _, err := q.ClearTOTP(ctx, int64(user)); err != nil {
+		return fmt.Errorf("the account's TOTP key cannot be removed from the database: %w", err)
+	}
+	if err := q.DeleteRecoveryCodes(ctx, int64(user)); err != nil {
+		return fmt.Errorf("the account's recovery codes cannot be deleted from the database: %w", err)
+	}
+	if err := q.DeleteUserPasskeys(ctx, int64(user)); err != nil {
+		return fmt.Errorf("the account's passkeys cannot be deleted from the database: %w", err)
+	}
+	if err := q.DeleteUserIdentities(ctx, int64(user)); err != nil {
+		return fmt.Errorf("the account's linked provider accounts cannot be unlinked in the database: %w", err)
+	}
+	return nil
 }
 
 // Sweep deletes every one-time link that has expired by now, and returns

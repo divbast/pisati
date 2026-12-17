@@ -111,7 +111,7 @@ func changed(ctx context.Context, q *storedb.Queries, id int64, state post.State
 // blog blogID of the account of s, as the list of its posts shows them:
 // the page of each group that pages names, PostsListPageSize posts at
 // most, each group read with one query over the posts in it alone. It
-// returns ownedBlog's errors, and *NotFound for a page past the first of
+// returns ownedBlog's errors, and *NotFoundError for a page past the first of
 // a group that holds nothing there.
 func (p *Posts) ListBlog(ctx context.Context, s Session, blogID account.PublicID, pages GroupPages) (BlogPosts,
 	error,
@@ -182,7 +182,7 @@ func listRows[R any](rows []R, as func(R) listRow) []listRow {
 // groupOf returns the page p of a group of the blog blogID, at now,
 // through read, which reads at most its most rows past the first skip:
 // one more than the page shows, which says whether an older page
-// follows. A page past the first that holds nothing is *NotFound. Each
+// follows. A page past the first that holds nothing is *NotFoundError. Each
 // post's Email is what emailed says of its row.
 func groupOf(blogID int64, p address.PageNumber, now time.Time, emailed func(listRow) bool,
 	read func(listArgs) ([]listRow, error),
@@ -194,7 +194,7 @@ func groupOf(blogID int64, p address.PageNumber, now time.Time, emailed func(lis
 		return PostGroup{}, fmt.Errorf("a blog's posts cannot be read from the database: %w", err)
 	}
 	if len(rows) == 0 && p.Number() > 1 {
-		return PostGroup{}, &NotFound{}
+		return PostGroup{}, &NotFoundError{}
 	}
 	g := PostGroup{Older: NoMore}
 	if len(rows) > PostsListPageSize {

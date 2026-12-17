@@ -104,6 +104,13 @@ func ParseSelector(m site.Mode, own blog.Name, s string) (Place, bool) {
 	if p, ok, fixed := fixedPlace(m, own, segs); fixed {
 		return p, ok
 	}
+	return webPlace(m, own, segs)
+}
+
+// webPlace reads segs, which are no fixed place, as a web address of the
+// site: the top menu for the root, a Web for any other. With no blog at the
+// root in single mode, only the root is a place.
+func webPlace(m site.Mode, own blog.Name, segs []string) (Place, bool) {
 	if m == site.ModeSingle && own == (blog.Name{}) {
 		if len(segs) == 1 && segs[0] == "" {
 			return Top{}, true
@@ -171,14 +178,8 @@ func tagsSelector(m site.Mode, p Tags) string {
 // segs has the form of one, whether or not it names one.
 func fixedPlace(m site.Mode, own blog.Name, segs []string) (p Place, ok, fixed bool) {
 	if m == site.ModeMulti && segs[0] == wordBlogs {
-		if len(segs) != 3 || segs[1] != wordPage {
-			return nil, false, true
-		}
-		n, ok := address.ParsePageNumber(segs[2])
-		if !ok {
-			return nil, false, true
-		}
-		return Top{Page: n}, true, true
+		p, ok = topMenuPage(segs)
+		return p, ok, true
 	}
 	b, rest := own, segs
 	if m == site.ModeMulti {
@@ -194,19 +195,39 @@ func fixedPlace(m site.Mode, own blog.Name, segs []string) (p Place, ok, fixed b
 	if rest[0] != wordTags {
 		return nil, false, false
 	}
+	p, ok = tagsMenuPlace(b, rest)
+	return p, ok, true
+}
+
+// topMenuPage reads segs, which start with the top menu's word, as a later
+// page of the top menu.
+func topMenuPage(segs []string) (Place, bool) {
+	if len(segs) != 3 || segs[1] != wordPage {
+		return nil, false
+	}
+	n, ok := address.ParsePageNumber(segs[2])
+	if !ok {
+		return nil, false
+	}
+	return Top{Page: n}, true
+}
+
+// tagsMenuPlace reads rest, which starts with the tags word, as a page of
+// blog b's tags menu.
+func tagsMenuPlace(b blog.Name, rest []string) (Place, bool) {
 	switch {
 	case b == (blog.Name{}):
-		return nil, false, true
+		return nil, false
 	case len(rest) == 1:
-		return Tags{Blog: b}, true, true
+		return Tags{Blog: b}, true
 	case len(rest) != 3 || rest[1] != wordPage:
-		return nil, false, true
+		return nil, false
 	}
 	n, ok := address.ParsePageNumber(rest[2])
 	if !ok {
-		return nil, false, true
+		return nil, false
 	}
-	return Tags{Blog: b, Page: n}, true, true
+	return Tags{Blog: b, Page: n}, true
 }
 
 // decodeSegments returns the segments of s after its leading slash, each

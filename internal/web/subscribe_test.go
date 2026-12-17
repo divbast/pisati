@@ -6,6 +6,7 @@ package web_test
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -44,10 +45,10 @@ func (p *pisati) offering(bw blogWriter) {
 }
 
 // subscribe posts typed to the subscribe form of bw's blog, by a reader
-// with the cookies given.
-func (p *pisati) subscribe(bw blogWriter, typed string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+// with no cookies.
+func (p *pisati) subscribe(bw blogWriter, typed string) *httptest.ResponseRecorder {
 	p.t.Helper()
-	return p.post(subscribePath(bw), url.Values{"email": {typed}}, cookies...)
+	return p.post(subscribePath(bw), url.Values{"email": {typed}})
 }
 
 // subscriber stores addr as a subscriber of bw's blog, waiting for its
@@ -63,7 +64,7 @@ func (p *pisati) subscriber(bw blogWriter, addr string) int64 {
 		p.t.Fatal(err)
 	}
 	p.exec(`INSERT INTO subscribers (public_id, blog_id, address, lookup, created_at, expires_at)
-		VALUES (?, ?, x'', ?, 1, ?)`, fmt.Sprintf("%x", public), int64(bw.blog.ID), p.mailKeys.AddressLookup(parsed),
+		VALUES (?, ?, x'', ?, 1, ?)`, hex.EncodeToString(public), int64(bw.blog.ID), p.mailKeys.AddressLookup(parsed),
 		p.clock().Add(app.SubscribeLinkLife).UnixMilli())
 	id := int64(p.count(`SELECT max(id) FROM subscribers`))
 	sealed, err := p.keys.Seal([]byte(parsed.String()), app.SubscriberAddressField().Assoc(id))
@@ -120,12 +121,14 @@ type subscribeCase struct {
 const subscribeAddr = "reader@example.org"
 
 // subscribeAnswers subscribes subscribeAddr in each case, each on a site
-// of its own whose one blog has the public ID of the first, and returns
-// the answers and, for each blog that offers subscriptions, the page each
-// lands on, every CSP nonce dropped. Each writes one subscribe window and
-// leaves the outbox the case says.
-func subscribeAnswers(t *testing.T, cases []subscribeCase) (answers, landings []*httptest.ResponseRecorder) {
+// of its own whose one blog has the public ID of the first, fails t
+// unless the answers, and the pages each blog that offers subscriptions
+// lands on, are the same, every CSP nonce dropped, and returns those
+// pages. Each writes one subscribe window and leaves the outbox the case
+// says.
+func subscribeAnswers(t *testing.T, cases []subscribeCase) []*httptest.ResponseRecorder {
 	t.Helper()
+	var answers, landings []*httptest.ResponseRecorder
 	var blogID string
 	for _, c := range cases {
 		p := newPisati(t, options{mail: true})
@@ -163,7 +166,7 @@ func subscribeAnswers(t *testing.T, cases []subscribeCase) (answers, landings []
 	for i := range landings[1:] {
 		sameAnswer(t, fmt.Sprintf("the page after answer %d", i+2), landings[0], landings[i+1])
 	}
-	return answers, landings
+	return landings
 }
 
 // freshAddress is the case of an address the blog has never seen.
@@ -178,7 +181,7 @@ var freshAddress = subscribeCase{"a new address", func(*pisati, blogWriter) {}, 
 // at its cap.
 func TestSubscribeAnswersAreIdentical(t *testing.T) {
 	t.Parallel()
-	_, landings := subscribeAnswers(t, []subscribeCase{
+	landings := subscribeAnswers(t, []subscribeCase{
 		freshAddress,
 		{"a waiting address", func(p *pisati, bw blogWriter) { p.subscriber(bw, subscribeAddr) }, []string{"subscribe-confirm"}, true},
 		{"a confirmed address", func(p *pisati, bw blogWriter) { p.confirmed(p.subscriber(bw, subscribeAddr)) }, nil, true},

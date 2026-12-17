@@ -292,25 +292,60 @@ func encodeAttributes(l AttributeList, f framing, blocks []string) ([]byte, erro
 	return withLength(b.Bytes()), nil
 }
 
-// encodeFailure writes an error framed by f.
-func encodeFailure(e Failure, f framing) ([]byte, error) {
+// checkFailure returns an error unless e has a known error code, with an
+// item to move to exactly when the code is 3, a clean contact and a
+// message.
+func checkFailure(e Failure) error {
 	switch e.Code {
 	case CodeUnavailable, CodeTryLater:
 		if e.MovedTo.valid() {
-			return nil, refuse("an item to move to with error code %d", e.Code)
+			return refuse("an item to move to with error code %d", e.Code)
 		}
 	case CodeMoved:
 		if !e.MovedTo.valid() {
-			return nil, refuse("no item to move to with error code 3")
+			return refuse("no item to move to with error code 3")
 		}
 	default:
-		return nil, refuse("error code %d", e.Code)
+		return refuse("error code %d", e.Code)
 	}
 	if !cleanLine(e.Contact) || strings.ContainsAny(e.Contact, "<>") {
-		return nil, refuse("contact %q", e.Contact)
+		return refuse("contact %q", e.Contact)
 	}
 	if e.Message == "" {
-		return nil, refuse("no message")
+		return refuse("no message")
+	}
+	return nil
+}
+
+// writeFailureHead writes to b the lines of e that come before its
+// message, ls: the framing, the code, the place moved to and the
+// contact.
+func writeFailureHead(b *bytes.Buffer, e Failure, ls []string) error {
+	b.WriteString("--1\r\n")
+	b.WriteString(strconv.Itoa(int(e.Code)))
+	if e.Code != CodeMoved {
+		if e.Contact != "" {
+			b.WriteString(" <" + e.Contact + ">")
+		}
+		b.WriteString("\r\n")
+		return nil
+	}
+	// The line after the new place is where the contact goes, so a
+	// message line there that looks like one cannot be told apart.
+	if e.Contact == "" && strings.HasPrefix(ls[0], "<") {
+		return refuse("a moved error with no contact, whose message starts with <")
+	}
+	b.WriteString(" " + e.MovedTo.line() + "\r\n")
+	if e.Contact != "" {
+		b.WriteString("<" + e.Contact + ">\r\n")
+	}
+	return nil
+}
+
+// encodeFailure writes an error framed by f.
+func encodeFailure(e Failure, f framing) ([]byte, error) {
+	if err := checkFailure(e); err != nil {
+		return nil, err
 	}
 	var b bytes.Buffer
 	switch f {
@@ -330,23 +365,8 @@ func encodeFailure(e Failure, f framing) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b.WriteString("--1\r\n")
-	b.WriteString(strconv.Itoa(int(e.Code)))
-	if e.Code == CodeMoved {
-		// The line after the new place is where the contact goes, so a
-		// message line there that looks like one cannot be told apart.
-		if e.Contact == "" && strings.HasPrefix(ls[0], "<") {
-			return nil, refuse("a moved error with no contact, whose message starts with <")
-		}
-		b.WriteString(" " + e.MovedTo.line() + "\r\n")
-		if e.Contact != "" {
-			b.WriteString("<" + e.Contact + ">\r\n")
-		}
-	} else {
-		if e.Contact != "" {
-			b.WriteString(" <" + e.Contact + ">")
-		}
-		b.WriteString("\r\n")
+	if err := writeFailureHead(&b, e, ls); err != nil {
+		return nil, err
 	}
 	for _, l := range ls {
 		if strings.Contains(l, "\t") {

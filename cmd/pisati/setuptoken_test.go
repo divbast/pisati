@@ -65,13 +65,14 @@ func setupCredential(t *testing.T, s *site, text string) {
 	s.env["CREDENTIALS_DIRECTORY"] = dir
 }
 
-// mustHoldNoToken fails the test if what holds a spelling of seed.
-func mustHoldNoToken(t *testing.T, what, got, seed string) {
+// mustHoldNoToken fails the test if got, serve's output, holds a
+// spelling of seed.
+func mustHoldNoToken(t *testing.T, got, seed string) {
 	t.Helper()
 	b := []byte(seed)
 	for _, s := range []string{seed, base64.StdEncoding.EncodeToString(b), base64.RawURLEncoding.EncodeToString(b)} {
 		if strings.Contains(got, s) {
-			t.Errorf("%s holds the setup token as %q:\n%s", what, s, got)
+			t.Errorf("serve's output holds the setup token as %q:\n%s", s, got)
 		}
 	}
 }
@@ -105,7 +106,7 @@ func TestServeRefusesShortSetupToken(t *testing.T) {
 		mustRefuseBeforeState(t, r, s.state, "pisati: the setup token in the file that setup.token_file "+
 			"(PISATI_SETUP_TOKEN_FILE) names is too short. It must hold at least 32 random bytes, written in base64. "+
 			"Make one with: openssl rand -base64 32")
-		mustHoldNoToken(t, "serve's output", r.stdout+r.stderr, shortSetupSeed)
+		mustHoldNoToken(t, r.stdout+r.stderr, shortSetupSeed)
 	})
 	t.Run("in the credential", func(t *testing.T) {
 		s := newEmptySite(t)
@@ -114,7 +115,7 @@ func TestServeRefusesShortSetupToken(t *testing.T) {
 		r := s.run(t, "serve")
 		mustRefuseBeforeState(t, r, s.state, "pisati: the setup token in the credential pisati-setup-token is too short. "+
 			"It must hold at least 32 random bytes, written in base64. Make one with: openssl rand -base64 32")
-		mustHoldNoToken(t, "serve's output", r.stdout+r.stderr, shortSetupSeed)
+		mustHoldNoToken(t, r.stdout+r.stderr, shortSetupSeed)
 	})
 }
 
@@ -298,7 +299,7 @@ func TestSetupGoneOnceOwner(t *testing.T) {
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d", code)
 	}
-	mustHoldNoToken(t, "serve's output", v.stdout.String()+v.stderr.String(), setupSeed)
+	mustHoldNoToken(t, v.stdout.String()+v.stderr.String(), setupSeed)
 
 	owner := makeAccount(t, s, "olga", account.RoleOwner, account.StateActive)
 	execIn(t, s.state, `UPDATE users SET enrolled_at = created_at WHERE id = ?`, owner.ID)
@@ -325,7 +326,7 @@ func TestSetupGoneOnceOwner(t *testing.T) {
 		if code := v.stop(); code != 0 {
 			t.Errorf("%s: serve exited %d", tc.name, code)
 		}
-		mustHoldNoToken(t, "serve's output", v.stdout.String()+v.stderr.String(), setupSeed)
+		mustHoldNoToken(t, v.stdout.String()+v.stderr.String(), setupSeed)
 	}
 }
 

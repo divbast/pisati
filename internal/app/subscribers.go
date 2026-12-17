@@ -109,7 +109,7 @@ func (s *Subscribers) MailOn() bool {
 	return s != nil && s.d.MailOn
 }
 
-// owned returns the blog id of sess's account, when mail is on: *NotFound
+// owned returns the blog id of sess's account, when mail is on: *NotFoundError
 // for mail off, a blog of another account and none; ownedBlog's other
 // errors.
 func (s *Subscribers) owned(ctx context.Context, q *storedb.Queries, sess Session, id account.PublicID) (storedb.Blog, error) {
@@ -117,7 +117,7 @@ func (s *Subscribers) owned(ctx context.Context, q *storedb.Queries, sess Sessio
 		return storedb.Blog{}, err
 	}
 	if !s.d.MailOn {
-		return storedb.Blog{}, &NotFound{}
+		return storedb.Blog{}, &NotFoundError{}
 	}
 	return ownedBlog(ctx, q, sess, id)
 }
@@ -218,7 +218,7 @@ func subscriberBatch(ctx context.Context, q *storedb.Queries, blogID int64, c cu
 // starts before the subscriber before, SubscribersPerPage of them at
 // most, the newest confirmed first; the first page for the zero
 // PublicID, and for one that names no confirmed subscriber of the blog.
-// It returns *NotFound for mail off, a blog of another account, and none.
+// It returns *NotFoundError for mail off, a blog of another account, and none.
 func (s *Subscribers) List(ctx context.Context, sess Session, id, before account.PublicID) (SubscriberPage, error) {
 	q := s.d.Store.Queries()
 	row, err := s.owned(ctx, q, sess, id)
@@ -287,7 +287,7 @@ func newerOf(ctx context.Context, q *storedb.Queries, blogID int64, c cursor) (a
 // Remove deletes the subscriber of the blog id, so it gets no more posts.
 // A subscriber the blog does not have, one of another blog among them,
 // is left as it is, with no error: the blog has it no more either way. It
-// returns *NotFound for mail off, a blog of another account, and none.
+// returns *NotFoundError for mail off, a blog of another account, and none.
 func (s *Subscribers) Remove(ctx context.Context, sess Session, id, subscriber account.PublicID) error {
 	if err := s.Made(); err != nil {
 		return err
@@ -312,7 +312,7 @@ func (s *Subscribers) Remove(ctx context.Context, sess Session, id, subscriber a
 // address,member,confirmed, then one row a subscriber, with its address,
 // or a member's username, and the time it was confirmed in RFC 3339, UTC.
 // Every cell is escaped as mail.CSVCell says, so that no spreadsheet runs
-// one as a formula. It returns *NotFound for mail off, a blog of another
+// one as a formula. It returns *NotFoundError for mail off, a blog of another
 // account, and none, having written nothing.
 func (s *Subscribers) Export(ctx context.Context, sess Session, id account.PublicID, w io.Writer) (blog.Name, error) {
 	q := s.d.Store.Queries()

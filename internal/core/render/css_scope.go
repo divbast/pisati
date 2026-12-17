@@ -74,7 +74,7 @@ func combinatorOf(tk cssToken) string {
 		return " "
 	case tk.kind == css.ColumnToken:
 		return "||"
-	case tk.is(css.DelimToken, ">"), tk.is(css.DelimToken, "+"), tk.is(css.DelimToken, "~"):
+	case tk.isDelim(">"), tk.isDelim("+"), tk.isDelim("~"):
 		return tk.text
 	}
 	return ""
@@ -158,7 +158,7 @@ func isArea(part []cssToken) bool {
 	switch len(part) {
 	case 1:
 		return part[0].kind == css.IdentToken && slices.Contains(strings.Fields(areaTypes), strings.ToLower(cssUnescape(part[0].text))) ||
-			part[0].is(css.DelimToken, "&")
+			part[0].isDelim("&")
 	case 2:
 		return part[0].kind == css.ColonToken && part[1].kind == css.IdentToken &&
 			slices.Contains(strings.Fields(areaClasses), strings.ToLower(cssUnescape(part[1].text)))
@@ -259,7 +259,7 @@ func anchors(part []cssToken, p cssPlace) (bool, bool) {
 	top, deep := false, false
 	depth := 0
 	for i, tk := range part {
-		anchor := tk.is(css.DelimToken, "&") ||
+		anchor := tk.isDelim("&") ||
 			(p.kind == placeScoped || p.kind == placeScopeRoot) && tk.kind == css.ColonToken && i+1 < len(part) &&
 				part[i+1].kind == css.IdentToken && strings.ToLower(cssUnescape(part[i+1].text)) == "scope" &&
 				(i == 0 || part[i-1].kind != css.ColonToken)
@@ -295,27 +295,9 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	if !ok {
 		return "", areaInside, false
 	}
-	first, last, deep := -1, -1, false
-	for i, part := range c.parts {
-		top, inside := anchors(part, p)
-		if top {
-			if first < 0 {
-				first = i
-			}
-			last = i
-		}
-		deep = deep || inside
-	}
+	first, last, deep := anchorSpan(c, p)
 	if last < 0 {
-		switch {
-		case deep:
-			return "", areaInside, false
-		case c.lead == "":
-			return "& " + c.serial(0), areaInside, true
-		case c.lead == ">" || p.reach == areaInside:
-			return "&" + c.lead + c.serial(0), areaInside, true
-		}
-		return "", areaInside, false
+		return unanchoredSelector(c, p, deep)
 	}
 	// A selector that starts with a custom property's name, such as
 	// --&, reads to a parser as a custom property with no colon, even
@@ -328,26 +310,11 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 	// anchor's ancestors or earlier siblings, which reach outside the
 	// area, as html[data-theme=dark] & would: only *, which matches any
 	// element, may stand there.
-	for _, part := range c.parts[:first] {
-		if len(part) != 1 || !part[0].is(css.DelimToken, "*") {
-			return "", areaInside, false
-		}
+	if !onlyStars(c.parts[:first]) {
+		return "", areaInside, false
 	}
-	if p.reach == areaMaybe {
-		// When the anchor may be the area, a sibling combinator before
-		// it reaches the area's earlier siblings, and a structural
-		// pseudo-class on it, or inside :not() and the like on it, tests
-		// the area's place among them: both are outside the area.
-		for _, comb := range c.combs[:first] {
-			if !descends(comb) {
-				return "", areaInside, false
-			}
-		}
-		for _, part := range c.parts {
-			if top, _ := anchors(part, p); top && structural(part, p) {
-				return "", areaInside, false
-			}
-		}
+	if p.reach == areaMaybe && !staysInsideArea(c, p, first) {
+		return "", areaInside, false
 	}
 	if last == len(c.parts)-1 {
 		return c.serial(0), p.reach, true
@@ -356,6 +323,69 @@ func nestedSelector(item []cssToken, p cssPlace) (string, areaReach, bool) {
 		return "", areaInside, false
 	}
 	return c.serial(0), areaInside, true
+}
+
+// anchorSpan returns the index of the first and of the last of c's
+// compounds that hold an anchor at p, or -1 for both when none does, and
+// whether an anchor sits inside a pseudo-class of any compound.
+func anchorSpan(c complexSelector, p cssPlace) (first, last int, deep bool) {
+	first, last = -1, -1
+	for i, part := range c.parts {
+		top, inside := anchors(part, p)
+		if top {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+		deep = deep || inside
+	}
+	return first, last, deep
+}
+
+// unanchoredSelector rewrites c, a selector at p that holds no anchor of
+// its own: it is made relative to the anchor, unless an anchor sits
+// inside a pseudo-class, or the combinator that leads it reaches out of
+// the anchor's element.
+func unanchoredSelector(c complexSelector, p cssPlace, deep bool) (string, areaReach, bool) {
+	switch {
+	case deep:
+		return "", areaInside, false
+	case c.lead == "":
+		return "& " + c.serial(0), areaInside, true
+	case c.lead == ">" || p.reach == areaInside:
+		return "&" + c.lead + c.serial(0), areaInside, true
+	}
+	return "", areaInside, false
+}
+
+// onlyStars reports whether each of parts is a lone *.
+func onlyStars(parts [][]cssToken) bool {
+	for _, part := range parts {
+		if len(part) != 1 || !part[0].isDelim("*") {
+			return false
+		}
+	}
+	return true
+}
+
+// staysInsideArea reports whether c, whose anchor may be the area and
+// whose first anchor is compound first, reaches nothing outside the area
+// before it. A sibling combinator before the anchor reaches the area's
+// earlier siblings, and a structural pseudo-class on it, or inside :not()
+// and the like on it, tests the area's place among them.
+func staysInsideArea(c complexSelector, p cssPlace, first int) bool {
+	for _, comb := range c.combs[:first] {
+		if !descends(comb) {
+			return false
+		}
+	}
+	for _, part := range c.parts {
+		if top, _ := anchors(part, p); top && structural(part, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // parserReadsNested reports whether c, a selector inside a style rule,
@@ -370,12 +400,12 @@ func parserReadsNested(c complexSelector) bool {
 	switch {
 	case tk.kind == css.IdentToken:
 		return true
-	case tk.is(css.DelimToken, "*") && len(first) == 1 && len(c.combs) > 0 && c.combs[0] == " ":
+	case tk.isDelim("*") && len(first) == 1 && len(c.combs) > 0 && c.combs[0] == " ":
 		next := c.parts[1][0]
 		return next.kind == css.IdentToken || next.kind == css.DelimToken
-	case tk.is(css.DelimToken, "*") && len(first) == 1:
+	case tk.isDelim("*") && len(first) == 1:
 		return len(c.combs) == 0 || c.combs[0] != "||"
-	case tk.is(css.DelimToken, "*"):
+	case tk.isDelim("*"):
 		return first[1].kind == css.IdentToken || first[1].kind == css.DelimToken
 	}
 	return tk.kind == css.DelimToken
@@ -396,23 +426,12 @@ func scopePrelude(prelude []cssToken) (string, bool) {
 		}
 		root, i = s, next
 	}
-	for i < len(toks) && toks[i].kind == css.WhitespaceToken {
-		i++
-	}
+	i = skipWhitespace(toks, i)
 	if i == len(toks) {
 		return "(" + root + ")", true
 	}
-	switch {
-	case toks[i].kind == css.IdentToken && strings.ToLower(cssUnescape(toks[i].text)) == "to":
-		i++
-		for i < len(toks) && toks[i].kind == css.WhitespaceToken {
-			i++
-		}
-		if i == len(toks) || toks[i].kind != css.LeftParenthesisToken {
-			return "", false
-		}
-	case toks[i].kind == css.FunctionToken && strings.ToLower(cssUnescape(toks[i].text)) == "to(":
-	default:
+	i, ok := limitStart(toks, i)
+	if !ok {
 		return "", false
 	}
 	inner, next := group(toks, i)
@@ -421,6 +440,33 @@ func scopePrelude(prelude []cssToken) (string, bool) {
 		return "", false
 	}
 	return "(" + root + ") to (" + limit + ")", true
+}
+
+// skipWhitespace returns the index of the first token of toks from i on
+// that is not white space.
+func skipWhitespace(toks []cssToken, i int) int {
+	for i < len(toks) && toks[i].kind == css.WhitespaceToken {
+		i++
+	}
+	return i
+}
+
+// limitStart returns the index of the token that opens the limit of a
+// @scope prelude, whose "to" is the token toks[i]: the parenthesis after
+// the word, or the token itself when it is the function to(. It returns
+// false when the prelude has no limit there.
+func limitStart(toks []cssToken, i int) (int, bool) {
+	switch {
+	case toks[i].kind == css.IdentToken && strings.ToLower(cssUnescape(toks[i].text)) == "to":
+		i = skipWhitespace(toks, i+1)
+		if i == len(toks) || toks[i].kind != css.LeftParenthesisToken {
+			return 0, false
+		}
+		return i, true
+	case toks[i].kind == css.FunctionToken && strings.ToLower(cssUnescape(toks[i].text)) == "to(":
+		return i, true
+	}
+	return 0, false
 }
 
 // group returns the tokens inside the block toks[i] opens, and the index
@@ -486,32 +532,35 @@ func pseudosAllowed(item []cssToken) bool {
 		case isCloser(tk.kind):
 			return false
 		}
-		switch top.frame {
-		case frameAttribute:
-			// An attribute selector holds no block and no colon.
-			if _, opens := closer(tk); opens || tk.kind == css.ColonToken {
-				return false
-			}
-		case frameWords:
-			if !tk.of(css.IdentToken, css.StringToken, css.CommaToken, css.WhitespaceToken) {
-				return false
-			}
-		case frameNth:
-			if !nthToken(tk) {
-				return false
-			}
-		case frameSelector, frameList:
-			opened, read, ok := top.selectorToken(item[i:])
-			if !ok {
-				return false
-			}
-			i += read - 1
-			if opened != frameSelector {
-				stack = append(stack, pseudoScan{frame: opened})
-			}
+		opened, read, ok := top.token(item[i:])
+		if !ok {
+			return false
+		}
+		i += read - 1
+		if opened != frameSelector {
+			stack = append(stack, pseudoScan{frame: opened})
 		}
 	}
 	return len(stack) == 1
+}
+
+// token reads the token rest starts with, in the frame s is in. It
+// returns the frame the token opens, or frameSelector when it opens none;
+// how many tokens it read; and false when a kept selector can't hold it.
+func (s *pseudoScan) token(rest []cssToken) (pseudoFrame, int, bool) {
+	tk := rest[0]
+	switch s.frame {
+	case frameAttribute:
+		// An attribute selector holds no block and no colon.
+		_, opens := closer(tk)
+		return frameSelector, 1, !opens && tk.kind != css.ColonToken
+	case frameWords:
+		return frameSelector, 1, tk.of(css.IdentToken, css.StringToken, css.CommaToken, css.WhitespaceToken)
+	case frameNth:
+		return frameSelector, 1, nthToken(tk)
+	case frameSelector, frameList:
+	}
+	return s.selectorToken(rest)
 }
 
 // nthToken reports whether tk may stand in the argument of an :nth-…()
@@ -520,7 +569,7 @@ func pseudosAllowed(item []cssToken) bool {
 func nthToken(tk cssToken) bool {
 	switch {
 	case tk.of(css.NumberToken, css.DimensionToken, css.WhitespaceToken),
-		tk.is(css.DelimToken, "+"), tk.is(css.DelimToken, "-"):
+		tk.isDelim("+"), tk.isDelim("-"):
 		return true
 	}
 	return tk.kind == css.IdentToken && strings.ToLower(cssUnescape(tk.text)) != "of"
@@ -534,17 +583,9 @@ func nthToken(tk cssToken) bool {
 func (s *pseudoScan) selectorToken(rest []cssToken) (pseudoFrame, int, bool) {
 	tk := rest[0]
 	if s.frame == frameList {
-		switch {
-		case tk.kind == css.WhitespaceToken:
-			s.spaced = s.compound
-			return frameSelector, 1, true
-		case tk.kind == css.CommaToken:
-			s.compound, s.spaced = false, false
-			return frameSelector, 1, true
-		case s.spaced || combinatorOf(tk) != "":
-			return frameSelector, 0, false
+		if read, ok, done := s.listToken(tk); done {
+			return frameSelector, read, ok
 		}
-		s.compound = true
 	}
 	switch {
 	case tk.kind == css.LeftBracketToken:
@@ -556,6 +597,33 @@ func (s *pseudoScan) selectorToken(rest []cssToken) (pseudoFrame, int, bool) {
 	case len(rest) < 2:
 		return frameSelector, 0, false
 	}
+	return s.pseudoToken(rest)
+}
+
+// listToken reads the token tk in the argument of one of listPseudos,
+// which may end a selector there: white space and a comma do. done is
+// whether tk is read, with how many tokens and whether a kept selector
+// can hold it; otherwise tk starts or continues a compound.
+func (s *pseudoScan) listToken(tk cssToken) (read int, ok, done bool) {
+	switch {
+	case tk.kind == css.WhitespaceToken:
+		s.spaced = s.compound
+		return 1, true, true
+	case tk.kind == css.CommaToken:
+		s.compound, s.spaced = false, false
+		return 1, true, true
+	case s.spaced || combinatorOf(tk) != "":
+		return 0, false, true
+	}
+	s.compound = true
+	return 0, true, false
+}
+
+// pseudoToken reads the colon rest starts with, and the name after it,
+// of a pseudo-class or a pseudo-element. It returns the frame they open,
+// or frameSelector when they open none; how many tokens it read; and
+// false when a kept selector can't hold them.
+func (s *pseudoScan) pseudoToken(rest []cssToken) (pseudoFrame, int, bool) {
 	name := ":" + strings.ToLower(cssUnescape(rest[1].text))
 	listed := func(list string) bool { return slices.Contains(strings.Fields(list), name) }
 	switch {

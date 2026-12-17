@@ -63,7 +63,7 @@ func outcomeOf(err error) mail.Outcome {
 	if errors.Is(err, relay.ErrNoSMTPUTF8) {
 		return mail.Unsendable{}
 	}
-	if r, ok := errors.AsType[*relay.Refusal](err); ok {
+	if r, ok := errors.AsType[*relay.RefusalError](err); ok {
 		return mail.Judge(r.Reply.Class(), r.Stage)
 	}
 	return mail.RelayFault{}
@@ -75,7 +75,7 @@ func outcomeOf(err error) mail.Outcome {
 // code of the relay's refusal, 0 for none. Its text is left out, as it may quote
 // the recipient's address.
 func relayFault(err error) (stage string, code int) {
-	r, refused := errors.AsType[*relay.Refusal](err)
+	r, refused := errors.AsType[*relay.RefusalError](err)
 	if refused {
 		code = r.Reply.Code
 	}

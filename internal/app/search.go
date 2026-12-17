@@ -135,11 +135,11 @@ func (s *Search) Made() error {
 
 // InBlog returns the page p of the results of q in the blog named b, for
 // a: its published posts' and pages' public versions. It answers first
-// as the blog's pages do, through Reading's frame: *NotFound for a
+// as the blog's pages do, through Reading's frame: *NotFoundError for a
 // missing or private blog, or one whose writer is off; ErrSignInNeeded
-// for a stranger on a members-only site; and *Locked for a password blog
+// for a stranger on a members-only site; and *LockedError for a password blog
 // a has not unlocked. A page past the tenth, and an empty one past the
-// first, is *NotFound; the zero Query finds nothing, and reads no index.
+// first, is *NotFoundError; the zero Query finds nothing, and reads no index.
 // It answers ErrSearchSlow past SearchLimit.
 func (s *Search) InBlog(ctx context.Context, a Asking, b blog.Name, q search.Query, p address.PageNumber) (Results,
 	error,
@@ -256,7 +256,7 @@ func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Que
 // Site returns the page p of the results of q across the site, for who:
 // the published posts' and pages' public versions of every public blog
 // of an active account. It asks the read rule first: ErrSignInNeeded for
-// a stranger on a members-only site. It is *NotFound while the reader is
+// a stranger on a members-only site. It is *NotFoundError while the reader is
 // off and in single mode, and answers pages and the zero Query as
 // InBlog does.
 func (s *Search) Site(ctx context.Context, who access.Asker, q search.Query, p address.PageNumber) (Results, error) {
@@ -335,7 +335,7 @@ func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, pas
 			return errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
 		}
 		if s.mode == site.ModeSingle || set.Reader != site.On {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		res = Results{Query: q}
 		searches := store.SearchesIn(tx)
@@ -355,8 +355,8 @@ func (s *Search) site(ctx context.Context, who access.Asker, q search.Query, pas
 
 // Own returns the page p of the results of q in the working copies of
 // every post and page, in any state, of every blog of the account of
-// sess, each hit with its kind and state. It answers *Unauthenticated
-// with no session, and *Forbidden for one that may not write, as every
+// sess, each hit with its kind and state. It answers *UnauthenticatedError
+// with no session, and *ForbiddenError for one that may not write, as every
 // writer's page does, and pages and the zero Query as InBlog does.
 func (s *Search) Own(ctx context.Context, sess Session, q search.Query, p address.PageNumber) (Results, error) {
 	if err := s.Made(); err != nil {
@@ -411,14 +411,14 @@ func searchError(ctx, limit context.Context, err error) error {
 type searchPass func(ctx context.Context, q search.Query, most int) ([]store.SearchHit, error)
 
 // found returns the hits of q that the page p shows, and records in res
-// whether an older page follows: *NotFound for a page past the last a
+// whether an older page follows: *NotFoundError for a page past the last a
 // search may have, read before any index, and for an empty page past the
 // first. The zero Query finds nothing, and reads no index.
 func (s *Search) found(ctx context.Context, q search.Query, p address.PageNumber, res *Results,
 	words, parts searchPass,
 ) ([]store.SearchHit, error) {
 	if p.Number() > searchPages {
-		return nil, &NotFound{}
+		return nil, &NotFoundError{}
 	}
 	if q.Words() == "" {
 		return nil, nil
@@ -430,7 +430,7 @@ func (s *Search) found(ctx context.Context, q search.Query, p address.PageNumber
 	start := (p.Number() - 1) * SearchPageSize
 	if start >= len(hits) {
 		if p.Number() > 1 {
-			return nil, &NotFound{}
+			return nil, &NotFoundError{}
 		}
 		return nil, nil
 	}

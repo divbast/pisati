@@ -299,7 +299,7 @@ func TestRenewRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Each but the account turned off is a bug in the caller, refused
-	// before the database sees it; that one is a *Conflict.
+	// before the database sees it; that one is a *ConflictError.
 	for _, tc := range []struct {
 		name  string
 		user  auth.UserID
@@ -318,12 +318,12 @@ func TestRenewRefuses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := w.sessions.Renew(t.Context(), tc.user, tc.m, tc.agent)
-			_, conflict := errors.AsType[*app.Conflict](err)
+			_, conflict := errors.AsType[*app.ConflictError](err)
 			switch {
 			case err == nil:
 				t.Errorf("Renew = %v, nil; want an error", c)
 			case tc.user == dee.ID && !conflict:
-				t.Errorf("Renew = %v, want *app.Conflict", err)
+				t.Errorf("Renew = %v, want *app.ConflictError", err)
 			case tc.user != dee.ID && (conflict || !strings.Contains(err.Error(), "bug in Pisati")):
 				t.Errorf("Renew = %v, want the error of a bug", err)
 			}
@@ -635,23 +635,10 @@ func TestRotateKeepsDismissals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Rotate: %v", err)
 	}
-	if next.Value == c.Value || next.Name != "__Host-sid" || !next.HttpOnly || !next.Secure || next.Path != "/" ||
-		next.SameSite != http.SameSiteLaxMode {
-		t.Errorf("Rotate's cookie %s: want a new __Host-sid value, with the session cookie's attributes", next.String())
-	}
-	if want := oneDay - 3*60; next.MaxAge != want {
-		t.Errorf("Rotate's cookie has Max-Age %d, want %d: what is left of the session's lifetime", next.MaxAge, want)
-	}
+	rotateCheckCookie(t, next, c.Value)
 	wantNoSession(t, w.sessions, c.Value, "the old ID")
 	after := mustRow(t, w.store, next.Value, "rotated")
-	if after.id != before.id || after.publicID != before.publicID || after.user != before.user ||
-		after.created != before.created || after.signedIn != before.signedIn || after.browser != before.browser ||
-		after.system != before.system || after.roleSeen != before.roleSeen {
-		t.Errorf("rotated row %+v, want %+v but its method and step-up", after, before)
-	}
-	if after.method != "passkey" || !after.stepUp.Valid || after.stepUp.Int64 != ms(later) {
-		t.Errorf("rotated row's method %s, step-up %+v; want passkey, %d", after.method, after.stepUp, ms(later))
-	}
+	rotateCheckRow(t, before, after, later)
 	if n := count(t, w.store, `SELECT count(*) FROM notice_dismissals WHERE session_id = ?`, after.id); n != 1 {
 		t.Errorf("%d dismissals of the rotated session, want its 1 kept", n)
 	}
@@ -700,6 +687,35 @@ func TestRotateKeepsDismissals(t *testing.T) {
 		}
 		wantUser(t, w.sessions, rotated.Value, uma.ID, "after the second rotation was refused")
 	})
+}
+
+// rotateCheckCookie checks next, the cookie Rotate gave in place of the
+// one whose value is old: a new __Host-sid value, with the session
+// cookie's attributes, for what is left of a day's lifetime 3 minutes in.
+func rotateCheckCookie(t *testing.T, next http.Cookie, old string) {
+	t.Helper()
+	if next.Value == old || next.Name != "__Host-sid" || !next.HttpOnly || !next.Secure || next.Path != "/" ||
+		next.SameSite != http.SameSiteLaxMode {
+		t.Errorf("Rotate's cookie %s: want a new __Host-sid value, with the session cookie's attributes", next.String())
+	}
+	if want := oneDay - 3*60; next.MaxAge != want {
+		t.Errorf("Rotate's cookie has Max-Age %d, want %d: what is left of the session's lifetime", next.MaxAge, want)
+	}
+}
+
+// rotateCheckRow checks after, the session's row once Rotate signed it in
+// with a passkey, stepped up at later: as before but its method and
+// step-up.
+func rotateCheckRow(t *testing.T, before, after sessionRow, later time.Time) {
+	t.Helper()
+	if after.id != before.id || after.publicID != before.publicID || after.user != before.user ||
+		after.created != before.created || after.signedIn != before.signedIn || after.browser != before.browser ||
+		after.system != before.system || after.roleSeen != before.roleSeen {
+		t.Errorf("rotated row %+v, want %+v but its method and step-up", after, before)
+	}
+	if after.method != "passkey" || !after.stepUp.Valid || after.stepUp.Int64 != ms(later) {
+		t.Errorf("rotated row's method %s, step-up %+v; want passkey, %d", after.method, after.stepUp, ms(later))
+	}
 }
 
 func TestRotateRefuses(t *testing.T) {
@@ -1041,7 +1057,7 @@ func TestSessionsConcurrent(t *testing.T) {
 	// The sweeps read a clock of their own, which stays at the start, so
 	// that they neither move the requests' clocks nor find a session
 	// expired.
-	sweeper, sweeperLogs := newLoggedSessions(t, s, func() time.Time { return start }, httpsBase)
+	sweeper, sweeperLogs := newLoggedSessions(t, s, func() time.Time { return start })
 
 	var requests, sweeping sync.WaitGroup
 	done := make(chan struct{})
@@ -1157,7 +1173,7 @@ func TestLoadWithTheWriteLockHeld(t *testing.T) {
 	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 6)
 	tok := token(t, c.Value)
 	holdWriteLock(t, s)
@@ -1220,7 +1236,7 @@ func TestLoadServesTheSessionWhenTheTouchFails(t *testing.T) {
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 4)
 	exec(t, s, `CREATE TRIGGER refuse_touch BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'touch refused'); END`)
 
@@ -1241,7 +1257,7 @@ func TestLoadSignsOutWhenTheExpiredDeleteFails(t *testing.T) {
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 4)
 	exec(t, s, `CREATE TRIGGER refuse_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'delete refused'); END`)
 
@@ -1265,7 +1281,7 @@ func TestLoadQuietWhenTheContextEnds(t *testing.T) {
 	addUsers(t, s, 4)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
 	clock := newFakeClock(start)
-	sessions, logs := newLoggedSessions(t, s, clock.now, httpsBase)
+	sessions, logs := newLoggedSessions(t, s, clock.now)
 	c := renew(t, sessions, 4)
 	tok := token(t, c.Value)
 	clock.set(start.Add(time.Minute))

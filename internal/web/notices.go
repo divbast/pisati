@@ -99,7 +99,7 @@ func (s *Site) dismissNotice(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := account.ParsePublicID(r.PathValue("id"))
 	if !ok {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -63,13 +64,14 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	telemetry.RecordRouteAs(r, a.Pattern(s.mode))
+	s.serveAddress(w, r, a)
+}
+
+// serveAddress serves the page of a, the address r's path is.
+func (s *Site) serveAddress(w http.ResponseWriter, r *http.Request, a address.Address) {
 	switch a := a.(type) {
 	case address.Root:
-		if s.chorusOn(r) {
-			s.readerPage(w, r, address.Reader{})
-			return
-		}
-		s.home(w, r)
+		s.rootPage(w, r)
 	case address.Reader:
 		s.readerAddress(w, r, a)
 	case address.BlogHome:
@@ -99,6 +101,16 @@ func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.serverError(w, r, errors.New("address.Parse gave an address web does not know, which is a bug in Pisati"))
 	}
+}
+
+// rootPage serves the site's root: the reader when the site shows it
+// there, and the site's front page otherwise.
+func (s *Site) rootPage(w http.ResponseWriter, r *http.Request) {
+	if s.chorusOn(r) {
+		s.readerPage(w, r, address.Reader{})
+		return
+	}
+	s.home(w, r)
 }
 
 // redirectToOneForm answers r, a request for another form of an
@@ -163,18 +175,18 @@ func (s *Site) unlockCookieName(b blog.Name) string {
 }
 
 // readingFailed answers r with what err, a reading use case's outcome
-// that is not a page, says: *app.Moved, 301 to where the page is now;
-// app.ErrSignInNeeded, the visitor sent to sign in; *app.Locked, the
+// that is not a page, says: *app.MovedError, 301 to where the page is now;
+// app.ErrSignInNeeded, the visitor sent to sign in; *app.LockedError, the
 // reader sent to the blog's unlock form, which sends them back once they
 // have typed its password; app.ErrRenderBusy, 503 and the page that asks
 // them to reload, kept by no cache; and every other error as WriteError
-// answers it, *app.NotFound with the 404 page.
+// answers it, *app.NotFoundError with the 404 page.
 func (s *Site) readingFailed(w http.ResponseWriter, r *http.Request, err error) {
-	if m, ok := errors.AsType[*app.Moved](err); ok {
+	if m, ok := errors.AsType[*app.MovedError](err); ok {
 		movedTo(w, address.Path(s.mode, m.To))
 		return
 	}
-	if l, ok := errors.AsType[*app.Locked](err); ok {
+	if l, ok := errors.AsType[*app.LockedError](err); ok {
 		next, ok := parseLocalPath(r.URL.RequestURI())
 		if !ok {
 			next = localPath{path: address.Path(s.mode, address.BlogHome{Blog: l.Blog})}
@@ -363,9 +375,9 @@ func (s *Site) serveBlogPage(w http.ResponseWriter, r *http.Request, b blogPageO
 		}
 	}
 	if s.isOwner(r, f) {
-		p.meta.ownerLinks = append(b.ownerLinks, ownerLink{
+		p.meta.ownerLinks = slices.Concat(b.ownerLinks, []ownerLink{{
 			text: msg.OpenPostsList(l), href: "/blogs/" + f.Blog.Blog.PublicID.String(),
-		})
+		}})
 	}
 	if b.status != 0 && b.status != http.StatusOK {
 		s.renderPage(w, r, b.status, p, content)

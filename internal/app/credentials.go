@@ -94,7 +94,7 @@ func (c *Credentials) Made() error {
 }
 
 // checkPassword returns raw, exactly as it was typed, never trimmed or
-// changed, as the new password of the account u, or an *Invalid of
+// changed, as the new password of the account u, or an *InvalidError of
 // FieldPassword that wraps the core's reason: TooLong past
 // auth.MaxPasswordBytes, Malformed when raw is not UTF-8, TooShort under
 // auth.MinPasswordRunes, and NotAllowed when it holds one of its context
@@ -111,18 +111,18 @@ func (c *Credentials) checkPassword(raw string, u account.Username) (auth.Passwo
 	p, err := auth.ParsePassword(raw)
 	switch {
 	case errors.Is(err, auth.ErrPasswordTooLong):
-		return auth.Password{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldPassword, Reason: TooLong}, err)
+		return auth.Password{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldPassword, Reason: TooLong}, err)
 	case errors.Is(err, auth.ErrPasswordNotUTF8):
-		return auth.Password{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldPassword, Reason: Malformed}, err)
+		return auth.Password{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldPassword, Reason: Malformed}, err)
 	case errors.Is(err, auth.ErrPasswordTooShort):
-		return auth.Password{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldPassword, Reason: TooShort}, err)
+		return auth.Password{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldPassword, Reason: TooShort}, err)
 	case err != nil:
 		return auth.Password{}, fmt.Errorf("auth.ParsePassword refused a password for a reason app does not know, %s: %w",
 			bug, err)
 	}
 	words := append([]string{u.String()}, c.words...)
 	if err := auth.CheckPassword(p, words...); errors.Is(err, auth.ErrContextWord) {
-		return auth.Password{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldPassword, Reason: NotAllowed}, err)
+		return auth.Password{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldPassword, Reason: NotAllowed}, err)
 	} else if err != nil {
 		return auth.Password{}, fmt.Errorf("auth.CheckPassword refused a password for a reason app does not know, %s: %w",
 			bug, err)

@@ -150,7 +150,7 @@ func (s *Site) showEnrol(w http.ResponseWriter, r *http.Request, status int, pro
 func (s *Site) showEnrolWith(w http.ResponseWriter, r *http.Request, status int, problems enrolProblems) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
-		s.WriteError(w, r, &app.Unauthenticated{})
+		s.WriteError(w, r, &app.UnauthenticatedError{})
 		return
 	}
 	v, err := s.enrolment.View(sess)
@@ -270,7 +270,7 @@ func (s *Site) enrolPassword(w http.ResponseWriter, r *http.Request) {
 // refused, beside the field at fault, and true; false for any other
 // error.
 func passwordProblem(l msg.Lang, err error) (newPasswordProblems, bool) {
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	if !ok {
 		return newPasswordProblems{}, false
 	}
@@ -324,7 +324,7 @@ func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, prob
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	setup, c, err := s.enrolment.StartTOTP(r.Context(), sess, flow)
-	if _, refused := errors.AsType[*app.Forbidden](err); refused {
+	if _, refused := errors.AsType[*app.ForbiddenError](err); refused {
 		redirectTo(w, enrolPath)
 		return
 	}
@@ -375,15 +375,15 @@ func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
 	flow, _ := flowToken(r, s.flows)
 	err = s.enrolment.ConfirmTOTP(r.Context(), sess, flow, code, form.Get(string(app.FieldCurrentPassword)),
 		deviceCookie(r, s.throttle))
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Field == app.FieldCode {
 		s.showTOTP(w, r, http.StatusOK, totpProblems{code: msg.TOTPWrong(l)})
 		return
 	}
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCurrentPassword {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Field == app.FieldCurrentPassword {
 		s.showTOTP(w, r, http.StatusOK, totpProblems{current: msg.ConfirmWrong(l)})
 		return
 	}
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
 		s.showTOTP(w, r, http.StatusTooManyRequests, totpProblems{page: problem})
 		return
@@ -413,12 +413,12 @@ func (s *Site) totpPost(w http.ResponseWriter, r *http.Request) {
 
 // enrolGone answers err, an enrolment step's error, and reports whether
 // it did: the page that says to start again for a set-up that has ended,
-// as app.ErrFlowGone says, or one that cannot go on, an *app.Conflict, as
+// as app.ErrFlowGone says, or one that cannot go on, an *app.ConflictError, as
 // when another session of the account has set up its second factor
 // meanwhile, expiring the flow cookie; WriteError's page for any other
 // error; nothing for none.
 func (s *Site) enrolGone(w http.ResponseWriter, r *http.Request, err error) bool {
-	_, conflict := errors.AsType[*app.Conflict](err)
+	_, conflict := errors.AsType[*app.ConflictError](err)
 	switch {
 	case err == nil:
 		return false
@@ -454,7 +454,7 @@ func (s *Site) showCodes(w http.ResponseWriter, r *http.Request, problem string)
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	codes, err := s.codesOf(r, sess, flow)
-	_, conflict := errors.AsType[*app.Conflict](err)
+	_, conflict := errors.AsType[*app.ConflictError](err)
 	if errors.Is(err, app.ErrFlowGone) || conflict || err == nil && len(codes) == 0 {
 		if sess.Scope() == account.ScopeFull {
 			redirectTo(w, accountPath)
@@ -495,7 +495,7 @@ func (s *Site) codesPost(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	res, err := s.finishCodes(r, sess, flow, saved)
-	if inv, unticked := errors.AsType[*app.Invalid](err); unticked && inv.Field == app.FieldCodesSaved {
+	if inv, unticked := errors.AsType[*app.InvalidError](err); unticked && inv.Field == app.FieldCodesSaved {
 		s.showCodes(w, r, msg.RecoverySavedRequired(msg.English))
 		return
 	}
@@ -655,7 +655,7 @@ func (s *Site) provePost(w http.ResponseWriter, r *http.Request) {
 	}
 	flow, _ := flowToken(r, s.flows)
 	res, err := s.enrolment.ProveTOTP(r.Context(), sess, code, deviceCookie(r, s.throttle), flow)
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCode {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Field == app.FieldCode {
 		s.signIns.Count(r.Context(), telemetry.SignInWrong)
 		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{code: msg.InvalidReason(l, app.Wrong)})
 		return
@@ -703,12 +703,12 @@ func (s *Site) codeThenPasskey(w http.ResponseWriter, r *http.Request, sess app.
 	l := msg.English
 	prev, _ := flowToken(r, s.flows)
 	c, err := s.passkeys.BeginAdd(r.Context(), sess, &app.TypedCurrent{Value: typed}, prev, deviceCookie(r, s.throttle))
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Reason == app.Wrong {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Reason == app.Wrong {
 		s.signIns.Count(r.Context(), telemetry.SignInWrong)
 		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{code: msg.InvalidReason(l, app.Wrong)})
 		return
 	}
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		s.signIns.Count(r.Context(), telemetry.SignInThrottled)
 		// As the sign-in's code step says how long to wait.
 		s.showEnrolWith(w, r, http.StatusTooManyRequests,

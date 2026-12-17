@@ -54,7 +54,7 @@ func newMailingWorld(t *testing.T, s *store.Store, keys *crypto.Keyring, clock f
 		t.Fatalf("LoadMailKeys: %v", err)
 	}
 	owner := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
-	return &mailingWorld{mailWorld: w, mailKeys: mk, owner: owner, blog: w.blog(t, owner, "Ana Writes", mail.FormatHTML)}
+	return &mailingWorld{mailWorld: w, mailKeys: mk, owner: owner, blog: w.blog(t, owner, mail.FormatHTML)}
 }
 
 // newMailingWorldAt returns a mailingWorld on a new store, at mailNow, and the
@@ -706,11 +706,11 @@ func (c addressConn) Send(_ context.Context, m relay.Message) error {
 
 func (addressConn) Close() error { return nil }
 
-// refusedForGood is the relay's permanent refusal of a recipient.
-var refusedForGood = &relay.Refusal{Reply: mailkit.ParseReply(550, "5.1.1 No such mailbox"), Stage: mail.StageRcpt}
+// errRefusedForGood is the relay's permanent refusal of a recipient.
+var errRefusedForGood = &relay.RefusalError{Reply: mailkit.ParseReply(550, "5.1.1 No such mailbox"), Stage: mail.StageRcpt}
 
-// relayDown is a relay that cannot be reached.
-var relayDown = &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}
+// errRelayDown is a relay that cannot be reached.
+var errRelayDown = &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}
 
 // TestMembersLeftOutAtSnapshot: members who are disabled, pending or have
 // no confirmed address when the mailing starts are left out of it

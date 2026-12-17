@@ -16,11 +16,11 @@ import (
 	"github.com/divbast/pisati/internal/testtier"
 )
 
-// wantNotFound fails the test unless err is an *app.NotFound.
+// wantNotFound fails the test unless err is an *app.NotFoundError.
 func wantNotFound(t *testing.T, what string, err error) {
 	t.Helper()
-	if _, ok := errors.AsType[*app.NotFound](err); !ok {
-		t.Errorf("%s: %v, want *app.NotFound", what, err)
+	if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+		t.Errorf("%s: %v, want *app.NotFoundError", what, err)
 	}
 }
 

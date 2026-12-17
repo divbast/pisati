@@ -39,9 +39,6 @@ const (
 	localBase = "http://localhost:8080"
 )
 
-// urlAlphabet is base64url's alphabet, each character at its value.
-const urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-
 // newStore returns a store at Pisati's schema, a copy of the package's
 // template, in a new state directory of its own, and that directory. The
 // store is closed when the test ends.
@@ -90,12 +87,12 @@ func newSessions(t testing.TB, s *store.Store, clock func() time.Time, base stri
 	return sessions
 }
 
-// newLoggedSessions returns Sessions as newSessions does, logging its
-// warnings to the buffer it returns: the records of each session's life,
-// at info level, are left out.
-func newLoggedSessions(t testing.TB, s *store.Store, clock func() time.Time, base string) (*app.Sessions, *logBuffer) {
+// newLoggedSessions returns Sessions as newSessions does, at httpsBase,
+// logging its warnings to the buffer it returns: the records of each
+// session's life, at info level, are left out.
+func newLoggedSessions(t testing.TB, s *store.Store, clock func() time.Time) (*app.Sessions, *logBuffer) {
 	t.Helper()
-	return newSessionsLogging(t, s, clock, base, slog.LevelWarn, testWays(t))
+	return newSessionsLogging(t, s, clock, httpsBase, slog.LevelWarn, testWays(t))
 }
 
 // newSessionsLogging returns Sessions as newSessions does, for a site

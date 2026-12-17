@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -259,46 +260,65 @@ func allowedElement(name string) bool {
 // allowedAttr reports whether the allow-list admits a, not a class, on
 // the element named el.
 func allowedAttr(el string, a attr) bool {
-	v := a.value
-	switch a.name {
-	case "dir":
-		return v == "ltr" || v == "rtl"
-	case "displaystyle":
-		return isBoolean(v)
-	case "mathbackground", "mathcolor":
-		return hexColour.MatchString(v) || namedColour.MatchString(v)
-	case "mathsize":
-		return allowedSize(v, sizeValue)
-	case "mathvariant":
-		return v == "normal"
-	case "scriptlevel":
-		return levelValue.MatchString(v)
-	case "display":
-		return el == "math" && (v == "block" || v == "inline")
-	case "fence", "largeop", "movablelimits", "separator", "stretchy", "symmetric":
-		return el == "mo" && isBoolean(v)
-	case "form":
-		return el == "mo" && (v == "prefix" || v == "infix" || v == "postfix")
-	case "maxsize", "minsize", "rspace":
-		return el == "mo" && lengthValue.MatchString(v)
-	case "lspace":
-		return (el == "mo" || el == "mspace" || el == "mpadded") && lengthValue.MatchString(v)
-	case "accent":
-		return (el == "mo" || el == "mover" || el == "munder" || el == "munderover") && isBoolean(v)
-	case "accentunder":
-		return (el == "mover" || el == "munder" || el == "munderover") && isBoolean(v)
-	case "linethickness":
-		return el == "mfrac" && lengthValue.MatchString(v)
-	case "width", "height", "depth":
-		return (el == "mspace" || el == "mpadded") && lengthValue.MatchString(v)
-	case "voffset":
-		return (el == "mspace" || el == "mpadded") && allowedSize(v, offsetValue)
-	case "columnspan", "rowspan":
-		return el == "mtd" && spanValue.MatchString(v)
-	case "notation":
-		return el == "menclose" && allowedNotation(v)
-	default:
+	rule, known := attrRules()[a.name]
+	if !known || (rule.on != nil && !slices.Contains(rule.on, el)) {
 		return false
+	}
+	return rule.value(a.value)
+}
+
+// attrRule is what the allow-list admits of one attribute: the elements
+// it may be on, nil for any element, and the values it may take.
+type attrRule struct {
+	on    []string
+	value func(string) bool
+}
+
+// attrRules returns the allow-list's attributes, but class, each with its
+// rule. An attribute it does not hold is refused.
+func attrRules() map[string]attrRule {
+	anyOf := func(options ...string) func(string) bool {
+		return func(v string) bool { return slices.Contains(options, v) }
+	}
+	matching := func(form *regexp.Regexp) func(string) bool { return form.MatchString }
+	sized := func(form *regexp.Regexp) func(string) bool {
+		return func(v string) bool { return allowedSize(v, form) }
+	}
+	colour := func(v string) bool { return hexColour.MatchString(v) || namedColour.MatchString(v) }
+	length := matching(lengthValue)
+	mo := []string{"mo"}
+	box := []string{"mspace", "mpadded"}
+	under := []string{"mover", "munder", "munderover"}
+	return map[string]attrRule{
+		"dir":            {nil, anyOf("ltr", "rtl")},
+		"displaystyle":   {nil, isBoolean},
+		"mathbackground": {nil, colour},
+		"mathcolor":      {nil, colour},
+		"mathsize":       {nil, sized(sizeValue)},
+		"mathvariant":    {nil, anyOf("normal")},
+		"scriptlevel":    {nil, matching(levelValue)},
+		"display":        {[]string{"math"}, anyOf("block", "inline")},
+		"fence":          {mo, isBoolean},
+		"largeop":        {mo, isBoolean},
+		"movablelimits":  {mo, isBoolean},
+		"separator":      {mo, isBoolean},
+		"stretchy":       {mo, isBoolean},
+		"symmetric":      {mo, isBoolean},
+		"form":           {mo, anyOf("prefix", "infix", "postfix")},
+		"maxsize":        {mo, length},
+		"minsize":        {mo, length},
+		"rspace":         {mo, length},
+		"lspace":         {[]string{"mo", "mspace", "mpadded"}, length},
+		"accent":         {append([]string{"mo"}, under...), isBoolean},
+		"accentunder":    {under, isBoolean},
+		"linethickness":  {[]string{"mfrac"}, length},
+		"width":          {box, length},
+		"height":         {box, length},
+		"depth":          {box, length},
+		"voffset":        {box, sized(offsetValue)},
+		"columnspan":     {[]string{"mtd"}, matching(spanValue)},
+		"rowspan":        {[]string{"mtd"}, matching(spanValue)},
+		"notation":       {[]string{"menclose"}, allowedNotation},
 	}
 }
 

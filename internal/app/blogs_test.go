@@ -366,7 +366,7 @@ func TestOneNamespace(t *testing.T) {
 }
 
 // TestMakeBlogLimit: an account makes blogs up to the site's limit, and
-// one more is a *Conflict wrapping blog.ErrBlogLimit, until the limit is
+// one more is a *ConflictError wrapping blog.ErrBlogLimit, until the limit is
 // raised; a reserved name is NotAllowed, and one the username rules
 // refuse Malformed.
 func TestMakeBlogLimit(t *testing.T) {
@@ -414,7 +414,7 @@ func validForm() app.SettingsForm {
 
 // TestForeignBlogIsMissing: every Blogs method given bob's blog from
 // another account's session, a user's, an admin's or the owner's, and
-// given an ID no blog has from bob's own, is *app.NotFound, each the same
+// given an ID no blog has from bob's own, is *app.NotFoundError, each the same
 // error; and bob's blog is left as it was.
 func TestForeignBlogIsMissing(t *testing.T) {
 	testtier.Slow(t)
@@ -448,8 +448,8 @@ func TestForeignBlogIsMissing(t *testing.T) {
 	for _, c := range calls {
 		for _, other := range sessions {
 			err := c.do(w.sess(t, other), bob.blog.PublicID)
-			if _, ok := errors.AsType[*app.NotFound](err); !ok {
-				t.Errorf("%s of bob's blog by %s: %v, want *app.NotFound", c.name, other.acct.Username, err)
+			if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+				t.Errorf("%s of bob's blog by %s: %v, want *app.NotFoundError", c.name, other.acct.Username, err)
 				continue
 			}
 			if first == "" {
@@ -459,8 +459,8 @@ func TestForeignBlogIsMissing(t *testing.T) {
 			}
 		}
 		err := c.do(w.sess(t, bob), newPublicID(t))
-		if _, ok := errors.AsType[*app.NotFound](err); !ok || err.Error() != first {
-			t.Errorf("%s of an ID no blog has: %v, want the same *app.NotFound", c.name, err)
+		if _, ok := errors.AsType[*app.NotFoundError](err); !ok || err.Error() != first {
+			t.Errorf("%s of an ID no blog has: %v, want the same *app.NotFoundError", c.name, err)
 		}
 	}
 	got := blogRows(t, w.signupWorld, bob.acct.ID)
@@ -472,7 +472,7 @@ func TestForeignBlogIsMissing(t *testing.T) {
 	}
 }
 
-// wantInvalids fails the test unless err joins exactly the *app.Invalid
+// wantInvalids fails the test unless err joins exactly the *app.InvalidError
 // of each field in want, with its reason.
 func wantInvalids(t *testing.T, what string, err error, want map[app.Field]app.Reason) {
 	t.Helper()
@@ -492,7 +492,7 @@ func wantInvalids(t *testing.T, what string, err error, want map[app.Field]app.R
 }
 
 // TestSaveSettings: each field is parsed by its rule, and every refusal
-// of one save is an *app.Invalid of its own, joined; a refused save
+// of one save is an *app.InvalidError of its own, joined; a refused save
 // changes nothing. A save every rule takes stores each setting, the
 // description and signature rendered for the writer now.
 func TestSaveSettings(t *testing.T) {
@@ -768,7 +768,7 @@ func TestEmbedHostsQueueRerender(t *testing.T) {
 }
 
 // TestSaveCSS: a safe writer's CSS is stored rewritten, without url(); a
-// syntax error is *app.Invalid of FieldCSS with its line and stores
+// syntax error is *app.InvalidError of FieldCSS with its line and stores
 // nothing; CSS too long is TooLong; CSSFile serves the file by its hash;
 // a trusted writer's remote fonts are recorded.
 func TestSaveCSS(t *testing.T) {
@@ -794,9 +794,9 @@ func TestSaveCSS(t *testing.T) {
 		t.Errorf("Get's CSS = %q for %v, %v; want the source for the safe set", v.CSS, v.CSSTrust, err)
 	}
 	err = w.blogs.SaveCSS(t.Context(), w.sess(t, alice), alice.blog.PublicID, "p { color: red }\n\na { color: blue")
-	if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldCSS || inv.Reason != app.Malformed ||
+	if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldCSS || inv.Reason != app.Malformed ||
 		inv.Line != 3 {
-		t.Errorf("CSS never closed: %v, want *app.Invalid of css, Malformed, at line 3", err)
+		t.Errorf("CSS never closed: %v, want *app.InvalidError of css, Malformed, at line 3", err)
 	}
 	err = w.blogs.SaveCSS(t.Context(), w.sess(t, alice), alice.blog.PublicID, strings.Repeat("a", render.MaxCSSBytes+1))
 	wantInvalid(t, err, app.FieldCSS, app.TooLong)
@@ -893,7 +893,7 @@ func TestBlogRenderInputsConverge(t *testing.T) {
 }
 
 // TestDeleteBlog: deleting a blog needs a step-up and its name typed,
-// without case; the blog named after its account is a *Conflict wrapping
+// without case; the blog named after its account is a *ConflictError wrapping
 // blog.ErrAccountBlog; the deletion takes everything of the blog in one
 // transaction, keeps its name's tombstone, and leaves one operator record
 // that names it by public IDs alone.
@@ -909,13 +909,13 @@ func TestDeleteBlog(t *testing.T) {
 	if err := w.blogs.SaveCSS(t.Context(), w.sess(t, alice), notes.PublicID, "p { color: red }"); err != nil {
 		t.Fatalf("SaveCSS: %v", err)
 	}
-	post, _ := addPost(t, w.s, writer{user: int64(alice.acct.ID), blog: int64(notes.ID)})
+	post := addPost(t, w.s, writer{user: int64(alice.acct.ID), blog: int64(notes.ID)})
 	addRevisions(t, w.s, post, 2, "text", 1, account.RoleUser)
 
 	w.clock.set(w.now().Add(auth.StepUpWindow))
-	_, isStepUp := errors.AsType[*app.StepUpRequired](w.blogs.Delete(t.Context(), w.sess(t, alice), notes.PublicID, "notes"))
+	_, isStepUp := errors.AsType[*app.StepUpRequiredError](w.blogs.Delete(t.Context(), w.sess(t, alice), notes.PublicID, "notes"))
 	if !isStepUp {
-		t.Error("a deletion by a session past its step-up's window is not *app.StepUpRequired")
+		t.Error("a deletion by a session past its step-up's window is not *app.StepUpRequiredError")
 	}
 	alice.value = renewWith(t, w.sessions, alice.acct.ID, auth.MethodPasswordTOTP, firefoxOnMac).Value
 	wantInvalid(t, w.blogs.Delete(t.Context(), w.sess(t, alice), notes.PublicID, "note"), app.FieldBlogName, app.Mismatch)
@@ -1040,8 +1040,8 @@ func TestNewBlogsRefusesMissing(t *testing.T) {
 	}
 }
 
-// TestBlogsNeedAFullSession: the zero Session is *app.Unauthenticated,
-// and one that may only enrol *app.Forbidden, before any blog is read.
+// TestBlogsNeedAFullSession: the zero Session is *app.UnauthenticatedError,
+// and one that may only enrol *app.ForbiddenError, before any blog is read.
 func TestBlogsNeedAFullSession(t *testing.T) {
 	t.Parallel()
 	w := newBlogWorld(t)
@@ -1056,8 +1056,8 @@ func TestBlogsNeedAFullSession(t *testing.T) {
 		"SaveCSS":      w.blogs.SaveCSS(t.Context(), app.Session{}, alice.blog.PublicID, ""),
 		"Delete":       w.blogs.Delete(t.Context(), app.Session{}, alice.blog.PublicID, "alice"),
 	} {
-		if _, ok := errors.AsType[*app.Unauthenticated](err); !ok {
-			t.Errorf("%s with no session: %v, want *app.Unauthenticated", name, err)
+		if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+			t.Errorf("%s with no session: %v, want *app.UnauthenticatedError", name, err)
 		}
 	}
 	for name, err := range map[string]error{
@@ -1067,8 +1067,8 @@ func TestBlogsNeedAFullSession(t *testing.T) {
 		"SaveSettings": w.blogs.SaveSettings(t.Context(), enrolling, alice.blog.PublicID, validForm()),
 		"SaveCSS":      w.blogs.SaveCSS(t.Context(), enrolling, alice.blog.PublicID, ""),
 	} {
-		if _, ok := errors.AsType[*app.Forbidden](err); !ok {
-			t.Errorf("%s by a session that may only enrol: %v, want *app.Forbidden", name, err)
+		if _, ok := errors.AsType[*app.ForbiddenError](err); !ok {
+			t.Errorf("%s by a session that may only enrol: %v, want *app.ForbiddenError", name, err)
 		}
 	}
 }

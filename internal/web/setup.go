@@ -95,7 +95,7 @@ func (s *Site) setupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
-	if inv, ok := errors.AsType[*app.Invalid](err); ok {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok {
 		if v, ours := setupProblem(l, inv); ours {
 			v.user.value = typed
 			//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
@@ -103,7 +103,7 @@ func (s *Site) setupPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, conflict := errors.AsType[*app.Conflict](err); conflict && errors.Is(err, app.ErrOwnerExists) {
+	if _, conflict := errors.AsType[*app.ConflictError](err); conflict && errors.Is(err, app.ErrOwnerExists) {
 		s.problem(w, r, http.StatusConflict, msg.SetupTitle(l), msg.SetupDone(l))
 		return
 	}
@@ -115,7 +115,7 @@ func (s *Site) setupPost(w http.ResponseWriter, r *http.Request) {
 // page answers itself: a wrong token; and a username that is not of a
 // username's form, which the username's rules answer, as its hint words
 // them, is reserved, or is taken.
-func setupProblem(l msg.Lang, inv *app.Invalid) (setupView, bool) {
+func setupProblem(l msg.Lang, inv *app.InvalidError) (setupView, bool) {
 	if inv.Field == app.FieldToken && inv.Reason == app.Wrong {
 		return setupView{tokenError: msg.SetupWrongToken(l)}, true
 	}

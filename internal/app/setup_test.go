@@ -100,22 +100,22 @@ func (w *setupWorld) count(t *testing.T, query string, args ...any) int {
 	return n
 }
 
-// wantSetupInvalid fails the test unless err is an *app.Invalid of field with
-// reason.
+// wantSetupInvalid fails the test unless err is an *app.InvalidError of
+// field with reason.
 func wantSetupInvalid(t *testing.T, what string, err error, field app.Field, reason app.Reason) {
 	t.Helper()
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	if !ok || inv.Field != field || inv.Reason != reason {
-		t.Errorf("%s: %v, want *app.Invalid of %s that %s", what, err, field, reason)
+		t.Errorf("%s: %v, want *app.InvalidError of %s that %s", what, err, field, reason)
 	}
 }
 
-// wantOwnerExists fails the test unless err is a *app.Conflict wrapping
+// wantOwnerExists fails the test unless err is a *app.ConflictError wrapping
 // app.ErrOwnerExists.
 func wantOwnerExists(t *testing.T, what string, err error) {
 	t.Helper()
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrOwnerExists) {
-		t.Errorf("%s: %v, want *app.Conflict wrapping app.ErrOwnerExists", what, err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrOwnerExists) {
+		t.Errorf("%s: %v, want *app.ConflictError wrapping app.ErrOwnerExists", what, err)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestNewSetupRefuses(t *testing.T) {
 	}
 	for _, typed := range []string{"", setupTyped()} {
 		if _, err := w.setup.Begin(t.Context(), typed, "owen", app.Session{}, firefoxOnMac); !isNotFound(err) {
-			t.Errorf("Begin(%q) with no setup token: %v, want *app.NotFound", typed, err)
+			t.Errorf("Begin(%q) with no setup token: %v, want *app.NotFoundError", typed, err)
 		}
 	}
 	if n := w.count(t, `SELECT count(*) FROM users`); n != 0 {
@@ -160,7 +160,7 @@ func TestNewSetupRefuses(t *testing.T) {
 }
 
 // TestSetupChecksTheTokenFirst gives a wrong setup token with names of
-// each kind: each is the same *app.Invalid of the token, so that a wrong
+// each kind: each is the same *app.InvalidError of the token, so that a wrong
 // token tells nothing of the name, makes nothing, and is told to the
 // operator once, never with what was typed.
 func TestSetupChecksTheTokenFirst(t *testing.T) {
@@ -259,21 +259,7 @@ func TestSetupBegin(t *testing.T) {
 	if n := w.count(t, `SELECT count(*) FROM sessions WHERE user_id = ?`, taken.ID); n != 1 {
 		t.Errorf("taken has %d sessions, want 1: the browser's own ended, and no other", n)
 	}
-	logged := w.setupLogs.String()
-	if !strings.Contains(logged, `"msg":"site's owner made on the setup page, and its browser sent to set up how the owner signs in"`) ||
-		!strings.Contains(logged, `"account":"`+owner.PublicID.String()+`"`) || strings.Count(logged, `"level":"INFO"`) != 1 {
-		t.Errorf("the operator's log does not tell of the owner, by its public ID, once:\n%s", logged)
-	}
-	sessions := w.sessionLogs.String()
-	if !strings.Contains(sessions, `"reason":"the browser signed in again"`) ||
-		!strings.Contains(sessions, `"msg":"session started","account":"`+owner.PublicID.String()+`"`) {
-		t.Errorf("the session records do not tell of the browser's session ended and the owner's started:\n%s", sessions)
-	}
-	for _, out := range []string{logged, sessions, w.logs.String()} {
-		if strings.Contains(out, right) || strings.Contains(out, setupSeed) || strings.Contains(out, c.Value) {
-			t.Errorf("a log holds the setup token or the session's ID:\n%s", out)
-		}
-	}
+	setupBeginCheckLogs(t, w, owner, right, c.Value)
 	if w.done(t) {
 		t.Error("Done before the owner has set up how it signs in")
 	}
@@ -285,6 +271,30 @@ func TestSetupBegin(t *testing.T) {
 	}
 	if n := w.count(t, `SELECT count(*) FROM users`); n != 2 {
 		t.Errorf("%d accounts, want taken and the owner", n)
+	}
+}
+
+// setupBeginCheckLogs checks the logs once Begin made owner with right,
+// the setup token, and gave its session the ID value: the operator's log
+// tells of the owner once, by its public ID, the session records of the
+// browser's session ended and the owner's started, and no log holds the
+// token or the session's ID.
+func setupBeginCheckLogs(t *testing.T, w *setupWorld, owner account.Account, right, value string) {
+	t.Helper()
+	logged := w.setupLogs.String()
+	if !strings.Contains(logged, `"msg":"site's owner made on the setup page, and its browser sent to set up how the owner signs in"`) ||
+		!strings.Contains(logged, `"account":"`+owner.PublicID.String()+`"`) || strings.Count(logged, `"level":"INFO"`) != 1 {
+		t.Errorf("the operator's log does not tell of the owner, by its public ID, once:\n%s", logged)
+	}
+	sessions := w.sessionLogs.String()
+	if !strings.Contains(sessions, `"reason":"the browser signed in again"`) ||
+		!strings.Contains(sessions, `"msg":"session started","account":"`+owner.PublicID.String()+`"`) {
+		t.Errorf("the session records do not tell of the browser's session ended and the owner's started:\n%s", sessions)
+	}
+	for _, out := range []string{logged, sessions, w.logs.String()} {
+		if strings.Contains(out, right) || strings.Contains(out, setupSeed) || strings.Contains(out, value) {
+			t.Errorf("a log holds the setup token or the session's ID:\n%s", out)
+		}
 	}
 }
 
@@ -467,7 +477,7 @@ func TestSetupRaceOneOwner(t *testing.T) {
 				wantOwnerExists(t, "the second of two at once", err)
 				lost++
 			default:
-				t.Errorf("one of two at once: %v, want nil or *app.Conflict", err)
+				t.Errorf("one of two at once: %v, want nil or *app.ConflictError", err)
 			}
 		}
 		if won != 1 || lost != 1 {

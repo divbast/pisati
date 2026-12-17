@@ -149,9 +149,9 @@ func (tk cssToken) of(kinds ...css.TokenType) bool {
 	return slices.Contains(kinds, tk.kind)
 }
 
-// is reports whether tk is of kind k with text s.
-func (tk cssToken) is(k css.TokenType, s string) bool {
-	return tk.kind == k && tk.text == s
+// isDelim reports whether tk is the delimiter s.
+func (tk cssToken) isDelim(s string) bool {
+	return tk.kind == css.DelimToken && tk.text == s
 }
 
 // lexCSS returns s's tokens, ended by one ErrorToken on the last line. A
@@ -488,48 +488,76 @@ func (r *rewriter) block(p cssPlace, form declForm) error {
 		}
 		m := r.mark()
 		if tk.kind != css.AtKeywordToken {
-			decl, found, err := r.declaration(declOptions{trust: r.trust})
+			next, found, err := r.blockDeclaration(form, between)
 			if err != nil {
 				return err
 			}
 			if found {
-				if decl == "" {
-					continue
-				}
-				switch {
-				case form == declsPlain:
-					r.write(between)
-				case between == "":
-					r.write("&{")
-				default:
-					r.write(";")
-				}
-				r.write(decl)
-				between = ";"
+				between = next
 				continue
 			}
 		}
-		if form == declsWrapped && between != "" {
-			r.write("}")
-		} else {
-			r.write(between)
-		}
-		n := len(r.out)
-		if tk.kind == css.AtKeywordToken {
-			err := r.atRule(p)
-			if err != nil {
-				return err
-			}
-		} else if err := r.styleRule(p); err != nil {
+		kept, err := r.blockNestedRule(p, form, between, m, tk)
+		if err != nil {
 			return err
 		}
-		if len(r.out) == n {
-			// Nothing was kept, so what came before it is still open.
-			r.reset(m)
-			continue
+		if kept {
+			between = ""
 		}
-		between = ""
 	}
+}
+
+// blockDeclaration reads a declaration at the next item of a block, and
+// writes it as form says after what between holds. It returns what to
+// write before the next item, and whether the item was a declaration at
+// all, kept or not.
+func (r *rewriter) blockDeclaration(form declForm, between string) (next string, found bool, err error) {
+	decl, found, err := r.declaration(declOptions{trust: r.trust})
+	if err != nil {
+		return between, false, err
+	}
+	if !found || decl == "" {
+		return between, found, nil
+	}
+	switch {
+	case form == declsPlain:
+		r.write(between)
+	case between == "":
+		r.write("&{")
+	default:
+		r.write(";")
+	}
+	r.write(decl)
+	return ";", true, nil
+}
+
+// blockNestedRule reads the nested at-rule or style rule at the next item
+// of a block at place p, after closing what between holds. m is the mark
+// before the item, and tk is its first token. It returns whether the rule
+// kept anything; when it kept
+// nothing, the output is as it was before the item.
+func (r *rewriter) blockNestedRule(p cssPlace, form declForm, between string, m mark, tk cssToken) (bool, error) {
+	if form == declsWrapped && between != "" {
+		r.write("}")
+	} else {
+		r.write(between)
+	}
+	n := len(r.out)
+	var err error
+	if tk.kind == css.AtKeywordToken {
+		err = r.atRule(p)
+	} else {
+		err = r.styleRule(p)
+	}
+	if err != nil {
+		return false, err
+	}
+	if len(r.out) == n {
+		// Nothing was kept, so what came before it is still open.
+		r.reset(m)
+		return false, nil
+	}
+	return true, nil
 }
 
 // descriptors reads the rest of a block of declarations alone, whose {
@@ -644,9 +672,7 @@ func (r *rewriter) atRule(p cssPlace) error {
 	switch {
 	case stop.of(css.SemicolonToken):
 		r.advance()
-		if name == "layer" && p.kind == placeTop && len(prelude) > 0 && preludeOK(prelude) {
-			r.write("@layer " + serialise(prelude) + ";")
-		}
+		r.layerStatement(name, prelude, p)
 		return nil
 	case stop.of(css.RightBraceToken):
 		// An at-rule with no block ends where its parent's does.
@@ -663,31 +689,52 @@ func (r *rewriter) atRule(p cssPlace) error {
 	case p.kind != placeTop:
 		return r.skipBlock()
 	case name == "font-face" && len(prelude) == 0:
-		m := r.mark()
-		r.family = familyNone
-		r.write("@font-face{")
-		if err := r.descriptors(declOptions{trust: r.trust, site: siteFontFace}); err != nil {
-			return err
-		}
-		r.write("}")
-		if r.family != familyOwn {
-			r.reset(m)
-		}
-		return nil
+		return r.fontFace()
 	case slices.Contains(strings.Fields(namedRules), name) && ownName(prelude, name):
-		r.write("@" + name + " " + prelude[0].text + "{")
-		if name == "keyframes" {
-			err = r.keyframes()
-		} else {
-			err = r.descriptors(declOptions{trust: r.trust})
-		}
-		if err != nil {
-			return err
-		}
-		r.write("}")
-		return nil
+		return r.namedRule(name, prelude)
 	}
 	return r.skipBlock()
+}
+
+// layerStatement writes a @layer statement, which has no block, when it
+// sits at the top and names its layers.
+func (r *rewriter) layerStatement(name string, prelude []cssToken, p cssPlace) {
+	if name == "layer" && p.kind == placeTop && len(prelude) > 0 && preludeOK(prelude) {
+		r.write("@layer " + serialise(prelude) + ";")
+	}
+}
+
+// fontFace reads the rest of a @font-face rule, whose { is read, and
+// writes it when it defines a font family of Pisati's own.
+func (r *rewriter) fontFace() error {
+	m := r.mark()
+	r.family = familyNone
+	r.write("@font-face{")
+	if err := r.descriptors(declOptions{trust: r.trust, site: siteFontFace}); err != nil {
+		return err
+	}
+	r.write("}")
+	if r.family != familyOwn {
+		r.reset(m)
+	}
+	return nil
+}
+
+// namedRule reads the rest of the named rule name, whose { is read, with
+// the own name in prelude, and writes it as it is.
+func (r *rewriter) namedRule(name string, prelude []cssToken) error {
+	r.write("@" + name + " " + prelude[0].text + "{")
+	var err error
+	if name == "keyframes" {
+		err = r.keyframes()
+	} else {
+		err = r.descriptors(declOptions{trust: r.trust})
+	}
+	if err != nil {
+		return err
+	}
+	r.write("}")
+	return nil
 }
 
 // groupRule reads the rest of the group rule name, whose { is read, at
@@ -750,7 +797,7 @@ func sizeQuery(prelude []cssToken) bool {
 			return false
 		case tk.kind == css.IdentToken && slices.Contains(strings.Fields(sizeFeatures+" "+sizeValues), word),
 			tk.of(css.NumberToken, css.DimensionToken, css.ColonToken),
-			tk.kind == css.DelimToken && strings.Contains("<>=/", tk.text):
+			tk.kind == css.DelimToken && strings.ContainsAny(tk.text, "<>=/"):
 		default:
 			return false
 		}

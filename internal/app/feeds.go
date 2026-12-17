@@ -109,7 +109,7 @@ func (fs *Feeds) Made() error {
 func asStranger() Asking { return Asking{Who: access.Stranger{}} }
 
 // Blog returns the feed of the blog named b, in format f: of its posts
-// with the tag t, or of every post for the zero TagKey. It is *NotFound
+// with the tag t, or of every post for the zero TagKey. It is *NotFoundError
 // unless access.HasFeeds allows the blog (a missing, password or private
 // blog, one whose writer is off, and every blog of a members-only site),
 // and for a tag no published post of the blog has. It holds the
@@ -126,7 +126,7 @@ func (fs *Feeds) Blog(ctx context.Context, b blog.Name, t address.TagKey, f addr
 	var rows []postRead
 	fr, err := fs.reading.frameOf(ctx, limit, asStranger(), b, func(q *storedb.Queries, f readerFrame) error {
 		if !access.HasFeeds(f.Site, f.Facts) {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		id := f.rb.row.Blog.ID
 		var err error
@@ -143,7 +143,7 @@ func (fs *Feeds) Blog(ctx context.Context, b blog.Name, t address.TagKey, f addr
 		return FeedDoc{}, feedError(err)
 	}
 	if t != (address.TagKey{}) && len(rows) == 0 {
-		return FeedDoc{}, &NotFound{}
+		return FeedDoc{}, &NotFoundError{}
 	}
 	posts, err := fs.reading.shown(ctx, limit, &fr, rows)
 	if err != nil {
@@ -172,10 +172,10 @@ func (fs *Feeds) Blog(ctx context.Context, b blog.Name, t address.TagKey, f addr
 
 // feedError returns err, which a blog's frame answered for a stranger, as
 // a feed answers it: a blog a stranger is asked to sign in for, or to
-// type the password of, has no feed, and is *NotFound as a missing one.
+// type the password of, has no feed, and is *NotFoundError as a missing one.
 func feedError(err error) error {
-	if _, locked := errors.AsType[*Locked](err); locked || errors.Is(err, ErrSignInNeeded) {
-		return &NotFound{}
+	if _, locked := errors.AsType[*LockedError](err); locked || errors.Is(err, ErrSignInNeeded) {
+		return &NotFoundError{}
 	}
 	return err
 }
@@ -184,7 +184,7 @@ func feedError(err error) error {
 // published posts, never pages, of the blogs access.Listed allows, that
 // went public last, newest first, each following its own blog's choice
 // of whole posts or excerpts and naming its blog as its source. It is
-// *NotFound while the reader is off, in single mode, and on a
+// *NotFoundError while the reader is off, in single mode, and on a
 // members-only site. It answers ErrRenderBusy as Blog does, and when its
 // walk of the posts takes longer than ReaderLimit.
 func (fs *Feeds) Reader(ctx context.Context, f address.FeedFormat) (FeedDoc, error) {
@@ -206,7 +206,7 @@ func (fs *Feeds) Reader(ctx context.Context, f address.FeedFormat) (FeedDoc, err
 		}
 		if _, open := access.ReadSite(set, access.Stranger{}).(access.Allowed); !open || fs.mode == site.ModeSingle ||
 			set.Reader != site.On {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		if walked, err = q.ReaderFeedPosts(walk, ReaderFeedEntries); err != nil {
 			return fmt.Errorf("the reader's feed's posts cannot be read from the database: %w", err)
@@ -263,7 +263,7 @@ func (fs *Feeds) readerEntries(ctx, limit context.Context, walked []storedb.Read
 		var rows []postRead
 		fr, err := fs.reading.frameOf(ctx, limit, asStranger(), name, func(q *storedb.Queries, f readerFrame) error {
 			if !access.Listed(f.Site, f.Facts) || !access.HasFeeds(f.Site, f.Facts) {
-				return &NotFound{}
+				return &NotFoundError{}
 			}
 			var err error
 			rows, err = postsOf(q.FeedPostsByID(ctx, storedb.FeedPostsByIDParams{
@@ -271,7 +271,7 @@ func (fs *Feeds) readerEntries(ctx, limit context.Context, walked []storedb.Read
 			}))
 			return err
 		})
-		if _, gone := errors.AsType[*NotFound](feedError(err)); gone {
+		if _, gone := errors.AsType[*NotFoundError](feedError(err)); gone {
 			continue
 		}
 		if err != nil {

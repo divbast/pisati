@@ -296,15 +296,15 @@ func TestStepUpThrottled(t *testing.T) {
 }
 
 // TestStepUpNeedsFullSession: only a full session steps up: no session
-// is *app.Unauthenticated, and one that may only enrol, or only set up a
-// new second factor after a recovery, *app.Forbidden, checking nothing.
+// is *app.UnauthenticatedError, and one that may only enrol, or only set up a
+// new second factor after a recovery, *app.ForbiddenError, checking nothing.
 func TestStepUpNeedsFullSession(t *testing.T) {
 	t.Parallel()
 	w := newManageWorld(t)
 	a, key, _ := w.alice(t)
 	code := codeAt(t, key, w.now()).Reveal()
 	if _, err := w.stepUp.Password(t.Context(), app.Session{}, alicePhrase, code, app.DeviceCookie{}); !isUnauthenticated(err) {
-		t.Errorf("the zero Session: %v, want *app.Unauthenticated", err)
+		t.Errorf("the zero Session: %v, want *app.UnauthenticatedError", err)
 	}
 	for _, m := range []auth.Method{auth.MethodPassword, auth.MethodPasswordRecovery, auth.MethodEnrolment} {
 		sess := loaded(t, w.sessions, renewWith(t, w.sessions, a.ID, m, firefoxOnMac).Value, m.String())
@@ -316,9 +316,9 @@ func TestStepUpNeedsFullSession(t *testing.T) {
 	}
 }
 
-// isUnauthenticated reports whether err is an *app.Unauthenticated.
+// isUnauthenticated reports whether err is an *app.UnauthenticatedError.
 func isUnauthenticated(err error) bool {
-	_, ok := errors.AsType[*app.Unauthenticated](err)
+	_, ok := errors.AsType[*app.UnauthenticatedError](err)
 	return ok
 }
 

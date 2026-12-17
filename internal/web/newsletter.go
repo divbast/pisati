@@ -72,7 +72,7 @@ func newsletterValuesOf(v app.NewsletterView) newsletterValues {
 	}
 	return newsletterValues{
 		on: v.Settings.On, format: v.Settings.Format.String(), length: v.Settings.Length.String(),
-		hold: strconv.Itoa(int(v.Settings.Hold.Minutes())), postal: v.Settings.Postal.String(), replyTo: reply,
+		hold: strconv.Itoa(v.Settings.Hold.Minutes()), postal: v.Settings.Postal.String(), replyTo: reply,
 	}
 }
 
@@ -150,7 +150,7 @@ func (s *Site) saveNewsletter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if form.Has(string(newsletterOnField)) && form.Get(string(newsletterOnField)) != newsletterOn {
-		s.WriteError(w, r, &app.Invalid{Field: newsletterOnField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: newsletterOnField, Reason: app.Malformed})
 		return
 	}
 	get := func(f app.Field) string { return form.Get(string(f)) }

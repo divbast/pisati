@@ -77,32 +77,48 @@ func (in *Inbox) facts(ctx context.Context, q *storedb.Queries, rc received, int
 	if f.BlogFederates, err = federatesIn(ctx, q, row.Visibility, row.State); err != nil {
 		return f, err
 	}
-	_, err = q.BlockOfBlog(ctx, storedb.BlockOfBlogParams{BlogID: row.ID, ActorIri: rc.act.Actor.String()})
-	switch {
-	case err == nil:
-		f.Blocked = true
-	case !errors.Is(err, sql.ErrNoRows):
-		return f, fmt.Errorf("a blog's block cannot be read from the database: %w", err)
+	if f.Blocked, err = inboxBlocked(ctx, q, row.ID, rc.act.Actor.String()); err != nil {
+		return f, err
 	}
 	if _, isFollow := intent.(federation.FollowBlog); !isFollow {
 		return f, nil
 	}
-	n, err := q.CountFollowersOfBlog(ctx, row.ID)
-	if err != nil {
-		return f, fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+	if f.Followers, err = inboxFollowersBesides(ctx, q, row.ID, rc.actor); err != nil {
+		return f, err
 	}
-	// An account that follows already is not counted against the cap, so
-	// that its follow, sent again, is accepted again however many others
-	// follow.
-	_, err = q.FollowerByActor(ctx, storedb.FollowerByActorParams{BlogID: row.ID, ActorID: rc.actor})
+	return f, nil
+}
+
+// inboxBlocked reports, through q, whether the blog blogID blocked the
+// account at actorIRI.
+func inboxBlocked(ctx context.Context, q *storedb.Queries, blogID int64, actorIRI string) (bool, error) {
+	_, err := q.BlockOfBlog(ctx, storedb.BlockOfBlogParams{BlogID: blogID, ActorIri: actorIRI})
+	switch {
+	case err == nil:
+		return true, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return false, fmt.Errorf("a blog's block cannot be read from the database: %w", err)
+	}
+	return false, nil
+}
+
+// inboxFollowersBesides counts, through q, the followers of the blog
+// blogID but the remote account actor. An account that follows already is
+// not counted against the cap, so that its follow, sent again, is
+// accepted again however many others follow.
+func inboxFollowersBesides(ctx context.Context, q *storedb.Queries, blogID, actor int64) (int, error) {
+	n, err := q.CountFollowersOfBlog(ctx, blogID)
+	if err != nil {
+		return 0, fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+	}
+	_, err = q.FollowerByActor(ctx, storedb.FollowerByActorParams{BlogID: blogID, ActorID: actor})
 	switch {
 	case err == nil:
 		n--
 	case !errors.Is(err, sql.ErrNoRows):
-		return f, fmt.Errorf("a follow cannot be read from the database: %w", err)
+		return 0, fmt.Errorf("a follow cannot be read from the database: %w", err)
 	}
-	f.Followers = int(n)
-	return f, nil
+	return int(n), nil
 }
 
 // inboxPost is what the inbox reads of a post: its row, its blog's row and
@@ -168,15 +184,7 @@ func (in *Inbox) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, ops 
 	case federation.AddFollower:
 		return in.addFollower(ctx, tx, q, rc, d, now)
 	case federation.RefuseFollower:
-		var from OutboxActor = FromSite{}
-		if d.Blog != (account.PublicID{}) {
-			row, ok, err := inboxBlog(ctx, q, d.Blog)
-			if err != nil || !ok {
-				return err
-			}
-			from = FromBlog{Blog: blog.ID(row.ID)}
-		}
-		return in.answer(ctx, tx, q, from, OutboxReject, rc, d.FollowID, now)
+		return in.refuseFollower(ctx, tx, q, rc, d, now)
 	case federation.RemoveFollower:
 		return removeFollower(ctx, q, rc, d, now)
 	case federation.AddReaction:
@@ -201,24 +209,47 @@ func (in *Inbox) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, ops 
 		}
 		return nil
 	case federation.RefuseQuote:
-		p, ok, err := postByPublic(ctx, q, d.Object.Post)
-		if err != nil || !ok {
-			return err
-		}
-		// The Reject embeds the request, the quoted object with it, so that
-		// no server reads it as the Reject of a follow.
-		_, err = queueOutbox(ctx, tx, q, in.jobs, OutboxEntry{
-			Actor: FromBlog{Blog: blog.ID(p.blogID)}, Kind: OutboxQuoteReject, FollowIRI: d.ID,
-			FollowerIRI: rc.act.Actor.String(), ObjectIRI: in.addrs.Object(d.Object.Blog, d.Object.Post, d.Object.Number),
-			Recipients: OneInbox{Actor: rc.actor}, Made: now,
-		})
-		return err
+		return in.refuseQuote(ctx, tx, q, rc, d, now)
 	case federation.Drop:
 		in.dropped(ctx, rc.host, d.Why)
 		return nil
 	default:
 		return fmt.Errorf("an inbound decision is %T, none of the kinds, %s", d, bug)
 	}
+}
+
+// refuseFollower queues the Reject of the follow d, from the blog it asks
+// to follow, or from the site for a follow of the site.
+func (in *Inbox) refuseFollower(ctx context.Context, tx *sql.Tx, q *storedb.Queries, rc received,
+	d federation.RefuseFollower, now time.Time,
+) error {
+	var from OutboxActor = FromSite{}
+	if d.Blog != (account.PublicID{}) {
+		row, ok, err := inboxBlog(ctx, q, d.Blog)
+		if err != nil || !ok {
+			return err
+		}
+		from = FromBlog{Blog: blog.ID(row.ID)}
+	}
+	return in.answer(ctx, tx, q, from, OutboxReject, rc, d.FollowID, now)
+}
+
+// refuseQuote queues the Reject of the quote request d, from the blog of
+// the post it asks to quote. The Reject embeds the request, the quoted
+// object with it, so that no server reads it as the Reject of a follow.
+func (in *Inbox) refuseQuote(ctx context.Context, tx *sql.Tx, q *storedb.Queries, rc received,
+	d federation.RefuseQuote, now time.Time,
+) error {
+	p, ok, err := postByPublic(ctx, q, d.Object.Post)
+	if err != nil || !ok {
+		return err
+	}
+	_, err = queueOutbox(ctx, tx, q, in.jobs, OutboxEntry{
+		Actor: FromBlog{Blog: blog.ID(p.blogID)}, Kind: OutboxQuoteReject, FollowIRI: d.ID,
+		FollowerIRI: rc.act.Actor.String(), ObjectIRI: in.addrs.Object(d.Object.Blog, d.Object.Post, d.Object.Number),
+		Recipients: OneInbox{Actor: rc.actor}, Made: now,
+	})
+	return err
 }
 
 // addFollower stores the follow d, or the follow's new ID when the

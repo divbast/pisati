@@ -276,30 +276,11 @@ func plan(root, acceptance modFile, rootSum, acceptanceSum []SumLine) (steps, er
 	var errs []error
 	for _, path := range slices.SortedFunc(maps.Keys(acceptance.requires), modPath.compare) {
 		req := acceptance.requires[path]
-		rootReq, shared := root.requires[path]
-		with, replaced := acceptance.replacedWith(path, req.version)
-		rootWith, rootReplaced := root.replacedWith(path, rootReq.version)
-		rootReplaced = shared && rootReplaced
-		_, replacesRoot := acceptance.replaces[module{path: path, version: rootReq.version}]
-		switch {
-		case replaced && with == byDirectory, rootReplaced && rootWith == byDirectory:
+		rootReq := root.requires[path]
+		if skip, err := cannotFollow(root, acceptance, path); err != nil {
+			errs = append(errs, err)
 			continue
-		case !shared && req.indirect:
-			continue
-		case !shared:
-			errs = append(errs, fmt.Errorf("%s: %s requires it directly, but the root module does not require it, so there is no version to copy", path, acceptanceGoMod))
-			continue
-		case replaced:
-			errs = append(errs, replacedByModule(path, acceptanceGoMod))
-			continue
-		case rootReplaced:
-			errs = append(errs, replacedByModule(path, rootGoMod))
-			continue
-		case acceptance.excludes[module{path: path, version: rootReq.version}]:
-			errs = append(errs, fmt.Errorf("%s %s: %s excludes the version the root module requires, so test/acceptance cannot follow it", path, rootReq.version, acceptanceGoMod))
-			continue
-		case replacesRoot:
-			errs = append(errs, fmt.Errorf("%s %s: %s replaces the version the root module requires, so test/acceptance cannot follow it", path, rootReq.version, acceptanceGoMod))
+		} else if skip {
 			continue
 		}
 		if err := notAhead(path, req.version, rootReq.version); err != nil {
@@ -325,6 +306,35 @@ func plan(root, acceptance modFile, rootSum, acceptanceSum []SumLine) (steps, er
 		return steps{}, err
 	}
 	return s, nil
+}
+
+// cannotFollow reports whether test/acceptance's requirement of path is
+// left alone (skip), and returns an error when it is one modsync cannot
+// keep in step with the root module's.
+func cannotFollow(root, acceptance modFile, path modPath) (skip bool, err error) {
+	req := acceptance.requires[path]
+	rootReq, shared := root.requires[path]
+	with, replaced := acceptance.replacedWith(path, req.version)
+	rootWith, rootReplaced := root.replacedWith(path, rootReq.version)
+	rootReplaced = shared && rootReplaced
+	_, replacesRoot := acceptance.replaces[module{path: path, version: rootReq.version}]
+	switch {
+	case replaced && with == byDirectory, rootReplaced && rootWith == byDirectory:
+		return true, nil
+	case !shared && req.indirect:
+		return true, nil
+	case !shared:
+		return false, fmt.Errorf("%s: %s requires it directly, but the root module does not require it, so there is no version to copy", path, acceptanceGoMod)
+	case replaced:
+		return false, replacedByModule(path, acceptanceGoMod)
+	case rootReplaced:
+		return false, replacedByModule(path, rootGoMod)
+	case acceptance.excludes[module{path: path, version: rootReq.version}]:
+		return false, fmt.Errorf("%s %s: %s excludes the version the root module requires, so test/acceptance cannot follow it", path, rootReq.version, acceptanceGoMod)
+	case replacesRoot:
+		return false, fmt.Errorf("%s %s: %s replaces the version the root module requires, so test/acceptance cannot follow it", path, rootReq.version, acceptanceGoMod)
+	}
+	return false, nil
 }
 
 // replacedByModule is the error for path, which the go.mod name replaces

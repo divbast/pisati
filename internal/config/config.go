@@ -44,29 +44,29 @@ var (
 	ErrMissing = errors.New("missing")
 )
 
-// badValue is a value that its setting's rule refuses: why, as what
+// badValueError is a value that its setting's rule refuses: why, as what
 // follows "which" or "that", and fix, a sentence on what to give instead.
 // The value is shown quoted, unless hidden says why it must not be: a URL
 // may hold a password, and a path may be a secret given in its place.
 // item says the value is one item of a list.
-type badValue struct {
+type badValueError struct {
 	value, hidden string
 	item          bool
 	why, fix      string
 }
 
-func (b *badValue) Error() string {
+func (b *badValueError) Error() string {
 	if b.hidden != "" {
 		return "the value " + b.why + ". " + b.fix + ". The value is not shown, because " + b.hidden
 	}
 	return "the value " + strconv.Quote(b.value) + " " + b.why + ". " + b.fix
 }
 
-func (b *badValue) Unwrap() error { return ErrInvalid }
+func (b *badValueError) Unwrap() error { return ErrInvalid }
 
 // of says b of what label names: a setting, with its variable, or a
 // variable alone.
-func (b *badValue) of(label string) string {
+func (b *badValueError) of(label string) string {
 	switch {
 	case b.hidden != "":
 		return label + " is set to a value that " + b.why + ". " + b.fix +
@@ -176,7 +176,7 @@ type StateDir struct {
 // that says why it is not an absolute, clean path.
 func ParseStateDir(s string) (StateDir, error) {
 	if why, fix := pathRule(s); why != "" {
-		return StateDir{}, &badValue{value: s, why: why, fix: fix}
+		return StateDir{}, &badValueError{value: s, why: why, fix: fix}
 	}
 	return StateDir{path: s}, nil
 }
@@ -302,7 +302,7 @@ func ParseBaseURL(s string) (BaseURL, error) {
 		}
 	}
 	if why != "" {
-		return BaseURL{}, &badValue{hidden: whyURLHidden, why: why, fix: baseURLFix}
+		return BaseURL{}, &badValueError{hidden: whyURLHidden, why: why, fix: baseURLFix}
 	}
 	// u.Host is in canonical form, so its Hostname is too.
 	return BaseURL{
@@ -355,7 +355,7 @@ type ListenAddr struct {
 func ParseListenAddr(s string) (ListenAddr, error) {
 	a, why, fix := parseListenAddr(s)
 	if why != "" {
-		return ListenAddr{}, &badValue{value: s, why: why, fix: fix}
+		return ListenAddr{}, &badValueError{value: s, why: why, fix: fix}
 	}
 	return a, nil
 }
@@ -497,7 +497,7 @@ func ParseOptionalURL(s string) (OptionalURL, error) {
 	}
 	u, why := parseWebURL(s)
 	if why != "" {
-		return OptionalURL{}, &badValue{
+		return OptionalURL{}, &badValueError{
 			hidden: whyURLHidden, why: why,
 			fix: "Set it to an https or http URL, or to nothing",
 		}
@@ -714,7 +714,7 @@ func (c choices[T]) parse(s string) (T, error) {
 		}
 	}
 	var zero T
-	return zero, &badValue{value: s, why: "is not one of the values it takes", fix: c.refusalFix()}
+	return zero, &badValueError{value: s, why: "is not one of the values it takes", fix: c.refusalFix()}
 }
 
 // refusalFix returns what to tell the operator to do about a value that

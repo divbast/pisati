@@ -36,8 +36,11 @@ const paragraphElements = "address article aside caption dd details dialog div d
 // converter writes. The zero TextForm is the form of no HTML.
 type TextForm struct {
 	html string
-	pres []string
+	pres preTexts
 }
+
+// preTexts is the text of each pre, in the order ready meets them.
+type preTexts []string
 
 // TextFormOf returns the text form of mailHTML, the HTML of a message,
 // such as Content's mail form. Each link becomes its text followed by its
@@ -59,7 +62,7 @@ func TextFormOf(mailHTML string) (TextForm, error) {
 	}
 	holder := newElement(atom.Div, nil, nodes...)
 	var f TextForm
-	f.ready(holder)
+	f.pres.ready(holder)
 	var b strings.Builder
 	for n := holder.FirstChild; n != nil; n = n.NextSibling {
 		if err := html.Render(&b, n); err != nil {
@@ -185,8 +188,9 @@ func quoted(depth int, line string) string {
 	return strings.Repeat(">", depth) + " " + line
 }
 
-// ready makes the children of n ready for the converter, in place.
-func (f *TextForm) ready(n *html.Node) {
+// ready makes the children of n ready for the converter, in place, and
+// adds the text of each pre in them to p.
+func (p *preTexts) ready(n *html.Node) {
 	var next *html.Node
 	for c := n.FirstChild; c != nil; c = next {
 		next = c.NextSibling
@@ -194,21 +198,22 @@ func (f *TextForm) ready(n *html.Node) {
 		case html.TextNode:
 			c.Data = unmarked(c.Data)
 		case html.ElementNode:
-			f.element(c)
+			p.element(c)
 		case html.ErrorNode, html.DocumentNode, html.CommentNode, html.DoctypeNode, html.RawNode:
 			n.RemoveChild(c)
 		}
 	}
 }
 
-// element makes the element n ready for the converter, in place.
-func (f *TextForm) element(n *html.Node) {
+// element makes the element n ready for the converter, in place, and
+// adds the text of each pre in it to p.
+func (p *preTexts) element(n *html.Node) {
 	if n.DataAtom == atom.Pre {
-		f.pres = append(f.pres, preText(n))
+		*p = append(*p, preText(n))
 		replace(n, mark(preMark))
 		return
 	}
-	f.ready(n)
+	p.ready(n)
 	switch {
 	case n.DataAtom == atom.A:
 		link(n)

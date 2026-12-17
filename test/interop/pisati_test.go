@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"encoding/base32"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"net/http"
@@ -188,17 +189,14 @@ func clip(b []byte) string {
 const cliWithin = time.Minute
 
 // cli runs pisati's command line with args in the running site's
-// container, and returns what it printed. It runs also in a cleanup,
-// once t's context is done.
-func (w *writer) cli(t *testing.T, args ...string) string {
+// container. It runs also in a cleanup, once t's context is done.
+func (w *writer) cli(t *testing.T, args ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), cliWithin)
 	defer cancel()
-	out, err := w.lab.Exec(ctx, "pisati", append([]string{"/usr/local/bin/pisati"}, args...)...)
-	if err != nil {
+	if _, err := w.lab.Exec(ctx, "pisati", append([]string{"/usr/local/bin/pisati"}, args...)...); err != nil {
 		t.Fatalf("pisati %s: %v", strings.Join(args, " "), err)
 	}
-	return out
 }
 
 // blog is one of the writer's blogs: its name and its public ID.
@@ -274,7 +272,7 @@ func (w *writer) publish(t *testing.T, b blog, slug, title, text string) post {
 	}
 	a := w.sends(t, "/blogs/"+b.id+"/write", url.Values{
 		"post-title": {title}, "text": {text}, "kind": {"post"}, "font": {"serif"}, "lang": {"en"},
-		"dir": {"auto"}, "draft": {fmt.Sprintf("%x", draft)}, "do": {"publish"}, "slug": {slug},
+		"dir": {"auto"}, "draft": {hex.EncodeToString(draft)}, "do": {"publish"}, "slug": {slug},
 	}, "")
 	m := postAt.FindStringSubmatch(a.location())
 	if m == nil {

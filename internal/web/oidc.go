@@ -90,7 +90,7 @@ func longestNewAccountWait() int64 {
 // showing that the limit of new accounts held back the account a first
 // sign-in would make, for limited's wait: at least a second, so that the
 // page always has one to give, and at most longestNewAccountWait.
-func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
+func toTooMany(w http.ResponseWriter, limited *app.RateLimitedError) {
 	wait := min(max(limited.RetryAfterSeconds(), 1), longestNewAccountWait())
 	q := url.Values{
 		shownField: {string(shownTooMany)}, purposeField: {app.PurposeSignIn.String()},
@@ -112,13 +112,13 @@ func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
 func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	if !s.oidc.Offered() {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	q := r.URL.Query()
 	p, ok := closed.Parse(q.Get(purposeField), app.PurposeSignIn)
 	if !ok {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	next := nextIn(q)
@@ -144,7 +144,7 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	case shownTooMany:
 		wait, err := strconv.ParseInt(q.Get(waitField), 10, 64)
 		if err != nil || wait < 1 {
-			s.WriteError(w, r, &app.NotFound{})
+			s.WriteError(w, r, &app.NotFoundError{})
 			return
 		}
 		// The query is the browser's to change: it never asks for longer
@@ -152,7 +152,7 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", strconv.FormatInt(min(wait, longestNewAccountWait()), 10))
 		s.problem(w, r, http.StatusTooManyRequests, msg.TooManyTitle(l), msg.TooManyBody(l))
 	default:
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 	}
 }
 
@@ -206,7 +206,7 @@ func (s *Site) providerProblem(w http.ResponseWriter, r *http.Request, p app.Pro
 	case app.PurposeStepUp:
 		sess, ok := SessionFrom(r.Context())
 		if !ok {
-			s.WriteError(w, r, &app.Unauthenticated{})
+			s.WriteError(w, r, &app.UnauthenticatedError{})
 			return
 		}
 		v := s.confirmViewOf(sess, next.field(), "")
@@ -318,7 +318,7 @@ func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		// as the sign-up form does.
 		NewAccount: func() (time.Duration, bool) { return s.newAccounts.Admit(r, s.ip) },
 	})
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		toTooMany(w, limited)
 		return
 	}
@@ -340,15 +340,9 @@ func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Result, p app.ProviderPurpose, next nextPage,
 	by string,
 ) {
-	// A sign-in is counted as any sign-in is, and a step-up done as any
-	// step-up is, signed in. A link, and a step-up refused or started
-	// over, are counted nowhere: no one typed anything.
-	_, steppedUp := res.(*app.SignedIn)
-	if p == app.PurposeSignIn || (p == app.PurposeStepUp && steppedUp) {
-		if err := s.countSignIn(r, res); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
+	if err := s.countProviderSignIn(r, res, p); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
 	switch res := res.(type) {
 	case *app.SignedIn:
@@ -366,19 +360,9 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 		s.clearFlow(w, r)
 		toAnswer(w, shownRefused, p, next)
 	case *app.Waiting:
-		replaceCookie(w.Header(), &res.Session)
-		if res.Device.Name != "" {
-			http.SetCookie(w, &res.Device)
-		}
-		s.clearFlow(w, r)
-		toAnswer(w, shownWaiting, p, next)
+		s.afterProviderWaiting(w, r, res, p, next)
 	case *app.Linked:
-		s.clearFlow(w, r)
-		if res.Session.Name == "" {
-			redirectTo(w, accountPath)
-			return
-		}
-		s.changed(w, &res.Session)
+		s.afterProviderLinked(w, r, res)
 	case *app.ProviderInUse:
 		s.clearFlow(w, r)
 		toAnswer(w, shownInUse, p, next)
@@ -397,6 +381,43 @@ func (s *Site) afterProvider(w http.ResponseWriter, r *http.Request, res app.Res
 	default:
 		s.serverError(w, r, fmt.Errorf("%s gave %T, which web does not know, which is a bug in Pisati", by, res))
 	}
+}
+
+// countProviderSignIn counts res, what a flow with the provider of purpose
+// p came to: a sign-in is counted as any sign-in is, and a step-up done as
+// any step-up is, signed in. A link, and a step-up refused or started
+// over, are counted nowhere: no one typed anything.
+func (s *Site) countProviderSignIn(r *http.Request, res app.Result, p app.ProviderPurpose) error {
+	_, steppedUp := res.(*app.SignedIn)
+	if p == app.PurposeSignIn || (p == app.PurposeStepUp && steppedUp) {
+		return s.countSignIn(r, res)
+	}
+	return nil
+}
+
+// afterProviderWaiting answers a sign-in with the provider that waits for
+// an approval: it sets the session, and the device cookie when there is
+// one, and sends the browser to the answer page.
+func (s *Site) afterProviderWaiting(w http.ResponseWriter, r *http.Request, res *app.Waiting, p app.ProviderPurpose,
+	next nextPage,
+) {
+	replaceCookie(w.Header(), &res.Session)
+	if res.Device.Name != "" {
+		http.SetCookie(w, &res.Device)
+	}
+	s.clearFlow(w, r)
+	toAnswer(w, shownWaiting, p, next)
+}
+
+// afterProviderLinked answers a link to the provider: to the account's
+// page, or with the session it changed to, when it changed one.
+func (s *Site) afterProviderLinked(w http.ResponseWriter, r *http.Request, res *app.Linked) {
+	s.clearFlow(w, r)
+	if res.Session.Name == "" {
+		redirectTo(w, accountPath)
+		return
+	}
+	s.changed(w, &res.Session)
 }
 
 // chooseView is what the page where a first sign-in chooses a username

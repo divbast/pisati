@@ -198,7 +198,7 @@ func checkFlowed(t *testing.T, h textproto.MIMEHeader, body, want string) {
 }
 
 // TestRefusalStages: a refusal at RCPT TO, at the end of DATA, and a
-// temporary one each come back as a *Refusal at their stage, with the
+// temporary one each come back as a *RefusalError at their stage, with the
 // relay's codes and text; the connection then takes the next message.
 func TestRefusalStages(t *testing.T) {
 	ca := relaytest.NewCA(t, "127.0.0.1")
@@ -234,9 +234,9 @@ func TestRefusalStages(t *testing.T) {
 		{to: "bare@example.org", stage: mail.StageRcpt, code: 550, text: "Refused", class: mailkit.ClassPermanent},
 	} {
 		err := c.Send(t.Context(), message(t, "Notes", address(t, w.to), ""))
-		refusal, ok := errors.AsType[*relay.Refusal](err)
+		refusal, ok := errors.AsType[*relay.RefusalError](err)
 		if !ok {
-			t.Errorf("Send to %s: %v, want a *Refusal", w.to, err)
+			t.Errorf("Send to %s: %v, want a *RefusalError", w.to, err)
 			continue
 		}
 		if refusal.Stage != w.stage || refusal.Reply.Code != w.code || refusal.Reply.Enhanced != w.enhanced ||

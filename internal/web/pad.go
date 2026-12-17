@@ -439,13 +439,13 @@ func (s *Site) readPad(w http.ResponseWriter, r *http.Request, form url.Values, 
 ) (padForm, bool) {
 	act, ok := parseAction(form.Get(string(doField)))
 	if !ok || !may(act) {
-		s.WriteError(w, r, &app.Invalid{Field: doField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: doField, Reason: app.Malformed})
 		return padForm{}, false
 	}
 	values := padValuesFrom(form)
 	e, field, ok := values.edit()
 	if !ok {
-		s.WriteError(w, r, &app.Invalid{Field: field, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: field, Reason: app.Malformed})
 		return padForm{}, false
 	}
 	return padForm{act: act, edit: e, values: values}, true
@@ -468,7 +468,7 @@ func (s *Site) createPost(w http.ResponseWriter, r *http.Request) {
 	}
 	key, ok := parseDraftKey(form.Get(string(draftField)))
 	if !ok {
-		s.WriteError(w, r, &app.Invalid{Field: draftField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: draftField, Reason: app.Malformed})
 		return
 	}
 	pf, ok := s.readPad(w, r, form, func(a padAction) bool { return a != actUnpublish })
@@ -511,7 +511,7 @@ func (s *Site) savePost(w http.ResponseWriter, r *http.Request) {
 	}
 	base, err := strconv.ParseUint(form.Get(string(versionField)), 10, 64)
 	if err != nil {
-		s.WriteError(w, r, &app.Invalid{Field: versionField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: versionField, Reason: app.Malformed})
 		return
 	}
 	pf, ok := s.readPad(w, r, form, func(padAction) bool { return true })
@@ -570,7 +570,7 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 	case errors.Is(err, post.ErrPostLimit):
 		limit = msg.PostsLimit(l, post.MaxPosts)
 	}
-	_, conflict := errors.AsType[*app.Conflict](err)
+	_, conflict := errors.AsType[*app.ConflictError](err)
 	switch {
 	case conflict && limit != "":
 		show(http.StatusConflict, func(v *padView) {
@@ -611,7 +611,7 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 // inv's field and reason, the core's reason tells them apart: app wraps
 // it beside inv, and a field is refused once, so err holds it only for
 // that field.
-func padProblem(l msg.Lang, err error, inv *app.Invalid, zone string) (string, bool) {
+func padProblem(l msg.Lang, err error, inv *app.InvalidError, zone string) (string, bool) {
 	switch {
 	case inv.Field == app.FieldText && inv.Reason == app.Malformed && errors.Is(err, render.ErrTooDeep):
 		return msg.TooDeep(l), true

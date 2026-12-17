@@ -41,7 +41,7 @@ func (s *Site) robotsFile(w http.ResponseWriter, r *http.Request) {
 // 304 to a request that already holds it. Any cache may keep it, as it
 // holds no script and its policy names no nonce, and no search engine
 // indexes it when its document says to hide it. An err answers as
-// readingFailed does: a *app.NotFound is the site's 404 page, as a
+// readingFailed does: a *app.NotFoundError is the site's 404 page, as a
 // missing address's, never a redirect to sign in.
 func (s *Site) serveFeedDoc(w http.ResponseWriter, r *http.Request, doc app.FeedDoc, err error) {
 	if err != nil {

@@ -393,24 +393,8 @@ func clean(data []byte) (string, error) {
 				return "", errors.New("it holds text")
 			}
 		case xml.StartElement:
-			if tok.Name.Space != svgNS {
-				return "", fmt.Errorf("<%s> is outside the SVG namespace", tok.Name.Local)
-			}
-			switch {
-			case depth == 0 && !done && tok.Name.Local == "svg":
-				if err := writeElement(&b, tok, rootAttrs(), ` aria-hidden="true">`); err != nil {
-					return "", err
-				}
-			case depth == 1:
-				allowed, ok := shapeAttrs(tok.Name.Local)
-				if !ok {
-					return "", fmt.Errorf("<%s> is not a shape an icon draws with", tok.Name.Local)
-				}
-				if err := writeElement(&b, tok, allowed, "/>"); err != nil {
-					return "", err
-				}
-			default:
-				return "", fmt.Errorf("<%s> is where an icon has no element", tok.Name.Local)
+			if err := writeStart(&b, tok, depth, done); err != nil {
+				return "", err
 			}
 			depth++
 		case xml.EndElement:
@@ -427,6 +411,28 @@ func clean(data []byte) (string, error) {
 		return "", errors.New("it holds no svg element")
 	}
 	return b.String(), nil
+}
+
+// writeStart writes the start element tok to b, which sits at depth in
+// the document: the svg element at depth 0, unless the document already
+// held one (done), or a shape at depth 1. It returns an error for any
+// other element.
+func writeStart(b *strings.Builder, tok xml.StartElement, depth int, done bool) error {
+	if tok.Name.Space != svgNS {
+		return fmt.Errorf("<%s> is outside the SVG namespace", tok.Name.Local)
+	}
+	switch {
+	case depth == 0 && !done && tok.Name.Local == "svg":
+		return writeElement(b, tok, rootAttrs(), ` aria-hidden="true">`)
+	case depth == 1:
+		allowed, ok := shapeAttrs(tok.Name.Local)
+		if !ok {
+			return fmt.Errorf("<%s> is not a shape an icon draws with", tok.Name.Local)
+		}
+		return writeElement(b, tok, allowed, "/>")
+	default:
+		return fmt.Errorf("<%s> is where an icon has no element", tok.Name.Local)
+	}
 }
 
 // writeElement writes the start of el to b: its name and each of its

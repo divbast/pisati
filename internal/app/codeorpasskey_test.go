@@ -64,7 +64,7 @@ func TestCodeOrPasskeyConfirms(t *testing.T) {
 	_, err = w.passkeys.RemoveTOTP(t.Context(), s, current(passkeytest.Answer{Unverified: true}), app.DeviceCookie{})
 	wantRefusedAs(t, "a passkey that proves nothing", err, app.FieldPasskey, app.Wrong)
 	if _, err := w.passkeys.RemoveTOTP(t.Context(), s, &app.TypedCurrent{Value: "123456"}, app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("a typed code to Passkeys.RemoveTOTP: %v, want *app.Forbidden", err)
+		t.Errorf("a typed code to Passkeys.RemoveTOTP: %v, want *app.ForbiddenError", err)
 	}
 	if !w.hasTOTP(t, cora.ID) {
 		t.Fatal("a refused removal removed the app")
@@ -81,11 +81,11 @@ func TestCodeOrPasskeyConfirms(t *testing.T) {
 	as := loaded(t, w.sessions, w.signedIn(t, alice), "alice's session")
 	if _, err := w.passkeys.BeginAdd(t.Context(), as, &app.PasskeyCurrent{Flow: randomToken(t), Response: "{}"},
 		auth.Token{}, app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("a passkey from an account with a password: %v, want *app.Forbidden", err)
+		t.Errorf("a passkey from an account with a password: %v, want *app.ForbiddenError", err)
 	}
 	if _, err := w.passkeys.RemoveTOTP(t.Context(), as, &app.PasskeyCurrent{Flow: randomToken(t), Response: "{}"},
 		app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("Passkeys.RemoveTOTP of an account with a password: %v, want *app.Forbidden", err)
+		t.Errorf("Passkeys.RemoveTOTP of an account with a password: %v, want *app.ForbiddenError", err)
 	}
 }
 

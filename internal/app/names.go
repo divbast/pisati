@@ -123,7 +123,7 @@ func insertBlog(ctx context.Context, q *storedb.Queries, rnd io.Reader, n newBlo
 		Visibility: s.Visibility.String(), Format: s.Format.String(), Lang: s.Lang.String(), Dir: s.Dir.String(),
 		TimeZone: s.Zone.Name(), Maths: mathsColumn(s.Maths), AccentHue: int64(s.Look.Accent.Degrees()),
 		Width: s.Look.Width.String(), Scheme: s.Look.Scheme.String(),
-		VerificationUrl: sql.NullString{String: verification, Valid: verification != ""},
+		VerificationURL: sql.NullString{String: verification, Valid: verification != ""},
 		RendererVersion: int64(render.CurrentVersion), RendererFingerprint: n.fingerprint.String(),
 		RenderedRole: n.role.String(), RenderStamp: BlogTextsStamp(n.fingerprint, trust, embeds).String(),
 		CreatedAt: n.now.UnixMilli(),

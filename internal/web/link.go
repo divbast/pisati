@@ -43,7 +43,7 @@ func (s *Site) linkPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := s.links.Check(r.Context(), tok)
-	if _, dead := errors.AsType[*app.NotFound](err); dead {
+	if _, dead := errors.AsType[*app.NotFoundError](err); dead {
 		s.deadLink(w, r)
 		return
 	}
@@ -85,7 +85,7 @@ func (s *Site) linkPost(w http.ResponseWriter, r *http.Request) {
 	}
 	prev, _ := SessionFrom(r.Context())
 	used, err := s.links.Use(r.Context(), tok, prev, auth.ReadAgent(r.UserAgent()), deviceCookie(r, s.throttle))
-	if _, dead := errors.AsType[*app.NotFound](err); dead {
+	if _, dead := errors.AsType[*app.NotFoundError](err); dead {
 		s.deadLink(w, r)
 		return
 	}

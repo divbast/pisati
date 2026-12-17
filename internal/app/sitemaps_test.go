@@ -112,13 +112,13 @@ func TestSitemapListsPublicBlogsOnly(t *testing.T) {
 		}
 	}
 	if _, err := w.sitemaps.Part(t.Context(), sitemapNumber(t, 1)); !isNotFound(err) {
-		t.Errorf("a numbered file of a sitemap of one file: %v, want *app.NotFound", err)
+		t.Errorf("a numbered file of a sitemap of one file: %v, want *app.NotFoundError", err)
 	}
 }
 
 // TestSitemapBecomesAnIndexPastTheLimit: with more addresses than a file
 // holds, the sitemap is an index of numbered files, each full but the
-// last, and a file past the last is *NotFound.
+// last, and a file past the last is *NotFoundError.
 func TestSitemapBecomesAnIndexPastTheLimit(t *testing.T) {
 	t.Parallel()
 	w := newDiscoveryWorldWith(t, 3)
@@ -141,12 +141,12 @@ func TestSitemapBecomesAnIndexPastTheLimit(t *testing.T) {
 		t.Errorf("the files list %v, want five addresses, each once", all)
 	}
 	if _, err := w.sitemaps.Part(t.Context(), sitemapNumber(t, 3)); !isNotFound(err) {
-		t.Errorf("the third file: %v, want *app.NotFound", err)
+		t.Errorf("the third file: %v, want *app.NotFoundError", err)
 	}
 }
 
 // TestNoSitemapOnAMembersOnlySite: on a members-only site the sitemap
-// and each of its files are *NotFound.
+// and each of its files are *NotFoundError.
 func TestNoSitemapOnAMembersOnlySite(t *testing.T) {
 	t.Parallel()
 	w := newDiscoveryWorldWith(t, 1)
@@ -155,7 +155,7 @@ func TestNoSitemapOnAMembersOnlySite(t *testing.T) {
 	w.membersOnly(t, site.On)
 	for _, n := range []int{0, 1, 2} {
 		if _, err := w.sitemaps.Part(t.Context(), sitemapNumber(t, n)); !isNotFound(err) {
-			t.Errorf("members-only, file %d: %v, want *app.NotFound", n, err)
+			t.Errorf("members-only, file %d: %v, want *app.NotFoundError", n, err)
 		}
 	}
 }

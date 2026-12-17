@@ -175,9 +175,9 @@ func (w *world) list(t *testing.T) ([]account.Account, error) {
 	return all, err
 }
 
-// isNotFound reports whether err is an *app.NotFound.
+// isNotFound reports whether err is an *app.NotFoundError.
 func isNotFound(err error) bool {
-	_, ok := errors.AsType[*app.NotFound](err)
+	_, ok := errors.AsType[*app.NotFoundError](err)
 	return ok
 }
 
@@ -197,13 +197,13 @@ func (w *world) enrol(t *testing.T, id auth.UserID) {
 	exec(t, w.store, `UPDATE users SET enrolled_at = ? WHERE id = ?`, ms(w.clock.now()), id)
 }
 
-// wantInvalid fails the test unless err is an *app.Invalid of field and
+// wantInvalid fails the test unless err is an *app.InvalidError of field and
 // reason.
 func wantInvalid(t *testing.T, err error, field app.Field, reason app.Reason) {
 	t.Helper()
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	if !ok || inv.Field != field || inv.Reason != reason {
-		t.Errorf("error %v, want *app.Invalid{%s, %v}", err, field, reason)
+		t.Errorf("error %v, want *app.InvalidError{%s, %v}", err, field, reason)
 	}
 }
 
@@ -224,19 +224,7 @@ func TestCreateAccount(t *testing.T) {
 	if got := a.PublicID.String(); len(got) != 26 {
 		t.Errorf("public ID %q, want 26 characters", got)
 	}
-	var name, publicID, origin string
-	var handle []byte
-	var enrolled *int64
-	if err := w.store.DB().QueryRowContext(ctx, `SELECT username, public_id, origin, webauthn_handle, enrolled_at FROM users WHERE id = ?`,
-		a.ID).Scan(&name, &publicID, &origin, &handle, &enrolled); err != nil {
-		t.Fatal(err)
-	}
-	if name != "alice" || publicID != a.PublicID.String() || origin != "cli" || enrolled != nil {
-		t.Errorf("the row holds %s, %s, %s, enrolled %v; want alice, its public ID, cli, not enrolled", name, publicID, origin, enrolled)
-	}
-	if len(handle) != 32 || slices.Equal(handle, make([]byte, 32)) {
-		t.Errorf("the WebAuthn handle is %d bytes, want 32 random bytes", len(handle))
-	}
+	createAccountCheckRow(t, w, a)
 	for name, find := range map[string]func() (account.Account, bool, error){
 		"Get":  func() (account.Account, bool, error) { return w.accounts.Get(ctx, a.ID) },
 		"Find": func() (account.Account, bool, error) { return w.accounts.Find(ctx, username(t, "alice")) },
@@ -266,65 +254,102 @@ func TestCreateAccount(t *testing.T) {
 		t.Errorf("List = %+v, %v; want alice then bob", got, err)
 	}
 
-	t.Run("not found", func(t *testing.T) {
-		if _, ok, err := w.accounts.Find(t.Context(), username(t, "nobody-here")); ok || err != nil {
-			t.Errorf("Find of no account = %v, %v; want false, nil", ok, err)
-		}
-		if _, ok, err := w.accounts.Get(t.Context(), 999); ok || err != nil {
-			t.Errorf("Get of no account = %v, %v; want false, nil", ok, err)
-		}
-		if _, ok, err := w.accounts.Find(t.Context(), account.Username{}); ok || err != nil {
-			t.Errorf("Find of the zero Username = %v, %v; want false, nil", ok, err)
-		}
-	})
+	t.Run("not found", func(t *testing.T) { createAccountNotFound(t, w) })
 
-	t.Run("refused as a bug", func(t *testing.T) {
-		for name, n := range map[string]struct {
-			by app.Actor
-			a  app.NewAccount
-		}{
-			"no username":          {app.ActorOperatorCLI, app.NewAccount{Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI}},
-			"no role":              {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c1"), State: account.StateActive, Origin: app.OriginCLI}},
-			"no state":             {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c2"), Role: account.RoleUser, Origin: app.OriginCLI}},
-			"no origin":            {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c3"), Role: account.RoleUser, State: account.StateActive}},
-			"the CLI as a visitor": {app.ActorAccount, app.NewAccount{Username: username(t, "c4"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI}},
-			"a sign-up by the CLI": {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c5"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginSignup}},
-		} {
-			_, err := w.accounts.Create(t.Context(), n.by, n.a)
-			if _, isApp := errors.AsType[app.Error](err); err == nil || isApp {
-				t.Errorf("%s: Create = %v, want an error that is no app.Error", name, err)
-			}
-		}
-		if n := count(t, w.store, `SELECT count(*) FROM users`); n != 2 {
-			t.Errorf("%d accounts after the refusals, want 2", n)
-		}
-	})
+	t.Run("refused as a bug", func(t *testing.T) { createAccountRefusedAsBug(t, w) })
 
-	t.Run("a random source that fails", func(t *testing.T) {
-		for name, rnd := range map[string]io.Reader{
-			"fails":    failingRand{},
-			"runs dry": &shortRand{n: 16},
-			"zeros":    zeroRand{},
-			// The public ID's 16 bytes, then zeros for the handle.
-			"zeros for the handle": io.MultiReader(&shortRand{n: 16}, zeroRand{}),
-		} {
-			accounts, err := app.NewAccounts(app.AccountsDeps{
-				Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rnd,
-				Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{
-				Username: username(t, "dora"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI,
-			}); err == nil {
-				t.Errorf("%s: Create succeeded", name)
-			}
+	t.Run("a random source that fails", func(t *testing.T) { createAccountFailingRand(t, w) })
+}
+
+// createAccountCheckRow checks the users row of a, the account
+// TestCreateAccount made: alice, its public ID, made from the CLI, not
+// enrolled, with 32 random bytes as its WebAuthn handle.
+func createAccountCheckRow(t *testing.T, w *world, a account.Account) {
+	t.Helper()
+	ctx := t.Context()
+	var name, publicID, origin string
+	var handle []byte
+	var enrolled *int64
+	if err := w.store.DB().QueryRowContext(ctx, `SELECT username, public_id, origin, webauthn_handle, enrolled_at FROM users WHERE id = ?`,
+		a.ID).Scan(&name, &publicID, &origin, &handle, &enrolled); err != nil {
+		t.Fatal(err)
+	}
+	if name != "alice" || publicID != a.PublicID.String() || origin != "cli" || enrolled != nil {
+		t.Errorf("the row holds %s, %s, %s, enrolled %v; want alice, its public ID, cli, not enrolled", name, publicID, origin, enrolled)
+	}
+	if len(handle) != 32 || slices.Equal(handle, make([]byte, 32)) {
+		t.Errorf("the WebAuthn handle is %d bytes, want 32 random bytes", len(handle))
+	}
+}
+
+// createAccountNotFound checks that Find and Get of no account give
+// false and no error.
+func createAccountNotFound(t *testing.T, w *world) {
+	t.Helper()
+	if _, ok, err := w.accounts.Find(t.Context(), username(t, "nobody-here")); ok || err != nil {
+		t.Errorf("Find of no account = %v, %v; want false, nil", ok, err)
+	}
+	if _, ok, err := w.accounts.Get(t.Context(), 999); ok || err != nil {
+		t.Errorf("Get of no account = %v, %v; want false, nil", ok, err)
+	}
+	if _, ok, err := w.accounts.Find(t.Context(), account.Username{}); ok || err != nil {
+		t.Errorf("Find of the zero Username = %v, %v; want false, nil", ok, err)
+	}
+}
+
+// createAccountRefusedAsBug checks that Create refuses a NewAccount with
+// a field missing, or made by an actor its origin does not have, with an
+// error that is no app.Error, and makes no account.
+func createAccountRefusedAsBug(t *testing.T, w *world) {
+	t.Helper()
+	for name, n := range map[string]struct {
+		by app.Actor
+		a  app.NewAccount
+	}{
+		"no username":          {app.ActorOperatorCLI, app.NewAccount{Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI}},
+		"no role":              {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c1"), State: account.StateActive, Origin: app.OriginCLI}},
+		"no state":             {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c2"), Role: account.RoleUser, Origin: app.OriginCLI}},
+		"no origin":            {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c3"), Role: account.RoleUser, State: account.StateActive}},
+		"the CLI as a visitor": {app.ActorAccount, app.NewAccount{Username: username(t, "c4"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI}},
+		"a sign-up by the CLI": {app.ActorOperatorCLI, app.NewAccount{Username: username(t, "c5"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginSignup}},
+	} {
+		_, err := w.accounts.Create(t.Context(), n.by, n.a)
+		if _, isApp := errors.AsType[app.Error](err); err == nil || isApp {
+			t.Errorf("%s: Create = %v, want an error that is no app.Error", name, err)
 		}
-		if n := count(t, w.store, `SELECT count(*) FROM users WHERE username = 'dora'`); n != 0 {
-			t.Error("an account was made from a random source that failed")
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM users`); n != 2 {
+		t.Errorf("%d accounts after the refusals, want 2", n)
+	}
+}
+
+// createAccountFailingRand checks that Create makes no account from a
+// random source that fails, runs dry or gives zeros.
+func createAccountFailingRand(t *testing.T, w *world) {
+	t.Helper()
+	for name, rnd := range map[string]io.Reader{
+		"fails":    failingRand{},
+		"runs dry": &shortRand{n: 16},
+		"zeros":    zeroRand{},
+		// The public ID's 16 bytes, then zeros for the handle.
+		"zeros for the handle": io.MultiReader(&shortRand{n: 16}, zeroRand{}),
+	} {
+		accounts, err := app.NewAccounts(app.AccountsDeps{
+			Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rnd,
+			Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		if _, err := accounts.Create(t.Context(), app.ActorOperatorCLI, app.NewAccount{
+			Username: username(t, "dora"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI,
+		}); err == nil {
+			t.Errorf("%s: Create succeeded", name)
+		}
+	}
+	if n := count(t, w.store, `SELECT count(*) FROM users WHERE username = 'dora'`); n != 0 {
+		t.Error("an account was made from a random source that failed")
+	}
 }
 
 // zeroRand is a random source that gives only zeros.
@@ -363,8 +388,8 @@ func TestCreateSecondOwnerRefused(t *testing.T) {
 	_, err := w.accounts.Create(ctx, app.ActorOperatorCLI, app.NewAccount{
 		Username: username(t, "pat"), Role: account.RoleOwner, State: account.StateActive, Origin: app.OriginCLI,
 	})
-	if _, ok := errors.AsType[*app.Conflict](err); !ok {
-		t.Errorf("a second owner: %v, want *app.Conflict", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok {
+		t.Errorf("a second owner: %v, want *app.ConflictError", err)
 	}
 	if _, ok, err := w.accounts.Find(ctx, username(t, "pat")); ok || err != nil {
 		t.Errorf("the refused owner was made (%v, %v)", ok, err)
@@ -445,8 +470,8 @@ func TestSetRole(t *testing.T) {
 
 	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, username(t, "nobody-here"), account.RoleAdmin); err == nil {
 		t.Error("SetRole of no account succeeded")
-	} else if _, ok := errors.AsType[*app.NotFound](err); !ok {
-		t.Errorf("SetRole of no account: %v, want *app.NotFound", err)
+	} else if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+		t.Errorf("SetRole of no account: %v, want *app.NotFoundError", err)
 	}
 	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, dana.Username, 0); err == nil {
 		t.Error("SetRole to the zero Role succeeded")
@@ -520,13 +545,13 @@ func TestDisableEnable(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 		err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, olga.Username)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrOwnerDisabled) {
-			t.Errorf("Disable of the owner: %v, want *app.Conflict and ErrOwnerDisabled", err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrOwnerDisabled) {
+			t.Errorf("Disable of the owner: %v, want *app.ConflictError and ErrOwnerDisabled", err)
 		}
 		gail := w.createIn(t, "gail", account.RoleUser, account.StatePending, app.OriginSignup)
 		err = w.accounts.Enable(t.Context(), app.ActorOperatorCLI, gail.Username)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
-			t.Errorf("Enable of a pending account: %v, want *app.Conflict and ErrAwaitingApproval", err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
+			t.Errorf("Enable of a pending account: %v, want *app.ConflictError and ErrAwaitingApproval", err)
 		}
 		if w.get(t, olga.ID).State != account.StateActive || w.get(t, gail.ID).State != account.StatePending {
 			t.Error("a refused change changed a state")
@@ -537,8 +562,8 @@ func TestDisableEnable(t *testing.T) {
 			"Disable": func() error { return w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")) },
 			"Enable":  func() error { return w.accounts.Enable(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")) },
 		} {
-			if _, ok := errors.AsType[*app.NotFound](f()); !ok {
-				t.Errorf("%s of no account: want *app.NotFound", name)
+			if _, ok := errors.AsType[*app.NotFoundError](f()); !ok {
+				t.Errorf("%s of no account: want *app.NotFoundError", name)
 			}
 		}
 	})
@@ -550,8 +575,8 @@ func TestDisableRefusesPending(t *testing.T) {
 	hank := w.createIn(t, "hank", account.RoleUser, account.StatePending, app.OriginSignup)
 	session := renew(t, w.sessions, hank.ID).Value
 	err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, hank.Username)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
-		t.Errorf("Disable of a pending account: %v, want *app.Conflict and ErrAwaitingApproval", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
+		t.Errorf("Disable of a pending account: %v, want *app.ConflictError and ErrAwaitingApproval", err)
 	}
 	if got := w.get(t, hank.ID).State; got != account.StatePending {
 		t.Errorf("state %v, want pending: an application is approved or declined, not turned off", got)
@@ -608,23 +633,23 @@ func TestTransferOwner(t *testing.T) {
 		w.enrol(t, rita.ID)
 		for _, who := range []account.Account{quinn, rita} {
 			_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, who.Username)
-			if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, account.ErrNotActive) {
-				t.Errorf("TransferOwner to %s: %v, want *app.Conflict and ErrNotActive", who.Username, err)
+			if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, account.ErrNotActive) {
+				t.Errorf("TransferOwner to %s: %v, want *app.ConflictError and ErrNotActive", who.Username, err)
 			}
 		}
 		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, quinn.ID).Role != account.RoleUser {
 			t.Error("a refused transfer moved ownership")
 		}
 		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
-			t.Error("TransferOwner to no account: want *app.NotFound")
+			t.Error("TransferOwner to no account: want *app.NotFoundError")
 		}
 	})
 
 	t.Run("an account not set up is refused", func(t *testing.T) {
 		una := w.create(t, "una", account.RoleAdmin, app.OriginSignup)
 		_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, una.Username)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
-			t.Errorf("TransferOwner to an account not set up: %v, want *app.Conflict and ErrNotEnrolled", err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
+			t.Errorf("TransferOwner to an account not set up: %v, want *app.ConflictError and ErrNotEnrolled", err)
 		}
 		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, una.ID).Role != account.RoleAdmin {
 			t.Error("a refused transfer moved ownership")
@@ -930,7 +955,7 @@ func TestSignOutUser(t *testing.T) {
 	w.wantKinds(t, uma.ID, app.EventSignedOutEverywhere, app.EventSignedOutEverywhere, app.EventAccountCreated)
 
 	if _, err := w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
-		t.Errorf("SignOutUser of no account: %v, want *app.NotFound", err)
+		t.Errorf("SignOutUser of no account: %v, want *app.NotFoundError", err)
 	}
 	if _, err := w.accounts.SignOutUser(ctx, 0, vic.Username); err == nil {
 		t.Error("SignOutUser by no actor: no error")
@@ -1147,7 +1172,7 @@ func TestAccountsUseTheSitesWays(t *testing.T) {
 			switch {
 			case tc.refused && (!isConflict(err) || !errors.Is(err, app.ErrResetSetsUpNothing) ||
 				!errors.Is(err, app.ErrResetNeedsMethods)):
-				t.Errorf("Reset = %v, want a *Conflict wrapping ErrResetSetsUpNothing and ErrResetNeedsMethods", err)
+				t.Errorf("Reset = %v, want a *ConflictError wrapping ErrResetSetsUpNothing and ErrResetNeedsMethods", err)
 			case tc.refused && links != 0:
 				t.Errorf("a refused reset made %d links, want none", links)
 			case !tc.refused && (err != nil || links != 1):

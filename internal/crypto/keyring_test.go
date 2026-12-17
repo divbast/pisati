@@ -117,7 +117,7 @@ func TestSealOpenRoundTrip(t *testing.T) {
 			}
 		}
 		empty := seal(t, k, "", assoc)
-		for n := range len(empty) {
+		for n := range empty {
 			if _, err := k.Open(empty[:n], []byte(assoc)); !errors.Is(err, crypto.ErrTooShort) {
 				t.Errorf("the first %d bytes of a sealed value: %v, want ErrTooShort", n, err)
 			}

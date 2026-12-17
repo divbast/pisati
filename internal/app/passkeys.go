@@ -113,7 +113,7 @@ type PasskeyDeps struct {
 // be guessed, so no counter of the throttle's judges or counts a passkey
 // sign-in, but at a second step, which a password began. A site whose
 // base URL's host is an IP address offers no passkeys, as Offered says,
-// and every ceremony there is *NotFound.
+// and every ceremony there is *NotFoundError.
 //
 // Its methods are safe for concurrent use. The zero Passkeys has no
 // database: its methods return an error.
@@ -139,41 +139,14 @@ type Passkeys struct {
 // whose host is an IP address, the Passkeys it returns offers none, and
 // is no error: the site serves all else.
 func NewPasskeys(d PasskeyDeps) (*Passkeys, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewPasskeys was given no PasskeyDeps.%s: %s, %s", field, what, bug))
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Credentials.Made() != nil {
-		missing("Credentials", "Credentials that NewCredentials made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.Throttle.Made() != nil {
-		missing("Throttle", "a Throttle that NewThrottle made")
-	}
-	if d.SignIn.Made() != nil {
-		missing("SignIn", "a SignIn that NewSignIn made")
-	}
-	if d.Base == (config.BaseURL{}) {
-		missing("Base", "the site's base URL (the zero BaseURL)")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if d.Rand == nil {
-		missing("Rand", "a random source")
-	}
-	if err := errors.Join(errs...); err != nil {
+	if err := missingDeps("app.NewPasskeys", "PasskeyDeps",
+		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
+			depNeed{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			depNeed{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
+			depNeed{"Clock", "a clock", d.Clock == nil},
+			depNeed{"Rand", "a random source", d.Rand == nil},
+		)...,
+	); err != nil {
 		return nil, err
 	}
 	p := &Passkeys{
@@ -221,14 +194,14 @@ func (p *Passkeys) Offered() bool {
 	return p.Made() == nil && p.wa != nil
 }
 
-// ready returns nil when p can run a ceremony: *NotFound when the site
+// ready returns nil when p can run a ceremony: *NotFoundError when the site
 // offers no passkeys, as for a page it does not have.
 func (p *Passkeys) ready() error {
 	if err := p.Made(); err != nil {
 		return err
 	}
 	if p.wa == nil {
-		return fmt.Errorf("%w: %w", &NotFound{}, ErrPasskeysNeedDomain)
+		return fmt.Errorf("%w: %w", &NotFoundError{}, ErrPasskeysNeedDomain)
 	}
 	return nil
 }
@@ -343,7 +316,7 @@ func (p *Passkeys) userOf(ctx context.Context, q *storedb.Queries, acct account.
 ) {
 	handle, err := q.UserHandle(ctx, int64(acct.ID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil, &Unauthenticated{}
+		return nil, nil, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("the account's WebAuthn user handle cannot be read from the database: %w", err)
@@ -434,15 +407,15 @@ func optionsJSON(v any) (json.RawMessage, error) {
 }
 
 // parseAssertion reads r, a ceremony's response that asserts a passkey,
-// once, as go-webauthn parses it: anything that is not one is *Invalid of
+// once, as go-webauthn parses it: anything that is not one is *InvalidError of
 // FieldPasskey with Malformed, whose error names no part of it.
 func parseAssertion(r io.Reader) (*protocol.ParsedCredentialAssertionData, error) {
 	if r == nil {
-		return nil, &Invalid{Field: FieldPasskey, Reason: Required}
+		return nil, &InvalidError{Field: FieldPasskey, Reason: Required}
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBody(r)
 	if err != nil {
-		return nil, &Invalid{Field: FieldPasskey, Reason: Malformed}
+		return nil, &InvalidError{Field: FieldPasskey, Reason: Malformed}
 	}
 	return parsed, nil
 }
@@ -451,11 +424,11 @@ func parseAssertion(r io.Reader) (*protocol.ParsedCredentialAssertionData, error
 // parseAssertion reads an assertion.
 func parseCreation(r io.Reader) (*protocol.ParsedCredentialCreationData, error) {
 	if r == nil {
-		return nil, &Invalid{Field: FieldPasskey, Reason: Required}
+		return nil, &InvalidError{Field: FieldPasskey, Reason: Required}
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBody(r)
 	if err != nil {
-		return nil, &Invalid{Field: FieldPasskey, Reason: Malformed}
+		return nil, &InvalidError{Field: FieldPasskey, Reason: Malformed}
 	}
 	return parsed, nil
 }
@@ -637,7 +610,7 @@ func (p *Passkeys) refused(ctx context.Context, at *attempt) {
 // options, as PublicKeyCredential.parseRequestOptionsFromJSON takes
 // them: no credentials listed, as the passkey names its account, and the
 // user verified. The same options serve the button and the browser's
-// autofill. It is *NotFound when the site offers no passkeys.
+// autofill. It is *NotFoundError when the site offers no passkeys.
 func (p *Passkeys) SignInOptions(ctx context.Context, prev auth.Token, agent auth.Agent) (json.RawMessage, http.Cookie,
 	error,
 ) {
@@ -678,8 +651,8 @@ func (p *Passkeys) Autofill(ctx context.Context, flow auth.Token) (bool, error) 
 // SignInFinish ends a sign-in with a passkey alone: a's response to the
 // ceremony a.Flow names, which SignInOptions began. It returns what that
 // comes to:
-//   - *Invalid of FieldPasskey with Malformed for a response that is none,
-//     which touches no flow;
+//   - *InvalidError of FieldPasskey with Malformed for a response that is
+//     none, which touches no flow;
 //   - *StartOver for a ceremony that is no live one: none, expired,
 //     replaced, of another purpose, or one whose response was refused;
 //   - *AlreadyDone for a ceremony another response has signed in with;
@@ -761,7 +734,7 @@ func (p *Passkeys) SignInFinish(ctx context.Context, a PasskeyAttempt) (Result, 
 // account alone, its passkeys listed, whose data the step's flow keeps,
 // in place of any earlier one's, and its options, as SignInOptions gives
 // them. The browser keeps its flow cookie. It returns ErrFlowGone when
-// flow names no second step that is live and unspent, *NotFound when the
+// flow names no second step that is live and unspent, *NotFoundError when the
 // step's account holds no passkey, or the site offers none.
 func (p *Passkeys) SecondStepOptions(ctx context.Context, flow auth.Token) (json.RawMessage, error) {
 	if err := p.ready(); err != nil {
@@ -769,21 +742,9 @@ func (p *Passkeys) SecondStepOptions(ctx context.Context, flow auth.Token) (json
 	}
 	var opts json.RawMessage
 	err := p.store.InTx(ctx, func(q *storedb.Queries) error {
-		claim, won, err := p.flows.Claim(ctx, q, flow, FlowSecondStep)
+		claim, st, user, err := p.claimSecondStepFlow(ctx, q, flow)
 		if err != nil {
 			return err
-		}
-		if !won {
-			return ErrFlowGone
-		}
-		sf, ok, err := p.flows.read(ctx, q, flow.Digest(), FlowSecondStep)
-		if err != nil {
-			return err
-		}
-		st, isStep := sf.flow.State.(*SecondStepState)
-		user, mine := sf.flow.User()
-		if !ok || !isStep || st == nil || !mine {
-			return ErrFlowGone
 		}
 		acct, ok, err := accountIn(ctx, q, p.ways, user)
 		switch {
@@ -797,7 +758,7 @@ func (p *Passkeys) SecondStepOptions(ctx context.Context, flow auth.Token) (json
 			return err
 		}
 		if len(keys) == 0 {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		a, data, err := p.wa.BeginLogin(u)
 		if err != nil {
@@ -814,6 +775,31 @@ func (p *Passkeys) SecondStepOptions(ctx context.Context, flow auth.Token) (json
 	return opts, nil
 }
 
+// claimSecondStepFlow claims, through q, the second step that flow names,
+// and returns the claim, its state and its account; ErrFlowGone when flow
+// names no live, unspent second step of an account.
+func (p *Passkeys) claimSecondStepFlow(ctx context.Context, q *storedb.Queries, flow auth.Token) (Claimed,
+	*SecondStepState, auth.UserID, error,
+) {
+	claim, won, err := p.flows.Claim(ctx, q, flow, FlowSecondStep)
+	if err != nil {
+		return Claimed{}, nil, 0, err
+	}
+	if !won {
+		return Claimed{}, nil, 0, ErrFlowGone
+	}
+	sf, ok, err := p.flows.read(ctx, q, flow.Digest(), FlowSecondStep)
+	if err != nil {
+		return Claimed{}, nil, 0, err
+	}
+	st, isStep := sf.flow.State.(*SecondStepState)
+	user, mine := sf.flow.User()
+	if !ok || !isStep || st == nil || !mine {
+		return Claimed{}, nil, 0, ErrFlowGone
+	}
+	return claim, st, user, nil
+}
+
 // SecondStepFinish ends the second step a.Flow names with a passkey of
 // its account, a's response to the ceremony SecondStepOptions began
 // there, as SignIn.SecondFactor ends one with a code: in one write
@@ -826,7 +812,7 @@ func (p *Passkeys) SecondStepOptions(ctx context.Context, flow auth.Token) (json
 // step, *WrongCode with the tries left, or *StartOver for the last; the
 // ceremony is used once, so the step then holds none. The right passkey
 // ends the sign-in, with auth.MethodPasskey, as the right code does, and
-// is recorded as used. A response that is none is *Invalid of
+// is recorded as used. A response that is none is *InvalidError of
 // FieldPasskey with Malformed, and counts no try.
 func (p *Passkeys) SecondStepFinish(ctx context.Context, a PasskeyAttempt) (Result, error) {
 	if err := p.ready(); err != nil {
@@ -893,20 +879,20 @@ func (p *Passkeys) secondStep(ctx context.Context, q *storedb.Queries, at *attem
 // lacks a second factor, as the enrolment page then offers a passkey; or
 // a full session that stepped up within auth.StepUpWindow, which then
 // takes up only an add the sign-in and security page began. A full
-// session that has not stepped up is *StepUpRequired, the zero Session
-// *Unauthenticated, and a session that may only enrol, of an account
-// that lacks nothing a passkey gives, *Forbidden.
+// session that has not stepped up is *StepUpRequiredError, the zero Session
+// *UnauthenticatedError, and a session that may only enrol, of an account
+// that lacks nothing a passkey gives, *ForbiddenError.
 func (p *Passkeys) addGate(s Session) error {
 	if err := p.ready(); err != nil {
 		return err
 	}
 	if _, ok := s.User(); !ok {
-		return &Unauthenticated{}
+		return &UnauthenticatedError{}
 	}
 	switch scope := s.Scope(); scope {
 	case account.ScopeFull:
 		if !s.Fresh(p.clock()) {
-			return &StepUpRequired{}
+			return &StepUpRequiredError{}
 		}
 	case account.ScopeRecover:
 	case account.ScopeEnrol:
@@ -915,7 +901,7 @@ func (p *Passkeys) addGate(s Session) error {
 			return err
 		}
 		if !after && !lacksPasskey(s, p.ways) {
-			return &Forbidden{}
+			return &ForbiddenError{}
 		}
 	default:
 		return fmt.Errorf("a session has the scope %d, which app.Passkeys does not know, %s", scope, bug)
@@ -966,15 +952,15 @@ func lacksPasskey(s Session, ways SignInWays) bool {
 // code the first took counts no failure: it returns the zero http.Cookie,
 // so the browser keeps the cookie the first gave it, and nil. The
 // throttle still judges a code first: one it holds back is a
-// *RateLimited.
+// *RateLimitedError.
 // A session that may only enrol begins its add here too when it makes its
 // passkey after its app's code, as afterCode says: current is that code,
 // checked the same way, so that a reset's link alone adds no passkey to
 // an account that kept its app.
-// It returns the gate's errors, as Manage's changes do; a *Conflict for
-// an account that holds PasskeysPerAccount passkeys already; *Forbidden
+// It returns the gate's errors, as Manage's changes do; a *ConflictError for
+// an account that holds PasskeysPerAccount passkeys already; *ForbiddenError
 // for a current credential of another kind than Asks names; and the
-// current credential's answers: a wrong passkey is *Invalid of
+// current credential's answers: a wrong passkey is *InvalidError of
 // FieldPasskey with Wrong.
 func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, prev auth.Token, device DeviceCookie) (http.Cookie,
 	error,
@@ -993,7 +979,7 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 	}
 	a := s.Account()
 	if a.Methods.Passkeys >= account.PasskeysPerAccount {
-		return http.Cookie{}, &Conflict{}
+		return http.Cookie{}, &ConflictError{}
 	}
 	pr, err := p.proofOf(ctx, s, current, device)
 	if err != nil {
@@ -1002,7 +988,7 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 	var c http.Cookie
 	full := func(now account.Account) error {
 		if now.Methods.Passkeys >= account.PasskeysPerAccount {
-			return &Conflict{}
+			return &ConflictError{}
 		}
 		// The account, as the transaction reads it, must still make its
 		// passkey after its app's code: else another session has set up a
@@ -1044,10 +1030,10 @@ func (p *Passkeys) BeginAdd(ctx context.Context, s Session, current Current, pre
 // the current credential, so that the enrolment's steps take it up for a
 // full session; it returns the flow's cookie, and nothing changes until
 // the enrolment's Finish. It returns the gate's errors, as Manage's
-// changes do; *Forbidden for a typed credential, which Manage.SetUpTOTP
+// changes do; *ForbiddenError for a typed credential, which Manage.SetUpTOTP
 // takes; and the passkey's answers: a response that is none is
-// *Invalid of FieldPasskey with Malformed, and a passkey that proves
-// nothing *Invalid of FieldPasskey with Wrong.
+// *InvalidError of FieldPasskey with Malformed, and a passkey that proves
+// nothing *InvalidError of FieldPasskey with Wrong.
 func (p *Passkeys) SetUpTOTP(ctx context.Context, s Session, current Current, prev auth.Token, device DeviceCookie) (
 	http.Cookie, error,
 ) {
@@ -1058,7 +1044,7 @@ func (p *Passkeys) SetUpTOTP(ctx context.Context, s Session, current Current, pr
 		return http.Cookie{}, err
 	}
 	if _, typed := current.(*TypedCurrent); typed {
-		return http.Cookie{}, &Forbidden{}
+		return http.Cookie{}, &ForbiddenError{}
 	}
 	pr, err := p.proofOf(ctx, s, current, device)
 	if err != nil {
@@ -1088,10 +1074,10 @@ func (p *Passkeys) SetUpTOTP(ctx context.Context, s Session, current Current, pr
 // ceremony in the browser's flow asked for, checked in the transaction
 // that removes the app, and counted nowhere. It returns the gate's
 // errors, as Manage's changes do; the removal's, as Manage.RemoveTOTP
-// returns them; *Forbidden for a typed credential, which
+// returns them; *ForbiddenError for a typed credential, which
 // Manage.RemoveTOTP takes, and for an account that takes no passkey; and
-// the passkey's answers: a response that is none is *Invalid of
-// FieldPasskey with Malformed, and a passkey that proves nothing *Invalid
+// the passkey's answers: a response that is none is *InvalidError of
+// FieldPasskey with Malformed, and a passkey that proves nothing *InvalidError
 // of FieldPasskey with Wrong.
 func (p *Passkeys) RemoveTOTP(ctx context.Context, s Session, current Current, device DeviceCookie) (http.Cookie, error) {
 	if err := p.ready(); err != nil {
@@ -1101,7 +1087,7 @@ func (p *Passkeys) RemoveTOTP(ctx context.Context, s Session, current Current, d
 		return http.Cookie{}, err
 	}
 	if _, typed := current.(*TypedCurrent); typed || !TakesPasskey(s.Account()) {
-		return http.Cookie{}, &Forbidden{}
+		return http.Cookie{}, &ForbiddenError{}
 	}
 	if err := removal(s.Account(), account.RemoveTOTP); err != nil {
 		return http.Cookie{}, err
@@ -1120,18 +1106,18 @@ func (p *Passkeys) RemoveTOTP(ctx context.Context, s Session, current Current, d
 // gave for s's account, as Asks and TakesPasskey say it takes one: a typed one through
 // SignIn's proveCurrent; a passkey's assertion as a proof its change's
 // transaction checks against the step-up ceremony its flow names. A
-// credential of another kind is *Forbidden.
+// credential of another kind is *ForbiddenError.
 func (p *Passkeys) proofOf(ctx context.Context, s Session, current Current, device DeviceCookie) (proof, error) {
 	a := s.Account()
 	switch c := current.(type) {
 	case *TypedCurrent:
 		if c == nil || Asks(a) == AskPasskey {
-			return nil, &Forbidden{}
+			return nil, &ForbiddenError{}
 		}
 		return p.signIn.proveCurrent(ctx, s, c.Value, device)
 	case *PasskeyCurrent:
 		if c == nil || !TakesPasskey(a) {
-			return nil, &Forbidden{}
+			return nil, &ForbiddenError{}
 		}
 		return p.passkeyProofOf(c)
 	}
@@ -1142,7 +1128,7 @@ func (p *Passkeys) proofOf(ctx context.Context, s Session, current Current, devi
 // as a proof its change's transaction checks against the step-up ceremony
 // c's flow names, whatever the account asks for otherwise: its caller
 // judges first whether the account takes a passkey there. An assertion
-// that is none is *Invalid of FieldPasskey with Malformed.
+// that is none is *InvalidError of FieldPasskey with Malformed.
 func (p *Passkeys) passkeyProofOf(c *PasskeyCurrent) (proof, error) {
 	parsed, err := parseAssertion(strings.NewReader(c.Response))
 	if err != nil {
@@ -1203,8 +1189,8 @@ func (p *Passkeys) current(ctx context.Context, q *storedb.Queries, ops *opLog, 
 // makes its passkey after its app's code, as afterCode says, takes up
 // instead the add that prev names, which BeginAdd began after the current
 // credential, in place, and returns the zero http.Cookie, as the browser
-// keeps its flow cookie. It returns addGate's errors; *Forbidden for a
-// session that takes up an add and has none; and a *Conflict for an
+// keeps its flow cookie. It returns addGate's errors; *ForbiddenError for a
+// session that takes up an add and has none; and a *ConflictError for an
 // account that holds PasskeysPerAccount passkeys already.
 func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (json.RawMessage, http.Cookie, error) {
 	if err := p.addGate(s); err != nil {
@@ -1223,24 +1209,12 @@ func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (
 		case err != nil:
 			return err
 		case !ok:
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		case acct.Methods.Passkeys >= account.PasskeysPerAccount:
-			return &Conflict{}
+			return &ConflictError{}
 		}
-		u, keys, err := p.userOf(ctx, q, acct)
-		if err != nil {
-			return err
-		}
-		exclude := make([]protocol.CredentialDescriptor, 0, len(keys))
-		for _, k := range keys {
-			exclude = append(exclude, k.cred.Descriptor())
-		}
-		creation, data, err := p.wa.BeginRegistration(u,
-			webauthn.WithCredentialParameters(webauthn.CredentialParametersRecommendedL3()), webauthn.WithExclusions(exclude))
-		if err != nil {
-			return fmt.Errorf("a new passkey's options cannot be made: %w", err)
-		}
-		if opts, err = optionsJSON(creation.Response); err != nil {
+		var data *webauthn.SessionData
+		if opts, data, err = p.addCreationOptions(ctx, q, acct); err != nil {
 			return err
 		}
 		st := &PasskeyState{Purpose: PasskeyAdd, Data: *data}
@@ -1253,7 +1227,7 @@ func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (
 			return err
 		}
 		if !ok || !begun.CredentialChecked || begun.waiting() {
-			return &Forbidden{}
+			return &ForbiddenError{}
 		}
 		st.CredentialChecked = true
 		return p.flows.SaveClaimed(ctx, q, claim, st)
@@ -1262,6 +1236,32 @@ func (p *Passkeys) AddOptions(ctx context.Context, s Session, prev auth.Token) (
 		return nil, http.Cookie{}, err
 	}
 	return opts, c, nil
+}
+
+// addCreationOptions begins, through q, the registration of a new passkey
+// of acct, which excludes every passkey it has, and returns the options
+// the browser is given and the ceremony's data.
+func (p *Passkeys) addCreationOptions(ctx context.Context, q *storedb.Queries, acct account.Account) (json.RawMessage,
+	*webauthn.SessionData, error,
+) {
+	u, keys, err := p.userOf(ctx, q, acct)
+	if err != nil {
+		return nil, nil, err
+	}
+	exclude := make([]protocol.CredentialDescriptor, 0, len(keys))
+	for _, k := range keys {
+		exclude = append(exclude, k.cred.Descriptor())
+	}
+	creation, data, err := p.wa.BeginRegistration(u,
+		webauthn.WithCredentialParameters(webauthn.CredentialParametersRecommendedL3()), webauthn.WithExclusions(exclude))
+	if err != nil {
+		return nil, nil, fmt.Errorf("a new passkey's options cannot be made: %w", err)
+	}
+	opts, err := optionsJSON(creation.Response)
+	if err != nil {
+		return nil, nil, err
+	}
+	return opts, data, nil
 }
 
 // Adding reports whether flow names an add of a passkey that a full
@@ -1322,46 +1322,28 @@ func (p *Passkeys) Adding(ctx context.Context, s Session, flow auth.Token) (bool
 // SignIn's throttle judges it, and it is checked before the transaction,
 // which then holds the account to the password checked, as
 // Enrolment.ConfirmTOTP checks it. A wrong one counts a failure, is
-// *Invalid of FieldCurrentPassword with Wrong, and leaves the ceremony as
-// it was; one held back is a *RateLimited.
+// *InvalidError of FieldCurrentPassword with Wrong, and leaves the ceremony as
+// it was; one held back is a *RateLimitedError.
 //
-// It returns addGate's errors; *Invalid of FieldPasskeyName for a name
+// It returns addGate's errors; *InvalidError of FieldPasskeyName for a name
 // ParsePasskeyName refuses, and of FieldPasskey with Malformed for a
 // response that is none, each before anything is read; *AlreadyDone for
 // a ceremony another response has ended; ErrFlowGone for a ceremony that
 // is no live add of s's account, or, for a full session, none its
-// sign-in and security page began; *Invalid of FieldPasskey with Wrong
+// sign-in and security page began; *InvalidError of FieldPasskey with Wrong
 // for a response go-webauthn refuses, or a passkey some account holds
-// already, which spends the ceremony; setUpAlready's *Conflict when s may
+// already, which spends the ceremony; setUpAlready's *ConflictError when s may
 // only enrol and its account has set up a second factor since; a
-// *Conflict for an account that holds PasskeysPerAccount passkeys
-// already; and *Unauthenticated when the account has gone, or was turned
+// *ConflictError for an account that holds PasskeysPerAccount passkeys
+// already; and *UnauthenticatedError when the account has gone, or was turned
 // off, or s ended, meanwhile.
 func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Result, error) {
 	if err := p.addGate(s); err != nil {
 		return nil, err
 	}
-	name, err := passkeyNameOr(n.Name)
+	in, err := p.addFinishInput(ctx, s, n)
 	if err != nil {
 		return nil, err
-	}
-	parsed, err := parseCreation(n.Response)
-	if err != nil {
-		return nil, err
-	}
-	after, err := p.afterCode(s)
-	if err != nil {
-		return nil, err
-	}
-	asks, err := asksCurrentPassword(ctx, p.store.Queries(), s)
-	if err != nil {
-		return nil, err
-	}
-	var checked auth.Hash
-	if asks {
-		if checked, err = p.signIn.checkCurrent(ctx, s, n.Current, n.Device); err != nil {
-			return nil, err
-		}
 	}
 	user, _ := s.User()
 	var r Result
@@ -1372,67 +1354,166 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 		case err != nil:
 			return err
 		case claim == (Claimed{}):
-			if r, err = p.lostCeremony(ctx, q, n.Flow); err != nil {
-				return err
-			}
-			if _, done := r.(*AlreadyDone); done {
-				return nil
-			}
-			return ErrFlowGone
-		case !ok, st.waiting(), st.Data.Challenge == "", (s.Scope() == account.ScopeFull || after) && !st.CredentialChecked:
+			r, err = p.addLostCeremony(ctx, q, n.Flow)
+			return err
+		case !ok || addCeremonyGone(s, st, in.after):
 			return ErrFlowGone
 		}
 		acct, err := p.addable(ctx, q, s)
 		if err != nil {
 			return err
 		}
-		if asks {
-			if err := p.signIn.passCurrent(ctx, q, acct, checked, n.Device); err != nil {
+		if in.asks {
+			if err := p.signIn.passCurrent(ctx, q, acct, in.checked, n.Device); err != nil {
 				return err
 			}
 		}
-		u, _, err := p.userOf(ctx, q, acct)
-		if err != nil {
+		var cred *webauthn.Credential
+		if cred, wrong, err = p.addCredential(ctx, q, claim, acct, st, in.parsed); err != nil || wrong {
 			return err
 		}
-		cred, err := p.wa.CreateCredential(u, st.Data, parsed)
-		taken := false
-		if err == nil {
-			if taken, err = credentialTaken(ctx, q, cred.ID); err != nil {
-				return err
-			}
-		}
-		if err != nil || taken {
-			wrong = true
-			_, err := p.flows.Fail(ctx, q, claim, 1)
-			return err
-		}
-		if s.Scope() == account.ScopeRecover && acct.Methods.Password && acct.Methods.TOTP {
-			codes, err := p.creds.NewRecoverySet()
-			if err != nil {
-				return err
-			}
-			r = &Continue{}
-			return p.flows.SaveClaimed(ctx, q, claim, &PasskeyState{
-				Purpose: PasskeyAdd, Data: st.Data, Made: *cred, Name: name, Codes: codes,
-			})
-		}
-		if r, err = p.added(ctx, q, ops, s, acct, *cred, name, nil, n.Device); err != nil {
-			return err
-		}
-		return p.flows.Spend(ctx, q, claim)
+		r, err = p.addStore(ctx, q, ops, s, acct, claim, st, *cred, in.name, n.Device)
+		return err
 	})
 	if err := p.signIn.countChanged(ctx, s.Account(), n.Device, err); err != nil {
 		return nil, err
 	}
 	if wrong {
-		return nil, &Invalid{Field: FieldPasskey, Reason: Wrong}
+		return nil, &InvalidError{Field: FieldPasskey, Reason: Wrong}
 	}
 	return r, nil
 }
 
+// addFinishParsed is what AddFinish reads from its request before its
+// transaction: the passkey's name, the browser's parsed answer, whether
+// the session follows a code, as afterCode says, and whether its form
+// asks for the current password, with the hash checked when it does.
+type addFinishParsed struct {
+	name    account.PasskeyName
+	parsed  *protocol.ParsedCredentialCreationData
+	after   bool
+	asks    bool
+	checked auth.Hash
+}
+
+// addFinishInput reads n, AddFinish's request in s, in AddFinish's order:
+// the name, the answer, whether s follows a code, and the current
+// password, which it checks when s's form asks for it.
+func (p *Passkeys) addFinishInput(ctx context.Context, s Session, n NewPasskey) (addFinishParsed, error) {
+	var in addFinishParsed
+	var err error
+	if in.name, err = passkeyNameOr(n.Name); err != nil {
+		return addFinishParsed{}, err
+	}
+	if in.parsed, err = parseCreation(n.Response); err != nil {
+		return addFinishParsed{}, err
+	}
+	if in.after, err = p.afterCode(s); err != nil {
+		return addFinishParsed{}, err
+	}
+	if in.asks, in.checked, err = p.addCurrentChecked(ctx, s, n); err != nil {
+		return addFinishParsed{}, err
+	}
+	return in, nil
+}
+
+// addStore keeps cred, the passkey named name that s has just made for
+// acct, through q: in a session that recovers an account with a password
+// and an app, it waits in claim's ceremony beside a new set of recovery
+// codes for the page to show, and the result is *Continue; otherwise it
+// is added, as added says, and the ceremony is spent.
+func (p *Passkeys) addStore(ctx context.Context, q *storedb.Queries, ops *opLog, s Session, acct account.Account,
+	claim Claimed, st *PasskeyState, cred webauthn.Credential, name account.PasskeyName, device DeviceCookie,
+) (Result, error) {
+	if addHeldForRecovery(s, acct) {
+		codes, err := p.creds.NewRecoverySet()
+		if err != nil {
+			return nil, err
+		}
+		return &Continue{}, p.flows.SaveClaimed(ctx, q, claim, &PasskeyState{
+			Purpose: PasskeyAdd, Data: st.Data, Made: cred, Name: name, Codes: codes,
+		})
+	}
+	r, err := p.added(ctx, q, ops, s, acct, cred, name, nil, device)
+	if err != nil {
+		return nil, err
+	}
+	return r, p.flows.Spend(ctx, q, claim)
+}
+
+// addCurrentChecked checks the current password that n holds, from n's
+// browser, when s's form asks for it, as AddFinish describes, and returns
+// whether it asks and the hash checked; false and the zero Hash when it
+// does not.
+func (p *Passkeys) addCurrentChecked(ctx context.Context, s Session, n NewPasskey) (bool, auth.Hash, error) {
+	asks, err := asksCurrentPassword(ctx, p.store.Queries(), s)
+	if err != nil || !asks {
+		return false, auth.Hash{}, err
+	}
+	checked, err := p.signIn.checkCurrent(ctx, s, n.Current, n.Device)
+	if err != nil {
+		return false, auth.Hash{}, err
+	}
+	return true, checked, nil
+}
+
+// addLostCeremony answers an add whose ceremony flow no longer names,
+// through q: *AlreadyDone when the passkey it made is stored already,
+// and ErrFlowGone otherwise.
+func (p *Passkeys) addLostCeremony(ctx context.Context, q *storedb.Queries, flow auth.Token) (Result, error) {
+	r, err := p.lostCeremony(ctx, q, flow)
+	if err != nil {
+		return nil, err
+	}
+	if _, done := r.(*AlreadyDone); done {
+		return r, nil
+	}
+	return nil, ErrFlowGone
+}
+
+// addCeremonyGone reports whether st, the add's ceremony, can no longer
+// finish for s: it waits for its name or codes, has no challenge, or, for
+// a full session or one after a code, has not checked the current
+// credential.
+func addCeremonyGone(s Session, st *PasskeyState, after bool) bool {
+	return st.waiting() || st.Data.Challenge == "" ||
+		(s.Scope() == account.ScopeFull || after) && !st.CredentialChecked
+}
+
+// addCredential returns, through q, the credential that parsed, the
+// browser's answer to st's ceremony, makes for acct. An answer that does
+// not verify, or whose credential is another passkey's already, counts a
+// failure against claim, the ceremony, and returns true: it is wrong.
+func (p *Passkeys) addCredential(ctx context.Context, q *storedb.Queries, claim Claimed, acct account.Account,
+	st *PasskeyState, parsed *protocol.ParsedCredentialCreationData,
+) (*webauthn.Credential, bool, error) {
+	u, _, err := p.userOf(ctx, q, acct)
+	if err != nil {
+		return nil, false, err
+	}
+	cred, err := p.wa.CreateCredential(u, st.Data, parsed)
+	taken := false
+	if err == nil {
+		if taken, err = credentialTaken(ctx, q, cred.ID); err != nil {
+			return nil, false, err
+		}
+	}
+	if err != nil || taken {
+		_, err := p.flows.Fail(ctx, q, claim, 1)
+		return nil, true, err
+	}
+	return cred, false, nil
+}
+
+// addHeldForRecovery reports whether the passkey s adds to acct waits in
+// its ceremony for the recovery codes to show: in a session that
+// recovers an account with a password and an app.
+func addHeldForRecovery(s Session, acct account.Account) bool {
+	return s.Scope() == account.ScopeRecover && acct.Methods.Password && acct.Methods.TOTP
+}
+
 // passkeyNameOr returns raw, a passkey's name as a form gave it, trimmed,
-// as a PasskeyName, or DefaultPasskeyName when nothing is left: *Invalid
+// as a PasskeyName, or DefaultPasskeyName when nothing is left: *InvalidError
 // of FieldPasskeyName, with TooLong or Malformed, for one
 // ParsePasskeyName refuses.
 func passkeyNameOr(raw string) (account.PasskeyName, error) {
@@ -1443,7 +1524,7 @@ func passkeyNameOr(raw string) (account.PasskeyName, error) {
 	return parsePasskeyName(trimmed)
 }
 
-// parsePasskeyName returns s as a PasskeyName, or the *Invalid of
+// parsePasskeyName returns s as a PasskeyName, or the *InvalidError of
 // FieldPasskeyName that ParsePasskeyName's refusal comes to: Required,
 // TooLong or Malformed.
 func parsePasskeyName(s string) (account.PasskeyName, error) {
@@ -1452,11 +1533,11 @@ func parsePasskeyName(s string) (account.PasskeyName, error) {
 	case err == nil:
 		return name, nil
 	case errors.Is(err, account.ErrPasskeyNameEmpty):
-		return account.PasskeyName{}, &Invalid{Field: FieldPasskeyName, Reason: Required}
+		return account.PasskeyName{}, &InvalidError{Field: FieldPasskeyName, Reason: Required}
 	case errors.Is(err, account.ErrPasskeyNameLong):
-		return account.PasskeyName{}, &Invalid{Field: FieldPasskeyName, Reason: TooLong}
+		return account.PasskeyName{}, &InvalidError{Field: FieldPasskeyName, Reason: TooLong}
 	}
-	return account.PasskeyName{}, &Invalid{Field: FieldPasskeyName, Reason: Malformed}
+	return account.PasskeyName{}, &InvalidError{Field: FieldPasskeyName, Reason: Malformed}
 }
 
 // credentialTaken reports whether a passkey of some account has the
@@ -1473,10 +1554,10 @@ func credentialTaken(ctx context.Context, q *storedb.Queries, id []byte) (bool, 
 }
 
 // addable returns s's account as the transaction q runs in reads it, when
-// a passkey may still be added to it there: *Unauthenticated when it has
-// gone, or is turned off; setUpAlready's *Conflict when s may only enrol
+// a passkey may still be added to it there: *UnauthenticatedError when it has
+// gone, or is turned off; setUpAlready's *ConflictError when s may only enrol
 // and the account holds a second factor already, which another of its
-// sessions set up since s was loaded; and a *Conflict when it holds
+// sessions set up since s was loaded; and a *ConflictError when it holds
 // PasskeysPerAccount passkeys.
 func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (account.Account, error) {
 	user, _ := s.User()
@@ -1485,9 +1566,9 @@ func (p *Passkeys) addable(ctx context.Context, q *storedb.Queries, s Session) (
 	case err != nil:
 		return account.Account{}, err
 	case !ok, acct.Admission() == account.AdmitDisabled:
-		return account.Account{}, &Unauthenticated{}
+		return account.Account{}, &UnauthenticatedError{}
 	case acct.Methods.Passkeys >= account.PasskeysPerAccount:
-		return account.Account{}, &Conflict{}
+		return account.Account{}, &ConflictError{}
 	}
 	// A passkey after the app's code is still one while acct, as the
 	// transaction reads it, still has no way in but its app; else, as for
@@ -1591,10 +1672,10 @@ func (p *Passkeys) Codes(ctx context.Context, s Session, flow auth.Token) ([]aut
 // records method-added, recovery-codes-made and recovery-completed,
 // raising the change's one notice, and ends it as AddFinish describes.
 // It returns *AlreadyDone for an add another submit has ended;
-// *Invalid of FieldCodesSaved with Required when saved is not
+// *InvalidError of FieldCodesSaved with Required when saved is not
 // CodesSavedTicked, which changes nothing, so that the page shows the
 // same codes again; ErrFlowGone when flow names no such add of s's
-// account; *Invalid of FieldPasskey with Wrong for a passkey some
+// account; *InvalidError of FieldPasskey with Wrong for a passkey some
 // account holds already; AddFinish's refusals of the account as it is
 // now; and addGate's errors.
 func (p *Passkeys) FinishCodes(ctx context.Context, s Session, flow auth.Token, saved CodesSaved, device DeviceCookie) (Result,
@@ -1622,7 +1703,7 @@ func (p *Passkeys) FinishCodes(ctx context.Context, s Session, flow auth.Token, 
 		case !ok, !st.waiting():
 			return ErrFlowGone
 		case saved != CodesSavedTicked:
-			return &Invalid{Field: FieldCodesSaved, Reason: Required}
+			return &InvalidError{Field: FieldCodesSaved, Reason: Required}
 		}
 		acct, err := p.addable(ctx, q, s)
 		if err != nil {
@@ -1644,7 +1725,7 @@ func (p *Passkeys) FinishCodes(ctx context.Context, s Session, flow auth.Token, 
 		return nil, err
 	}
 	if wrong {
-		return nil, &Invalid{Field: FieldPasskey, Reason: Wrong}
+		return nil, &InvalidError{Field: FieldPasskey, Reason: Wrong}
 	}
 	return r, nil
 }
@@ -1654,31 +1735,31 @@ func (p *Passkeys) FinishCodes(ctx context.Context, s Session, flow auth.Token, 
 // account holds every factor it needs and a passkey, which it proves the
 // account's passkey with, as the enrolment page offers it, but a
 // session a one-time link started, which signs no one in. A session after
-// a recovery sets up a new second factor first: *Forbidden, as is any
+// a recovery sets up a new second factor first: *ForbiddenError, as is any
 // other session that may only enrol, and the zero Session is
-// *Unauthenticated.
+// *UnauthenticatedError.
 func (p *Passkeys) stepUpGate(s Session) error {
 	if err := p.ready(); err != nil {
 		return err
 	}
 	if _, ok := s.User(); !ok {
-		return &Unauthenticated{}
+		return &UnauthenticatedError{}
 	}
 	switch scope := s.Scope(); scope {
 	case account.ScopeFull:
 		return nil
 	case account.ScopeEnrol:
 		if s.fromLink() || s.Account().Missing() != account.MissingNothing {
-			return &Forbidden{}
+			return &ForbiddenError{}
 		}
 		if ok, err := offered(s, p.ways, ChoosePasskey); err != nil {
 			return err
 		} else if !ok {
-			return &Forbidden{}
+			return &ForbiddenError{}
 		}
 		return nil
 	case account.ScopeRecover:
-		return &Forbidden{}
+		return &ForbiddenError{}
 	default:
 		return fmt.Errorf("a session has the scope %d, which app.Passkeys does not know, %s", scope, bug)
 	}
@@ -1690,7 +1771,7 @@ func (p *Passkeys) stepUpGate(s Session) error {
 // a change of an account with neither a password nor an app asks for. It
 // is a new flow, which replaces the browser's, prev, and whose cookie it
 // returns, with the ceremony's options: the account's passkeys listed,
-// and the user verified. It returns stepUpGate's errors, and *Forbidden
+// and the user verified. It returns stepUpGate's errors, and *ForbiddenError
 // for an account with no passkey.
 func (p *Passkeys) StepUpOptions(ctx context.Context, s Session, prev auth.Token) (json.RawMessage, http.Cookie, error) {
 	if err := p.stepUpGate(s); err != nil {
@@ -1705,7 +1786,7 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, s Session, prev auth.Token
 		case err != nil:
 			return err
 		case !ok:
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		opts, c, err = p.beginStepUp(ctx, q, ops, acct, prev, s.Agent())
 		return err
@@ -1721,7 +1802,7 @@ func (p *Passkeys) StepUpOptions(ctx context.Context, s Session, prev auth.Token
 // replaces the browser's, prev, and whose cookie it returns, with the
 // ceremony's options, acct's passkeys listed. The flow's ceremony is
 // what passkeyProofOf checks a current credential against. It is
-// *Forbidden for an account with no passkey.
+// *ForbiddenError for an account with no passkey.
 func (p *Passkeys) beginStepUp(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, prev auth.Token,
 	agent auth.Agent,
 ) (json.RawMessage, http.Cookie, error) {
@@ -1730,7 +1811,7 @@ func (p *Passkeys) beginStepUp(ctx context.Context, q *storedb.Queries, ops *opL
 		return nil, http.Cookie{}, err
 	}
 	if len(keys) == 0 {
-		return nil, http.Cookie{}, &Forbidden{}
+		return nil, http.Cookie{}, &ForbiddenError{}
 	}
 	a, data, err := p.wa.BeginLogin(u)
 	if err != nil {
@@ -1750,7 +1831,8 @@ func (p *Passkeys) beginStepUp(ctx context.Context, q *storedb.Queries, ops *opL
 
 // StepUpFinish ends the ceremony a.Flow names, which StepUpOptions began
 // for s, with a's response, a.Session being ignored for s. It returns:
-//   - *Invalid of FieldPasskey with Malformed for a response that is none;
+//   - *InvalidError of FieldPasskey with Malformed for a response that is
+//     none;
 //   - *StartOver for a ceremony that is no live one of s's account, and
 //     *AlreadyDone for one another response has ended;
 //   - *WrongCredentials for a passkey that proves none of the account's,
@@ -1764,7 +1846,7 @@ func (p *Passkeys) beginStepUp(ctx context.Context, q *storedb.Queries, ops *opL
 //     recorded.
 //
 // No counter of the throttle's judges or counts it. It returns
-// stepUpGate's errors, and *Unauthenticated when s has ended meanwhile.
+// stepUpGate's errors, and *UnauthenticatedError when s has ended meanwhile.
 func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt) (Result, error) {
 	if err := p.stepUpGate(s); err != nil {
 		return nil, err
@@ -1795,7 +1877,7 @@ func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt
 		case err != nil:
 			return err
 		case !ok:
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		proved, right, err := p.check(ctx, q, acct, st.Data, parsed)
 		if err != nil {
@@ -1806,12 +1888,7 @@ func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt
 			_, err = p.flows.Fail(ctx, q, claim, 1)
 			return err
 		}
-		from, waiting := countsFrom(proved.key.recovered, p.clock())
-		if waiting && s.Scope() == account.ScopeFull {
-			// Right, but too new to step up: the session is left as it was.
-			r = &SetUpInRecovery{CountsFrom: from}
-		} else if r, err = p.steppedUp(ctx, q, &at.ops, s, acct, stepUpFor(proved.key.recovered, p.clock()),
-			a.Device); err != nil {
+		if r, err = p.stepUpOrWait(ctx, q, &at.ops, s, acct, proved, a.Device); err != nil {
 			return err
 		}
 		if err := p.used(ctx, q, acct.ID, proved.key, proved.cred); err != nil {
@@ -1827,6 +1904,21 @@ func (p *Passkeys) StepUpFinish(ctx context.Context, s Session, a PasskeyAttempt
 		p.refused(ctx, at)
 	}
 	return r, nil
+}
+
+// stepUpOrWait steps s up with proved, a passkey of acct that has just
+// verified, through q, as steppedUp does; or, for a full session and a
+// passkey set up in a recovery too recently to step up, leaves s as it
+// was, and the result is *SetUpInRecovery.
+func (p *Passkeys) stepUpOrWait(ctx context.Context, q *storedb.Queries, ops *opLog, s Session, acct account.Account,
+	proved assertion, device DeviceCookie,
+) (Result, error) {
+	from, waiting := countsFrom(proved.key.recovered, p.clock())
+	if waiting && s.Scope() == account.ScopeFull {
+		// Right, but too new to step up: the session is left as it was.
+		return &SetUpInRecovery{CountsFrom: from}, nil
+	}
+	return p.steppedUp(ctx, q, ops, s, acct, stepUpFor(proved.key.recovered, p.clock()), device)
 }
 
 // steppedUp ends StepUpFinish for the right passkey of acct, s's account
@@ -1852,7 +1944,7 @@ func (p *Passkeys) steppedUp(ctx context.Context, q *storedb.Queries, ops *opLog
 	}
 	c, err := p.sessions.rotate(ctx, q, ops, s, auth.MethodPasskey, su)
 	if errors.Is(err, ErrSessionGone) {
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return nil, err
@@ -1863,8 +1955,8 @@ func (p *Passkeys) steppedUp(ctx context.Context, q *storedb.Queries, ops *opLog
 // Rename names the passkey of s's account whose public ID is id raw, as
 // it was typed, trimmed, when s is a full session that stepped up within
 // auth.StepUpWindow. It returns the gate's errors, as Manage's changes
-// do; *Invalid of FieldPasskeyName, with Required, TooLong or Malformed,
-// for a name ParsePasskeyName refuses; and *NotFound when the account
+// do; *InvalidError of FieldPasskeyName, with Required, TooLong or Malformed,
+// for a name ParsePasskeyName refuses; and *NotFoundError when the account
 // holds no such passkey.
 func (p *Passkeys) Rename(ctx context.Context, s Session, id account.PublicID, raw string) error {
 	if err := p.Made(); err != nil {
@@ -1884,7 +1976,7 @@ func (p *Passkeys) Rename(ctx context.Context, s Session, id account.PublicID, r
 			return fmt.Errorf("the passkey cannot be renamed in the database: %w", err)
 		}
 		if n == 0 {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		return nil
 	})
@@ -1899,9 +1991,9 @@ func (p *Passkeys) Rename(ctx context.Context, s Session, id account.PublicID, r
 // method-removed for the passkey, raising the change's notice, ends the
 // account's second steps after a password, and gives s a new ID, its
 // step-up kept; it returns the new session cookie. A removal the rules
-// refuse is a *Conflict that wraps account.ErrLastMethod or
+// refuse is a *ConflictError that wraps account.ErrLastMethod or
 // account.ErrBelowRule; one of a passkey the account does not hold
-// *NotFound. It returns the gate's errors, and the current credential's
+// *NotFoundError. It returns the gate's errors, and the current credential's
 // answers, as BeginAdd does.
 func (p *Passkeys) Remove(ctx context.Context, s Session, id account.PublicID, current Current, device DeviceCookie) (http.Cookie,
 	error,
@@ -1929,7 +2021,7 @@ func (p *Passkeys) Remove(ctx context.Context, s Session, id account.PublicID, c
 			return fmt.Errorf("the passkey cannot be deleted from the database: %w", err)
 		}
 		if n == 0 {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		log := p.log.in(q, ops)
 		ev := Event{Kind: EventMethodRemoved, Factor: auth.FactorPasskey, Actor: ActorAccount, Agent: s.Agent()}
@@ -1941,7 +2033,7 @@ func (p *Passkeys) Remove(ctx context.Context, s Session, id account.PublicID, c
 		}
 		c, err = p.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
 		if errors.Is(err, ErrSessionGone) {
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		return err
 	})

@@ -180,8 +180,8 @@ type NewestPostsOfBlogRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -225,8 +225,8 @@ func (q *Queries) NewestPostsOfBlog(ctx context.Context, arg NewestPostsOfBlogPa
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,
@@ -288,8 +288,8 @@ type NewestTaggedPostsRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -335,8 +335,8 @@ func (q *Queries) NewestTaggedPosts(ctx context.Context, arg NewestTaggedPostsPa
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,
@@ -469,8 +469,8 @@ type OldestPostsOfBlogRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -511,8 +511,8 @@ func (q *Queries) OldestPostsOfBlog(ctx context.Context, arg OldestPostsOfBlogPa
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,
@@ -574,8 +574,8 @@ type OldestTaggedPostsRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -621,8 +621,8 @@ func (q *Queries) OldestTaggedPosts(ctx context.Context, arg OldestTaggedPostsPa
 			&i.Dir,
 			&i.SavedAt,
 			&i.RenderedAt,
-			&i.Html,
-			&i.ExcerptHtml,
+			&i.HTML,
+			&i.ExcerptHTML,
 			&i.Summary,
 			&i.DisplayTitle,
 			&i.Tags,
@@ -683,8 +683,8 @@ type PostAfterRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -720,8 +720,8 @@ func (q *Queries) PostAfter(ctx context.Context, arg PostAfterParams) (PostAfter
 		&i.Dir,
 		&i.SavedAt,
 		&i.RenderedAt,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,
@@ -772,8 +772,8 @@ type PostBeforeRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -809,8 +809,8 @@ func (q *Queries) PostBefore(ctx context.Context, arg PostBeforeParams) (PostBef
 		&i.Dir,
 		&i.SavedAt,
 		&i.RenderedAt,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,
@@ -852,8 +852,8 @@ type PublicPostByIDRow struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -889,8 +889,8 @@ func (q *Queries) PublicPostByID(ctx context.Context, id int64) (PublicPostByIDR
 		&i.Dir,
 		&i.SavedAt,
 		&i.RenderedAt,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,
@@ -922,9 +922,9 @@ type ReadingBlogByIDRow struct {
 	WriterState    string
 	WriterRole     string
 	WriterUsername string
-	CssHash        sql.NullString
-	CssRemoteFonts sql.NullInt64
-	CssRole        sql.NullString
+	CSSHash        sql.NullString
+	CSSRemoteFonts sql.NullInt64
+	CSSRole        sql.NullString
 }
 
 // ReadingBlogByID returns what ReadingBlogNamed does, of the blog id:
@@ -939,7 +939,7 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 		&i.Blog.Name,
 		&i.Blog.Title,
 		&i.Blog.Description,
-		&i.Blog.DescriptionHtml,
+		&i.Blog.DescriptionHTML,
 		&i.Blog.Visibility,
 		&i.Blog.PasswordHash,
 		&i.Blog.Format,
@@ -948,7 +948,7 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 		&i.Blog.TimeZone,
 		&i.Blog.Maths,
 		&i.Blog.Signature,
-		&i.Blog.SignatureHtml,
+		&i.Blog.SignatureHTML,
 		&i.Blog.DescriptionNeedsStyles,
 		&i.Blog.SignatureNeedsStyles,
 		&i.Blog.SignatureFrameOrigins,
@@ -956,7 +956,7 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 		&i.Blog.AccentHue,
 		&i.Blog.Width,
 		&i.Blog.Scheme,
-		&i.Blog.VerificationUrl,
+		&i.Blog.VerificationURL,
 		&i.Blog.RendererVersion,
 		&i.Blog.RendererFingerprint,
 		&i.Blog.RenderedRole,
@@ -973,9 +973,9 @@ func (q *Queries) ReadingBlogByID(ctx context.Context, id int64) (ReadingBlogByI
 		&i.WriterState,
 		&i.WriterRole,
 		&i.WriterUsername,
-		&i.CssHash,
-		&i.CssRemoteFonts,
-		&i.CssRole,
+		&i.CSSHash,
+		&i.CSSRemoteFonts,
+		&i.CSSRole,
 	)
 	return i, err
 }
@@ -994,9 +994,9 @@ type ReadingBlogNamedRow struct {
 	WriterState    string
 	WriterRole     string
 	WriterUsername string
-	CssHash        sql.NullString
-	CssRemoteFonts sql.NullInt64
-	CssRole        sql.NullString
+	CSSHash        sql.NullString
+	CSSRemoteFonts sql.NullInt64
+	CSSRole        sql.NullString
 }
 
 // ReadingBlogNamed returns the blog name as its readers' pages need it:
@@ -1013,7 +1013,7 @@ func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlo
 		&i.Blog.Name,
 		&i.Blog.Title,
 		&i.Blog.Description,
-		&i.Blog.DescriptionHtml,
+		&i.Blog.DescriptionHTML,
 		&i.Blog.Visibility,
 		&i.Blog.PasswordHash,
 		&i.Blog.Format,
@@ -1022,7 +1022,7 @@ func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlo
 		&i.Blog.TimeZone,
 		&i.Blog.Maths,
 		&i.Blog.Signature,
-		&i.Blog.SignatureHtml,
+		&i.Blog.SignatureHTML,
 		&i.Blog.DescriptionNeedsStyles,
 		&i.Blog.SignatureNeedsStyles,
 		&i.Blog.SignatureFrameOrigins,
@@ -1030,7 +1030,7 @@ func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlo
 		&i.Blog.AccentHue,
 		&i.Blog.Width,
 		&i.Blog.Scheme,
-		&i.Blog.VerificationUrl,
+		&i.Blog.VerificationURL,
 		&i.Blog.RendererVersion,
 		&i.Blog.RendererFingerprint,
 		&i.Blog.RenderedRole,
@@ -1047,9 +1047,9 @@ func (q *Queries) ReadingBlogNamed(ctx context.Context, name string) (ReadingBlo
 		&i.WriterState,
 		&i.WriterRole,
 		&i.WriterUsername,
-		&i.CssHash,
-		&i.CssRemoteFonts,
-		&i.CssRole,
+		&i.CSSHash,
+		&i.CSSRemoteFonts,
+		&i.CSSRole,
 	)
 	return i, err
 }

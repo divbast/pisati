@@ -240,17 +240,11 @@ func layItem(it item, w int) []string {
 		hang = Columns(it.marker) + 1
 	}
 	blocks := it.blocks
-	var out []string
-	marked := it.marker == ""
+	lines := itemLines{marker: it.marker, marked: it.marker == ""}
 	if w-max(hang, nest) < minText {
 		hang, nest = 0, 0
-		if p, ok := first(blocks); ok && !marked {
-			words := append([]word{{text: it.marker}}, p.words...)
-			blocks = append([]block{para{words: words}}, blocks[1:]...)
-		} else if !marked {
-			out = append(out, it.marker)
-		}
-		marked = true
+		blocks, lines.out = cramItem(it)
+		lines.marked = true
 	}
 	for _, b := range blocks {
 		_, nested := b.(list)
@@ -258,30 +252,60 @@ func layItem(it item, w int) []string {
 		if nested {
 			in = nest
 		}
-		lines := layBlock(b, w-in)
-		if len(lines) == 0 {
+		laid := layBlock(b, w-in)
+		if len(laid) == 0 {
 			continue
 		}
-		if len(out) > 0 && !nested {
-			out = append(out, "")
+		if len(lines.out) > 0 && !nested {
+			lines.out = append(lines.out, "")
 		}
-		for i, line := range lines {
-			if !marked && i == 0 && !nested {
-				out = append(out, it.marker+" "+line)
-				marked = true
-				continue
-			}
-			if !marked {
-				out = append(out, it.marker)
-				marked = true
-			}
-			out = append(out, indent(strings.Repeat(" ", in), line))
+		lines.add(b, laid, in)
+	}
+	if !lines.marked {
+		lines.out = append(lines.out, it.marker)
+	}
+	return lines.out
+}
+
+// cramItem returns the blocks and the lines of it, which has too little
+// room to indent, before its blocks are laid: the marker joins the first
+// word of its first paragraph, or stands as a line of its own.
+func cramItem(it item) ([]block, []string) {
+	if it.marker == "" {
+		return it.blocks, nil
+	}
+	if p, ok := first(it.blocks); ok {
+		words := append([]word{{text: it.marker}}, p.words...)
+		return append([]block{para{words: words}}, it.blocks[1:]...), nil
+	}
+	return it.blocks, []string{it.marker}
+}
+
+// itemLines gathers the lines of an item.
+type itemLines struct {
+	out    []string
+	marker string
+	// marked is whether the marker is in out already.
+	marked bool
+}
+
+// add appends the lines of the block b of the item, each indented by in.
+// The marker goes before the first line of a block that is not a nested
+// list, or as a line of its own before the others.
+func (l *itemLines) add(b block, lines []string, in int) {
+	_, nested := b.(list)
+	for i, line := range lines {
+		if !l.marked && i == 0 && !nested {
+			l.out = append(l.out, l.marker+" "+line)
+			l.marked = true
+			continue
 		}
+		if !l.marked {
+			l.out = append(l.out, l.marker)
+			l.marked = true
+		}
+		l.out = append(l.out, indent(strings.Repeat(" ", in), line))
 	}
-	if !marked {
-		out = append(out, it.marker)
-	}
-	return out
 }
 
 // first returns the first of bs when it is a paragraph.
@@ -470,11 +494,7 @@ func (f *flow) element(n *html.Node) {
 	case "script", "style", "template", "noscript", "head", "title":
 		// What a page never shows.
 	case "br":
-		if f.flat {
-			f.in.end()
-			return
-		}
-		f.in.lineBreak()
+		f.breakLine()
 	case "pre":
 		f.pre(n)
 	case "code":
@@ -485,12 +505,8 @@ func (f *flow) element(n *html.Node) {
 		f.link(n)
 	case "img":
 		f.image(n)
-	case "video":
-		f.media(n, f.labels.Video)
-	case "audio":
-		f.media(n, f.labels.Audio)
-	case "iframe":
-		f.media(n, f.labels.Embed)
+	case "video", "audio", "iframe":
+		f.media(n, f.mediaLabel(n.Data))
 	case "hr":
 		f.add(rule{})
 	case "ul", "ol":
@@ -508,6 +524,28 @@ func (f *flow) element(n *html.Node) {
 		f.children(n)
 		f.boundary()
 	}
+}
+
+// breakLine adds a br element: a line break, or the end of the word where
+// the text is flat.
+func (f *flow) breakLine() {
+	if f.flat {
+		f.in.end()
+		return
+	}
+	f.in.lineBreak()
+}
+
+// mediaLabel returns the label of a media element of the given name: a
+// video, an audio or an iframe.
+func (f *flow) mediaLabel(name string) string {
+	switch name {
+	case "video":
+		return f.labels.Video
+	case "audio":
+		return f.labels.Audio
+	}
+	return f.labels.Embed
 }
 
 // isBlockElement reports whether the element name is a block of text,

@@ -63,9 +63,9 @@ const (
 // It returns ErrMessage when m cannot be written, and ErrNoSMTPUTF8 when
 // the sender's or the recipient's local part is not ASCII and the relay
 // does not offer SMTPUTF8, both before MAIL FROM, so nothing is sent. It
-// returns a *Refusal when the relay refuses MAIL FROM, RCPT TO, DATA or
+// returns a *RefusalError when the relay refuses MAIL FROM, RCPT TO, DATA or
 // the message, at mail.StageMailFrom, StageRcpt or StageData; the
-// connection stays open for another message. It returns a *Failure
+// connection stays open for another message. It returns a *FailureError
 // wrapping ErrConnect when the connection fails, after which the Conn
 // sends nothing more. When ctx ends, the connection fails at once, with
 // an error that wraps ctx's.
@@ -103,21 +103,21 @@ func (c *Conn) send(msg *gomail.Msg, from, to string) error {
 		return err
 	}
 	if err := c.smtp.UpdateDeadline(c.r.o.IOTimeout); err != nil {
-		return &Failure{Kind: ErrConnect, Cause: err}
+		return &FailureError{Kind: ErrConnect, Cause: err}
 	}
 	if _, err := msg.WriteTo(data); err != nil {
-		return &Failure{Kind: ErrConnect, Cause: err}
+		return &FailureError{Kind: ErrConnect, Cause: err}
 	}
 	return c.step(mail.StageData, data.Close)
 }
 
 // step runs one command with a fresh IOTimeout, and returns its refusal at
 // stage at, after resetting the transaction so the connection can take
-// another message; or a *Failure wrapping ErrConnect when the connection
+// another message; or a *FailureError wrapping ErrConnect when the connection
 // failed.
 func (c *Conn) step(at mail.Stage, command func() error) error {
 	if err := c.smtp.UpdateDeadline(c.r.o.IOTimeout); err != nil {
-		return &Failure{Kind: ErrConnect, Cause: err}
+		return &FailureError{Kind: ErrConnect, Cause: err}
 	}
 	err := command()
 	if err == nil {
@@ -125,12 +125,12 @@ func (c *Conn) step(at mail.Stage, command func() error) error {
 	}
 	refusal, ok := refusalOf(err, at)
 	if !ok {
-		return &Failure{Kind: ErrConnect, Cause: err}
+		return &FailureError{Kind: ErrConnect, Cause: err}
 	}
 	// A refusal of the end of DATA has closed the transaction already,
 	// and RSET is harmless then.
 	if resetErr := c.smtp.Reset(); resetErr != nil && !isReply(resetErr) {
-		return &Failure{Kind: ErrConnect, Cause: errors.Join(refusal, resetErr)}
+		return &FailureError{Kind: ErrConnect, Cause: errors.Join(refusal, resetErr)}
 	}
 	return refusal
 }

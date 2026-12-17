@@ -218,7 +218,7 @@ func (c *chain) drop(i int) {
 }
 
 // check runs c through a ChainCheck of k and returns what it found.
-func (c chain) check(k auth.LogKey) (auth.LogSeq, bool) {
+func (c *chain) check(k auth.LogKey) (auth.LogSeq, bool) {
 	ch := auth.NewChainCheck(k, c.head, c.headMAC)
 	for i, e := range c.entries {
 		ch.Next(e, c.macs[i])
@@ -307,7 +307,8 @@ func TestChainCheckAfterSweep(t *testing.T) {
 		t.Errorf("a chain the sweep emptied is broken at %d", bad)
 	}
 	// No entries at all, and no head: an account whose log is gone.
-	if bad, broken := (chain{head: auth.LogHead{User: 7}}).check(k); !broken || bad != 1 {
+	none := chain{head: auth.LogHead{User: 7}}
+	if bad, broken := none.check(k); !broken || bad != 1 {
 		t.Errorf("End() of no head = %d, %v; want 1, true", bad, broken)
 	}
 }

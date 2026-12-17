@@ -40,17 +40,17 @@ var ErrKeyUnavailable = errors.New("the key of the request's signature cannot be
 // account is gone. It is not a failed signature.
 var ErrKeyGone = errors.New("the key of the request's signature is gone")
 
-// NotAdmitted is a signature whose key is on a server the site's lists do
+// NotAdmittedError is a signature whose key is on a server the site's lists do
 // not admit in the site's mode: blocked, not on the allow-list, or not
 // named by a well-formed host name. Host is that server's host, in lower
 // case, and all it holds; it is empty for a server not named by a
 // well-formed host name, whose name is the sender's text and is never
 // shown or logged.
-type NotAdmitted struct {
+type NotAdmittedError struct {
 	Host string
 }
 
-func (e *NotAdmitted) Error() string {
+func (e *NotAdmittedError) Error() string {
 	if e.Host == "" {
 		return "a server not named by a host name signed a request, and the site's lists do not admit it"
 	}
@@ -159,7 +159,7 @@ type Verified struct {
 // signature cannot be read, or names a key at an address that is not an
 // https IRI, with an error wrapping ErrBadSignature; one whose key's
 // server the site's lists do not admit in the site's mode, with a
-// *NotAdmitted. While federation is off, it returns ErrFederationOff for
+// *NotAdmittedError. While federation is off, it returns ErrFederationOff for
 // every request, before it reads anything of r.
 func (v *Verifier) Parse(ctx context.Context, r *http.Request) (Pending, error) {
 	if err := v.made(); err != nil {
@@ -205,9 +205,9 @@ func (v *Verifier) Parse(ctx context.Context, r *http.Request) (Pending, error) 
 	case federation.Admitted:
 	case federation.Malformed:
 		// The host is the sender's text, not a name: it is not kept.
-		return Pending{}, &NotAdmitted{}
+		return Pending{}, &NotAdmittedError{}
 	case federation.Blocked, federation.NotListed:
-		return Pending{}, &NotAdmitted{Host: key.Host()}
+		return Pending{}, &NotAdmittedError{Host: key.Host()}
 	default:
 		return Pending{}, errors.New("the site's lists gave an admission that is none of federation's, " + bug)
 	}

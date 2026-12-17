@@ -23,7 +23,7 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// The fields the account use cases name in an Invalid.
+// The fields the account use cases name in an InvalidError.
 const (
 	// FieldUsername is an account's username.
 	FieldUsername Field = "username"
@@ -37,7 +37,7 @@ const (
 const UnenrolledLimit = 30 * time.Minute
 
 // The ways the account use cases refuse a change that the account's state
-// does not allow, each beside a *Conflict.
+// does not allow, each beside a *ConflictError.
 var (
 	// ErrOwnerDisabled is the site's owner asked to be turned off: the
 	// operator moves ownership to another account first.
@@ -323,14 +323,14 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // way the account signs in, so only an account that keeps a second factor
 // beside a new password may have one: its authenticator app, or a passkey
 // or a provider that proves two factors without the password it has; any
-// other, one with a password alone or with no password, is a *Conflict
+// other, one with a password alone or with no password, is a *ConflictError
 // wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor or
 // ErrResetNoPassword, which say which, and ResetMethods serves it; so is
 // one whose link would set up nothing while the site lets an account
 // sign in as its ways say, as PasswordResetSetsUpNothing says, through
 // ErrResetSetsUpNothing, which is judged before the other two. An
-// account turned off, which could not use the link, is a *Conflict
-// wrapping ErrResetTurnedOff, and no account u a *NotFound. A k that is
+// account turned off, which could not use the link, is a *ConflictError
+// wrapping ErrResetTurnedOff, and no account u a *NotFoundError. A k that is
 // none of the kinds, an at that is none of the times, and an actor but the
 // operator, the one the link's reset is recorded by, are each a bug, and
 // an error that changes nothing.
@@ -346,32 +346,12 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 	var link IssuedLink
 	err := a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, found account.Account) error {
 		if found.State == account.StateDisabled {
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetTurnedOff)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetTurnedOff)
 		}
-		// The password alone is reset only when the enrolment then asks for
-		// a new one: beside the app the account keeps, and, for an account
-		// that has a password, beside a passkey or a provider that proves two
-		// factors without it, which the enrolment offers a link's session a
-		// new password beside.
 		if k == ResetPassword {
-			// The link starts the enrolment, which must have something to
-			// offer the account once its password is gone.
-			switch nothing, err := PasswordResetSetsUpNothing(found, a.ways); {
-			case err != nil:
+			if err := a.resetPasswordRefusal(found); err != nil {
 				return err
-			case nothing:
-				return fmt.Errorf("%w: %w", &Conflict{}, ErrResetSetsUpNothing)
 			}
-		}
-		left := found
-		left.Methods.Password = false
-		kept := left.Missing() == account.MissingPassword ||
-			found.Methods.Password && left.Missing() == account.MissingNothing
-		if k == ResetPassword && !kept {
-			if !found.Methods.Password {
-				return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoPassword)
-			}
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoSecondFactor)
 		}
 		if at == ResetAtOnce {
 			if err := resetSignIn(ctx, a.sessions, log, found, k, ResetAtOnce); err != nil {
@@ -389,6 +369,35 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 	return acct, link, nil
 }
 
+// resetPasswordRefusal returns Reset's *ConflictError for a reset of found's
+// password alone that the account may not have, and nil for one it may.
+// The password alone is reset only when the enrolment then asks for a new
+// one: beside the app the account keeps, and, for an account that has a
+// password, beside a passkey or a provider that proves two factors
+// without it, which the enrolment offers a link's session a new password
+// beside.
+func (a *Accounts) resetPasswordRefusal(found account.Account) error {
+	// The link starts the enrolment, which must have something to offer
+	// the account once its password is gone.
+	switch nothing, err := PasswordResetSetsUpNothing(found, a.ways); {
+	case err != nil:
+		return err
+	case nothing:
+		return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetSetsUpNothing)
+	}
+	left := found
+	left.Methods.Password = false
+	kept := left.Missing() == account.MissingPassword ||
+		found.Methods.Password && left.Missing() == account.MissingNothing
+	switch {
+	case kept:
+		return nil
+	case !found.Methods.Password:
+		return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetNoPassword)
+	}
+	return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetNoSecondFactor)
+}
+
 // create makes the account n describes, by, inside the transaction tx is
 // the security log of, so that a caller makes it together with what goes
 // with it, and records account-created in its security log through tx, as
@@ -396,10 +405,10 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 // WebAuthn user handle, no sign-in method, and has not set up how it signs
 // in; it holds n's note and invite, if any. A username that an account
 // or a blog has as its name, or that the tombstone of a deleted account
-// or blog keeps, is an *Invalid{FieldUsername, Taken}, checked in tx, as
-// usernames and blog names are one namespace; an owner while there is one, a *Conflict
+// or blog keeps, is an *InvalidError{FieldUsername, Taken}, checked in tx, as
+// usernames and blog names are one namespace; an owner while there is one, a *ConflictError
 // wrapping ErrOwnerExists; and any account on a site in single mode that
-// has one already, a *Conflict wrapping ErrSingleHasAccount, so that the
+// has one already, a *ConflictError wrapping ErrSingleHasAccount, so that the
 // first account, the owner set up on an empty site, is its only one. An n with a field missing, or made by an actor
 // its origin does not have, is a bug, and an error.
 func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount) (account.Account, error) {
@@ -412,7 +421,7 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 		return account.Account{}, err
 	}
 	if !free {
-		return account.Account{}, &Invalid{Field: FieldUsername, Reason: Taken}
+		return account.Account{}, &InvalidError{Field: FieldUsername, Reason: Taken}
 	}
 	if a.mode == site.ModeSingle {
 		held, err := q.CountAccountsAndBlogs(ctx)
@@ -420,35 +429,20 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 			return account.Account{}, fmt.Errorf("the site's accounts cannot be counted in the database: %w", err)
 		}
 		if held.Accounts > 0 {
-			return account.Account{}, fmt.Errorf("%w: %w", &Conflict{}, ErrSingleHasAccount)
+			return account.Account{}, fmt.Errorf("%w: %w", &ConflictError{}, ErrSingleHasAccount)
 		}
 	}
 	if n.Role == account.RoleOwner {
 		switch _, err := q.OwnerID(ctx); {
 		case err == nil:
-			return account.Account{}, fmt.Errorf("%w: %w", &Conflict{}, ErrOwnerExists)
+			return account.Account{}, fmt.Errorf("%w: %w", &ConflictError{}, ErrOwnerExists)
 		case !errors.Is(err, sql.ErrNoRows):
 			return account.Account{}, fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 		}
 	}
-	var publicID [16]byte
-	var handle [32]byte
-	if _, err := io.ReadFull(a.rnd, publicID[:]); err != nil {
-		return account.Account{}, fmt.Errorf("the %d random bytes of a new account's public ID cannot be read: %w",
-			len(publicID), err)
-	}
-	if _, err := io.ReadFull(a.rnd, handle[:]); err != nil {
-		return account.Account{}, fmt.Errorf("the %d random bytes of a new account's WebAuthn user handle cannot be "+
-			"read: %w", len(handle), err)
-	}
-	id, err := account.NewPublicID(publicID)
+	id, handle, err := a.newAccountIDAndHandle()
 	if err != nil {
-		return account.Account{}, fmt.Errorf("a new account's public ID cannot be made: %w", err)
-	}
-	// All zero is what a source that never filled the buffer leaves.
-	if handle == ([32]byte{}) {
-		return account.Account{}, fmt.Errorf("every one of the %d random bytes read for a new account's WebAuthn "+
-			"user handle is zero, which a working random source does not give, so no account is made", len(handle))
+		return account.Account{}, err
 	}
 	now := a.clock()
 	row, err := q.InsertUser(ctx, storedb.InsertUserParams{
@@ -477,6 +471,33 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 		State:    n.State,
 		Created:  time.UnixMilli(now.UnixMilli()).UTC(),
 	}, nil
+}
+
+// newAccountIDAndHandle returns a new account's public ID and WebAuthn
+// user handle, drawn in that order from the random source, or an error
+// when the source fails or leaves the handle all zero.
+func (a *Accounts) newAccountIDAndHandle() (account.PublicID, [32]byte, error) {
+	var publicID [16]byte
+	var handle [32]byte
+	if _, err := io.ReadFull(a.rnd, publicID[:]); err != nil {
+		return account.PublicID{}, handle, fmt.Errorf("the %d random bytes of a new account's public ID cannot be "+
+			"read: %w", len(publicID), err)
+	}
+	if _, err := io.ReadFull(a.rnd, handle[:]); err != nil {
+		return account.PublicID{}, handle, fmt.Errorf("the %d random bytes of a new account's WebAuthn user handle "+
+			"cannot be read: %w", len(handle), err)
+	}
+	id, err := account.NewPublicID(publicID)
+	if err != nil {
+		return account.PublicID{}, handle, fmt.Errorf("a new account's public ID cannot be made: %w", err)
+	}
+	// All zero is what a source that never filled the buffer leaves.
+	if handle == ([32]byte{}) {
+		return account.PublicID{}, handle, fmt.Errorf("every one of the %d random bytes read for a new account's "+
+			"WebAuthn user handle is zero, which a working random source does not give, so no account is made",
+			len(handle))
+	}
+	return id, handle, nil
 }
 
 // check returns an error unless n has every field, each a constant, and
@@ -693,7 +714,7 @@ func parsePublicID(s string) (account.PublicID, error) {
 // change runs fn on the account u, by, in one write transaction, with the
 // transaction itself, in which fn queues the jobs its change causes, and
 // its logs inside it, whose records for the operator are written once it
-// commits: a *NotFound when there is no such account.
+// commits: a *NotFoundError when there is no such account.
 func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*sql.Tx, *storedb.Queries, *logTx,
 	account.Account) error,
 ) error {
@@ -706,7 +727,7 @@ func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*sql.
 			return err
 		}
 		if !ok {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		return fn(tx, q, a.log.in(q, ops), acct)
 	})
@@ -715,8 +736,8 @@ func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*sql.
 // SetRole gives the account u the role r, by, and records role-changed,
 // naming r. A role it has already changes nothing, and records nothing.
 // Ownership moves only by TransferOwner: a change to or from the owner is
-// an *Invalid{FieldRole, NotAllowed} that wraps
-// account.ErrOwnerByTransfer. No account u is a *NotFound; an r that is
+// an *InvalidError{FieldRole, NotAllowed} that wraps
+// account.ErrOwnerByTransfer. No account u is a *NotFoundError; an r that is
 // not a role, a bug, and an error. A role that, under the site's
 // settings, may no longer make invites withdraws for good every invite
 // the account made that still works. A role that gives another trust
@@ -729,7 +750,7 @@ func (a *Accounts) SetRole(ctx context.Context, by Actor, u account.Username, r 
 	return a.change(ctx, u, func(tx *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		if err := account.CanSetRole(acct.Role, r); err != nil {
 			if errors.Is(err, account.ErrOwnerByTransfer) {
-				return fmt.Errorf("%w: %w", &Invalid{Field: FieldRole, Reason: NotAllowed}, err)
+				return fmt.Errorf("%w: %w", &InvalidError{Field: FieldRole, Reason: NotAllowed}, err)
 			}
 			return fmt.Errorf("the account's role cannot be changed: %w", err)
 		}
@@ -778,22 +799,22 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 // (its device cookies' rows deleted), and its blogs leave the reader and
 // the sitemap, which records that the site's pages changed, all in one
 // transaction that records disabled. An account turned off already changes nothing,
-// and records nothing. The site's owner is a *Conflict wrapping
+// and records nothing. The site's owner is a *ConflictError wrapping
 // ErrOwnerDisabled; a pending account, whose application is approved or
-// declined instead, a *Conflict wrapping ErrAwaitingApproval; and no
-// account u a *NotFound. Every invite the account made that still works
+// declined instead, a *ConflictError wrapping ErrAwaitingApproval; and no
+// account u a *NotFoundError. Every invite the account made that still works
 // is withdrawn for good, so that none works again once it is turned on,
 // and every blog subscription it holds as a member ends.
 func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		if acct.Role == account.RoleOwner {
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrOwnerDisabled)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrOwnerDisabled)
 		}
 		switch acct.State {
 		case account.StateDisabled:
 			return nil
 		case account.StatePending:
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrAwaitingApproval)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrAwaitingApproval)
 		case account.StateActive:
 		}
 		if err := setState(ctx, q, acct.ID, account.StateDisabled); err != nil {
@@ -823,16 +844,16 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 
 // Enable turns the account u on again, by, which brings its public blogs
 // back to the reader and the sitemap and so records that the site's pages
-// changed, and records enabled. An active
-// account changes nothing, and records nothing. A pending account is a
-// *Conflict wrapping ErrAwaitingApproval, and no account u a *NotFound.
+// changed, and records enabled. An active account changes nothing, and
+// records nothing. A pending account is a *ConflictError wrapping
+// ErrAwaitingApproval, and no account u a *NotFoundError.
 func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) error {
 	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
 		switch acct.State {
 		case account.StateActive:
 			return nil
 		case account.StatePending:
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrAwaitingApproval)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrAwaitingApproval)
 		case account.StateDisabled:
 		}
 		if err := setState(ctx, q, acct.ID, account.StateActive); err != nil {
@@ -849,14 +870,14 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 // transaction: the owner there is, if any, becomes an admin first, as the
 // site has one owner at most, and records gave-ownership; then to becomes
 // the owner, and records became-owner. It returns the username of the
-// account that owned the site before it, or false when none did: to
-// itself when to owned it already, which changes nothing and records
-// nothing. An account that is not active is a *Conflict wrapping
+// account that owned the site before it, or false when none did: to itself
+// when to owned it already, which changes nothing and records nothing. An
+// account that is not active is a *ConflictError wrapping
 // account.ErrNotActive; one that has not set up how it signs in, a
-// *Conflict wrapping ErrNotEnrolled; and no account to a *NotFound. Each
-// account whose trust the change moves (render.TrustOf), as a user's that
-// becomes the owner, has the job that draws its posts and blogs again
-// queued in the same transaction.
+// *ConflictError wrapping ErrNotEnrolled; and no account to a
+// *NotFoundError. Each account whose trust the change moves
+// (render.TrustOf), as a user's that becomes the owner, has the job that
+// draws its posts and blogs again queued in the same transaction.
 func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Username) (account.Username, bool, error) {
 	var before account.Username
 	owned := false
@@ -866,14 +887,14 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 			return nil
 		}
 		if err := account.CanTakeOwnership(acct); err != nil {
-			return fmt.Errorf("%w: %w", &Conflict{}, err)
+			return fmt.Errorf("%w: %w", &ConflictError{}, err)
 		}
 		enrolled, err := q.UserEnrolled(ctx, int64(acct.ID))
 		if err != nil {
 			return fmt.Errorf("whether the account has set up how it signs in cannot be read from the database: %w", err)
 		}
 		if !enrolled {
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrNotEnrolled)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrNotEnrolled)
 		}
 		switch owner, err := q.OwnerID(ctx); {
 		case err == nil:
@@ -961,7 +982,7 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 // cookies' rows deleted, in one transaction that records
 // signed-out-everywhere, and returns how many sessions it ended. The event
 // is recorded however many there were, none included, as the account was
-// signed out all the same. No account u is a *NotFound; an actor that is
+// signed out all the same. No account u is a *NotFoundError; an actor that is
 // not one of the constants, a bug, and an error that changes nothing.
 func (a *Accounts) SignOutUser(ctx context.Context, by Actor, u account.Username) (int, error) {
 	ended := 0

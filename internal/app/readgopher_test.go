@@ -41,7 +41,7 @@ func TestNewBlogHasGopherOn(t *testing.T) {
 }
 
 // TestSwitchOffHidesFromGopherOnly: with its switch off, every page of a
-// public blog is over Gopher the same *NotFound as a blog that does not
+// public blog is over Gopher the same *NotFoundError as a blog that does not
 // exist, and the web still serves it; turned on again, Gopher serves it.
 func TestSwitchOffHidesFromGopherOnly(t *testing.T) {
 	t.Parallel()
@@ -76,15 +76,14 @@ func TestSwitchOffHidesFromGopherOnly(t *testing.T) {
 }
 
 // TestGopherIgnoresUnlockAndOwner: over Gopher the asker and the unlock
-// are not read: a password blog is *NotFound with its unlock held, never
-// *Locked; a private blog is *NotFound to its own writer; and on a
+// are not read: a password blog is *NotFoundError with its unlock held, never
+// *LockedError; a private blog is *NotFoundError to its own writer; and on a
 // members-only site a member is asked to sign in, as a stranger is.
 func TestGopherIgnoresUnlockAndOwner(t *testing.T) {
 	t.Parallel()
 	w := newReadingWorld(t)
-	const phrase = "a long blog password"
-	locked, slug := w.passwordBlog(t, "alice", phrase)
-	unlocked, ok := w.try(t, locked.blog.Name, phrase).(*app.Unlocked)
+	locked, slug := w.passwordBlog(t, "alice")
+	unlocked, ok := w.try(t, locked.blog.Name).(*app.Unlocked)
 	if !ok {
 		t.Fatal("alice's blog did not unlock")
 	}
@@ -125,8 +124,8 @@ func TestGopherIgnoresUnlockAndOwner(t *testing.T) {
 }
 
 // TestMovedIntoHiddenBlogIsNotFound: over Gopher a post's old address is
-// *Moved only when Gopher serves the blog the post moved to: into a blog
-// whose switch is off it is *NotFound, though the web still sends a
+// *MovedError only when Gopher serves the blog the post moved to: into a blog
+// whose switch is off it is *NotFoundError, though the web still sends a
 // stranger on.
 func TestMovedIntoHiddenBlogIsNotFound(t *testing.T) {
 	t.Parallel()
@@ -156,9 +155,9 @@ func TestMovedIntoHiddenBlogIsNotFound(t *testing.T) {
 	_, err := w.reading.Post(ctx, overGopher(), bw.blog.Name, off)
 	wantNotFound(t, "Gopher's old address into a blog with its switch off", err)
 	if _, err := w.reading.Post(ctx, stranger(), bw.blog.Name, off); !isMoved(err) {
-		t.Errorf("the web's old address into a blog with its Gopher switch off = %v, want *Moved", err)
+		t.Errorf("the web's old address into a blog with its Gopher switch off = %v, want *MovedError", err)
 	}
 	if _, err := w.reading.Post(ctx, overGopher(), bw.blog.Name, on); !isMoved(err) {
-		t.Errorf("Gopher's old address into a blog it serves = %v, want *Moved", err)
+		t.Errorf("Gopher's old address into a blog it serves = %v, want *MovedError", err)
 	}
 }

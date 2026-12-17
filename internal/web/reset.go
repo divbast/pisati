@@ -110,7 +110,7 @@ func (s *Site) resetLinkPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.RawQuery != "" {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	form, ok := s.readForm(w, r, app.FieldPassword, app.FieldCurrentCode, app.FieldPasskey)
@@ -152,7 +152,7 @@ func (s *Site) resetRefused(w http.ResponseWriter, r *http.Request, err error) {
 		s.resetAgain(w, r, http.StatusOK, resetFormView{passwordProblem: p.first})
 		return
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok && (inv.Field == app.FieldCurrentCode || inv.Field == app.FieldPasskey) {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && (inv.Field == app.FieldCurrentCode || inv.Field == app.FieldPasskey) {
 		s.resetAgain(w, r, http.StatusOK, resetFormView{factorProblem: msg.ResetWrong(l)})
 		return
 	}

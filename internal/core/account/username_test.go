@@ -127,7 +127,7 @@ func TestReservedNamesAreWellFormed(t *testing.T) {
 		}
 	}
 	// Names beside reserved ones are free.
-	for _, name := range []string{"abou", "abouts", "admin-1", "no-replies", "nod", "signins", "wwww", "zz"} {
+	for _, name := range []string{"abou", "abouts", "admin-1", "no-replies", "nod", "signin2", "wwww", "zz"} {
 		if _, err := account.ParseUsername(name); err != nil {
 			t.Errorf("ParseUsername(%q) = %v; want a username", name, err)
 		}

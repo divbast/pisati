@@ -19,8 +19,8 @@ import (
 // and never swallows it.
 func TestInvalidsOf(t *testing.T) {
 	t.Parallel()
-	title := &app.Invalid{Field: app.FieldTitle, Reason: app.Required}
-	zone := &app.Invalid{Field: app.FieldZone, Reason: app.Malformed}
+	title := &app.InvalidError{Field: app.FieldTitle, Reason: app.Required}
+	zone := &app.InvalidError{Field: app.FieldZone, Reason: app.Malformed}
 	cause := errors.New("the core's reason")
 	disk := errors.New("the database cannot be read")
 	for _, tc := range []struct {

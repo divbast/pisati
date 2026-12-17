@@ -252,7 +252,7 @@ func TestScheduledPostIsIndexedWhenItsJobPublishes(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 	synctest.Test(t, func(t *testing.T) {
 		e := newPubEnv(t, w, alice)
-		id := e.schedule(t, alice.blog.PublicID, "Scheduled omega words", due)
+		id := e.schedule(t, alice.blog.PublicID, "Scheduled omega words")
 		pid := w.row(t, id).id
 		if d, ok := docOf(t, w.s, pid, "public"); ok {
 			t.Errorf("the scheduled post has the public document %+v", d)

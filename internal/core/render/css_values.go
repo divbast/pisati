@@ -105,8 +105,9 @@ func familyOf(value []cssToken) familyName {
 type declSite uint8
 
 const (
-	// siteStyle is a style rule, or an at-rule other than @font-face.
-	siteStyle declSite = iota
+	// The zero declSite, which has no name, is a style rule, or an
+	// at-rule other than @font-face.
+	_ declSite = iota
 	// siteFontFace is @font-face, whose src loads a font.
 	siteFontFace
 )
@@ -196,36 +197,64 @@ func filterDeclaration(name cssToken, value []cssToken, o declOptions) (string, 
 	// too.
 	custom := strings.HasPrefix(prop, "--")
 	value = trimSpace(value)
+	if declarationRefused(prop, custom, value, o) {
+		return "", false
+	}
+	text := strings.ToLower(cssUnescape(serialise(value)))
+	loads := strings.Contains(text, "url(")
+	if valueRefused(text, prop, custom, loads, value) {
+		return "", false
+	}
+	if loads && !urlsKept(value, o) {
+		return "", false
+	}
+	return name.text + ":" + serialise(value), loads && o.site == siteFontFace && prop == "src"
+}
+
+// declarationRefused reports whether the declaration of the property prop,
+// a custom one when custom, is removed by its name or by the tokens of
+// its value: a script property, an empty value, tokens a kept value never
+// holds, or a @font-face src that is not for TrustRich.
+func declarationRefused(prop string, custom bool, value []cssToken, o declOptions) bool {
 	ranges := o.site == siteFontFace && prop == "unicode-range"
 	switch {
 	case slices.Contains(strings.Fields(scriptProperties), prop),
 		len(value) == 0 && !custom,
 		!plainTokens(value) && (!ranges || !plainTokens(withoutRanges(value))),
 		o.site == siteFontFace && prop == "src" && o.trust != TrustRich:
-		return "", false
+		return true
 	}
-	text := strings.ToLower(cssUnescape(serialise(value)))
-	loads := strings.Contains(text, "url(")
+	return false
+}
+
+// valueRefused reports whether the value of the property prop is removed
+// for the functions it holds. text is the value in lower case, unescaped
+// and serialised, and loads whether it holds url(.
+func valueRefused(text, prop string, custom, loads bool, value []cssToken) bool {
 	switch {
 	case containsAny(text, strings.Fields(scriptFunctions)), containsAny(text, strings.Fields(loaderFunctions)),
 		holdsFunction(value, strings.Fields(conditionFunctions)),
 		holdsFunction(value, []string{themeFunction}) && (loads || !colourProperty(prop)),
 		loads && (custom || holdsFunction(value, []string{substitutionFunction})):
-		return "", false
+		return true
 	}
-	if loads {
-		// Any trust but TrustRich gets the safe set, so a value that is
-		// none of the constants fails closed.
-		if o.trust != TrustRich {
-			return "", false
-		}
-		for _, tk := range value {
-			if strings.Contains(strings.ToLower(cssUnescape(tk.text)), "url(") && !httpsURLToken(tk) {
-				return "", false
-			}
+	return false
+}
+
+// urlsKept reports whether value, which holds url(, may be kept with o:
+// only for TrustRich, and only when each URL is a plain https one. Any
+// trust but TrustRich gets the safe set, so a value that is none of the
+// constants fails closed.
+func urlsKept(value []cssToken, o declOptions) bool {
+	if o.trust != TrustRich {
+		return false
+	}
+	for _, tk := range value {
+		if strings.Contains(strings.ToLower(cssUnescape(tk.text)), "url(") && !httpsURLToken(tk) {
+			return false
 		}
 	}
-	return name.text + ":" + serialise(value), loads && o.site == siteFontFace && prop == "src"
+	return true
 }
 
 // colourProperty reports whether prop, a property's name in lower case
@@ -254,7 +283,7 @@ func holdsFunction(toks []cssToken, names []string) bool {
 func plainTokens(toks []cssToken) bool {
 	for _, tk := range toks {
 		switch {
-		case tk.is(css.DelimToken, `\`), tk.kind == css.UnicodeRangeToken,
+		case tk.isDelim(`\`), tk.kind == css.UnicodeRangeToken,
 			tk.kind == css.CDOToken, tk.kind == css.CDCToken,
 			tk.kind == css.LeftBraceToken, tk.kind == css.RightBraceToken,
 			tk.kind == css.SemicolonToken:
@@ -336,35 +365,42 @@ func cssUnescape(s string) string {
 			b.WriteRune(utf8.RuneError)
 			break
 		}
-		if s[i] == '\n' {
-			i++
-			continue
-		}
-		j := i
-		for j < len(s) && j-i < 6 && isHex(s[j]) {
-			j++
-		}
-		if j == i {
-			c, n := utf8.DecodeRuneInString(s[i:])
+		c, next, kept := escapeAt(s, i)
+		if kept {
 			b.WriteRune(c)
-			i += n
-			continue
 		}
-		// Six hex digits are at most 0xFFFFFF, which a rune holds.
-		var c rune
-		for _, d := range s[i:j] {
-			c = c<<4 | hexValue(d)
-		}
-		if c == 0 || !utf8.ValidRune(c) {
-			c = utf8.RuneError
-		}
-		b.WriteRune(c)
-		i = j
-		if i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n') {
-			i++
-		}
+		i = next
 	}
 	return b.String()
+}
+
+// escapeAt reads the escape of s whose backslash is just before s[i], and
+// i is less than len(s). It returns the character it stands for, the
+// index after the escape, and false for a backslash before a line feed,
+// which stands for nothing.
+func escapeAt(s string, i int) (c rune, next int, kept bool) {
+	if s[i] == '\n' {
+		return 0, i + 1, false
+	}
+	j := i
+	for j < len(s) && j-i < 6 && isHex(s[j]) {
+		j++
+	}
+	if j == i {
+		c, n := utf8.DecodeRuneInString(s[i:])
+		return c, i + n, true
+	}
+	// Six hex digits are at most 0xFFFFFF, which a rune holds.
+	for _, d := range s[i:j] {
+		c = c<<4 | hexValue(d)
+	}
+	if c == 0 || !utf8.ValidRune(c) {
+		c = utf8.RuneError
+	}
+	if j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n') {
+		j++
+	}
+	return c, j, true
 }
 
 // hexValue returns the value of d, a hex digit.

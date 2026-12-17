@@ -24,9 +24,9 @@ type refusal struct {
 
 func (r *refusal) Error() string { return fmt.Sprintf("refused: %T", r.p) }
 
-// rules returns Rules of max bytes whose Refuse returns a *refusal.
-func rules(max int64) secretfile.Rules {
-	return secretfile.Rules{Max: max, Refuse: func(p secretfile.Problem) error { return &refusal{p: p} }}
+// rules returns Rules of limit bytes whose Refuse returns a *refusal.
+func rules(limit int64) secretfile.Rules {
+	return secretfile.Rules{Max: limit, Refuse: func(p secretfile.Problem) error { return &refusal{p: p} }}
 }
 
 // refusedAs returns the Problem err is the refusal of, and true, when it

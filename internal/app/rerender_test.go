@@ -56,7 +56,7 @@ func TestRerenderWorkerConverges(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	wren := addWriter(t, s, "wren", account.RoleTrusted, render.MathsOff)
-	post, _ := addPost(t, s, wren)
+	post := addPost(t, s, wren)
 	revs := addRevisions(t, s, post, 250, richBody, int(render.CurrentVersion), account.RoleUser)
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
@@ -64,7 +64,7 @@ func TestRerenderWorkerConverges(t *testing.T) {
 		queue(t, s, c, app.RerenderArgs{Scope: app.RerenderUser, ID: wren.user})
 		runJobs(t, c, 10*time.Second)
 
-		all := rerenderJobs(t, s)
+		all := storedJobs[app.RerenderArgs](t, s, "rerender")
 		want := []app.RerenderArgs{
 			{Scope: app.RerenderUser, ID: wren.user},
 			{Scope: app.RerenderUser, ID: wren.user, After: revs[99]},
@@ -138,8 +138,8 @@ func TestRerenderScopes(t *testing.T) {
 	// Ann writes with the safe set, with maths on; Bo with the rich set.
 	ann := addWriter(t, s, "ann", account.RoleUser, render.MathsOn)
 	bo := addWriter(t, s, "bo", account.RoleTrusted, render.MathsOff)
-	annPost, _ := addPost(t, s, ann)
-	boPost, _ := addPost(t, s, bo)
+	annPost := addPost(t, s, ann)
+	boPost := addPost(t, s, bo)
 	annStale := addRevisions(t, s, annPost, 2, "Maths: $x$", 0, account.RoleUser)
 	annFresh := addRevisions(t, s, annPost, 1, "Maths: $x$", int(render.CurrentVersion), account.RoleUser)
 	boFresh := addRevisions(t, s, boPost, 1, richBody, int(render.CurrentVersion), account.RoleTrusted)
@@ -233,7 +233,7 @@ func TestRerenderRefusesBadArgs(t *testing.T) {
 			queue(t, s, c, a)
 		}
 		runJobs(t, c, 3*time.Second)
-		all := rerenderJobs(t, s)
+		all := storedJobs[app.RerenderArgs](t, s, "rerender")
 		if len(all) != len(bad) {
 			t.Fatalf("%d jobs, want %d", len(all), len(bad))
 		}
@@ -261,7 +261,7 @@ func TestRoleChangeQueuesRerender(t *testing.T) {
 	}
 	wantJobs := func(t *testing.T, when string, want ...app.RerenderArgs) {
 		t.Helper()
-		all := rerenderJobs(t, w.store)
+		all := storedJobs[app.RerenderArgs](t, w.store, "rerender")
 		if len(all) != len(want) {
 			t.Fatalf("%s: %d jobs %+v, want %d", when, len(all), all, len(want))
 		}
@@ -362,7 +362,7 @@ func TestQueueFailureRollsBackRole(t *testing.T) {
 	if w.get(t, yan.ID).Role != account.RoleUser {
 		t.Error("the role changed though its job was not queued")
 	}
-	if all := rerenderJobs(t, w.store); len(all) != 0 {
+	if all := storedJobs[app.RerenderArgs](t, w.store, "rerender"); len(all) != 0 {
 		t.Errorf("jobs %+v kept from a transaction that rolled back", all)
 	}
 }
@@ -375,18 +375,18 @@ func TestStaleQueuedOnce(t *testing.T) {
 	if err := r.QueueStale(t.Context(), c); err != nil {
 		t.Fatal(err)
 	}
-	if all := rerenderJobs(t, s); len(all) != 0 {
+	if all := storedJobs[app.RerenderArgs](t, s, "rerender"); len(all) != 0 {
 		t.Fatalf("with nothing stale, jobs %+v", all)
 	}
 	zed := addWriter(t, s, "zed", account.RoleUser, render.MathsOff)
-	post, _ := addPost(t, s, zed)
+	post := addPost(t, s, zed)
 	addRevisions(t, s, post, 2, "x", 0, account.RoleUser)
 	for range 2 {
 		if err := r.QueueStale(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if all := rerenderJobs(t, s); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
+	if all := storedJobs[app.RerenderArgs](t, s, "rerender"); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
 		t.Errorf("jobs %+v, want one stale job", all)
 	}
 	// Logged once, as the second start found the job waiting: two
@@ -402,7 +402,7 @@ func TestOtherLibrariesMakeRendersStale(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	kit := addWriter(t, s, "kit", account.RoleUser, render.MathsOff)
-	post, _ := addPost(t, s, kit)
+	post := addPost(t, s, kit)
 	revs := addRevisions(t, s, post, 2, "Some *text*", int(render.CurrentVersion), account.RoleUser)
 	exec(t, s, `UPDATE blogs SET renderer_version = ?, renderer_fingerprint = ?, render_stamp = ? WHERE id = ?`,
 		render.CurrentVersion, testFingerprint().String(),
@@ -413,7 +413,7 @@ func TestOtherLibrariesMakeRendersStale(t *testing.T) {
 	if err := same.QueueStale(t.Context(), newRerenderJobs(t, s, same)); err != nil {
 		t.Fatal(err)
 	}
-	if all := rerenderJobs(t, s); len(all) != 0 {
+	if all := storedJobs[app.RerenderArgs](t, s, "rerender"); len(all) != 0 {
 		t.Fatalf("with the same libraries, jobs %+v", all)
 	}
 
@@ -425,7 +425,7 @@ func TestOtherLibrariesMakeRendersStale(t *testing.T) {
 		if err := other.QueueStale(t.Context(), c); err != nil {
 			t.Fatal(err)
 		}
-		if all := rerenderJobs(t, s); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
+		if all := storedJobs[app.RerenderArgs](t, s, "rerender"); len(all) != 1 || all[0].args != (app.RerenderArgs{Scope: app.RerenderStale}) {
 			t.Fatalf("with other libraries, jobs %+v, want one stale job", all)
 		}
 		runJobs(t, c, 5*time.Second)
@@ -474,7 +474,7 @@ func execCtx(s *store.Store, q string, args ...any) func(ctx context.Context) er
 func staleWriter(t *testing.T, s *store.Store, name string, role account.Role, n int) (writer, []int64) {
 	t.Helper()
 	w := addWriter(t, s, name, role, render.MathsOff)
-	post, _ := addPost(t, s, w)
+	post := addPost(t, s, w)
 	return w, addRevisions(t, s, post, n, richBody, 0, account.RoleUser)
 }
 
@@ -592,7 +592,7 @@ func TestRerenderTryStopsAtItsDeadline(t *testing.T) {
 		if len(tries) < 2 {
 			t.Errorf("logged %v, want the batch drawn over several tries", tries)
 		}
-		for _, j := range rerenderJobs(t, s) {
+		for _, j := range storedJobs[app.RerenderArgs](t, s, "rerender") {
 			if j.state != "completed" {
 				t.Errorf("the job %s is %s, want completed", describe(j.args), j.state)
 			}
@@ -623,7 +623,7 @@ func TestChangeWhileRunningGetsItsOwnJob(t *testing.T) {
 		queue(t, s, c, args)
 		runJobs(t, c, 5*time.Second)
 	})
-	all := rerenderJobs(t, s)
+	all := storedJobs[app.RerenderArgs](t, s, "rerender")
 	if len(all) != 2 {
 		t.Fatalf("jobs %+v, want the first and the change's", all)
 	}
@@ -662,7 +662,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
-	max := addWriter(t, s, "max", account.RoleUser, render.MathsOff)
+	most := addWriter(t, s, "max", account.RoleUser, render.MathsOff)
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
 		// Max saves the blog's settings during every try, and the save's
@@ -671,7 +671,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 		app.SetAfterRow(r, func(ctx context.Context) {
 			saves++
 			if _, err := s.DB().ExecContext(ctx, `UPDATE blogs SET description = ? WHERE id = ?`,
-				"Save "+strconv.Itoa(saves), max.blog); err != nil {
+				"Save "+strconv.Itoa(saves), most.blog); err != nil {
 				t.Error(err)
 			}
 		})
@@ -703,7 +703,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 				t.Errorf("retry %d came %v after the try before, want at least %v", i, wait, want)
 			}
 		}
-		all := rerenderJobs(t, s)
+		all := storedJobs[app.RerenderArgs](t, s, "rerender")
 		if len(all) != 1 || all[0].state != "completed" {
 			t.Errorf("jobs %+v, want the one, completed", all)
 		}

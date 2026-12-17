@@ -28,15 +28,9 @@ func Path(m site.Mode, a Address) string {
 	case BlogHome:
 		return blogPath(m, a.Blog, "/"+pageSegments(a.Page))
 	case Post:
-		if a.Slug == (post.Slug{}) {
-			panic("address: a Post has no slug, which is a bug in Pisati")
-		}
-		return blogPath(m, a.Blog, "/"+url.PathEscape(a.Slug.String()))
+		return postPath(m, a)
 	case Tag:
-		if a.Tag == (TagKey{}) {
-			return Path(m, BlogHome{Blog: a.Blog, Page: a.Page})
-		}
-		return blogPath(m, a.Blog, tagSegments(a.Tag)+pageSuffix(a.Page))
+		return tagPath(m, a)
 	case Archive:
 		return blogPath(m, a.Blog, "/"+wordArchive+pageSuffix(a.Page))
 	case BlogFeed:
@@ -52,16 +46,39 @@ func Path(m site.Mode, a Address) string {
 	case ReaderSearch:
 		return "/" + wordRead + "/" + wordSearch
 	case Sitemap:
-		if a.Part == (SitemapPart{}) {
-			return "/" + sitemapFile
-		}
-		return "/" + sitemapStart + strconv.Itoa(a.Part.n) + sitemapEnd
+		return sitemapPath(a)
 	case Robots:
 		return "/" + robotsFile
 	case Redirect:
 		return Path(m, a.To)
 	}
 	panic("address: the Address is nil or not one of address's addresses, which is a bug in Pisati")
+}
+
+// postPath returns post a's path in mode m. It panics on a Post with the
+// zero Slug.
+func postPath(m site.Mode, a Post) string {
+	if a.Slug == (post.Slug{}) {
+		panic("address: a Post has no slug, which is a bug in Pisati")
+	}
+	return blogPath(m, a.Blog, "/"+url.PathEscape(a.Slug.String()))
+}
+
+// tagPath returns tag address a's path in mode m. A Tag with the zero key
+// is its blog's home page.
+func tagPath(m site.Mode, a Tag) string {
+	if a.Tag == (TagKey{}) {
+		return Path(m, BlogHome{Blog: a.Blog, Page: a.Page})
+	}
+	return blogPath(m, a.Blog, tagSegments(a.Tag)+pageSuffix(a.Page))
+}
+
+// sitemapPath returns sitemap address a's path: the index, or one part.
+func sitemapPath(a Sitemap) string {
+	if a.Part == (SitemapPart{}) {
+		return "/" + sitemapFile
+	}
+	return "/" + sitemapStart + strconv.Itoa(a.Part.n) + sitemapEnd
 }
 
 // blogPath returns rest, the part of a blog's address after its name,

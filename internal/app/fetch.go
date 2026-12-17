@@ -328,6 +328,24 @@ const (
 	keyFromHeld
 )
 
+// heldKey returns the key kid as Pisati holds it, when it holds it fresh
+// and it still passes; a held key that no longer passes is fetched again.
+func (f *Fetcher) heldKey(ctx context.Context, kid activitypub.IRI) (keyFound, bool, error) {
+	row, ok, err := remoteByKeyID(ctx, f.store.Queries(), kid.String())
+	if err != nil || !ok || !row.fresh(f.clock()) {
+		return keyFound{}, false, err
+	}
+	pub, err := (activitypub.PublicKey{PEM: row.PublicKey}).RSA(minRemoteKeyBits, maxRemoteKeyBits)
+	if err == nil {
+		a, err := row.actor()
+		if err != nil {
+			return keyFound{}, false, err
+		}
+		return keyFound{actor: a, pub: pub, from: keyFromHeld}, true, nil
+	}
+	return keyFound{}, false, nil
+}
+
 // key is Key, telling also where it found the key, so that a signature
 // that fails with a held key can fetch it once more, and one that fails
 // with a key just fetched does not fetch it twice.
@@ -346,19 +364,8 @@ func (f *Fetcher) key(ctx context.Context, keyID string, use KeyFetch) (keyFound
 		return keyFound{}, err
 	}
 	if use == KeyHeld {
-		row, ok, err := remoteByKeyID(ctx, f.store.Queries(), kid.String())
-		if err != nil {
-			return keyFound{}, err
-		}
-		if ok && row.fresh(f.clock()) {
-			// A held key that no longer passes is fetched again below.
-			if pub, err := (activitypub.PublicKey{PEM: row.PublicKey}).RSA(minRemoteKeyBits, maxRemoteKeyBits); err == nil {
-				a, err := row.actor()
-				if err != nil {
-					return keyFound{}, err
-				}
-				return keyFound{actor: a, pub: pub, from: keyFromHeld}, nil
-			}
+		if found, ok, err := f.heldKey(ctx, kid); err != nil || ok {
+			return found, err
 		}
 	}
 	doc, err := f.ownerOf(ctx, g, kid)
@@ -573,13 +580,8 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	}
 	req.Header.Set("Accept", accept)
 	if kind == getDocument {
-		key, err := f.fed.SiteKey(ctx)
-		if err != nil {
+		if err := f.fetchSigned(ctx, req, rule, host); err != nil {
 			return nil, "", err
-		}
-		rule.key = key.Signer
-		if err := httpsig.SignCavage(req, nil, rule.key, f.clock()); err != nil {
-			return nil, "", fmt.Errorf("a fetch from %s cannot be signed: %w", serverName(host), err)
 		}
 	}
 	resp, err := client.Do(ctx, req)
@@ -595,27 +597,58 @@ func (f *Fetcher) get(ctx context.Context, kind getKind, g gate, target, host st
 	if redirected := resp.Request != nil && resp.Request.Response != nil; redirected && rule.hops == 0 {
 		return nil, "", errors.New("a fetch from " + serverName(host) + " was redirected by a client not made from the Fetcher's options, " + bug)
 	}
-	switch code := resp.StatusCode; {
-	case code == http.StatusOK:
-	case code == http.StatusGone:
-		return nil, "", &remoteError{kind: ErrRemoteGone, msg: serverName(host) + " answered 410: what was asked for is gone"}
-	case code == http.StatusTooManyRequests, code >= 500:
-		return nil, "", &remoteError{kind: ErrRemoteUnavailable, msg: serverName(host) + " answered " + strconv.Itoa(code)}
-	default:
-		return nil, "", invalid(host, "answered "+strconv.Itoa(code))
+	if err := fetchStatusRefused(host, resp.StatusCode); err != nil {
+		return nil, "", err
 	}
+	return fetchAnswerBody(ctx, resp, kind, host, target)
+}
+
+// fetchAnswerBody reads the body of resp, the 200 answer of the server
+// host to a GET of target, as kind says, and returns it with the address
+// it came from, after redirects.
+func fetchAnswerBody(ctx context.Context, resp *http.Response, kind getKind, host, target string) ([]byte, string, error) {
 	if kind == getDocument && !activitypub.IsDocumentType(resp.Header.Get("Content-Type")) {
 		return nil, "", invalid(host, "answered with something other than an ActivityPub document")
 	}
-	body, err = io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, "", sendError(ctx, host, err)
 	}
-	fetched = target
+	fetched := target
 	if resp.Request != nil && resp.Request.Response != nil {
 		fetched = resp.Request.URL.String()
 	}
 	return body, fetched, nil
+}
+
+// fetchSigned signs req, a fetch of a document from the server host, with
+// the site actor's key, which it keeps in rule for the redirects to sign
+// with too.
+func (f *Fetcher) fetchSigned(ctx context.Context, req *http.Request, rule *redirectRule, host string) error {
+	key, err := f.fed.SiteKey(ctx)
+	if err != nil {
+		return err
+	}
+	rule.key = key.Signer
+	if err := httpsig.SignCavage(req, nil, rule.key, f.clock()); err != nil {
+		return fmt.Errorf("a fetch from %s cannot be signed: %w", serverName(host), err)
+	}
+	return nil
+}
+
+// fetchStatusRefused returns nil for a 200 answer of the server host, and
+// the remoteError for any other status code.
+func fetchStatusRefused(host string, code int) error {
+	switch {
+	case code == http.StatusOK:
+		return nil
+	case code == http.StatusGone:
+		return &remoteError{kind: ErrRemoteGone, msg: serverName(host) + " answered 410: what was asked for is gone"}
+	case code == http.StatusTooManyRequests, code >= 500:
+		return &remoteError{kind: ErrRemoteUnavailable, msg: serverName(host) + " answered " + strconv.Itoa(code)}
+	default:
+		return invalid(host, "answered "+strconv.Itoa(code))
+	}
 }
 
 // sendError returns err, the client's for a fetch from host that it could

@@ -19,7 +19,7 @@ func lockedLine(state string) string {
 
 func TestMigrateCommand(t *testing.T) {
 	testtier.Slow(t)
-	withUmask(t, 0o022)
+	withUmask(t)
 	s := newEmptySite(t)
 	for _, want := range []string{"schema 0 -> 7\n", "schema 7 -> 7\n"} {
 		if r := s.run(t, "migrate"); r.code != 0 || r.stdout != want || r.stderr != "" {

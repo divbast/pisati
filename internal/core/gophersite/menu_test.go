@@ -67,7 +67,7 @@ func encodeBoth(t testing.TB, ats []gopher.Attributes) []gophertest.Line {
 // not show, and checks each is a visible line of at most 69 characters
 // and columns, date included, that the strict reader accepts.
 func TestMenuTitles(t *testing.T) {
-	mia := blogName(t, "mia")
+	mia := miaBlog(t)
 	post := gophersite.Web{Address: address.Post{Blog: mia, Slug: slugOf(t, "keeper")}}
 	tests := []struct {
 		name, title, want string
@@ -123,7 +123,7 @@ func TestMenuTitles(t *testing.T) {
 // TestBuild builds a blog's menu and checks each line's item and
 // attributes.
 func TestBuild(t *testing.T) {
-	mia := blogName(t, "mia")
+	mia := miaBlog(t)
 	at := gophersite.Web{Address: address.BlogHome{Blog: mia}}
 	keeper := gophersite.Web{Address: address.Post{Blog: mia, Slug: slugOf(t, "lighthouse-keeper")}}
 	menu := gophersite.Menu{
@@ -207,7 +207,7 @@ func equalViews(a, b []gopher.View) bool {
 // TestBuildRefuses returns ErrMenu for a menu whose lines cannot be
 // written.
 func TestBuildRefuses(t *testing.T) {
-	mia := blogName(t, "mia")
+	mia := miaBlog(t)
 	at := gophersite.Web{Address: address.BlogHome{Blog: mia}}
 	text := gophersite.Entry{Type: gopher.TypeText, Text: "Keeper", To: at}
 	tests := []struct {

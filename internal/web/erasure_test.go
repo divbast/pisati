@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -240,7 +241,7 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		rendered_role, render_stamp, created_at) VALUES (?, ?, ?, 'A blog', 'unlisted', 1, '', 'user', '', ?)`, blog, a.ID, "b"+blog[:12], now)
 	p.exec(`INSERT INTO blog_css (blog_id, source, rewritten, hash, remote_fonts, rewritten_role, updated_at)
 		SELECT id, 'p { color: red }', '', ?, 0, 'user', ? FROM blogs WHERE public_id = ?`,
-		fmt.Sprintf("%x", hash("css")), now, blog)
+		hex.EncodeToString(hash("css")), now, blog)
 	p.exec(`INSERT INTO posts (public_id, blog_id, kind, state, slug, body, lang, dir, created_at, updated_at)
 		SELECT ?, id, 'post', 'draft', 'a-post', 'The text of a post.', 'en', 'auto', ?, ? FROM blogs WHERE public_id = ?`,
 		post, now, now, blog)
@@ -266,7 +267,7 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 			SELECT id, blog_id, ?, 'A post', 'Go', ? FROM posts WHERE public_id = ?`,
 			audience, "The text of a post by "+a.PublicID.String(), post)
 	}
-	remote := fmt.Sprintf("%x", hash("remote"))
+	remote := hex.EncodeToString(hash("remote"))
 	p.exec(`INSERT INTO remote_actors (iri, host, host_key, handle, inbox, key_id, public_key, fetched_at, used_at)
 		VALUES (?, 'far.example', 'example.far.', ?, ?, ?, 'pem', ?, ?)`, "https://far.example/users/"+remote, "r"+remote[:12]+"@far.example",
 		"https://far.example/users/"+remote+"/inbox", "https://far.example/users/"+remote+"#main-key", now, now)

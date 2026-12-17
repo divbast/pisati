@@ -58,11 +58,10 @@ func (p *pisati) setUp(t *testing.T, name string) *http.Cookie {
 
 // setUpOwner makes the active owner name, as the operator does with the
 // CLI, set up, so that the site is: failing the test on an error.
-func (p *pisati) setUpOwner(name string) account.Account {
+func (p *pisati) setUpOwner(name string) {
 	p.t.Helper()
 	a := p.account(name, account.RoleOwner)
 	p.exec(`UPDATE users SET enrolled_at = created_at WHERE id = ?`, a.ID)
-	return a
 }
 
 // owners returns the usernames of the site's owners.

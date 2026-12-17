@@ -176,7 +176,7 @@ func (h *Handler) answer(ctx context.Context, r gopher.Request) (gopher.Answer, 
 		}
 	}
 	if !ok {
-		return nil, &app.NotFound{}
+		return nil, &app.NotFoundError{}
 	}
 	switch p := place.(type) {
 	case gophersite.CapsFile:
@@ -239,7 +239,7 @@ func (h *Handler) web(ctx context.Context, r gopher.Request, a address.Address, 
 		return h.searchSite(ctx, r, a, facts)
 	case address.Root, address.BlogFeed, address.Unlock, address.Reader, address.ReaderFeed, address.Sitemap,
 		address.Robots, address.Redirect:
-		return nil, &app.NotFound{}
+		return nil, &app.NotFoundError{}
 	}
 	return nil, fmt.Errorf("gophersite gave the web address %T, which gopherview does not know, %s", a, bug)
 }

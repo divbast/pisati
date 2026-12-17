@@ -879,7 +879,7 @@ func TestMigrateToBlogs(t *testing.T) {
 			func() row {
 				i := next()
 				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
-				return row{"post_id": i, "token_hash": tokenHash(fmt.Sprint(i)), "created_at": 1, "expires_at": 2}
+				return row{"post_id": i, "token_hash": tokenHash(strconv.FormatInt(i, 10)), "created_at": 1, "expires_at": 2}
 			},
 			row{},
 			row{"token_hash": tokenHash("x")[:31]},
@@ -889,7 +889,7 @@ func TestMigrateToBlogs(t *testing.T) {
 			func() row {
 				i := next()
 				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
-				return row{"post_id": i, "token_hash": tokenHash(fmt.Sprint(i)), "created_at": 1, "expires_at": 2}
+				return row{"post_id": i, "token_hash": tokenHash(strconv.FormatInt(i, 10)), "created_at": 1, "expires_at": 2}
 			},
 			row{},
 			row{"token_hash": tokenHash("one")},
@@ -1257,7 +1257,7 @@ func TestBlogQueriesDecide(t *testing.T) {
 		ctx := t.Context()
 		for want := int64(1); want <= 3; want++ {
 			r, err := q.InsertRevision(ctx, storedb.InsertRevisionParams{
-				PostID: 1, Role: "saved", Font: "serif", Lang: "en", Dir: "auto", Html: "<p>x</p>", Tags: "[]",
+				PostID: 1, Role: "saved", Font: "serif", Lang: "en", Dir: "auto", HTML: "<p>x</p>", Tags: "[]",
 				RendererVersion: 1, RenderedRole: "user", RenderStamp: "s",
 			})
 			if err != nil || r.Number != want {

@@ -660,7 +660,7 @@ func applyViteURL(c *Config, s string) error {
 		return explain.New(ErrInvalid, "%s and %s are both set to URLs that are not on %s. %s: set both to URLs on %s, or "+
 			"set dev.vite_url to nothing. %s", viteLabel, baseLabel, local, devOnly, local, passwords)
 	case !viteLocal:
-		return &badValue{
+		return &badValueError{
 			hidden: whyURLHidden, why: "is not on " + local,
 			fix: devOnly + ": set it to a URL on " + local + ", or to nothing",
 		}
@@ -688,7 +688,7 @@ func fileSource(s string) (SecretSource, error) {
 // be the secret itself, given by mistake in place of its file's path.
 func filePath(s string) (string, error) {
 	if why, fix := pathRule(s); why != "" {
-		return "", &badValue{hidden: "it may be a secret, such as a key, given in place of a path", why: why, fix: fix}
+		return "", &badValueError{hidden: "it may be a secret, such as a key, given in place of a path", why: why, fix: fix}
 	}
 	return s, nil
 }

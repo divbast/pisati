@@ -97,14 +97,14 @@ func (w *linkWorld) use(t *testing.T, link app.IssuedLink) app.UsedLink {
 }
 
 // wantDead fails the test unless the link t names neither shows nor
-// spends: a *app.NotFound each time.
+// spends: a *app.NotFoundError each time.
 func (w *linkWorld) wantDead(t *testing.T, what string, tok auth.Token) {
 	t.Helper()
 	if v, err := w.links.Check(t.Context(), tok); !isNotFound(err) {
-		t.Errorf("%s: Check = %+v, %v; want *app.NotFound", what, v, err)
+		t.Errorf("%s: Check = %+v, %v; want *app.NotFoundError", what, v, err)
 	}
 	if _, err := w.links.Use(t.Context(), tok, app.Session{}, firefoxOnMac, app.DeviceCookie{}); !isNotFound(err) {
-		t.Errorf("%s: Use = %v, want *app.NotFound", what, err)
+		t.Errorf("%s: Use = %v, want *app.NotFoundError", what, err)
 	}
 }
 
@@ -203,7 +203,7 @@ func TestCreateWithLink(t *testing.T) {
 }
 
 // TestCreateOwnerOnlyWhenNone: an owner is made with its link only while
-// the site has none; a second is a *app.Conflict wrapping ErrOwnerExists,
+// the site has none; a second is a *app.ConflictError wrapping ErrOwnerExists,
 // and makes neither an account nor a link.
 func TestCreateOwnerOnlyWhenNone(t *testing.T) {
 	t.Parallel()
@@ -215,8 +215,8 @@ func TestCreateOwnerOnlyWhenNone(t *testing.T) {
 	_, link, err := w.accounts.CreateWithLink(t.Context(), app.ActorOperatorCLI, app.NewAccount{
 		Username: username(t, "oscar"), Role: account.RoleOwner, State: account.StateActive, Origin: app.OriginCLI,
 	})
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrOwnerExists) {
-		t.Errorf("a second owner: %v, want *app.Conflict wrapping ErrOwnerExists", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrOwnerExists) {
+		t.Errorf("a second owner: %v, want *app.ConflictError wrapping ErrOwnerExists", err)
 	}
 	if link.Token.Reveal() != "" || count(t, w.s, `SELECT count(*) FROM users`) != 1 ||
 		count(t, w.s, `SELECT count(*) FROM one_time_links`) != 1 {
@@ -225,8 +225,8 @@ func TestCreateOwnerOnlyWhenNone(t *testing.T) {
 	_, _, err = w.accounts.CreateWithLink(t.Context(), app.ActorOperatorCLI, app.NewAccount{
 		Username: username(t, "olga"), Role: account.RoleUser, State: account.StateActive, Origin: app.OriginCLI,
 	})
-	if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldUsername || inv.Reason != app.Taken {
-		t.Errorf("a taken name: %v, want *app.Invalid of username, taken", err)
+	if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldUsername || inv.Reason != app.Taken {
+		t.Errorf("a taken name: %v, want *app.InvalidError of username, taken", err)
 	}
 	if count(t, w.s, `SELECT count(*) FROM one_time_links`) != 1 {
 		t.Error("the taken name made a link")
@@ -718,7 +718,7 @@ func TestResetPasswordBesidePasskey(t *testing.T) {
 	used := w.use(t, link)
 	if _, err := w.enrol.ProveTOTP(t.Context(), w.session(t, used.Session.Value), w.totpCode(t, w.key),
 		app.DeviceCookie{}, auth.Token{}); !isForbidden(err) {
-		t.Errorf("a link's session proving the app: %v, want *app.Forbidden", err)
+		t.Errorf("a link's session proving the app: %v, want *app.ForbiddenError", err)
 	}
 }
 
@@ -871,8 +871,8 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	w.passkey(t, keyOnly.ID)
 	for name, why := range map[string]error{"pia": app.ErrResetNoSecondFactor, "pete": app.ErrResetNoPassword} {
 		_, link, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, name), app.ResetPassword, app.ResetWhenLinkUsed)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetNeedsMethods) || !errors.Is(err, why) {
-			t.Errorf("a reset of %s's password alone: %v, want *app.Conflict wrapping ErrResetNeedsMethods and %v", name,
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrResetNeedsMethods) || !errors.Is(err, why) {
+			t.Errorf("a reset of %s's password alone: %v, want *app.ConflictError wrapping ErrResetNeedsMethods and %v", name,
 				err, why)
 		}
 		if link.Token.Reveal() != "" || count(t, w.s, `SELECT count(*) FROM one_time_links`) != 0 {
@@ -897,8 +897,8 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	for _, at := range []app.ResetTime{app.ResetWhenLinkUsed, app.ResetAtOnce} {
 		for _, k := range []app.ResetKind{app.ResetPassword, app.ResetMethods} {
 			_, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "olaf"), k, at)
-			if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrResetTurnedOff) {
-				t.Errorf("a reset (%s, %s) of an account turned off: %v, want *app.Conflict wrapping ErrResetTurnedOff", k, at,
+			if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrResetTurnedOff) {
+				t.Errorf("a reset (%s, %s) of an account turned off: %v, want *app.ConflictError wrapping ErrResetTurnedOff", k, at,
 					err)
 			}
 		}
@@ -915,7 +915,7 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 		t.Error("a refused reset at once removed pia's password")
 	}
 	if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here"), app.ResetMethods, app.ResetWhenLinkUsed); !isNotFound(err) {
-		t.Errorf("a reset of no account: %v, want *app.NotFound", err)
+		t.Errorf("a reset of no account: %v, want *app.NotFoundError", err)
 	}
 	for name, call := range map[string]func() error{
 		"no kind": func() error {
@@ -1023,7 +1023,7 @@ func TestLinkPostedAgainFromItsSession(t *testing.T) {
 		"another session of the account")
 	for what, prev := range map[string]app.Session{"no session": {}, "another session": other} {
 		if _, err := w.links.Use(t.Context(), link.Token, prev, firefoxOnMac, app.DeviceCookie{}); !isNotFound(err) {
-			t.Errorf("the link posted again from %s: %v, want *app.NotFound", what, err)
+			t.Errorf("the link posted again from %s: %v, want *app.NotFoundError", what, err)
 		}
 	}
 }

@@ -195,7 +195,7 @@ type lockedBlog struct {
 //  1. on a members-only site a Stranger gets ErrSignInNeeded, before the
 //     blog is read, whatever b is;
 //  2. a blog that is missing, not a password blog, or whose writer's
-//     account is off is *NotFound, after the same verification as a
+//     account is off is *NotFoundError, after the same verification as a
 //     wrong password;
 //  3. while the blog's failed guesses wait, it is *UnlockWait, and typed
 //     is not checked;
@@ -222,16 +222,8 @@ func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed 
 		return nil, errors.New("app.Unlocks.Try was given no asker, " + bug)
 	}
 	q := u.store.Queries()
-	set, err := siteSettingsIn(ctx, q)
-	if err != nil {
+	if err := unlockSiteReadable(ctx, q, who); err != nil {
 		return nil, err
-	}
-	switch access.ReadSite(set, who).(type) {
-	case access.SignIn:
-		return nil, ErrSignInNeeded
-	case access.Allowed:
-	case access.Missing, access.Password:
-		return nil, errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
 	}
 	row, err := q.UnlockBlogNamed(ctx, b.String())
 	found, locked, err := lockedBlogOf(row, err)
@@ -247,10 +239,7 @@ func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed 
 		p = u.standIn
 	}
 	if !found {
-		if _, err := u.hasher.Verify(ctx, p, auth.Hash{}); err != nil {
-			return nil, err
-		}
-		return nil, &NotFound{}
+		return nil, u.unlockNotFound(ctx, p)
 	}
 	guesses := u.table.Counters(guessKey(locked.id))
 	wait, admitted, err := u.judge.Check(ctx, guesses, u.clock())
@@ -273,14 +262,7 @@ func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed 
 		return nil, err
 	}
 	if !right {
-		wait, admitted, err = u.judge.Record(ctx, guesses, throttle.Failed, u.clock())
-		if err != nil {
-			return nil, err
-		}
-		if !admitted {
-			return &UnlockWait{RetryAfter: wait}, nil
-		}
-		return &WrongPassword{}, nil
+		return u.unlockWrongPassword(ctx, guesses)
 	}
 	// Tries sent together are judged as one at a time would be: a right
 	// password the failures before it now hold back waits as they do.
@@ -291,18 +273,68 @@ func (u *Unlocks) Try(ctx context.Context, who access.Asker, b blog.Name, typed 
 	if !admitted {
 		return &UnlockWait{RetryAfter: wait}, nil
 	}
-	var upgraded auth.Hash
-	if verdict == (auth.Match{NeedsRehash: true}) {
-		// A new hash is a gain, never a condition of the unlock: one that
-		// cannot be made, as when the random source fails, leaves the old
-		// hash for a later right password to replace.
-		if upgraded, err = u.hasher.Hash(ctx, p); err != nil {
-			upgraded = auth.Hash{}
-			u.logger.WarnContext(ctx, "blog password not hashed again, so the blog keeps its older hash until a "+
-				"reader next unlocks it", "blog", locked.public.String(), "error", err)
-		}
+	return u.keep(ctx, locked, p, u.unlockRehash(ctx, locked, p, verdict))
+}
+
+// unlockSiteReadable returns Try's answer to who on the site's settings,
+// which q reads: ErrSignInNeeded for a Stranger on a members-only site,
+// and nil for an asker who may read the site.
+func unlockSiteReadable(ctx context.Context, q *storedb.Queries, who access.Asker) error {
+	set, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return err
 	}
-	return u.keep(ctx, locked, p, upgraded)
+	switch access.ReadSite(set, who).(type) {
+	case access.SignIn:
+		return ErrSignInNeeded
+	case access.Allowed:
+	case access.Missing, access.Password:
+		return errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
+	}
+	return nil
+}
+
+// unlockNotFound verifies p against the decoy, so that a blog not found
+// takes as long as a wrong password, and returns *NotFoundError, or the
+// hasher's error.
+func (u *Unlocks) unlockNotFound(ctx context.Context, p auth.Password) error {
+	if _, err := u.hasher.Verify(ctx, p, auth.Hash{}); err != nil {
+		return err
+	}
+	return &NotFoundError{}
+}
+
+// unlockWrongPassword records a wrong password in guesses, the blog's
+// failed guesses, and returns *WrongPassword, or *UnlockWait when the
+// failures now hold the blog back.
+func (u *Unlocks) unlockWrongPassword(ctx context.Context, guesses throttle.TableCounters) (UnlockResult, error) {
+	wait, admitted, err := u.judge.Record(ctx, guesses, throttle.Failed, u.clock())
+	if err != nil {
+		return nil, err
+	}
+	if !admitted {
+		return &UnlockWait{RetryAfter: wait}, nil
+	}
+	return &WrongPassword{}, nil
+}
+
+// unlockRehash returns a new hash of p, the right password of locked,
+// when verdict asks for one, and the zero Hash when it does not or the
+// hash cannot be made. A new hash is a gain, never a condition of the
+// unlock: one that cannot be made, as when the random source fails, is
+// logged as a warning, and leaves the old hash for a later right
+// password to replace.
+func (u *Unlocks) unlockRehash(ctx context.Context, locked lockedBlog, p auth.Password, verdict auth.Verdict) auth.Hash {
+	if verdict != (auth.Match{NeedsRehash: true}) {
+		return auth.Hash{}
+	}
+	upgraded, err := u.hasher.Hash(ctx, p)
+	if err != nil {
+		u.logger.WarnContext(ctx, "blog password not hashed again, so the blog keeps its older hash until a "+
+			"reader next unlocks it", "blog", locked.public.String(), "error", err)
+		return auth.Hash{}
+	}
+	return upgraded
 }
 
 // matched reports whether verdict, the hasher's, is a match, and returns
@@ -412,7 +444,7 @@ func (u *Unlocks) newToken() (auth.Token, error) {
 // keepIfHeld stores tok as a new unlock of b, and upgraded, unless it is
 // the zero Hash, as b's hash, in one write transaction, while the blog
 // still holds b's hash, and returns the unlock. A blog that is no longer
-// a password blog of an active writer is *NotFound. A blog that holds
+// a password blog of an active writer is *NotFoundError. A blog that holds
 // another hash stores nothing, and returns no result, and the blog as it
 // is now.
 func (u *Unlocks) keepIfHeld(ctx context.Context, b lockedBlog, upgraded auth.Hash, tok auth.Token,
@@ -426,7 +458,7 @@ func (u *Unlocks) keepIfHeld(ctx context.Context, b lockedBlog, upgraded auth.Ha
 		case err != nil:
 			return err
 		case !found:
-			return &NotFound{}
+			return &NotFoundError{}
 		case current.hash.PHC() != b.hash.PHC():
 			now = current
 			return nil

@@ -69,7 +69,7 @@ func readRuleBlog(w *world, name string, change func(*app.SettingsForm)) {
 	w.publish(wr, app.Edit{Title: "Secret of " + name, Text: "A #kestrel overhead.", Slug: "secret"})
 	w.publish(wr, app.Edit{Title: "About " + name, Text: "A kestrel page.", Slug: "about", Kind: post.KindPage, Menu: "1"})
 	moved := w.publish(wr, app.Edit{Title: "Moved", Text: "A kestrel moved.", Slug: "old"})
-	w.save(wr, moved, 1, app.Edit{Title: "Moved", Text: "A kestrel moved.", Slug: "new"}, app.HowPublish)
+	w.save(wr, moved, app.Edit{Title: "Moved", Text: "A kestrel moved.", Slug: "new"}, app.HowPublish)
 	w.settle(wr, wr.blog, func(f *app.SettingsForm) {
 		f.Title = "Blog " + name
 		change(f)
@@ -237,7 +237,7 @@ func TestDraftAndScheduledNotFound(t *testing.T) {
 	w := newWorld(t)
 	wr := w.writer("pub", "Blog pub", "blog")
 	draft := w.publish(wr, app.Edit{Title: "Unready", Text: "Not yet.", Slug: "unready"})
-	w.save(wr, draft, 1, app.Edit{Title: "Unready", Text: "Not yet.", Slug: "unready"}, app.HowUnpublish)
+	w.save(wr, draft, app.Edit{Title: "Unready", Text: "Not yet.", Slug: "unready"}, app.HowUnpublish)
 	w.publish(wr, app.Edit{Title: "Later", Text: "Soon.", Slug: "later", Date: "2027-06-01T09:00"})
 	for _, ask := range []string{"", "+", "!", "$"} {
 		want := w.ask(selector("/pub/nothing", ask))

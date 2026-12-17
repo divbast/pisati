@@ -62,7 +62,7 @@ func TestMovedPost(t *testing.T) {
 	w.perAccount("2")
 	mia := w.writer("mia", "Mia's Notes", "blog")
 	id := w.publish(mia, app.Edit{Title: "Keeper", Text: "Text.", Slug: "old"})
-	w.save(mia, id, 1, app.Edit{Title: "Keeper", Text: "Text.", Slug: "new"}, app.HowPublish)
+	w.save(mia, id, app.Edit{Title: "Keeper", Text: "Text.", Slug: "new"}, app.HowPublish)
 	text, err := gophertest.ReadText(w.ask("/mia/old"))
 	if want := "This post has moved. Its new address is:\ngopher://gopher.example:7070/0/mia/new\n"; err != nil || text != want {
 		t.Errorf("plain old address = %q (%v), want %q", text, err, want)
@@ -86,7 +86,7 @@ func TestMovedPost(t *testing.T) {
 	}
 	w.settle(mia, hidden, func(f *app.SettingsForm) { f.Gopher = blog.GopherOff })
 	id = w.publish(mia, app.Edit{Title: "Going", Text: "Text.", Slug: "going"})
-	w.save(mia, id, 1, app.Edit{Title: "Going", Text: "Text.", Slug: "going", Blog: hidden.PublicID}, app.HowPublish)
+	w.save(mia, id, app.Edit{Title: "Going", Text: "Text.", Slug: "going", Blog: hidden.PublicID}, app.HowPublish)
 	for _, ask := range []string{"", "+", "!"} {
 		got, want := w.ask(selector("/mia/going", ask)), w.ask(selector("/mia/nothing", ask))
 		if !bytes.Equal(got, want) {

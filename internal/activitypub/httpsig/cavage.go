@@ -152,6 +152,30 @@ func parseCavage(field string) (Signature, error) {
 	return s, nil
 }
 
+// cavageValue reads the value at the start of rest, quoted or digits,
+// and returns it and what follows it.
+func cavageValue(rest string) (string, string, error) {
+	if !strings.HasPrefix(rest, `"`) {
+		end := strings.IndexFunc(rest, func(c rune) bool { return c < '0' || c > '9' })
+		if end < 0 {
+			end = len(rest)
+		}
+		if end == 0 {
+			return "", "", refuse(ErrMalformed, "parameter without a value")
+		}
+		return rest[:end], rest[end:], nil
+	}
+	closing := strings.IndexByte(rest[1:], '"')
+	if closing < 0 {
+		return "", "", refuse(ErrMalformed, "unterminated quoted value")
+	}
+	value := rest[1 : closing+1]
+	if !quotable(value) {
+		return "", "", refuse(ErrMalformed, "quoted value holds a character not allowed")
+	}
+	return value, rest[closing+2:], nil
+}
+
 // cavageParams splits a Signature field into its parameters: name="value"
 // or name=digits, separated by commas with optional spaces and tabs. A
 // name given twice, a quoted value holding a backslash or a control
@@ -168,25 +192,9 @@ func cavageParams(field string) (map[string]string, error) {
 		name := rest[:end]
 		rest = rest[end+1:]
 		var value string
-		if strings.HasPrefix(rest, `"`) {
-			closing := strings.IndexByte(rest[1:], '"')
-			if closing < 0 {
-				return nil, refuse(ErrMalformed, "unterminated quoted value")
-			}
-			value = rest[1 : closing+1]
-			if !quotable(value) {
-				return nil, refuse(ErrMalformed, "quoted value holds a character not allowed")
-			}
-			rest = rest[closing+2:]
-		} else {
-			end := strings.IndexFunc(rest, func(c rune) bool { return c < '0' || c > '9' })
-			if end < 0 {
-				end = len(rest)
-			}
-			if end == 0 {
-				return nil, refuse(ErrMalformed, "parameter without a value")
-			}
-			value, rest = rest[:end], rest[end:]
+		var err error
+		if value, rest, err = cavageValue(rest); err != nil {
+			return nil, err
 		}
 		if _, dup := params[name]; dup {
 			return nil, refuse(ErrMalformed, "parameter given twice")

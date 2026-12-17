@@ -227,7 +227,7 @@ func (s *Site) answerAutosave(w http.ResponseWriter, r *http.Request, id account
 // WriteError does, a post or blog of another account among them.
 func (s *Site) autosaveFailed(w http.ResponseWriter, r *http.Request, err error, zone func(context.Context) string) {
 	l := msg.English
-	_, conflict := errors.AsType[*app.Conflict](err)
+	_, conflict := errors.AsType[*app.ConflictError](err)
 	switch {
 	case conflict && errors.Is(err, post.ErrPageLimit):
 		s.refuseAutosave(w, r, http.StatusConflict, formField, msg.PagesLimit(l, post.MaxPages))

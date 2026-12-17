@@ -80,7 +80,7 @@ func TestEventNoticeKinds(t *testing.T) {
 // TestDismiss: a session that dismisses a notice no longer shows it; any
 // other session of the account still does; a dismissal a second time
 // changes nothing; and a notice that is not the account's, or not there,
-// is *NotFound, as is the zero Session.
+// is *NotFoundError, as is the zero Session.
 func TestDismiss(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -108,7 +108,7 @@ func TestDismiss(t *testing.T) {
 		t.Fatalf("Live(pia) = %v, %v; want one", theirs, err)
 	}
 	if err := n.Dismiss(ctx, a, theirs[0].ID); !isNotFound(err) {
-		t.Errorf("Dismiss of another account's notice = %v, want *NotFound", err)
+		t.Errorf("Dismiss of another account's notice = %v, want *NotFoundError", err)
 	}
 	var b16 [16]byte
 	b16[0] = 9
@@ -117,10 +117,10 @@ func TestDismiss(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := n.Dismiss(ctx, a, none); !isNotFound(err) {
-		t.Errorf("Dismiss of no notice = %v, want *NotFound", err)
+		t.Errorf("Dismiss of no notice = %v, want *NotFoundError", err)
 	}
 	if err := n.Dismiss(ctx, app.Session{}, live[0].ID); !isNotFound(err) {
-		t.Errorf("the zero Session's Dismiss = %v, want *NotFound", err)
+		t.Errorf("the zero Session's Dismiss = %v, want *NotFoundError", err)
 	}
 	for i := range 2 {
 		if err := n.Dismiss(ctx, a, live[0].ID); err != nil {
@@ -220,7 +220,7 @@ func TestNoticesSweep(t *testing.T) {
 
 // TestDismissByAnEndedSession: a session that ended while its request ran,
 // as one signed out from another browser meanwhile, dismisses nothing:
-// *NotFound, as a notice not its own is.
+// *NotFoundError, as a notice not its own is.
 func TestDismissByAnEndedSession(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -237,6 +237,6 @@ func TestDismissByAnEndedSession(t *testing.T) {
 	}
 	exec(t, w.store, `DELETE FROM sessions WHERE user_id = ?`, u.ID)
 	if err := n.Dismiss(t.Context(), s, live[0].ID); !isNotFound(err) {
-		t.Errorf("Dismiss by an ended session: %v, want *app.NotFound", err)
+		t.Errorf("Dismiss by an ended session: %v, want *app.NotFoundError", err)
 	}
 }

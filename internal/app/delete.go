@@ -81,13 +81,13 @@ var (
 // followers its Delete. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
-//   - for a *DeleteBySession, sensitive's errors, and *Unauthenticated for
-//     an account gone meanwhile;
-//   - for a *DeleteByOperator, *NotFound when no account has the name;
-//   - for either, a *Conflict wrapping account.ErrOwnerCannotDelete for the
-//     site's owner, as account.CanDelete says, whatever was typed, so that
-//     its page always says why;
-//   - for a *DeleteBySession of any other account, *Invalid of
+//   - for a *DeleteBySession, sensitive's errors, and *UnauthenticatedError
+//     for an account gone meanwhile;
+//   - for a *DeleteByOperator, *NotFoundError when no account has the name;
+//   - for either, a *ConflictError wrapping account.ErrOwnerCannotDelete
+//     for the site's owner, as account.CanDelete says, whatever was typed,
+//     so that its page always says why;
+//   - for a *DeleteBySession of any other account, *InvalidError of
 //     FieldUsername with Mismatch when Typed, read as a username, with A
 //     to Z as a to z, is not the account's;
 //   - for either, ErrSearchIndexStale while the words search index was
@@ -102,84 +102,32 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 	if err := a.Made(); err != nil {
 		return err
 	}
-	var by Actor
-	var find func(*storedb.Queries) (account.Account, error)
-	// confirmed judges what the request typed, once the account may be
-	// deleted: nil for a request that types nothing.
-	confirmed := func(account.Account) error { return nil }
-	switch r := r.(type) {
-	case *DeleteBySession:
-		if r == nil {
-			break
-		}
-		if err := sensitive(r.Session, a.clock()); err != nil {
-			return err
-		}
-		by = ActorAccount
-		user, _ := r.Session.User()
-		typed, err := account.ParseUsername(r.Typed)
-		mismatch := err != nil
-		find = func(q *storedb.Queries) (account.Account, error) {
-			acct, ok, err := accountIn(ctx, q, a.ways, user)
-			switch {
-			case err != nil:
-				return account.Account{}, err
-			case !ok:
-				return account.Account{}, &Unauthenticated{}
-			}
-			return acct, nil
-		}
-		confirmed = func(acct account.Account) error {
-			if mismatch || typed != acct.Username {
-				return &Invalid{Field: FieldUsername, Reason: Mismatch}
-			}
-			return nil
-		}
-	case *DeleteByOperator:
-		if r == nil || r.Username == (account.Username{}) {
-			break
-		}
-		by = ActorOperatorCLI
-		find = func(q *storedb.Queries) (account.Account, error) {
-			acct, ok, err := a.find(ctx, q, r.Username)
-			switch {
-			case err != nil:
-				return account.Account{}, err
-			case !ok:
-				return account.Account{}, &NotFound{}
-			}
-			return acct, nil
-		}
+	d, err := a.deletionOf(ctx, r)
+	if err != nil {
+		return err
 	}
-	asked, known := deletedBy(by)
-	if find == nil || !known {
+	asked, known := deletedBy(d.by)
+	if d.find == nil || !known {
 		return fmt.Errorf("app.Accounts.Delete was given %T, which names no account to delete, %s", r, bug)
 	}
 	return inSQLTx(ctx, a.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		acct, err := find(q)
+		acct, err := d.find(q)
 		if err != nil {
 			return err
 		}
 		// The owner first, whatever was typed.
-		if err := account.CanDelete(acct); errors.Is(err, account.ErrOwnerCannotDelete) {
-			return fmt.Errorf("%w: %w", &Conflict{}, err)
-		} else if err != nil {
-			return fmt.Errorf("the account cannot be deleted: %w", err)
+		if err := accountDeletable(acct); err != nil {
+			return err
 		}
-		if err := confirmed(acct); err != nil {
+		if err := d.confirmed(acct); err != nil {
 			return err
 		}
 		// The account's posts take their search documents with them.
 		if err := searchIndexCurrent(ctx, q); err != nil {
 			return err
 		}
-		// The username first, then its blogs' names, which the deletion
-		// takes with it: its own blog's name is its username, kept once.
-		if err := q.InsertUsernameTombstone(ctx, acct.Username.String()); err != nil {
-			return fmt.Errorf("the deleted account's username cannot be kept as a tombstone: %w", err)
-		}
-		if err := q.InsertBlogNameTombstones(ctx, int64(acct.ID)); err != nil {
-			return fmt.Errorf("the deleted account's blog names cannot be kept as tombstones: %w", err)
+		if err := accountDeletedTombstones(ctx, q, acct); err != nil {
+			return err
 		}
 		now := a.clock()
 		if err := departAccount(ctx, tx, q, a.jobs, int64(acct.ID), now); err != nil {
@@ -206,4 +154,109 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		})
 		return nil
 	})
+}
+
+// accountDeletion is how Delete goes about the account a DeleteRequest
+// names: who asked; how it finds the account, nil for a request that
+// names none; and how it judges what the request typed, once the account
+// may be deleted.
+type accountDeletion struct {
+	by        Actor
+	find      func(*storedb.Queries) (account.Account, error)
+	confirmed func(account.Account) error
+}
+
+// deletionOf returns how Delete goes about the account r names, and
+// sensitive's errors for a *DeleteBySession. A variant that is nil or
+// names no account gives an accountDeletion with no find.
+func (a *Accounts) deletionOf(ctx context.Context, r DeleteRequest) (accountDeletion, error) {
+	// A request that types nothing is confirmed as it is.
+	d := accountDeletion{confirmed: func(account.Account) error { return nil }}
+	switch r := r.(type) {
+	case *DeleteBySession:
+		if r == nil {
+			return d, nil
+		}
+		return a.deletionBySession(ctx, r)
+	case *DeleteByOperator:
+		if r == nil || r.Username == (account.Username{}) {
+			return d, nil
+		}
+		return a.deletionByOperator(ctx, r), nil
+	}
+	return d, nil
+}
+
+// deletionBySession returns how Delete goes about the account of the
+// session of r, which asks for a step-up and the account's username typed.
+func (a *Accounts) deletionBySession(ctx context.Context, r *DeleteBySession) (accountDeletion, error) {
+	if err := sensitive(r.Session, a.clock()); err != nil {
+		return accountDeletion{}, err
+	}
+	user, _ := r.Session.User()
+	typed, err := account.ParseUsername(r.Typed)
+	mismatch := err != nil
+	return accountDeletion{
+		by: ActorAccount,
+		find: func(q *storedb.Queries) (account.Account, error) {
+			acct, ok, err := accountIn(ctx, q, a.ways, user)
+			switch {
+			case err != nil:
+				return account.Account{}, err
+			case !ok:
+				return account.Account{}, &UnauthenticatedError{}
+			}
+			return acct, nil
+		},
+		confirmed: func(acct account.Account) error {
+			if mismatch || typed != acct.Username {
+				return &InvalidError{Field: FieldUsername, Reason: Mismatch}
+			}
+			return nil
+		},
+	}, nil
+}
+
+// deletionByOperator returns how Delete goes about the account r names
+// by its username, which types nothing.
+func (a *Accounts) deletionByOperator(ctx context.Context, r *DeleteByOperator) accountDeletion {
+	return accountDeletion{
+		by: ActorOperatorCLI,
+		find: func(q *storedb.Queries) (account.Account, error) {
+			acct, ok, err := a.find(ctx, q, r.Username)
+			switch {
+			case err != nil:
+				return account.Account{}, err
+			case !ok:
+				return account.Account{}, &NotFoundError{}
+			}
+			return acct, nil
+		},
+		confirmed: func(account.Account) error { return nil },
+	}
+}
+
+// accountDeletable returns nil when acct may be deleted; a *ConflictError
+// wrapping account.ErrOwnerCannotDelete for the site's owner; and any
+// other refusal of account.CanDelete.
+func accountDeletable(acct account.Account) error {
+	if err := account.CanDelete(acct); errors.Is(err, account.ErrOwnerCannotDelete) {
+		return fmt.Errorf("%w: %w", &ConflictError{}, err)
+	} else if err != nil {
+		return fmt.Errorf("the account cannot be deleted: %w", err)
+	}
+	return nil
+}
+
+// accountDeletedTombstones keeps, through q, the username of the deleted
+// account acct as a tombstone, then its blogs' names, which the deletion
+// takes with it: its own blog's name is its username, kept once.
+func accountDeletedTombstones(ctx context.Context, q *storedb.Queries, acct account.Account) error {
+	if err := q.InsertUsernameTombstone(ctx, acct.Username.String()); err != nil {
+		return fmt.Errorf("the deleted account's username cannot be kept as a tombstone: %w", err)
+	}
+	if err := q.InsertBlogNameTombstones(ctx, int64(acct.ID)); err != nil {
+		return fmt.Errorf("the deleted account's blog names cannot be kept as tombstones: %w", err)
+	}
+	return nil
 }

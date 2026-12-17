@@ -36,8 +36,8 @@ type postFields = struct {
 	Dir             string
 	SavedAt         int64
 	RenderedAt      int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -70,10 +70,10 @@ func postsOf[R ~postFields](rows []R, err error) ([]postRead, error) {
 }
 
 // onePost returns row, which a query of one post returned with err, as a
-// postRead: *NotFound for no row.
+// postRead: *NotFoundError for no row.
 func onePost[R ~postFields](row R, err error) (postRead, error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		return postRead{}, &NotFound{}
+		return postRead{}, &NotFoundError{}
 	}
 	if err != nil {
 		return postRead{}, fmt.Errorf("a post cannot be read from the database: %w", err)
@@ -192,7 +192,7 @@ func (r *Reading) shown(ctx, limit context.Context, f *readerFrame, rows []postR
 // with returns p with the render d in place of the one it read.
 func (p postRead) with(d drawnRender) postRead {
 	c := d.cols
-	p.Html, p.ExcerptHtml, p.Summary, p.DisplayTitle, p.Tags = c.html, c.excerpt, c.summary, c.title, c.tags
+	p.HTML, p.ExcerptHTML, p.Summary, p.DisplayTitle, p.Tags = c.html, c.excerpt, c.summary, c.title, c.tags
 	p.NeedsMaths, p.NeedsStyles, p.FrameOrigins, p.MediaOrigins = c.maths, c.styles, c.frames, c.media
 	p.SignatureHidden, p.MathsFailed = c.signatureHidden, c.mathsFailed
 	p.RendererVersion, p.RenderedRole, p.RenderStamp = int64(render.CurrentVersion), c.role, c.stamp.String()
@@ -242,12 +242,12 @@ func publicPostOf(row postRead, loc *time.Location) (PublicPost, error) {
 		Date: dateOf(row.WriterDate, first, loc), FirstPublic: first, Changed: millisUTC(row.SavedAt),
 		Summary: row.Summary,
 		Render: PostRender{
-			Body: StoredHTML{s: row.Html}, Trust: trustOfRole(row.RenderedRole), DisplayTitle: row.DisplayTitle,
+			Body: StoredHTML{s: row.HTML}, Trust: trustOfRole(row.RenderedRole), DisplayTitle: row.DisplayTitle,
 			Tags: tags, Maths: row.NeedsMaths == 1, Styles: row.NeedsStyles == 1,
 			Frames: strings.Fields(row.FrameOrigins), Media: strings.Fields(row.MediaOrigins),
 			SignatureHidden: row.SignatureHidden == 1, MathsFailed: int(row.MathsFailed),
 		},
-		Excerpt: StoredHTML{s: row.ExcerptHtml.String},
+		Excerpt: StoredHTML{s: row.ExcerptHTML.String},
 	}, nil
 }
 

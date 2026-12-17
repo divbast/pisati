@@ -169,7 +169,7 @@ func TestMailThroughRelay(t *testing.T) {
 		return
 	}
 	r := startPublishedRelay(ctx, t, e, image, network)
-	checks.True("the relay's password is long enough to look for", len(r.password) >= 24, fmt.Sprint(len(r.password)))
+	checks.True("the relay's password is long enough to look for", len(r.password) >= 24, strconv.Itoa(len(r.password)))
 
 	spec := serving(image, stateMount(t, e))
 	spec.Network = network
@@ -383,7 +383,7 @@ func TestRelayCertificateRefused(t *testing.T) {
 		return
 	}
 	r := startRelay(ctx, t, e, image, network)
-	checks.True("the relay's password is long enough to look for", len(r.password) >= 24, fmt.Sprint(len(r.password)))
+	checks.True("the relay's password is long enough to look for", len(r.password) >= 24, strconv.Itoa(len(r.password)))
 	spec := serving(image, stateMount(t, e))
 	spec.Network = network
 	spec.Env = mergeEnv(spec.Env, r.env())

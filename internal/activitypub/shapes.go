@@ -566,17 +566,8 @@ func decodeActivity(p string, w *wireDoc, id IRI, typ ActivityType) (*Activity, 
 func decodeObject(p string, w *wireDoc, id IRI, typ ObjectType) (*Object, error) {
 	o := &Object{ID: id, Type: typ}
 	var err error
-	if present(w.AttributedTo) {
-		v, vp, err := one(member(p, "attributedTo"), w.AttributedTo)
-		if err != nil {
-			return nil, err
-		}
-		if !present(v) {
-			return nil, shape(vp, nil)
-		}
-		if o.AttributedTo, err = iriOf(vp, v); err != nil {
-			return nil, err
-		}
+	if o.AttributedTo, err = decodeAttributedTo(p, w); err != nil {
+		return nil, err
 	}
 	for _, s := range []struct {
 		name string
@@ -591,13 +582,8 @@ func decodeObject(p string, w *wireDoc, id IRI, typ ObjectType) (*Object, error)
 			return nil, err
 		}
 	}
-	if present(w.ContentMap) {
-		if err := object(member(p, "contentMap"), w.ContentMap, &o.ContentMap); err != nil {
-			return nil, err
-		}
-		if len(o.ContentMap) == 0 {
-			o.ContentMap = nil
-		}
+	if err = readContentMap(p, w, o); err != nil {
+		return nil, err
 	}
 	if o.URL, err = iriOf(member(p, "url"), w.URL); err != nil {
 		return nil, err
@@ -617,20 +603,8 @@ func decodeObject(p string, w *wireDoc, id IRI, typ ObjectType) (*Object, error)
 	if o.Tag, err = decodeTags(member(p, "tag"), w.Tag); err != nil {
 		return nil, err
 	}
-	if present(w.Preview) {
-		pp := member(p, "preview")
-		if w.Preview.Kind() != '{' {
-			return nil, shape(pp, nil)
-		}
-		d, err := decodeDocument(pp, w.Preview)
-		if err != nil {
-			return nil, err
-		}
-		prev, ok := d.(*Object)
-		if !ok {
-			return nil, shape(member(pp, "type"), nil)
-		}
-		o.Preview = prev
+	if err = readPreview(p, w, o); err != nil {
+		return nil, err
 	}
 	if o.Quote, err = decodeQuote(member(p, "interactionPolicy"), w.InteractionPolicy, o.AttributedTo); err != nil {
 		return nil, err
@@ -643,6 +617,59 @@ func decodeObject(p string, w *wireDoc, id IRI, typ ObjectType) (*Object, error)
 		o.FormerType = ObjectType(former)
 	}
 	return o, nil
+}
+
+// decodeAttributedTo reads a post's attributedTo, which is one IRI when
+// present, and the zero IRI when absent.
+func decodeAttributedTo(p string, w *wireDoc) (IRI, error) {
+	if !present(w.AttributedTo) {
+		return IRI{}, nil
+	}
+	v, vp, err := one(member(p, "attributedTo"), w.AttributedTo)
+	if err != nil {
+		return IRI{}, err
+	}
+	if !present(v) {
+		return IRI{}, shape(vp, nil)
+	}
+	return iriOf(vp, v)
+}
+
+// readContentMap sets o's contentMap from w, and leaves it nil when w has
+// none or an empty one.
+func readContentMap(p string, w *wireDoc, o *Object) error {
+	if !present(w.ContentMap) {
+		return nil
+	}
+	if err := object(member(p, "contentMap"), w.ContentMap, &o.ContentMap); err != nil {
+		return err
+	}
+	if len(o.ContentMap) == 0 {
+		o.ContentMap = nil
+	}
+	return nil
+}
+
+// readPreview sets o's preview from w, which is itself a post, and leaves
+// it nil when w has none.
+func readPreview(p string, w *wireDoc, o *Object) error {
+	if !present(w.Preview) {
+		return nil
+	}
+	pp := member(p, "preview")
+	if w.Preview.Kind() != '{' {
+		return shape(pp, nil)
+	}
+	d, err := decodeDocument(pp, w.Preview)
+	if err != nil {
+		return err
+	}
+	prev, ok := d.(*Object)
+	if !ok {
+		return shape(member(pp, "type"), nil)
+	}
+	o.Preview = prev
+	return nil
 }
 
 // decodeQuote reads an interactionPolicy's canQuote: QuoteAuthorOnly when

@@ -20,6 +20,7 @@ import (
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
+	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/telemetry"
 )
@@ -274,25 +275,8 @@ const serveFirstLine = "nothing was changed. Start pisati serve once first: it m
 func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, creds fs.FS, need jobsNeed) (*accountsState,
 	error,
 ) {
-	switch err := db.CheckSchema(ctx); {
-	case errors.Is(err, store.ErrSchemaOlder):
-		return nil, explain.New(err, "%s", schemaOlderLine)
-	case errors.Is(err, store.ErrSchemaNewer):
-		return nil, explain.New(err, "%s", schemaNewerLine)
-	case err != nil:
+	if err := useCasesCheck(ctx, db, need); err != nil {
 		return nil, err
-	}
-	// Checked before the main key and the security log's key are loaded,
-	// which a command makes when there are none, so that a refused command
-	// makes nothing.
-	if need != queuesNone {
-		made, err := app.PepperMade(ctx, db)
-		if err != nil {
-			return nil, err
-		}
-		if !made {
-			return nil, explain.New(nil, "%s", serveFirstLine)
-		}
 	}
 	log := telemetry.NewLogger(h.Stderr, cfg.Log)
 	ways := signInWays(cfg)
@@ -304,40 +288,19 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	// Only a command that queues a job builds the jobs Client, with the
-	// real workers, those that send activities among them: the renderer
-	// compiles Temml, once.
-	var queue app.Jobs
-	if need == queuesMail {
-		var err error
-		if queue, err = newMailJobs(db, keyring, cfg, h, log); err != nil {
-			return nil, err
-		}
+	client, built, err := commandJobs(ctx, h, db, keyring, cfg, need, log)
+	if err != nil {
+		return nil, err
 	}
-	if need == queuesJobs {
-		renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
-		if err != nil {
-			return nil, err
-		}
-		snd, err := newSenders(ctx, db, keyring, renderer, cfg, h, log, h.Clock())
-		if err != nil {
-			return nil, err
-		}
-		_, mailOn := cfg.SMTP.Host.Get()
-		if queue, err = newJobs(db, keyring, renderer, cfg.Server.BaseURL, mailOn, h, log, snd.register); err != nil {
-			return nil, err
-		}
+	// A nil queue, not a nil Client, for a command with none.
+	var queue app.Jobs
+	if built {
+		queue = client
 	}
 	// The mail a command's change sends waits in the outbox: a command
 	// with no jobs Client leaves it to the next sweep of pisati serve.
 	_, mailOn := cfg.SMTP.Host.Get()
-	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{On: mailOn, Store: db, Jobs: queue, Clock: h.Clock, Log: log})
-	if err != nil {
-		return nil, err
-	}
-	securityLog, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg), Mail: mailQueue,
-	})
+	securityLog, err := commandSecurityLog(db, queue, mailOn, logKey, cfg, h, log)
 	if err != nil {
 		return nil, err
 	}
@@ -387,6 +350,90 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	}, nil
 }
 
+// useCasesCheck refuses a command on db when db's schema is not this
+// Pisati's, or, when need is not queuesNone, when pisati serve has not
+// made the site's secrets. It runs before the main key and the security
+// log's key are loaded, which a command makes when there are none, so
+// that a refused command makes nothing.
+func useCasesCheck(ctx context.Context, db *store.Store, need jobsNeed) error {
+	switch err := db.CheckSchema(ctx); {
+	case errors.Is(err, store.ErrSchemaOlder):
+		return explain.New(err, "%s", schemaOlderLine)
+	case errors.Is(err, store.ErrSchemaNewer):
+		return explain.New(err, "%s", schemaNewerLine)
+	case err != nil:
+		return err
+	}
+	if need == queuesNone {
+		return nil
+	}
+	made, err := app.PepperMade(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !made {
+		return explain.New(nil, "%s", serveFirstLine)
+	}
+	return nil
+}
+
+// commandJobs returns the jobs Client a command that need says queues a
+// job builds, and whether it builds one: with the real workers, those that
+// send activities among them, for which the renderer compiles Temml,
+// once; or with the mail's alone, for a command that queues mail.
+func commandJobs(ctx context.Context, h Host, db *store.Store, keyring *crypto.Keyring, cfg config.Config,
+	need jobsNeed, log *slog.Logger,
+) (*jobs.Client, bool, error) {
+	var (
+		client *jobs.Client
+		err    error
+	)
+	switch need {
+	case queuesMail:
+		client, err = newMailJobs(db, keyring, cfg, h, log)
+	case queuesJobs:
+		client, err = newCommandJobs(ctx, h, db, keyring, cfg, log)
+	case queuesNone, queuesNoneAfterServe:
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return client, client != nil, nil
+}
+
+// newCommandJobs returns the jobs Client with the real workers, those
+// that send activities among them: the renderer compiles Temml, once.
+func newCommandJobs(ctx context.Context, h Host, db *store.Store, keyring *crypto.Keyring, cfg config.Config,
+	log *slog.Logger,
+) (*jobs.Client, error) {
+	renderer, err := newRenderer(db, h.Clock, log, cfg.Site.Mode)
+	if err != nil {
+		return nil, err
+	}
+	snd, err := newSenders(ctx, db, keyring, renderer, cfg, h, log, h.Clock())
+	if err != nil {
+		return nil, err
+	}
+	_, mailOn := cfg.SMTP.Host.Get()
+	return newJobs(db, keyring, renderer, cfg.Server.BaseURL, mailOn, h, log, snd.register)
+}
+
+// commandSecurityLog returns the security log a command records its
+// changes in, under logKey, with its mail queued in the outbox through
+// queue, sent while mailOn.
+func commandSecurityLog(db *store.Store, queue app.Jobs, mailOn bool, logKey auth.LogKey, cfg config.Config, h Host,
+	log *slog.Logger,
+) (*app.SecurityLog, error) {
+	mailQueue, err := app.NewMailQueue(app.MailQueueDeps{On: mailOn, Store: db, Jobs: queue, Clock: h.Clock, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	return app.NewSecurityLog(app.SecurityLogDeps{
+		Store: db, Key: logKey, Clock: h.Clock, Rand: h.Rand, Logger: log, Provider: providerName(cfg), Mail: mailQueue,
+	})
+}
+
 // accountsLogKey returns the key the security log in db is chained
 // under, and the keyring that seals it, as serve loads them: with the main key from where cfg says it is,
 // in creds or the state directory, the keyring it opens, and the key the
@@ -402,28 +449,13 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 	_ *crypto.Keyring, err error,
 ) {
 	dir, src := cfg.Storage.StateDir, cfg.Keys.MainKey
-	if _, generated := src.(config.Generated); generated {
-		if _, err := os.Lstat(generatedKeyPath(dir)); errors.Is(err, fs.ErrNotExist) {
-			// A database that holds data keys already was opened with a main
-			// key from somewhere else, as pisati serve's from a file or a
-			// credential this command was not given: a new one would open
-			// nothing.
-			held, err := crypto.HasKeyset(ctx, db)
-			if err != nil {
-				return auth.LogKey{}, nil, err
-			}
-			if held {
-				return auth.LogKey{}, nil, explain.New(nil, "%s", noMainKeyLine)
-			}
-			lock, err := lockState(ctx, dir)
-			if err != nil {
-				return auth.LogKey{}, nil, err
-			}
-			defer func() {
-				err = errors.Join(err, lock.Release())
-			}()
-		}
+	lock, err := lockForNewMainKey(ctx, db, dir, src)
+	if err != nil {
+		return auth.LogKey{}, nil, err
 	}
+	defer func() {
+		err = errors.Join(err, lock.Release())
+	}()
 	key, origin, err := loadMainKey(ctx, src, creds, dir, log)
 	if err != nil {
 		return auth.LogKey{}, nil, err
@@ -437,6 +469,30 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 		return auth.LogKey{}, nil, err
 	}
 	return logKey, keyring, nil
+}
+
+// lockForNewMainKey returns the state directory's lock when Pisati is to
+// generate the main key from src and it is not in dir yet, and the zero
+// Lock, which releases nothing, otherwise.
+func lockForNewMainKey(ctx context.Context, db *store.Store, dir config.StateDir, src config.SecretSource) (store.Lock, error) {
+	if _, generated := src.(config.Generated); !generated {
+		return store.Lock{}, nil
+	}
+	if _, err := os.Lstat(generatedKeyPath(dir)); !errors.Is(err, fs.ErrNotExist) {
+		return store.Lock{}, nil
+	}
+	// A database that holds data keys already was opened with a main
+	// key from somewhere else, as pisati serve's from a file or a
+	// credential this command was not given: a new one would open
+	// nothing.
+	held, err := crypto.HasKeyset(ctx, db)
+	if err != nil {
+		return store.Lock{}, err
+	}
+	if held {
+		return store.Lock{}, explain.New(nil, "%s", noMainKeyLine)
+	}
+	return lockState(ctx, dir)
 }
 
 // noMainKeyLine refuses an account command that has no main key for a
@@ -592,9 +648,9 @@ func (c userRoleCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
-// isNotFound reports whether err is an *app.NotFound.
+// isNotFound reports whether err is an *app.NotFoundError.
 func isNotFound(err error) bool {
-	_, ok := errors.AsType[*app.NotFound](err)
+	_, ok := errors.AsType[*app.NotFoundError](err)
 	return ok
 }
 

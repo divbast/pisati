@@ -16,10 +16,10 @@ import (
 )
 
 // stepUp has the site answer a request of method to target, with the
-// Referer referer when it is not "", with *app.StepUpRequired.
+// Referer referer when it is not "", with *app.StepUpRequiredError.
 func stepUp(t *testing.T, p *pisati, method, target, referer string) *httptest.ResponseRecorder {
 	t.Helper()
-	return answerWith(t, p, method, target, referer, &app.StepUpRequired{})
+	return answerWith(t, p, method, target, referer, &app.StepUpRequiredError{})
 }
 
 // answerWith has the site answer a request of method to target, with the
@@ -117,7 +117,7 @@ func FuzzStepUpNext(f *testing.F) {
 	p := newPisati(f, options{})
 	f.Fuzz(func(t *testing.T, referer string) {
 		wantLocalNext(t, stepUp(t, p, http.MethodPost, "/account/delete", referer), confirmPage, referer)
-		wantLocalNext(t, answerWith(t, p, http.MethodPost, "/account/delete", referer, &app.Unauthenticated{}),
+		wantLocalNext(t, answerWith(t, p, http.MethodPost, "/account/delete", referer, &app.UnauthenticatedError{}),
 			signInPage, referer)
 	})
 }
@@ -197,7 +197,7 @@ func FuzzStepUpNextGet(f *testing.F) {
 		if err != nil {
 			t.Skip()
 		}
-		wantLocalNext(t, stepUpGet(t, p, u, &app.StepUpRequired{}), confirmPage, target)
-		wantLocalNext(t, stepUpGet(t, p, u, &app.Unauthenticated{}), signInPage, target)
+		wantLocalNext(t, stepUpGet(t, p, u, &app.StepUpRequiredError{}), confirmPage, target)
+		wantLocalNext(t, stepUpGet(t, p, u, &app.UnauthenticatedError{}), signInPage, target)
 	})
 }

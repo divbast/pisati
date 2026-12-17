@@ -31,7 +31,7 @@ type drawnRevision struct {
 // drawFor draws e's copy as the post post would keep it in the blog pl
 // names, for the writer's role, the embed hosts and the post's mention
 // links pl holds. A text that
-// nests too deep to show is an *Invalid of FieldText with Malformed,
+// nests too deep to show is an *InvalidError of FieldText with Malformed,
 // wrapping render.ErrTooDeep.
 func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEdit, pl placed) (drawnRevision, error) {
 	base, err := p.renderer.base(pl.target.Name)
@@ -45,7 +45,7 @@ func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEd
 		Trust: trust, IDs: render.NewIDPrefix(public), Embeds: pl.embeds, Mentions: pl.links.links,
 	})
 	if errors.Is(err, render.ErrTooDeep) {
-		return drawnRevision{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldText, Reason: Malformed}, err)
+		return drawnRevision{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldText, Reason: Malformed}, err)
 	}
 	if err != nil {
 		return drawnRevision{}, fmt.Errorf("a revision of the post %s cannot be drawn: %w", public, err)
@@ -80,7 +80,7 @@ func keepRevision(ctx context.Context, q *storedb.Queries, w saveWork, role post
 	c, d := w.edit.copy, w.drawn.cols
 	if _, err := q.InsertRevision(ctx, storedb.InsertRevisionParams{
 		PostID: w.row.ID, Role: role.String(), Title: c.Title.String(), Body: c.Text.String(), Font: c.Font.String(),
-		Lang: c.Lang.String(), Dir: c.Dir.String(), SavedAt: w.now.UnixMilli(), Html: d.html, ExcerptHtml: d.excerpt,
+		Lang: c.Lang.String(), Dir: c.Dir.String(), SavedAt: w.now.UnixMilli(), HTML: d.html, ExcerptHTML: d.excerpt,
 		Summary: d.summary, DisplayTitle: d.title, Tags: d.tags, NeedsMaths: d.maths, NeedsCode: d.code,
 		NeedsStyles: d.styles, FrameOrigins: d.frames, MediaOrigins: d.media, SignatureHidden: d.signatureHidden,
 		MathsFailed: d.mathsFailed, RendererVersion: int64(render.CurrentVersion),

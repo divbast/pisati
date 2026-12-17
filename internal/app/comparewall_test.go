@@ -23,8 +23,7 @@ import (
 // with -short.
 func TestCompareWallTime(t *testing.T) {
 	testtier.Slow(t)
-	const size = 256 << 10
-	x, y := bigText("x", size), bigText("y", size)
+	x, y := bigText("x"), bigText("y")
 	for name, texts := range map[string][2]string{
 		"in paragraphs":      {x, y},
 		"one paragraph each": {strings.ReplaceAll(x, "\n", " "), strings.ReplaceAll(y, "\n", " ")},
