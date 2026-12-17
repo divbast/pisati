@@ -36,9 +36,9 @@ func madeUpToken(t *testing.T) string {
 
 // TestUnsubscribeDo: a subscriber's link checks, as often as it is read,
 // changing nothing; Do deletes that subscriber alone, an address or a
-// member alike, and the link then checks no more; a made-up token, one
-// with another's MAC, one of a subscriber gone, and any token with mail
-// off check false and delete nothing.
+// member alike, of a suspended blog too, and the link then checks no
+// more; a made-up token, one with another's MAC, one of a subscriber
+// gone, and any token with mail off check false and delete nothing.
 func TestUnsubscribeDo(t *testing.T) {
 	t.Parallel()
 	w := newOwnerWorld(t)
@@ -48,6 +48,8 @@ func TestUnsubscribeDo(t *testing.T) {
 	keep, keepNonce := w.confirmedAt(t, ana, "keep@example.org", 0, 1)
 	reader, readerNonce := w.confirmedAt(t, ana, "reader@example.org", 0, 2)
 	member, memberNonce := w.confirmedAt(t, ana, "", int64(bob.ID), 3)
+	// Unsubscribe links keep working while the blog is suspended.
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE user_id = ?`, int64(ana.acct.ID))
 	tokens := map[string]string{
 		"an address": w.mailKeys.UnsubscribeToken(reader, readerNonce),
 		"a member":   w.mailKeys.UnsubscribeToken(member, memberNonce),

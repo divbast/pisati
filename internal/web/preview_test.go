@@ -364,6 +364,10 @@ func TestSharePageHidesToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer("a link of a post since published", publishedPath)
+	vic := p.writer("vic", account.RoleUser)
+	suspendedPath := p.share(vic, p.newPost(vic, edit("Held back."), app.HowSave))
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(vic.blog.ID))
+	answer("a link of a suspended blog's draft", suspendedPath)
 	clock.set(clock.now().Add(post.ShareLifetime))
 	answer("an expired link", path)
 	for i, d := range dead[1:] {
@@ -438,6 +442,43 @@ func TestBlogCSSFile(t *testing.T) {
 	} {
 		wantNotFoundPage(t, p, target)
 	}
+}
+
+// TestSuspendedCSSNotFound: a suspended blog's CSS file answers as a
+// file no blog has, unless a blog that is not suspended has the same
+// bytes, and so the same file.
+func TestSuspendedCSSNotFound(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	const css = "p { color: oklch(50% 0.1 30) }"
+	var hrefs []string
+	for _, name := range []string{"uma", "vic"} {
+		bw := p.writer(name, account.RoleUser)
+		if err := p.blogs.SaveCSS(t.Context(), p.session(bw.cookie), bw.blog.PublicID, css); err != nil {
+			t.Fatalf("SaveCSS: %v", err)
+		}
+		_, doc := p.page(previewPath(p.newPost(bw, edit("Styled."), app.HowSave)), http.StatusOK, bw.cookie)
+		href, ok := cssLink(doc)
+		if !ok {
+			t.Fatal("the preview links no blog CSS")
+		}
+		hrefs = append(hrefs, href)
+	}
+	href := hrefs[0]
+	if hrefs[1] != href {
+		t.Fatalf("two blogs of the same CSS link %s and %s, want one file", href, hrefs[1])
+	}
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE name = 'uma'`)
+	if w := p.do(request{target: href}); w.Code != http.StatusOK {
+		t.Errorf("GET %s with one of its two blogs suspended: %d, want 200", href, w.Code)
+	}
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE name = 'vic'`)
+	missing := "/_/blog-css/" + strings.Repeat("0", 64) + ".css"
+	// asNemo makes each path the same, as the 404 page names it.
+	sameAnswer(t, "GET "+href+" with every blog of it suspended",
+		asNemo(p.do(request{target: href}), strings.TrimPrefix(href, "/")),
+		asNemo(p.do(request{target: missing}), strings.TrimPrefix(missing, "/")))
 }
 
 // urlRef finds the url() references of a stylesheet.

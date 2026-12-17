@@ -28,7 +28,7 @@ import (
 // The publish worker's records, as the operator's log holds them.
 const (
 	publishedMsg = "a scheduled post was published"
-	heldMsg      = "a scheduled post was held, as its writer's account is not active"
+	heldMsg      = "a scheduled post was held, as its writer's account is not active or its blog is suspended"
 )
 
 // pubEnv is a post world inside a synctest bubble whose posts queue
@@ -384,10 +384,27 @@ func publishJobHeldWhileDisabled(t *testing.T, e *pubEnv, _ account.PublicID) {
 	e.wantJobsDone(t, 1)
 }
 
+// publishJobHeldWhileSuspended: a post whose blog is suspended at its
+// time is held, logged once, and waits, overdue, once the suspension is
+// lifted, as after its writer is enabled again.
+func publishJobHeldWhileSuspended(t *testing.T, e *pubEnv, _ account.PublicID) {
+	id := e.schedule(t, e.alice.blog.PublicID, "Held")
+	e.until(due - time.Minute)
+	exec(t, e.w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(e.alice.blog.ID))
+	e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
+	if held := logRecords(t, e.logs, heldMsg); len(held) != 1 || held[0]["post"] != id.String() {
+		t.Errorf("logged the hold %v, want once, naming the post", held)
+	}
+	exec(t, e.w.s, `UPDATE blogs SET standing = 'normal' WHERE id = ?`, int64(e.alice.blog.ID))
+	e.around(t, due+2*time.Minute, nil, func() { e.wantState(t, "after the lift", id, "scheduled") })
+	e.wantPublishes(t, id, 0)
+	e.wantJobsDone(t, 1)
+}
+
 // TestPublishJobDecides: a scheduled post publishes once, at the last
 // time set, with the copy that was scheduled, never early, never while
-// its writer's account is off, and never once it is gone, whatever
-// happens to it before its time.
+// its writer's account is off or its blog suspended, and never once it
+// is gone, whatever happens to it before its time.
 func TestPublishJobDecides(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -547,6 +564,7 @@ func TestPublishJobDecides(t *testing.T) {
 			e.wantJobsDone(t, 1)
 		}},
 		{name: "a writer disabled at t holds it, overdue once enabled", run: publishJobHeldWhileDisabled},
+		{name: "a blog suspended at t holds it, overdue once lifted", run: publishJobHeldWhileSuspended},
 		{
 			name: "a blog deleted before t has the job complete with nothing",
 			before: func(t *testing.T, w *postWorld, alice blogWriter) account.PublicID {

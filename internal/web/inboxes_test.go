@@ -21,6 +21,7 @@ import (
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/fedtest"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // activityIDs numbers the activities the tests send, so that no two
@@ -179,37 +180,57 @@ func TestHiddenAnswersAsMissing(t *testing.T) {
 			if tc.site {
 				tc.hide(empty)
 			}
-			blog, post := hidden.ann.blog.PublicID, hidden.post
-			for _, target := range []string{
-				actorPath(blog), actorPath(blog) + "/outbox", actorPath(blog) + "/followers", actorPath(blog) + "/following",
-				objectPath(blog, post),
-			} {
-				for _, accept := range []string{apAccept, htmlAccept} {
-					for _, signed := range []bool{false, true} {
-						ask := func(w *fedWorld) *httptest.ResponseRecorder {
-							if signed {
-								return w.get(target, accept, w.alice)
-							}
-							return w.get(target, accept, nil)
-						}
-						what := "GET " + target + " for " + accept + ", signed " + strconv.FormatBool(signed)
-						sameAnswer(t, what, ask(hidden), ask(empty))
-					}
-				}
-			}
-			for _, resource := range []string{"acct:ann@" + host, origin + actorPath(blog), origin + "/ann/"} {
-				ask := func(w *fedWorld) *httptest.ResponseRecorder {
-					return w.do(request{target: "/.well-known/webfinger", rawQuery: "resource=" + resource})
-				}
-				sameAnswer(t, "WebFinger of "+resource, ask(hidden), ask(empty))
-			}
-			for _, target := range []string{"/inbox", actorPath(blog) + "/inbox"} {
-				ask := func(w *fedWorld) *httptest.ResponseRecorder {
-					return w.postTo(inboxPost{target: target, body: follow(t, w.alice, blog), signer: w.alice})
-				}
-				sameAnswer(t, "a follow posted to "+target, ask(hidden), ask(empty))
-			}
+			wantAnswersAsMissing(t, hidden, empty)
 		})
+	}
+}
+
+// TestSuspendedFediverseNotFound: a suspended blog gets the same answer
+// at every one of its federation addresses, its actor, collections and
+// posts' objects, signed or not, and to a follow, as the same addresses
+// on a site that never had it.
+func TestSuspendedFediverseNotFound(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	hidden := newFedWorld(t, options{})
+	hidden.exec(`UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(hidden.ann.blog.ID))
+	wantAnswersAsMissing(t, hidden, newEmptyFedWorld(t, options{}))
+}
+
+// wantAnswersAsMissing fails the test unless hidden's blog of ann
+// answers at every federation address, signed or not, as the same
+// addresses on empty, a site that never had it.
+func wantAnswersAsMissing(t *testing.T, hidden, empty *fedWorld) {
+	t.Helper()
+	blog, post := hidden.ann.blog.PublicID, hidden.post
+	for _, target := range []string{
+		actorPath(blog), actorPath(blog) + "/outbox", actorPath(blog) + "/followers", actorPath(blog) + "/following",
+		objectPath(blog, post),
+	} {
+		for _, accept := range []string{apAccept, htmlAccept} {
+			for _, signed := range []bool{false, true} {
+				ask := func(w *fedWorld) *httptest.ResponseRecorder {
+					if signed {
+						return w.get(target, accept, w.alice)
+					}
+					return w.get(target, accept, nil)
+				}
+				what := "GET " + target + " for " + accept + ", signed " + strconv.FormatBool(signed)
+				sameAnswer(t, what, ask(hidden), ask(empty))
+			}
+		}
+	}
+	for _, resource := range []string{"acct:ann@" + host, origin + actorPath(blog), origin + "/ann/"} {
+		ask := func(w *fedWorld) *httptest.ResponseRecorder {
+			return w.do(request{target: "/.well-known/webfinger", rawQuery: "resource=" + resource})
+		}
+		sameAnswer(t, "WebFinger of "+resource, ask(hidden), ask(empty))
+	}
+	for _, target := range []string{"/inbox", actorPath(blog) + "/inbox"} {
+		ask := func(w *fedWorld) *httptest.ResponseRecorder {
+			return w.postTo(inboxPost{target: target, body: follow(t, w.alice, blog), signer: w.alice})
+		}
+		sameAnswer(t, "a follow posted to "+target, ask(hidden), ask(empty))
 	}
 }
 

@@ -80,7 +80,7 @@ func (s sender) postState(ctx context.Context, q *storedb.Queries, id post.ID) (
 		st.Number = n
 	}
 	if s.ok {
-		if st.Federating, err = federatesIn(ctx, q, row.Visibility, row.WriterState); err != nil {
+		if st.Federating, err = federatesIn(ctx, q, row.Visibility, row.WriterState, row.Standing); err != nil {
 			return postFed{}, err
 		}
 	}
@@ -240,7 +240,7 @@ func queueActorUpdate(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Job
 	if err != nil {
 		return fmt.Errorf("the blog cannot be read from the database: %w", err)
 	}
-	on, err := federatesIn(ctx, q, row.Visibility, row.State)
+	on, err := federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
 	if err != nil || !on {
 		return err
 	}
@@ -357,7 +357,7 @@ func depart(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, a depar
 	if err != nil {
 		return fmt.Errorf("the blog cannot be read from the database: %w", err)
 	}
-	on, err := federatesIn(ctx, q, row.Visibility, row.State)
+	on, err := federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
 	if err != nil {
 		return err
 	}

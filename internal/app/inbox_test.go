@@ -262,6 +262,18 @@ func TestFollowIsAcceptedAndStored(t *testing.T) {
 	}
 }
 
+// TestSuspendedRefusesFollow: a follow of a suspended blog is not stored
+// and gets no Accept, as for a blog that does not exist.
+func TestSuspendedRefusesFollow(t *testing.T) {
+	t.Parallel()
+
+	w := newInboxWorld(t, "social.example")
+	alice := w.verse.Account("social.example", "alice")
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	wantAnswer(t, "the follow", w.send(t, alice, w.act(alice, "Follow", w.blogActor())), app.InboxAccepted{})
+	w.nothingStored(t, "a follow of a suspended blog")
+}
+
 // TestHiddenBlogKeepsLeavingButNotJoining: for a blog that does not
 // federate, an unfollow, a block and an undo of a like are carried out,
 // and a follow and a like are not.

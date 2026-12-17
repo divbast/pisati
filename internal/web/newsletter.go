@@ -78,8 +78,7 @@ func newsletterValuesOf(v app.NewsletterView) newsletterValues {
 
 // pausedLine returns the line that says why a blog's subscriptions are
 // paused, or an error for a writer whose account is not active, who could
-// not have signed in to see it, and for a suspended blog, which has no
-// line yet.
+// not have signed in to see it.
 func pausedLine(l msg.Lang, r mail.PauseReason) (string, error) {
 	switch r {
 	case mail.PausedSite:
@@ -91,8 +90,7 @@ func pausedLine(l msg.Lang, r mail.PauseReason) (string, error) {
 	case mail.PausedWriter:
 		return "", errors.New("a blog's newsletter page was shown to a writer whose account is not active, which is a bug in Pisati")
 	case mail.PausedSuspended:
-		// standing: Task 4
-		return "", errors.New("a suspended blog's newsletter page was shown, which nothing offers yet: a bug in Pisati")
+		return msg.BlogSuspended(l), nil
 	}
 	return "", errors.New("a blog's newsletter is paused for a reason that is none, which is a bug in Pisati")
 }

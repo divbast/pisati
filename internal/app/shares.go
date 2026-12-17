@@ -252,8 +252,13 @@ func (sh *Shares) viewIn(ctx context.Context, q *storedb.Queries, t auth.Token) 
 	if err != nil {
 		return SharedPost{}, err
 	}
+	standing, err := standingIn(row.Standing)
+	if err != nil {
+		return SharedPost{}, err
+	}
 	link := post.ShareLink{Made: time.UnixMilli(row.CreatedAt).UTC(), Expires: shared.Expires}
-	if !post.ShareLive(link, sh.clock(), p, writer) {
+	// A suspended blog's link answers as one that does not work.
+	if !standing.Reaches() || !post.ShareLive(link, sh.clock(), p, writer) {
 		return SharedPost{}, &NotFoundError{}
 	}
 	return shared, nil

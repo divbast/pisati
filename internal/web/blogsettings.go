@@ -117,6 +117,8 @@ func (s *Site) fediverseOf(l msg.Lang, b app.BlogView) fediverseView {
 		v.line = msg.FediverseOffSite(l)
 	case app.FediverseOffVisibility:
 		v.line = msg.FediverseOffVisibility(l)
+	case app.FediverseOffSuspended:
+		v.line = msg.BlogSuspended(l)
 	}
 	if b.Fediverse != app.FediverseOn && b.Followers > 0 {
 		v.kept = msg.FediverseHidden(l)

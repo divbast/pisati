@@ -562,8 +562,9 @@ func TestDeliveryNeverReachesAPrivateAddress(t *testing.T) {
 // TestBlockedOrOffDropsAtRunTime: a delivery queued while all was well is
 // dropped, nothing sent and its inbox deleted, when it runs while
 // federation is off, the server is blocked, the site is in allow-list
-// mode and the server is not listed, or the blog is hidden; and a
-// departed blog's, sent whatever its blog was, while federation is off.
+// mode and the server is not listed, the blog is hidden, or the blog is
+// suspended; and a departed blog's, sent whatever its blog was, while
+// federation is off.
 func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -591,6 +592,9 @@ func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 		},
 		"blog hidden": func(t *testing.T, w *delivWorld) {
 			exec(t, w.s, `UPDATE blogs SET visibility = 'unlisted' WHERE id = ?`, int64(w.ann.blog.ID))
+		},
+		"blog suspended": func(t *testing.T, w *delivWorld) {
+			exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

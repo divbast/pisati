@@ -680,6 +680,9 @@ func TestSendingStopsWhenGateCloses(t *testing.T) {
 		{"writer-off", "writer-off", func(t *testing.T, w *mailingWorld, _ int64) {
 			w.exec(t, `UPDATE users SET state = 'disabled' WHERE id = ?`, w.owner)
 		}},
+		{"suspended", "not-public", func(t *testing.T, w *mailingWorld, _ int64) {
+			w.exec(t, `UPDATE blogs SET standing = 'suspended'`)
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, _ := newMailingWorldAt(t)

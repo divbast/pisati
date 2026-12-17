@@ -1171,6 +1171,11 @@ func (english) fediverseOffVisibility() string {
 	return "This blog is not on the fediverse: only public blogs are."
 }
 
+func (english) blogSuspended() string {
+	return "An admin of the site has suspended this blog. Nobody else can see it, and it sends nothing. " +
+		"You can still read, export and delete its posts, or delete the blog."
+}
+
 func (english) fediverseHidden() string {
 	return "It keeps its followers. They get what it publishes once it is on the fediverse again."
 }

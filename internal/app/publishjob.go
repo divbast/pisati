@@ -120,13 +120,13 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 		if err != nil {
 			return fmt.Errorf("a scheduled post cannot be read from the database: %w", err)
 		}
-		p, writer, err := duePostOf(row)
+		p, writer, standing, err := duePostOf(row)
 		if err != nil {
 			return err
 		}
 		public = p.PublicID
 		now := w.clock()
-		verdict = post.Due(p, writer, blog.StandingNormal, now) // standing: Task 4
+		verdict = post.Due(p, writer, standing, now)
 		if verdict != post.DueNow {
 			return nil
 		}
@@ -150,16 +150,16 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 	case post.DueNow:
 		w.log.InfoContext(ctx, "a scheduled post was published", "post", public.String())
 	case post.DueHeld:
-		w.log.InfoContext(ctx, "a scheduled post was held, as its writer's account is not active", "post",
-			public.String())
+		w.log.InfoContext(ctx, "a scheduled post was held, as its writer's account is not active or its blog is suspended",
+			"post", public.String())
 	case post.DueLater, post.DueNothing:
 	}
 	return nil
 }
 
-// duePostOf returns row as the post it is and its writer's account's
-// state.
-func duePostOf(row storedb.DuePostRow) (post.Post, account.State, error) {
+// duePostOf returns row as the post it is, its writer's account's state
+// and its blog's standing.
+func duePostOf(row storedb.DuePostRow) (post.Post, account.State, blog.Standing, error) {
 	p, errs := settingsOf(postColumns{
 		publicID: row.PublicID, kind: row.Kind, state: row.State, slug: row.Slug, date: row.WriterDate,
 		scheduled: row.ScheduledAt, first: row.FirstPublicAt, menu: row.MenuPlace,
@@ -173,10 +173,14 @@ func duePostOf(row storedb.DuePostRow) (post.Post, account.State, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	if err := errors.Join(errs...); err != nil {
-		return post.Post{}, 0, fmt.Errorf("a scheduled post in the database cannot be read: %w", err)
+	standing, err := standingIn(row.Standing)
+	if err != nil {
+		errs = append(errs, err)
 	}
-	return p, writer, nil
+	if err := errors.Join(errs...); err != nil {
+		return post.Post{}, 0, 0, fmt.Errorf("a scheduled post in the database cannot be read: %w", err)
+	}
+	return p, writer, standing, nil
 }
 
 // publishScheduled publishes the scheduled post p at now, through q: its

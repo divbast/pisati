@@ -556,7 +556,7 @@ func (f *Federation) Federating(ctx context.Context, b blog.ID) (bool, error) {
 		if err != nil {
 			return fmt.Errorf("the blog cannot be read from the database: %w", err)
 		}
-		on, err = federatesIn(ctx, q, row.Visibility, row.State)
+		on, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
 		return err
 	})
 	if err != nil {
@@ -565,9 +565,10 @@ func (f *Federation) Federating(ctx context.Context, b blog.ID) (bool, error) {
 	return on, nil
 }
 
-// federatesIn applies federation's rule to a blog of visibility vis,
-// written by an account in state state, and the settings through q.
-func federatesIn(ctx context.Context, q *storedb.Queries, vis, state string) (bool, error) {
+// federatesIn applies federation's rule to a blog of visibility vis and
+// standing standing, written by an account in state state, and the
+// settings through q.
+func federatesIn(ctx context.Context, q *storedb.Queries, vis, state, standing string) (bool, error) {
 	set, err := federationIn(ctx, q)
 	if err != nil {
 		return false, err
@@ -584,5 +585,19 @@ func federatesIn(ctx context.Context, q *storedb.Queries, vis, state string) (bo
 	if err != nil {
 		return false, fmt.Errorf("an account's state in the database cannot be read: %w", err)
 	}
-	return federation.Federates(set, own, v, st, blog.StandingNormal), nil // standing: Task 4
+	s, err := standingIn(standing)
+	if err != nil {
+		return false, err
+	}
+	return federation.Federates(set, own, v, st, s), nil
+}
+
+// standingIn returns the blog standing the database spells s, or an error
+// for a spelling this Pisati never writes.
+func standingIn(s string) (blog.Standing, error) {
+	standing, ok := blog.ParseStanding(s)
+	if !ok {
+		return 0, errors.New("a blog in the database has a standing that is none of them")
+	}
+	return standing, nil
 }

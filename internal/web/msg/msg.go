@@ -1891,6 +1891,11 @@ func FediverseOffVisibility(l Lang) string { return l.text().fediverseOffVisibil
 // followers.
 func FediverseHidden(l Lang) string { return l.text().fediverseHidden() }
 
+// BlogSuspended tells the writer that an admin of the site suspended the
+// blog: what that stops, and what they can still do. It is why a
+// suspended blog is off the fediverse and its newsletter paused.
+func BlogSuspended(l Lang) string { return l.text().blogSuspended() }
+
 // FollowersLink is a blog's link to its followers page, with n, how many
 // follow it.
 func FollowersLink(l Lang, n int) string { return l.text().followersLink(n) }

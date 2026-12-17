@@ -76,11 +76,12 @@ func (q *Queries) CountFailingHosts(ctx context.Context) (int64, error) {
 
 const countFederatingBlogs = `-- name: CountFederatingBlogs :one
 SELECT count(*) FROM blogs AS b JOIN users AS u ON u.id = b.user_id
-WHERE b.visibility = 'public' AND u.state = 'active'
+WHERE b.visibility = 'public' AND u.state = 'active' AND b.standing <> 'suspended'
 `
 
 // CountFederatingBlogs returns how many blogs are public and written by an
-// active account: those that are on the fediverse while federation is on.
+// active account, and not suspended: those that are on the fediverse while
+// federation is on.
 func (q *Queries) CountFederatingBlogs(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countFederatingBlogs)
 	var count int64
@@ -450,7 +451,7 @@ func (q *Queries) FailingHosts(ctx context.Context, limit int64) ([]FailingHosts
 }
 
 const federationBlogByID = `-- name: FederationBlogByID :one
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
+SELECT b.id, b.public_id, b.name, b.visibility, u.state, b.standing
 FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.id = ?
 `
 
@@ -460,11 +461,12 @@ type FederationBlogByIDRow struct {
 	Name       string
 	Visibility string
 	State      string
+	Standing   string
 }
 
 // FederationBlogByID returns what decides whether the blog id is on the
-// fediverse: its public ID, its name, its visibility and the state of the
-// account that writes it.
+// fediverse: its public ID, its name, its visibility, the state of the
+// account that writes it, and its standing.
 func (q *Queries) FederationBlogByID(ctx context.Context, id int64) (FederationBlogByIDRow, error) {
 	row := q.db.QueryRowContext(ctx, federationBlogByID, id)
 	var i FederationBlogByIDRow
@@ -474,12 +476,13 @@ func (q *Queries) FederationBlogByID(ctx context.Context, id int64) (FederationB
 		&i.Name,
 		&i.Visibility,
 		&i.State,
+		&i.Standing,
 	)
 	return i, err
 }
 
 const federationBlogByName = `-- name: FederationBlogByName :one
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
+SELECT b.id, b.public_id, b.name, b.visibility, u.state, b.standing
 FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.name = ?
 `
 
@@ -489,6 +492,7 @@ type FederationBlogByNameRow struct {
 	Name       string
 	Visibility string
 	State      string
+	Standing   string
 }
 
 // FederationBlogByName returns the same of the blog named name, for the
@@ -502,12 +506,13 @@ func (q *Queries) FederationBlogByName(ctx context.Context, name string) (Federa
 		&i.Name,
 		&i.Visibility,
 		&i.State,
+		&i.Standing,
 	)
 	return i, err
 }
 
 const federationBlogByPublicID = `-- name: FederationBlogByPublicID :one
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
+SELECT b.id, b.public_id, b.name, b.visibility, u.state, b.standing
 FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.public_id = ?
 `
 
@@ -517,6 +522,7 @@ type FederationBlogByPublicIDRow struct {
 	Name       string
 	Visibility string
 	State      string
+	Standing   string
 }
 
 // FederationBlogByPublicID returns what FederationBlogByID does, of the
@@ -531,6 +537,7 @@ func (q *Queries) FederationBlogByPublicID(ctx context.Context, publicID string)
 		&i.Name,
 		&i.Visibility,
 		&i.State,
+		&i.Standing,
 	)
 	return i, err
 }
@@ -798,7 +805,8 @@ SELECT m.written, a.iri AS actor_iri, a.host AS actor_host,
         SELECT 1 FROM posts AS p JOIN blog_blocks AS k ON k.blog_id = p.blog_id
         WHERE p.id = m.post_id AND k.actor_iri = a.iri
     ) AS INTEGER) AS actor_blocked,
-    b.public_id AS blog_public_id, b.visibility AS blog_visibility, u.state AS blog_state
+    b.public_id AS blog_public_id, b.visibility AS blog_visibility, u.state AS blog_state,
+    b.standing AS blog_standing
 FROM post_mentions AS m
 LEFT JOIN remote_actors AS a ON a.id = m.actor_id
 LEFT JOIN blogs AS b ON b.id = m.blog_id
@@ -815,15 +823,16 @@ type PostMentionTargetsRow struct {
 	BlogPublicID   sql.NullString
 	BlogVisibility sql.NullString
 	BlogState      sql.NullString
+	BlogStanding   sql.NullString
 }
 
 // PostMentionTargets returns the mentions found in the post post_id, by
 // the text the writer wrote, each with the actor address of the remote
 // account it names, or the public ID of the blog of this site it names;
 // one of the two is NULL, and both are when neither is there any more. A
-// blog also gives its visibility and its writer's state, which decide
-// whether it is on the fediverse. A remote account also gives its host,
-// and whether the blog of the post blocked it.
+// blog also gives its visibility, its writer's state and its standing,
+// which decide whether it is on the fediverse. A remote account also gives
+// its host, and whether the blog of the post blocked it.
 func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostMentionTargetsRow, error) {
 	rows, err := q.db.QueryContext(ctx, postMentionTargets, postID)
 	if err != nil {
@@ -841,6 +850,7 @@ func (q *Queries) PostMentionTargets(ctx context.Context, postID int64) ([]PostM
 			&i.BlogPublicID,
 			&i.BlogVisibility,
 			&i.BlogState,
+			&i.BlogStanding,
 		); err != nil {
 			return nil, err
 		}

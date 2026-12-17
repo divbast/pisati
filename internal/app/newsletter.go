@@ -192,10 +192,14 @@ func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (
 	if !ok {
 		return NewsletterView{}, &NotFoundError{}
 	}
+	standing, err := standingIn(row.Standing)
+	if err != nil {
+		return NewsletterView{}, err
+	}
 	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On}
 	v.PauseReason, v.Paused = mail.Paused(mail.Gate{
 		Relay: true, Site: own.Subscriptions, MembersOnly: v.MembersOnly, Blog: settings, Visibility: vis, Writer: owner.state,
-		Standing: blog.StandingNormal, // standing: Task 4
+		Standing: standing,
 	})
 	// On a members-only site address subscribers get no mail.
 	countOf := q.CountConfirmedSubscribers

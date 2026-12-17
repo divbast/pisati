@@ -74,7 +74,7 @@ func (in *Inbox) facts(ctx context.Context, q *storedb.Queries, rc received, int
 	if err != nil || !ok {
 		return f, err
 	}
-	if f.BlogFederates, err = federatesIn(ctx, q, row.Visibility, row.State); err != nil {
+	if f.BlogFederates, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing); err != nil {
 		return f, err
 	}
 	if f.Blocked, err = inboxBlocked(ctx, q, row.ID, rc.act.Actor.String()); err != nil {

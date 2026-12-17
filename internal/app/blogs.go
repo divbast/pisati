@@ -302,7 +302,11 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 				return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
 			}
 			sum.Followers = int(followers)
-			sum.Fediverse = fediverseOf(set, own, sum.Visibility, acct.State)
+			standing, err := standingIn(row.Standing)
+			if err != nil {
+				return err
+			}
+			sum.Fediverse = fediverseOf(set, own, sum.Visibility, standing, acct.State)
 			list = append(list, sum)
 		}
 		return nil
@@ -604,11 +608,11 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 		if err != nil {
 			return err
 		}
-		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, acct.State)
-		standing, ok := blog.ParseStanding(row.Standing)
-		if !ok {
-			return errors.New("a blog in the database has a standing that is none of them")
+		standing, err := standingIn(row.Standing)
+		if err != nil {
+			return err
 		}
+		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, standing, acct.State)
 		v.Gopher = gopherReachOf(own, v.Blog, standing, acct.State)
 		return nil
 	})
@@ -715,7 +719,9 @@ func blogDeletedTombstones(ctx context.Context, q *storedb.Queries, user auth.Us
 
 // CSSFile returns the CSS file whose name is hash, the lower-case hex
 // SHA-256 of its bytes, and true; or false when no blog's file has that
-// name. Two blogs whose files are the same bytes share the name. A file
+// name, or every blog whose file has it is suspended, as a suspended
+// blog's file answers as missing. Two blogs whose files are the same bytes
+// share the name. A file
 // rewritten for more trust than its blog's owner has now, as after a
 // demotion, is found first among those that share the name, and rewritten
 // for the owner's trust, and stored, before anything is served: the name
@@ -730,6 +736,10 @@ func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) 
 	}
 	row, found, err := cssFileRow(ctx, b.store.Queries(), hash)
 	if err != nil || !found {
+		return "", false, err
+	}
+	standing, err := standingIn(row.Standing)
+	if err != nil || !standing.Reaches() {
 		return "", false, err
 	}
 	if trustOfRole(row.RewrittenRole) > trustOfRole(row.OwnerRole) {

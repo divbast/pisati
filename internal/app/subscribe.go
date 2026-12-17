@@ -198,10 +198,13 @@ func subscribeGate(mailOn bool, set site.Settings, row storedb.Blog, writer stri
 	if err != nil {
 		return mail.Gate{}, fmt.Errorf("a blog's writer's state in the database: %w", err)
 	}
+	standing, err := standingIn(row.Standing)
+	if err != nil {
+		return mail.Gate{}, err
+	}
 	return mail.Gate{
 		Relay: mailOn, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: settings,
-		Visibility: vis, Writer: state,
-		Standing: blog.StandingNormal, // standing: Task 4
+		Visibility: vis, Writer: state, Standing: standing,
 	}, nil
 }
 

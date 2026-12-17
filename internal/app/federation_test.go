@@ -446,7 +446,8 @@ func TestListsChange(t *testing.T) {
 }
 
 // TestFederatingFollowsTheRule: a blog federates while federation is on,
-// it is public, and its writer's account is active.
+// it is public, its writer's account is active, and it is not suspended:
+// a hidden blog federates.
 func TestFederatingFollowsTheRule(t *testing.T) {
 	t.Parallel()
 	w := newFedWorld(t, httpsBase)
@@ -464,6 +465,11 @@ func TestFederatingFollowsTheRule(t *testing.T) {
 	check(alice.blog, true, "a public blog, federation on")
 	check(quiet.blog, false, "an unlisted blog")
 	check(alice.blog+1000, false, "a blog that does not exist")
+	exec(t, w.s, `UPDATE blogs SET standing = 'hidden' WHERE id = ?`, alice.blog)
+	check(alice.blog, true, "a hidden blog")
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, alice.blog)
+	check(alice.blog, false, "a suspended blog")
+	exec(t, w.s, `UPDATE blogs SET standing = 'normal' WHERE id = ?`, alice.blog)
 	exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, alice.user)
 	check(alice.blog, false, "a blog of a disabled account")
 }
@@ -502,6 +508,10 @@ func TestStatus(t *testing.T) {
 	if got.Settings.Federation != site.On || got.Blogs != 1 || got.Followers != 3 || got.FollowerServers != 2 ||
 		got.Blocked != 2 || got.Allowed != 1 || got.FailingTotal != 2 {
 		t.Errorf("Status = %+v, want on, 1 blog, 3 followers on 2 servers, 2 blocked, 1 allowed, 2 failing", got)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, alice.blog)
+	if suspended, err := w.f.Status(ctx); err != nil || suspended.Blogs != 0 {
+		t.Errorf("Status with the one public blog suspended = %d blogs, %v; want none", suspended.Blogs, err)
 	}
 	if len(got.Failing) != 2 || got.Failing[0].Host != "old.example" || got.Failing[1].Host != "slow.example" ||
 		!got.Failing[0].Since.Equal(time.UnixMilli(1000)) {

@@ -29,8 +29,9 @@ RETURNING id;
 SELECT count(*) FROM blogs WHERE user_id = ?;
 
 -- name: BlogsOfUser :many
--- BlogsOfUser returns the blogs of the account user_id, oldest first.
-SELECT id, public_id, name, title, visibility, created_at
+-- BlogsOfUser returns the blogs of the account user_id, oldest first,
+-- each with its standing.
+SELECT id, public_id, name, title, visibility, created_at, standing
 FROM blogs
 WHERE user_id = ?
 ORDER BY id;
@@ -150,13 +151,16 @@ ON CONFLICT (blog_id) DO UPDATE SET source = excluded.source, rewritten = exclud
 -- rewritten for more trust than its owner has now is rewritten before it
 -- is served. Two blogs whose files are the same bytes share it; a row
 -- rewritten for the rich set whose owner now has the role user, the one
--- role of the safe set, comes first, so that it is the one rewritten.
-SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role
+-- role of the safe set, comes first, so that it is the one rewritten. It
+-- gives the blog's standing too, and a suspended blog's row comes after
+-- every other, so that the file is missing only when every blog whose
+-- file it is is suspended.
+SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role, b.standing
 FROM blog_css AS c
 JOIN blogs AS b ON b.id = c.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE c.hash = ?
-ORDER BY (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
+ORDER BY b.standing = 'suspended',(c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
 LIMIT 1;
 
 -- The licence closes this file rather than opening it: sqlc copies the

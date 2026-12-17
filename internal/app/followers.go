@@ -51,8 +51,8 @@ type FediverseState uint8
 // The states of a blog on the fediverse.
 const (
 	// FediverseOn is a blog that is on the fediverse: federation is on, the
-	// site is not members-only, the blog is public and its writer's
-	// account is active.
+	// site is not members-only, the blog is public and not suspended, and
+	// its writer's account is active.
 	FediverseOn FediverseState = iota + 1
 	// FediverseOffSite is a blog the site keeps off the fediverse:
 	// federation is off, or the site is for members only.
@@ -60,20 +60,43 @@ const (
 	// FediverseOffVisibility is a blog on a site that federates that is
 	// not on the fediverse itself, as it is not public.
 	FediverseOffVisibility
+	// FediverseOffSuspended is a blog the site's admins suspended: the
+	// first reason given, whatever else keeps it off.
+	FediverseOffSuspended
 )
 
-// fediverseOf returns the state of a blog of visibility v, written by an
-// account in state writer, under the site's settings set and own. It
-// agrees with federation.Federates.
-func fediverseOf(set federation.Settings, own site.Settings, v blog.Visibility, writer account.State) FediverseState {
+// fediverseOf returns the state of a blog of visibility v and standing
+// standing, written by an account in state writer, under the site's
+// settings set and own. It agrees with federation.Federates.
+func fediverseOf(set federation.Settings, own site.Settings, v blog.Visibility, standing blog.Standing,
+	writer account.State,
+) FediverseState {
 	switch {
-	case federation.Federates(set, own, v, writer, blog.StandingNormal): // standing: Task 4
+	case !standing.Reaches():
+		return FediverseOffSuspended
+	case federation.Federates(set, own, v, writer, standing):
 		return FediverseOn
 	case set.Federation != site.On || own.MembersOnly == site.On:
 		return FediverseOffSite
 	default:
 		return FediverseOffVisibility
 	}
+}
+
+// fediverseIn returns, under the settings read through q, the state of a
+// blog of visibility v and of the standing the database spells standing,
+// written by an account in state writer.
+func fediverseIn(ctx context.Context, q *storedb.Queries, v blog.Visibility, standing string, writer account.State,
+) (FediverseState, error) {
+	set, own, err := fediverseSettings(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	s, err := standingIn(standing)
+	if err != nil {
+		return 0, err
+	}
+	return fediverseOf(set, own, v, s, writer), nil
 }
 
 // fediverseSettings reads, through q, the settings that decide which
@@ -257,11 +280,9 @@ func (f *FollowerControls) Page(ctx context.Context, s Session, b account.Public
 		if out.Blog, err = blogOf(row, f.zones); err != nil {
 			return err
 		}
-		set, own, err := fediverseSettings(ctx, q)
-		if err != nil {
+		if out.Fediverse, err = fediverseIn(ctx, q, out.Blog.Settings.Visibility, row.Standing, s.Account().State); err != nil {
 			return err
 		}
-		out.Fediverse = fediverseOf(set, own, out.Blog.Settings.Visibility, s.Account().State)
 		n, err := q.CountFollowersOfBlog(ctx, row.ID)
 		if err != nil {
 			return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
@@ -317,7 +338,7 @@ func (f *FollowerControls) reject(ctx context.Context, tx *sql.Tx, q *storedb.Qu
 	if err != nil {
 		return fmt.Errorf("a blog cannot be read from the database: %w", err)
 	}
-	on, err := federatesIn(ctx, q, fb.Visibility, fb.State)
+	on, err := federatesIn(ctx, q, fb.Visibility, fb.State, fb.Standing)
 	if err != nil || !on {
 		return err
 	}
