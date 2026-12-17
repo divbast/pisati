@@ -11,6 +11,7 @@ import (
 	"io"
 
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -85,4 +86,42 @@ func (k sealedKey) loadIn(ctx context.Context, q *storedb.Queries, keys *crypto.
 		return [sealedKeySize]byte{}, fmt.Errorf("%s cannot be saved in the database: %w", k.what, err)
 	}
 	return b, nil
+}
+
+// loadSealedKey is the work LoadPepper, LoadLogKey and LoadMailKeys share,
+// caller naming which: it refuses a store Open did not return and a nil
+// keys or rnd, each as a bug; then, in one write transaction of s, loads
+// key as loadIn does, and returns what of makes of its bytes, which it
+// clears after.
+func loadSealedKey[T any](ctx context.Context, caller string, s *store.Store, keys *crypto.Keyring, rnd io.Reader,
+	key sealedKey, of func([sealedKeySize]byte) (T, error),
+) (T, error) {
+	var zero T
+	var errs []error
+	if s.DB() == nil {
+		errs = append(errs, errors.New(caller+" was given a store that store.Open did not return, "+bug))
+	}
+	if keys == nil {
+		errs = append(errs, errors.New(caller+" was given no keyring, "+bug))
+	}
+	if rnd == nil {
+		errs = append(errs, errors.New(caller+" was given no random source, "+bug))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return zero, err
+	}
+	var v T
+	err := s.InTx(ctx, func(q *storedb.Queries) error {
+		b, err := key.loadIn(ctx, q, keys, rnd)
+		defer clear(b[:])
+		if err != nil {
+			return err
+		}
+		v, err = of(b)
+		return err
+	})
+	if err != nil {
+		return zero, err
+	}
+	return v, nil
 }

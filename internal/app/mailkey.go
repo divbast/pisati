@@ -9,7 +9,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 
@@ -98,33 +97,7 @@ type MailKeys struct {
 // error for a store Open did not return, a nil k or rnd, a source that
 // fails, and a stored key that does not open, or is not one.
 func LoadMailKeys(ctx context.Context, s *store.Store, k *crypto.Keyring, rnd io.Reader) (MailKeys, error) {
-	var errs []error
-	if s.DB() == nil {
-		errs = append(errs, errors.New("app.LoadMailKeys was given a store that store.Open did not return, "+bug))
-	}
-	if k == nil {
-		errs = append(errs, errors.New("app.LoadMailKeys was given no keyring, "+bug))
-	}
-	if rnd == nil {
-		errs = append(errs, errors.New("app.LoadMailKeys was given no random source, "+bug))
-	}
-	if err := errors.Join(errs...); err != nil {
-		return MailKeys{}, err
-	}
-	var keys MailKeys
-	err := s.InTx(ctx, func(q *storedb.Queries) error {
-		b, err := mailKey().loadIn(ctx, q, k, rnd)
-		defer clear(b[:])
-		if err != nil {
-			return err
-		}
-		keys, err = mailKeysOf(b)
-		return err
-	})
-	if err != nil {
-		return MailKeys{}, err
-	}
-	return keys, nil
+	return loadSealedKey(ctx, "app.LoadMailKeys", s, k, rnd, mailKey(), mailKeysOf)
 }
 
 // mailKey is the key mail is made under, as the database keeps it sealed.

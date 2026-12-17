@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 
@@ -31,29 +30,7 @@ const logKeyRow = 1
 // for a store Open did not return, a nil k or rnd, a source that fails,
 // and a stored key that does not open, or is not one.
 func LoadLogKey(ctx context.Context, s *store.Store, k *crypto.Keyring, rnd io.Reader) (auth.LogKey, error) {
-	var errs []error
-	if s.DB() == nil {
-		errs = append(errs, errors.New("app.LoadLogKey was given a store that store.Open did not return, "+bug))
-	}
-	if k == nil {
-		errs = append(errs, errors.New("app.LoadLogKey was given no keyring, "+bug))
-	}
-	if rnd == nil {
-		errs = append(errs, errors.New("app.LoadLogKey was given no random source, "+bug))
-	}
-	if err := errors.Join(errs...); err != nil {
-		return auth.LogKey{}, err
-	}
-	var key auth.LogKey
-	err := s.InTx(ctx, func(q *storedb.Queries) error {
-		var err error
-		key, err = logKeyIn(ctx, q, k, rnd)
-		return err
-	})
-	if err != nil {
-		return auth.LogKey{}, err
-	}
-	return key, nil
+	return loadSealedKey(ctx, "app.LoadLogKey", s, k, rnd, logKey(), logKeyOf)
 }
 
 // logKey is the key the security log is chained under, as the database
@@ -65,13 +42,9 @@ func logKey() sealedKey {
 	}
 }
 
-// logKeyIn is LoadLogKey's work, inside the write transaction q runs in.
-func logKeyIn(ctx context.Context, q *storedb.Queries, k *crypto.Keyring, rnd io.Reader) (auth.LogKey, error) {
-	b, err := logKey().loadIn(ctx, q, k, rnd)
-	defer clear(b[:])
-	if err != nil {
-		return auth.LogKey{}, err
-	}
+// logKeyOf returns the security log's key of the bytes b the database
+// keeps.
+func logKeyOf(b [sealedKeySize]byte) (auth.LogKey, error) {
 	key, err := auth.NewLogKey(b)
 	if err != nil {
 		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under is not a valid key, %s: %w",

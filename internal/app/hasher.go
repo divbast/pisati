@@ -43,29 +43,7 @@ const pepperVersion auth.PepperVersion = 1
 // source that fails, and a stored pepper that does not open, or is not
 // one.
 func LoadPepper(ctx context.Context, s *store.Store, k *crypto.Keyring, rnd io.Reader) (auth.Pepper, error) {
-	var errs []error
-	if s.DB() == nil {
-		errs = append(errs, errors.New("app.LoadPepper was given a store that store.Open did not return, "+bug))
-	}
-	if k == nil {
-		errs = append(errs, errors.New("app.LoadPepper was given no keyring, "+bug))
-	}
-	if rnd == nil {
-		errs = append(errs, errors.New("app.LoadPepper was given no random source, "+bug))
-	}
-	if err := errors.Join(errs...); err != nil {
-		return auth.Pepper{}, err
-	}
-	var pepper auth.Pepper
-	err := s.InTx(ctx, func(q *storedb.Queries) error {
-		var err error
-		pepper, err = pepperIn(ctx, q, k, rnd)
-		return err
-	})
-	if err != nil {
-		return auth.Pepper{}, err
-	}
-	return pepper, nil
+	return loadSealedKey(ctx, "app.LoadPepper", s, k, rnd, pepperKey(), pepperOf)
 }
 
 // pepperKey is the pepper, as the database keeps it sealed.
@@ -76,13 +54,8 @@ func pepperKey() sealedKey {
 	}
 }
 
-// pepperIn is LoadPepper's work, inside the write transaction q runs in.
-func pepperIn(ctx context.Context, q *storedb.Queries, k *crypto.Keyring, rnd io.Reader) (auth.Pepper, error) {
-	b, err := pepperKey().loadIn(ctx, q, k, rnd)
-	defer clear(b[:])
-	if err != nil {
-		return auth.Pepper{}, err
-	}
+// pepperOf returns the pepper of the bytes b the database keeps.
+func pepperOf(b [sealedKeySize]byte) (auth.Pepper, error) {
 	pepper, err := auth.NewPepper(pepperVersion, b)
 	if err != nil {
 		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under is not one, %s: %w",
