@@ -90,11 +90,11 @@ func TestUserRoleQueuesRerender(t *testing.T) {
 			'user' AND json_extract(args, '$.id') = ?`, id)
 	}
 
-	wantSaid(t, s.run(t, "user", "role", "bob", "trusted"), "The account bob now has the role trusted.\n")
+	wantSaidLogging(t, s.run(t, "user", "role", "bob", "trusted"), "The account bob now has the role trusted.\n")
 	if n := jobsOf(bob.ID); n != 1 {
 		t.Errorf("%d jobs for bob after user to trusted, want 1", n)
 	}
-	wantSaid(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
+	wantSaidLogging(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM river_job WHERE kind = 'rerender'`); n != 1 {
 		t.Errorf("%d jobs after trusted to admin, the same trust, want 1", n)
 	}
