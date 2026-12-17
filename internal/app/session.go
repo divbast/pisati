@@ -128,37 +128,25 @@ const (
 // String returns r as the operator's log spells it, in a few plain
 // words; "" for the zero endReason and any value no constant names.
 func (r endReason) String() string {
-	switch r {
-	case endSignedOut:
-		return "signed out"
-	case endSignedOutEverywhere:
-		return "signed out everywhere"
-	case endTurnedOff:
-		return "account turned off"
-	case endExpired:
-		return "expired"
-	case endTooMany:
-		return "the account had more sessions than it may have"
-	case endSignedInAgain:
-		return "the browser signed in again"
-	case endNeverSetUp:
-		return "account never set up"
-	case endAwaitingApproval:
-		return "account set up, and waiting for an admin to approve it"
-	case endRevoked:
-		return "signed out from another of the account's sessions"
-	case endLinkUsed:
-		return "a one-time link of the account was used"
-	case endReset:
-		return "the account's sign-in was reset with a one-time link"
-	case endResetAtOnce:
-		return "the account's sign-in was reset at once by the operator"
-	case endSetUpFromLink:
-		return "set up from a one-time link, so the browser signs in next"
-	case endDeclined:
-		return "application declined"
-	case endResetByMail:
-		return "the account's password was reset with an emailed link"
+	spellings := [...]string{
+		endSignedOut:           "signed out",
+		endSignedOutEverywhere: "signed out everywhere",
+		endTurnedOff:           "account turned off",
+		endExpired:             "expired",
+		endTooMany:             "the account had more sessions than it may have",
+		endSignedInAgain:       "the browser signed in again",
+		endNeverSetUp:          "account never set up",
+		endAwaitingApproval:    "account set up, and waiting for an admin to approve it",
+		endRevoked:             "signed out from another of the account's sessions",
+		endLinkUsed:            "a one-time link of the account was used",
+		endReset:               "the account's sign-in was reset with a one-time link",
+		endResetAtOnce:         "the account's sign-in was reset at once by the operator",
+		endSetUpFromLink:       "set up from a one-time link, so the browser signs in next",
+		endDeclined:            "application declined",
+		endResetByMail:         "the account's password was reset with an emailed link",
+	}
+	if int(r) < len(spellings) {
+		return spellings[r]
 	}
 	return ""
 }
@@ -465,35 +453,8 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID, m auth.Method,
 	su StepUpMark, agent auth.Agent, how sessionStart,
 ) (http.Cookie, error) {
-	var errs []error
-	if user <= 0 {
-		errs = append(errs, fmt.Errorf("the user ID %d is not above 0", user))
-	}
-	switch {
-	case m.String() == "":
-		errs = append(errs, fmt.Errorf("the sign-in method %d is not one of auth's", m))
-	case m == auth.MethodRecovered:
-		errs = append(errs, fmt.Errorf("the method %s is no sign-in: a session becomes recovered only by Rotate, "+
-			"once it has set up a new second factor", m))
-	}
-	if agent.Browser.String() == "" || agent.System.String() == "" {
-		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
-	}
-	if su != StepUpNow && su != StepUpNone {
-		errs = append(errs, fmt.Errorf("a new session's step-up mark is %d, not now or none", su))
-	}
-	switch how {
-	case startSignIn:
-	case startLink:
-		if m != auth.MethodEnrolment {
-			errs = append(errs, fmt.Errorf("a one-time link starts a session of the method %s, not %s",
-				auth.MethodEnrolment, m))
-		}
-	default:
-		errs = append(errs, fmt.Errorf("the start %d is none of the ways a session begins", how))
-	}
-	if err := errors.Join(errs...); err != nil {
-		return http.Cookie{}, fmt.Errorf("app.Sessions.Renew cannot start the session asked for, %s: %w", bug, err)
+	if err := renewSessionRequestError(user, m, su, agent, how); err != nil {
+		return http.Cookie{}, err
 	}
 	var fromLink int64
 	if how == startLink {
@@ -513,13 +474,9 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 	if err != nil {
 		return http.Cookie{}, err
 	}
-	var b [16]byte
-	if _, err := io.ReadFull(s.rnd, b[:]); err != nil {
-		return http.Cookie{}, fmt.Errorf("the %d random bytes of a new session's public ID cannot be read: %w", len(b), err)
-	}
-	public, err := account.NewPublicID(b)
+	public, err := s.newSessionPublicID()
 	if err != nil {
-		return http.Cookie{}, fmt.Errorf("a new session's public ID cannot be made: %w", err)
+		return http.Cookie{}, err
 	}
 	now := s.clock().UnixMilli()
 	var stepUp sql.NullInt64
@@ -555,6 +512,72 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 		s.log.InfoContext(ctx, sessionStarted, "account", acct.PublicID.String(), "session", public.String(),
 			"method", m.String())
 	})
+	if err := s.endedPruned(ops, acct.PublicID, pruned, now); err != nil {
+		return http.Cookie{}, err
+	}
+	return s.sessionCookie(tok.Reveal(), liveMaxAge), nil
+}
+
+// renewSessionRequestError returns renew's error for a request that is a
+// bug, as renew describes, naming every fault; nil for one renew may
+// start.
+func renewSessionRequestError(user auth.UserID, m auth.Method, su StepUpMark, agent auth.Agent,
+	how sessionStart,
+) error {
+	var errs []error
+	if user <= 0 {
+		errs = append(errs, fmt.Errorf("the user ID %d is not above 0", user))
+	}
+	switch {
+	case m.String() == "":
+		errs = append(errs, fmt.Errorf("the sign-in method %d is not one of auth's", m))
+	case m == auth.MethodRecovered:
+		errs = append(errs, fmt.Errorf("the method %s is no sign-in: a session becomes recovered only by Rotate, "+
+			"once it has set up a new second factor", m))
+	}
+	if agent.Browser.String() == "" || agent.System.String() == "" {
+		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
+	}
+	if su != StepUpNow && su != StepUpNone {
+		errs = append(errs, fmt.Errorf("a new session's step-up mark is %d, not now or none", su))
+	}
+	switch how {
+	case startSignIn:
+	case startLink:
+		if m != auth.MethodEnrolment {
+			errs = append(errs, fmt.Errorf("a one-time link starts a session of the method %s, not %s",
+				auth.MethodEnrolment, m))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("the start %d is none of the ways a session begins", how))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("app.Sessions.Renew cannot start the session asked for, %s: %w", bug, err)
+	}
+	return nil
+}
+
+// newSessionPublicID returns a new session's public ID, drawn from the
+// random source.
+func (s *Sessions) newSessionPublicID() (account.PublicID, error) {
+	var b [16]byte
+	if _, err := io.ReadFull(s.rnd, b[:]); err != nil {
+		return account.PublicID{}, fmt.Errorf("the %d random bytes of a new session's public ID cannot be read: %w",
+			len(b), err)
+	}
+	public, err := account.NewPublicID(b)
+	if err != nil {
+		return account.PublicID{}, fmt.Errorf("a new session's public ID cannot be made: %w", err)
+	}
+	return public, nil
+}
+
+// endedPruned holds, in ops, the record of each session of the account
+// whose public ID is acct that renew pruned: expired when it was past its
+// expiry at now, and one too many otherwise.
+func (s *Sessions) endedPruned(ops *opLog, acct account.PublicID, pruned []storedb.PruneUserSessionsRow,
+	now int64,
+) error {
 	for _, p := range pruned {
 		why := endTooMany
 		if p.ExpiresAt <= now {
@@ -562,11 +585,11 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 		}
 		session, err := parsePublicID(p.PublicID)
 		if err != nil {
-			return http.Cookie{}, fmt.Errorf("a session in the database cannot be read: %w", err)
+			return fmt.Errorf("a session in the database cannot be read: %w", err)
 		}
-		s.ended(ops, acct.PublicID, session, why)
+		s.ended(ops, acct, session, why)
 	}
-	return s.sessionCookie(tok.Reveal(), liveMaxAge), nil
+	return nil
 }
 
 // ended holds, in ops, the record of the session whose public ID is

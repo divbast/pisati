@@ -348,30 +348,10 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 		if found.State == account.StateDisabled {
 			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetTurnedOff)
 		}
-		// The password alone is reset only when the enrolment then asks for
-		// a new one: beside the app the account keeps, and, for an account
-		// that has a password, beside a passkey or a provider that proves two
-		// factors without it, which the enrolment offers a link's session a
-		// new password beside.
 		if k == ResetPassword {
-			// The link starts the enrolment, which must have something to
-			// offer the account once its password is gone.
-			switch nothing, err := PasswordResetSetsUpNothing(found, a.ways); {
-			case err != nil:
+			if err := a.resetPasswordRefusal(found); err != nil {
 				return err
-			case nothing:
-				return fmt.Errorf("%w: %w", &Conflict{}, ErrResetSetsUpNothing)
 			}
-		}
-		left := found
-		left.Methods.Password = false
-		kept := left.Missing() == account.MissingPassword ||
-			found.Methods.Password && left.Missing() == account.MissingNothing
-		if k == ResetPassword && !kept {
-			if !found.Methods.Password {
-				return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoPassword)
-			}
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoSecondFactor)
 		}
 		if at == ResetAtOnce {
 			if err := resetSignIn(ctx, a.sessions, log, found, k, ResetAtOnce); err != nil {
@@ -387,6 +367,35 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 		return account.Account{}, IssuedLink{}, err
 	}
 	return acct, link, nil
+}
+
+// resetPasswordRefusal returns Reset's *Conflict for a reset of found's
+// password alone that the account may not have, and nil for one it may.
+// The password alone is reset only when the enrolment then asks for a new
+// one: beside the app the account keeps, and, for an account that has a
+// password, beside a passkey or a provider that proves two factors
+// without it, which the enrolment offers a link's session a new password
+// beside.
+func (a *Accounts) resetPasswordRefusal(found account.Account) error {
+	// The link starts the enrolment, which must have something to offer
+	// the account once its password is gone.
+	switch nothing, err := PasswordResetSetsUpNothing(found, a.ways); {
+	case err != nil:
+		return err
+	case nothing:
+		return fmt.Errorf("%w: %w", &Conflict{}, ErrResetSetsUpNothing)
+	}
+	left := found
+	left.Methods.Password = false
+	kept := left.Missing() == account.MissingPassword ||
+		found.Methods.Password && left.Missing() == account.MissingNothing
+	switch {
+	case kept:
+		return nil
+	case !found.Methods.Password:
+		return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoPassword)
+	}
+	return fmt.Errorf("%w: %w", &Conflict{}, ErrResetNoSecondFactor)
 }
 
 // create makes the account n describes, by, inside the transaction tx is
@@ -431,24 +440,9 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 			return account.Account{}, fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 		}
 	}
-	var publicID [16]byte
-	var handle [32]byte
-	if _, err := io.ReadFull(a.rnd, publicID[:]); err != nil {
-		return account.Account{}, fmt.Errorf("the %d random bytes of a new account's public ID cannot be read: %w",
-			len(publicID), err)
-	}
-	if _, err := io.ReadFull(a.rnd, handle[:]); err != nil {
-		return account.Account{}, fmt.Errorf("the %d random bytes of a new account's WebAuthn user handle cannot be "+
-			"read: %w", len(handle), err)
-	}
-	id, err := account.NewPublicID(publicID)
+	id, handle, err := a.newAccountIDAndHandle()
 	if err != nil {
-		return account.Account{}, fmt.Errorf("a new account's public ID cannot be made: %w", err)
-	}
-	// All zero is what a source that never filled the buffer leaves.
-	if handle == ([32]byte{}) {
-		return account.Account{}, fmt.Errorf("every one of the %d random bytes read for a new account's WebAuthn "+
-			"user handle is zero, which a working random source does not give, so no account is made", len(handle))
+		return account.Account{}, err
 	}
 	now := a.clock()
 	row, err := q.InsertUser(ctx, storedb.InsertUserParams{
@@ -477,6 +471,33 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 		State:    n.State,
 		Created:  time.UnixMilli(now.UnixMilli()).UTC(),
 	}, nil
+}
+
+// newAccountIDAndHandle returns a new account's public ID and WebAuthn
+// user handle, drawn in that order from the random source, or an error
+// when the source fails or leaves the handle all zero.
+func (a *Accounts) newAccountIDAndHandle() (account.PublicID, [32]byte, error) {
+	var publicID [16]byte
+	var handle [32]byte
+	if _, err := io.ReadFull(a.rnd, publicID[:]); err != nil {
+		return account.PublicID{}, handle, fmt.Errorf("the %d random bytes of a new account's public ID cannot be "+
+			"read: %w", len(publicID), err)
+	}
+	if _, err := io.ReadFull(a.rnd, handle[:]); err != nil {
+		return account.PublicID{}, handle, fmt.Errorf("the %d random bytes of a new account's WebAuthn user handle "+
+			"cannot be read: %w", len(handle), err)
+	}
+	id, err := account.NewPublicID(publicID)
+	if err != nil {
+		return account.PublicID{}, handle, fmt.Errorf("a new account's public ID cannot be made: %w", err)
+	}
+	// All zero is what a source that never filled the buffer leaves.
+	if handle == ([32]byte{}) {
+		return account.PublicID{}, handle, fmt.Errorf("every one of the %d random bytes read for a new account's "+
+			"WebAuthn user handle is zero, which a working random source does not give, so no account is made",
+			len(handle))
+	}
+	return id, handle, nil
 }
 
 // check returns an error unless n has every field, each a constant, and

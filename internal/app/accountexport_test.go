@@ -263,6 +263,56 @@ func TestExportZip(t *testing.T) {
 		t.Errorf("README.md holds %q, want the README given, and a newline", got)
 	}
 	doc := u.document(t)
+	exportZipCheckDocument(t, doc, a, exportZipWant{used: used, note: note, linked: linked, expires: expires})
+	exportZipCheckSessions(t, doc)
+	exportZipCheckLog(t, doc)
+	if !doc.SecurityLogIntact {
+		t.Error("security_log_intact is false for a chain that holds")
+	}
+	secrets := [][]byte{
+		[]byte(hash), []byte("c2FsdHNhbHRzYWx0"), []byte("aGFzaGhhc2hoYXNoaGFzaA"), handle, publicKey,
+		hashOf(t, value), hashOf(t, other.Value), []byte(value), []byte(other.Value),
+	}
+	secrets = append(secrets, encodings(totp)...)
+	// The links' subjects and both issuers: the export names the provider
+	// by the name the site gives it, never by these.
+	links := [][]byte{[]byte(subject), []byte("old-subject"), []byte(testIssuer), []byte("https://old.example")}
+	for _, c := range append(append(append(codes, creds...), tokens...), links...) {
+		secrets = append(secrets, encodings(c)...)
+	}
+	exportZipCheckSecrets(t, u.raw, secrets)
+	if n := w.exportsOf(t, a.ID); n != 1 {
+		t.Errorf("%d exported events, want 1", n)
+	}
+	if records := chainRecords(t, w.logs); len(records) != 0 {
+		t.Errorf("the export of a chain that holds recorded %v", records)
+	}
+
+	// An invite its maker may not use, as once the settings say that only
+	// admins may make invites, is open no more.
+	exec(t, w.store, `UPDATE site_settings SET invite_makers = 'admins'`)
+	e, err = w.accounts.Export(t.Context(), loaded(t, w.sessions, value, "alice's session"))
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if again := unzip(t, e).document(t); len(again.Invites) != 0 {
+		t.Errorf("the invites, once alice may not make invites, are %+v, want none", again.Invites)
+	}
+}
+
+// exportZipWant is what TestExportZip's document holds beside the
+// account: when the Phone passkey was used, the application note, when
+// the provider was linked, and when the open invite expires.
+type exportZipWant struct {
+	used, linked, expires time.Time
+	note                  string
+}
+
+// exportZipCheckDocument checks TestExportZip's document: alice's
+// account, her passkeys, note, provider and open invite, as want says.
+func exportZipCheckDocument(t *testing.T, doc exportedDoc, a account.Account, want exportZipWant) {
+	t.Helper()
+	used, note, linked, expires := want.used, want.note, want.linked, want.expires
 	if doc.Username != "alice" || doc.PublicID != a.PublicID.String() || doc.Role != "user" || doc.State != "active" ||
 		!doc.Created.Equal(a.Created) || doc.Created.Location() != time.UTC {
 		t.Errorf("the account is %s %s %s %s %v, want alice %s user active %v, in UTC", doc.Username, doc.PublicID,
@@ -283,6 +333,12 @@ func TestExportZip(t *testing.T) {
 		!doc.Invites[0].Expires.Equal(expires) || !doc.Invites[0].Created.Equal(start) {
 		t.Errorf("the invites are %+v, want the open one alone: 1 of 5 uses, expiring at %v", doc.Invites, expires)
 	}
+}
+
+// exportZipCheckSessions checks TestExportZip's sessions: this one, in
+// firefox on macos, and the other, in chrome on linux.
+func exportZipCheckSessions(t *testing.T, doc exportedDoc) {
+	t.Helper()
 	if len(doc.Sessions) != 2 {
 		t.Fatalf("%d sessions, want 2", len(doc.Sessions))
 	}
@@ -297,6 +353,12 @@ func TestExportZip(t *testing.T) {
 	if doc.Sessions[0].Current == doc.Sessions[1].Current {
 		t.Errorf("the sessions are %+v, want one of them marked as this one", doc.Sessions)
 	}
+}
+
+// exportZipCheckLog checks TestExportZip's security log: account-created,
+// method-added and exported, in that order.
+func exportZipCheckLog(t *testing.T, doc exportedDoc) {
+	t.Helper()
 	want := []exportedLogEntry{
 		{At: start, Kind: "account-created", Actor: "operator-cli"},
 		{
@@ -316,44 +378,19 @@ func TestExportZip(t *testing.T) {
 			t.Errorf("event %d is %+v, want %+v", i+1, got, want[i])
 		}
 	}
-	if !doc.SecurityLogIntact {
-		t.Error("security_log_intact is false for a chain that holds")
-	}
-	secrets := [][]byte{
-		[]byte(hash), []byte("c2FsdHNhbHRzYWx0"), []byte("aGFzaGhhc2hoYXNoaGFzaA"), handle, publicKey,
-		hashOf(t, value), hashOf(t, other.Value), []byte(value), []byte(other.Value),
-	}
-	secrets = append(secrets, encodings(totp)...)
-	// The links' subjects and both issuers: the export names the provider
-	// by the name the site gives it, never by these.
-	links := [][]byte{[]byte(subject), []byte("old-subject"), []byte(testIssuer), []byte("https://old.example")}
-	for _, c := range append(append(append(codes, creds...), tokens...), links...) {
-		secrets = append(secrets, encodings(c)...)
-	}
+}
+
+// exportZipCheckSecrets checks that raw, the zip's bytes, holds none of
+// secrets, each of which must not be empty.
+func exportZipCheckSecrets(t *testing.T, raw []byte, secrets [][]byte) {
+	t.Helper()
 	for i, secret := range secrets {
 		if len(secret) == 0 {
 			t.Fatalf("secret number %d is empty, which proves nothing", i+1)
 		}
-		if bytes.Contains(u.raw, secret) {
+		if bytes.Contains(raw, secret) {
 			t.Errorf("the zip holds secret number %d of %d", i+1, len(secrets))
 		}
-	}
-	if n := w.exportsOf(t, a.ID); n != 1 {
-		t.Errorf("%d exported events, want 1", n)
-	}
-	if records := chainRecords(t, w.logs); len(records) != 0 {
-		t.Errorf("the export of a chain that holds recorded %v", records)
-	}
-
-	// An invite its maker may not use, as once the settings say that only
-	// admins may make invites, is open no more.
-	exec(t, w.store, `UPDATE site_settings SET invite_makers = 'admins'`)
-	e, err = w.accounts.Export(t.Context(), loaded(t, w.sessions, value, "alice's session"))
-	if err != nil {
-		t.Fatalf("Export: %v", err)
-	}
-	if again := unzip(t, e).document(t); len(again.Invites) != 0 {
-		t.Errorf("the invites, once alice may not make invites, are %+v, want none", again.Invites)
 	}
 }
 

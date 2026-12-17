@@ -750,55 +750,99 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 		// the read.
 		return &StartOver{}, nil
 	}
-	who := AccountName(acct)
 	at.account, at.known = acct.PublicID, true
-	if r.judged == byThrottle {
-		wait, admitted, err := s.throttle.check(ctx, q, who, r.device)
-		if err != nil {
-			return nil, err
-		}
-		if !admitted {
-			if err := s.note(ctx, q, at, who, r.device); err != nil {
-				return nil, err
-			}
-			return &Throttled{RetryAfter: wait}, errThrottled
-		}
+	if res, admitted, err := s.secondStepAdmit(ctx, q, at, r, AccountName(acct)); !admitted {
+		return res, err
 	}
 	m, right, err := r.check(ctx, q, acct, st)
 	if err != nil {
 		return nil, err
 	}
+	c := secondStepClaimed{claim: claim, sf: sf, st: st, acct: acct}
 	if !right {
-		// The one branch of every factor not taken: a wrong one, and every
-		// one of an account that is not active, alike. The check above ran
-		// in this transaction, so the record admits the factor still, and
-		// counts it; were it to refuse it, the step is held back, as for the
-		// check.
-		if r.judged == byThrottle {
-			held, admitted, err := s.record(ctx, q, at, who, r.device, throttle.Failed)
-			switch {
-			case err != nil:
-				return nil, err
-			case !admitted:
-				return &Throttled{RetryAfter: held}, errThrottled
-			}
+		return s.secondStepWrong(ctx, q, at, r, c)
+	}
+	return s.secondStepRight(ctx, q, at, r, c, m)
+}
+
+// secondStepClaimed is a second step's flow as secondStepOutcome has
+// claimed and read it: the claim, the stored flow, its state and its
+// account.
+type secondStepClaimed struct {
+	claim Claimed
+	sf    storedFlow
+	st    *SecondStepState
+	acct  account.Account
+}
+
+// secondStepAdmit judges, through q, a second step that r says the
+// throttle judges, at who and r's device: true when the throttle admits
+// it, or r's step is judged by its tries alone; false, *Throttled and
+// errThrottled when it holds the step back, noted in at.
+func (s *SignIn) secondStepAdmit(ctx context.Context, q *storedb.Queries, at *attempt, r secondStepRun, who Who) (
+	Result, bool, error,
+) {
+	if r.judged != byThrottle {
+		return nil, true, nil
+	}
+	wait, admitted, err := s.throttle.check(ctx, q, who, r.device)
+	if err != nil {
+		return nil, false, err
+	}
+	if !admitted {
+		if err := s.note(ctx, q, at, who, r.device); err != nil {
+			return nil, false, err
 		}
-		left, err := r.failed(ctx, q, claim, st)
-		if err != nil {
+		return &Throttled{RetryAfter: wait}, false, errThrottled
+	}
+	return nil, true, nil
+}
+
+// secondStepWrong is secondStepOutcome's answer to a wrong factor, and to
+// every one of an account that is not active, alike, through q: it counts
+// a failure, by the throttle when r says so, and against c's tries; once
+// they run out after a right password, the account is told when, and
+// from which browser, the password was given.
+func (s *SignIn) secondStepWrong(ctx context.Context, q *storedb.Queries, at *attempt, r secondStepRun,
+	c secondStepClaimed,
+) (Result, error) {
+	// The check before ran in this transaction, so the record admits the
+	// factor still, and counts it; were it to refuse it, the step is held
+	// back, as for the check.
+	if r.judged == byThrottle {
+		held, admitted, err := s.record(ctx, q, at, AccountName(c.acct), r.device, throttle.Failed)
+		switch {
+		case err != nil:
+			return nil, err
+		case !admitted:
+			return &Throttled{RetryAfter: held}, errThrottled
+		}
+	}
+	left, err := r.failed(ctx, q, c.claim, c.st)
+	if err != nil {
+		return nil, err
+	}
+	if left > 0 {
+		return &WrongCode{Left: left}, nil
+	}
+	// The tries ran out: after a right password, the account is told
+	// when, and from which browser, the password was given.
+	if c.st.First == FirstPassword {
+		if err := s.log.in(q, &at.ops).notice(ctx, c.acct.ID, NoticeSecondStepFailed, c.sf.started, c.sf.agent); err != nil {
 			return nil, err
 		}
-		if left > 0 {
-			return &WrongCode{Left: left}, nil
-		}
-		// The tries ran out: after a right password, the account is told
-		// when, and from which browser, the password was given.
-		if st.First == FirstPassword {
-			if err := s.log.in(q, &at.ops).notice(ctx, acct.ID, NoticeSecondStepFailed, sf.started, sf.agent); err != nil {
-				return nil, err
-			}
-		}
-		return &StartOver{triesRanOut: true}, nil
 	}
+	return &StartOver{triesRanOut: true}, nil
+}
+
+// secondStepRight is secondStepOutcome's answer to a right factor, which
+// proves m, through q: it ends the sign-in, as finish, or signedIn for a
+// step judged by its tries alone, does, withdraws the notices the flow
+// withdraws, runs r.signedIn, if any, and spends c's flow.
+func (s *SignIn) secondStepRight(ctx context.Context, q *storedb.Queries, at *attempt, r secondStepRun,
+	c secondStepClaimed, m auth.Method,
+) (Result, error) {
+	acct := c.acct
 	recovered, err := r.recovered(ctx, q, acct, m)
 	if err != nil {
 		return nil, err
@@ -825,7 +869,7 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 			return nil, err
 		}
 	}
-	return res, s.flows.Spend(ctx, q, claim)
+	return res, s.flows.Spend(ctx, q, c.claim)
 }
 
 // prove proves the second factor of sess, a session that may only enrol,
@@ -853,7 +897,6 @@ func (s *SignIn) prove(ctx context.Context, sess Session, code SecondCode, devic
 	if !given(code) {
 		return nil, fmt.Errorf("app.SignIn.prove was given no code, %s", bug)
 	}
-	user, _ := sess.User()
 	at := &attempt{step: stepProve}
 	var r Result
 	wrong := false
@@ -865,53 +908,9 @@ func (s *SignIn) prove(ctx context.Context, sess Session, code SecondCode, devic
 			r = &AlreadyDone{}
 			return nil
 		}
-		acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
-		switch {
-		case err != nil:
-			return err
-		case !ok:
-			return &Unauthenticated{}
-		}
-		who := AccountName(acct)
-		at.account, at.known = acct.PublicID, true
-		wait, admitted, err := s.throttle.check(ctx, q, who, device)
-		if err != nil {
-			return err
-		}
-		if !admitted {
-			if err := s.note(ctx, q, at, who, device); err != nil {
-				return err
-			}
-			r = &Throttled{RetryAfter: wait}
-			return errThrottled
-		}
-		first := FirstPassword
-		if sess.Method() == auth.MethodProvider || !acct.Methods.Password {
-			first = FirstProvider
-		}
-		m, right, err := s.checkIfAdmitted(ctx, q, acct, first, code)
-		if err != nil {
-			return err
-		}
-		o := throttle.Succeeded
-		if !right {
-			o = throttle.Failed
-		}
-		held, admitted, err := s.record(ctx, q, at, who, device, o)
-		switch {
-		case err != nil:
-			return err
-		case !admitted:
-			r = &Throttled{RetryAfter: held}
-			return errThrottled
-		case !right:
-			wrong = true
-			return nil
-		}
-		if r, err = s.proven(ctx, q, at, sess, acct, m, device); err != nil {
-			return err
-		}
-		return s.flows.endSetUp(ctx, q, flow)
+		var err error
+		r, wrong, err = s.proveIn(ctx, q, at, sess, code, device, flow)
+		return err
 	})
 	switch {
 	case errors.Is(err, errThrottled):
@@ -926,6 +925,62 @@ func (s *SignIn) prove(ctx context.Context, sess Session, code SecondCode, devic
 	}
 	s.tell(ctx, at, r)
 	return r, nil
+}
+
+// proveIn is prove's transaction, through q, once heldBy has found sess
+// still held: it judges the code by the throttle at sess's account, checks
+// it, counts the outcome, and ends prove for the right code. It returns
+// true for a wrong code, and *Throttled with errThrottled for one held
+// back.
+func (s *SignIn) proveIn(ctx context.Context, q *storedb.Queries, at *attempt, sess Session, code SecondCode,
+	device DeviceCookie, flow auth.Token,
+) (Result, bool, error) {
+	user, _ := sess.User()
+	acct, ok, err := accountIn(ctx, q, s.accounts.ways, user)
+	switch {
+	case err != nil:
+		return nil, false, err
+	case !ok:
+		return nil, false, &Unauthenticated{}
+	}
+	who := AccountName(acct)
+	at.account, at.known = acct.PublicID, true
+	wait, admitted, err := s.throttle.check(ctx, q, who, device)
+	if err != nil {
+		return nil, false, err
+	}
+	if !admitted {
+		if err := s.note(ctx, q, at, who, device); err != nil {
+			return nil, false, err
+		}
+		return &Throttled{RetryAfter: wait}, false, errThrottled
+	}
+	first := FirstPassword
+	if sess.Method() == auth.MethodProvider || !acct.Methods.Password {
+		first = FirstProvider
+	}
+	m, right, err := s.checkIfAdmitted(ctx, q, acct, first, code)
+	if err != nil {
+		return nil, false, err
+	}
+	o := throttle.Succeeded
+	if !right {
+		o = throttle.Failed
+	}
+	held, admitted, err := s.record(ctx, q, at, who, device, o)
+	switch {
+	case err != nil:
+		return nil, false, err
+	case !admitted:
+		return &Throttled{RetryAfter: held}, false, errThrottled
+	case !right:
+		return nil, true, nil
+	}
+	r, err := s.proven(ctx, q, at, sess, acct, m, device)
+	if err != nil {
+		return nil, false, err
+	}
+	return r, false, s.flows.endSetUp(ctx, q, flow)
 }
 
 // proven ends prove for the right code, which proves m, inside the
@@ -1344,33 +1399,7 @@ func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog
 		if pr == nil {
 			break
 		}
-		at := &attempt{step: stepCurrentCode, account: acct.PublicID, known: true}
-		who := AccountName(acct)
-		wait, admitted, err := s.throttle.check(ctx, q, who, device)
-		if err != nil {
-			return false, err
-		}
-		if !admitted {
-			return false, &RateLimited{RetryAfter: wait}
-		}
-		right, err := s.creds.CheckTOTP(ctx, q, acct.ID, pr.code)
-		if err != nil {
-			return false, err
-		}
-		o := throttle.Passed
-		if !right {
-			o = throttle.Failed
-		}
-		wait, admitted, err = s.record(ctx, q, at, who, device, o)
-		switch {
-		case err != nil:
-			return false, err
-		case !admitted:
-			return false, &RateLimited{RetryAfter: wait}
-		case !right:
-			ops.add(func(ctx context.Context) { s.refusedLog(ctx, at, acct.PublicID.String()) })
-		}
-		return right, nil
+		return s.holdCurrentCode(ctx, q, ops, acct, pr.code, device)
 	case *passkeyProof:
 		if pr == nil || pr.check == nil {
 			break
@@ -1388,6 +1417,44 @@ func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog
 		return true, nil
 	}
 	return false, fmt.Errorf("a current credential's proof of the type %T is none that app.SignIn knows, %s", pr, bug)
+}
+
+// holdCurrentCode is holdCurrent for code, the current credential's code,
+// through q: the throttle judges it again at acct and device, the
+// account's app checks it, taking it when it is right, and its outcome is
+// recorded: a right one passed, a wrong one a failure, whose refusal ops
+// holds for the operator's log. A code the throttle no longer admits is a
+// *RateLimited.
+func (s *SignIn) holdCurrentCode(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account,
+	code auth.Code, device DeviceCookie,
+) (bool, error) {
+	at := &attempt{step: stepCurrentCode, account: acct.PublicID, known: true}
+	who := AccountName(acct)
+	wait, admitted, err := s.throttle.check(ctx, q, who, device)
+	if err != nil {
+		return false, err
+	}
+	if !admitted {
+		return false, &RateLimited{RetryAfter: wait}
+	}
+	right, err := s.creds.CheckTOTP(ctx, q, acct.ID, code)
+	if err != nil {
+		return false, err
+	}
+	o := throttle.Passed
+	if !right {
+		o = throttle.Failed
+	}
+	wait, admitted, err = s.record(ctx, q, at, who, device, o)
+	switch {
+	case err != nil:
+		return false, err
+	case !admitted:
+		return false, &RateLimited{RetryAfter: wait}
+	case !right:
+		ops.add(func(ctx context.Context) { s.refusedLog(ctx, at, acct.PublicID.String()) })
+	}
+	return right, nil
 }
 
 // stepUp steps sess up, as StepUp.Password describes, through the
@@ -1423,71 +1490,9 @@ func (s *SignIn) stepUp(ctx context.Context, sess Session, password, code string
 			r = &AlreadyDone{}
 			return nil
 		}
-		now, ok, err := accountIn(ctx, q, s.accounts.ways, acct.ID)
-		switch {
-		case err != nil:
-			return err
-		case !ok:
-			return &Unauthenticated{}
-		}
-		who := AccountName(now)
-		wait, admitted, err := s.throttle.check(ctx, q, who, device)
-		if err != nil {
-			return err
-		}
-		if !admitted {
-			if err := s.note(ctx, q, at, who, device); err != nil {
-				return err
-			}
-			r = &Throttled{RetryAfter: wait}
-			return errThrottled
-		}
-		if held, err := heldHash(ctx, q, now, checked); err != nil {
-			return err
-		} else if !held {
-			// Changed since it was checked: a wrong password.
-			r, err = s.refuse(ctx, q, at, who, device)
-			return err
-		}
-		m, right, err := s.checkIfAdmitted(ctx, q, now, FirstPassword, &TOTPCode{Code: c})
-		if err != nil {
-			return err
-		}
-		if !right {
-			r, err = s.refuse(ctx, q, at, who, device)
-			return err
-		}
-		recovered, err := totpRecoveredAt(ctx, q, now.ID)
-		if err != nil {
-			return err
-		}
-		if from, waiting := countsFrom(recovered, s.log.clock()); waiting {
-			// Right, and taken, but too new to step up: nothing is counted,
-			// and the session is left as it was.
-			r = &SetUpInRecovery{CountsFrom: from}
-			return nil
-		}
-		wait, admitted, err = s.record(ctx, q, at, who, device, throttle.Succeeded)
-		switch {
-		case err != nil:
-			return err
-		case !admitted:
-			r = &Throttled{RetryAfter: wait}
-			return errThrottled
-		}
-		fresh, _, err := s.throttle.succeed(ctx, q, now.ID, device)
-		if err != nil {
-			return err
-		}
-		cookie, err := s.sessions.rotate(ctx, q, &at.ops, sess, m, StepUpNow)
-		if errors.Is(err, ErrSessionGone) {
-			return &Unauthenticated{}
-		}
-		if err != nil {
-			return err
-		}
-		r = &SignedIn{Session: cookie, Device: fresh, Scope: now.Scope(m)}
-		return nil
+		var err error
+		r, err = s.stepUpIn(ctx, q, at, sess, checked, c, device)
+		return err
 	})
 	switch {
 	case errors.Is(err, errThrottled):
@@ -1498,6 +1503,90 @@ func (s *SignIn) stepUp(ctx context.Context, sess Session, password, code string
 	}
 	s.tell(ctx, at, r)
 	return r, nil
+}
+
+// stepUpIn is stepUp's transaction, through q, once heldBy has found
+// sess still held: the throttle judges the step-up again, the account is
+// held to checked, the hash its password matched, and c, the code, is
+// checked after the password, as a second step checks a TOTP code. A
+// wrong password or code is refused, as refuse records it; a right code
+// of an app set up in a recovery too recently is *SetUpInRecovery; and
+// the right one steps sess up, as stepUpSignIn does. One held back is
+// *Throttled, with errThrottled.
+func (s *SignIn) stepUpIn(ctx context.Context, q *storedb.Queries, at *attempt, sess Session, checked auth.Hash,
+	c auth.Code, device DeviceCookie,
+) (Result, error) {
+	now, ok, err := accountIn(ctx, q, s.accounts.ways, sess.Account().ID)
+	switch {
+	case err != nil:
+		return nil, err
+	case !ok:
+		return nil, &Unauthenticated{}
+	}
+	who := AccountName(now)
+	wait, admitted, err := s.throttle.check(ctx, q, who, device)
+	if err != nil {
+		return nil, err
+	}
+	if !admitted {
+		if err := s.note(ctx, q, at, who, device); err != nil {
+			return nil, err
+		}
+		return &Throttled{RetryAfter: wait}, errThrottled
+	}
+	if held, err := heldHash(ctx, q, now, checked); err != nil {
+		return nil, err
+	} else if !held {
+		// Changed since it was checked: a wrong password.
+		return s.refuse(ctx, q, at, who, device)
+	}
+	m, right, err := s.checkIfAdmitted(ctx, q, now, FirstPassword, &TOTPCode{Code: c})
+	if err != nil {
+		return nil, err
+	}
+	if !right {
+		return s.refuse(ctx, q, at, who, device)
+	}
+	recovered, err := totpRecoveredAt(ctx, q, now.ID)
+	if err != nil {
+		return nil, err
+	}
+	if from, waiting := countsFrom(recovered, s.log.clock()); waiting {
+		// Right, and taken, but too new to step up: nothing is counted,
+		// and the session is left as it was.
+		return &SetUpInRecovery{CountsFrom: from}, nil
+	}
+	return s.stepUpSignIn(ctx, q, at, sess, now, m, device)
+}
+
+// stepUpSignIn ends stepUp for the right code, which proves m for now,
+// sess's account as the transaction reads it, through q: it records the
+// success, gives the browser a new device cookie and sess a new ID,
+// stepped up now. A success the throttle no longer admits is *Throttled,
+// with errThrottled.
+func (s *SignIn) stepUpSignIn(ctx context.Context, q *storedb.Queries, at *attempt, sess Session, now account.Account,
+	m auth.Method, device DeviceCookie,
+) (Result, error) {
+	who := AccountName(now)
+	wait, admitted, err := s.record(ctx, q, at, who, device, throttle.Succeeded)
+	switch {
+	case err != nil:
+		return nil, err
+	case !admitted:
+		return &Throttled{RetryAfter: wait}, errThrottled
+	}
+	fresh, _, err := s.throttle.succeed(ctx, q, now.ID, device)
+	if err != nil {
+		return nil, err
+	}
+	cookie, err := s.sessions.rotate(ctx, q, &at.ops, sess, m, StepUpNow)
+	if errors.Is(err, ErrSessionGone) {
+		return nil, &Unauthenticated{}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &SignedIn{Session: cookie, Device: fresh, Scope: now.Scope(m)}, nil
 }
 
 // lost returns what a submit that lost the claim of flow comes to, read

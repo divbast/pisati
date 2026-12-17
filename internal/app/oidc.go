@@ -255,63 +255,8 @@ type discovered struct {
 // document by the first flow. The provider's keys are fetched under ctx,
 // which lasts as long as Pisati serves, and no request's.
 func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
-	var errs []error
-	missing := func(field, what string) {
-		errs = append(errs, fmt.Errorf("app.NewOIDC was given no OIDCDeps.%s: %s, %s", field, what, bug))
-	}
-	issuer, set := d.Config.Issuer.Get()
-	if !set {
-		missing("Config.Issuer", "the provider's issuer")
-	}
-	if d.Config.ClientID == "" {
-		missing("Config.ClientID", "the client ID")
-	}
-	if d.Config.Name == "" {
-		missing("Config.Name", "the provider's name")
-	}
-	if len(d.Secret.Reveal()) == 0 {
-		missing("Secret", "the client secret")
-	}
-	if d.Base == (config.BaseURL{}) {
-		missing("Base", "the site's base URL (the zero BaseURL)")
-	}
-	if d.Client == nil {
-		missing("Client", "the HTTP client the provider is reached through")
-	}
-	if d.Store.DB() == nil {
-		missing("Store", "a store that store.Open returned")
-	}
-	if d.Accounts.Made() != nil {
-		missing("Accounts", "Accounts that NewAccounts made")
-	}
-	if d.Flows.Made() != nil {
-		missing("Flows", "Flows that NewFlows made")
-	}
-	if d.Sessions.Made() != nil {
-		missing("Sessions", "Sessions that NewSessions made")
-	}
-	if d.Log.Made() != nil {
-		missing("Log", "a SecurityLog that NewSecurityLog made")
-	}
-	if d.SignIn.Made() != nil {
-		missing("SignIn", "a SignIn that NewSignIn made")
-	}
-	if d.Passkeys.Made() != nil {
-		missing("Passkeys", "Passkeys that NewPasskeys made")
-	}
-	if d.Logger == nil {
-		missing("Logger", "the operator's log")
-	}
-	if d.Clock == nil {
-		missing("Clock", "a clock")
-	}
-	if d.Rand == nil {
-		missing("Rand", "a random source")
-	}
-	if d.Mode.String() == "" {
-		missing("Mode", "one of the site's modes")
-	}
-	if err := errors.Join(errs...); err != nil {
+	issuer, _ := d.Config.Issuer.Get()
+	if err := oidcDepsMissing(d); err != nil {
 		return nil, err
 	}
 	scopes := slices.Clone(d.Config.Scopes)
@@ -327,6 +272,42 @@ func NewOIDC(ctx context.Context, d OIDCDeps) (*OIDC, error) {
 		signIn: d.SignIn, passkeys: d.Passkeys, logger: d.Logger, clock: d.Clock, rnd: d.Rand,
 		mode: d.Mode, keys: ctx, slot: make(chan struct{}, 1),
 	}, nil
+}
+
+// oidcDepsMissing returns an error naming each of d's fields that
+// NewOIDC needs and d lacks, in the order of OIDCDeps; nil when d has
+// them all.
+func oidcDepsMissing(d OIDCDeps) error {
+	_, issuerSet := d.Config.Issuer.Get()
+	fields := []struct {
+		gone        bool
+		field, what string
+	}{
+		{!issuerSet, "Config.Issuer", "the provider's issuer"},
+		{d.Config.ClientID == "", "Config.ClientID", "the client ID"},
+		{d.Config.Name == "", "Config.Name", "the provider's name"},
+		{len(d.Secret.Reveal()) == 0, "Secret", "the client secret"},
+		{d.Base == (config.BaseURL{}), "Base", "the site's base URL (the zero BaseURL)"},
+		{d.Client == nil, "Client", "the HTTP client the provider is reached through"},
+		{d.Store.DB() == nil, "Store", "a store that store.Open returned"},
+		{d.Accounts.Made() != nil, "Accounts", "Accounts that NewAccounts made"},
+		{d.Flows.Made() != nil, "Flows", "Flows that NewFlows made"},
+		{d.Sessions.Made() != nil, "Sessions", "Sessions that NewSessions made"},
+		{d.Log.Made() != nil, "Log", "a SecurityLog that NewSecurityLog made"},
+		{d.SignIn.Made() != nil, "SignIn", "a SignIn that NewSignIn made"},
+		{d.Passkeys.Made() != nil, "Passkeys", "Passkeys that NewPasskeys made"},
+		{d.Logger == nil, "Logger", "the operator's log"},
+		{d.Clock == nil, "Clock", "a clock"},
+		{d.Rand == nil, "Rand", "a random source"},
+		{d.Mode.String() == "", "Mode", "one of the site's modes"},
+	}
+	var errs []error
+	for _, f := range fields {
+		if f.gone {
+			errs = append(errs, fmt.Errorf("app.NewOIDC was given no OIDCDeps.%s: %s, %s", f.field, f.what, bug))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Offered reports whether the site has a provider to sign in with: false
@@ -509,38 +490,7 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 	case PurposeSignIn:
 		return o.authorize(ctx, r, ForNoUser(), nil)
 	case PurposeLink:
-		if err := sensitive(r.Session, o.clock()); err != nil {
-			return nil, err
-		}
-		pr, err := o.passkeys.proofOf(ctx, r.Session, r.Current, r.Device)
-		if err != nil {
-			return nil, err
-		}
-		user, _ := r.Session.User()
-		return o.authorize(ctx, r, ForUser(user), func(ctx context.Context, st *ProviderState) (http.Cookie, error) {
-			st.CredentialChecked = true
-			// The link the same form began from the browser's flow, as its
-			// first submit did: the provider is asked again as that one
-			// asked, with its state, nonce and verifier.
-			begun := func(q *storedb.Queries) (bool, error) {
-				found, ok, err := o.flows.begunBy(ctx, q, r.Session, r.Flow, FlowProvider, func(st FlowState) bool {
-					link, isLink := st.(*ProviderState)
-					return isLink && link != nil && link.Purpose == PurposeLink && link.CredentialChecked
-				})
-				if link, isLink := found.(*ProviderState); ok && isLink {
-					*st = *link
-				}
-				return ok, err
-			}
-			var c http.Cookie
-			err := changeOnce(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil, begun,
-				func(q *storedb.Queries, ops *opLog, _ account.Account) error {
-					var err error
-					c, err = o.flows.startBy(ctx, q, ops, r.Flow, FlowProvider, r.Session, r.Agent, st)
-					return err
-				})
-			return c, err
-		})
+		return o.startLink(ctx, r)
 	case PurposeStepUp:
 		user, ok := r.Session.User()
 		switch {
@@ -559,6 +509,44 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 		return o.authorize(ctx, r, ForUser(user), nil)
 	}
 	return nil, fmt.Errorf("app.OIDC.Start was given the purpose %d, which is none, %s", r.Purpose, bug)
+}
+
+// startLink is Start for PurposeLink: once r's session is sensitive
+// enough and its current credential checks, it asks the provider to link
+// the account, in the flow r's form began, as changeOnce allows.
+func (o *OIDC) startLink(ctx context.Context, r ProviderRequest) (Result, error) {
+	if err := sensitive(r.Session, o.clock()); err != nil {
+		return nil, err
+	}
+	pr, err := o.passkeys.proofOf(ctx, r.Session, r.Current, r.Device)
+	if err != nil {
+		return nil, err
+	}
+	user, _ := r.Session.User()
+	return o.authorize(ctx, r, ForUser(user), func(ctx context.Context, st *ProviderState) (http.Cookie, error) {
+		st.CredentialChecked = true
+		// The link the same form began from the browser's flow, as its
+		// first submit did: the provider is asked again as that one
+		// asked, with its state, nonce and verifier.
+		begun := func(q *storedb.Queries) (bool, error) {
+			found, ok, err := o.flows.begunBy(ctx, q, r.Session, r.Flow, FlowProvider, func(st FlowState) bool {
+				link, isLink := st.(*ProviderState)
+				return isLink && link != nil && link.Purpose == PurposeLink && link.CredentialChecked
+			})
+			if link, isLink := found.(*ProviderState); ok && isLink {
+				*st = *link
+			}
+			return ok, err
+		}
+		var c http.Cookie
+		err := changeOnce(ctx, o.store, o.signIn, r.Session, pr, r.Device, nil, begun,
+			func(q *storedb.Queries, ops *opLog, _ account.Account) error {
+				var err error
+				c, err = o.flows.startBy(ctx, q, ops, r.Flow, FlowProvider, r.Session, r.Agent, st)
+				return err
+			})
+		return c, err
+	})
 }
 
 // authorize ends Start for r, a flow for who: it fetches the provider's
@@ -856,8 +844,7 @@ func (o *OIDC) check(ctx context.Context, st *ProviderState, q url.Values) (prov
 	case err != nil:
 		return proven{}, o.unreachable(ctx, "discovery", err), nil
 	}
-	switch iss, ok := one(q, "iss"); {
-	case ok && !same(iss, o.issuer), !ok && q.Has("iss"), !ok && found.iss:
+	if o.issuerRefused(q, found) {
 		return fail(refusedIssuer)
 	}
 	code, ok := one(q, "code")
@@ -871,28 +858,50 @@ func (o *OIDC) check(ctx context.Context, st *ProviderState, q url.Values) (prov
 	if err != nil {
 		return proven{}, o.unreachable(ctx, "token", err), nil
 	}
+	pr, r, ok := o.checkIDToken(ctx, found, st, tok)
+	if !ok {
+		return fail(r)
+	}
+	return pr, nil, nil
+}
+
+// issuerRefused reports whether q, the callback's query, names the wrong
+// issuer: an iss that is not the provider's, one that is not one value,
+// or none from a provider whose discovery, found, says it sends one.
+func (o *OIDC) issuerRefused(q url.Values, found *discovered) bool {
+	iss, ok := one(q, "iss")
+	return ok && !same(iss, o.issuer) || !ok && q.Has("iss") || !ok && found.iss
+}
+
+// checkIDToken returns what the ID token in tok, the provider's answer to
+// the code exchange, proves, or false and the refusal it earns: one that
+// is missing, that found's verifier refuses, whose nonce is not st's, or
+// whose claims prove nothing. It clears tok's access and refresh tokens.
+func (o *OIDC) checkIDToken(ctx context.Context, found *discovered, st *ProviderState, tok *oauth2.Token) (proven,
+	refusal, bool,
+) {
 	raw, isText := tok.Extra("id_token").(string)
 	// Pisati keeps no token of the provider's, and calls none of its APIs.
 	tok.AccessToken, tok.RefreshToken = "", ""
 	if !isText || raw == "" {
-		return fail(refusedToken)
+		return proven{}, refusedToken, false
 	}
 	id, err := found.verifier.Verify(ctx, raw)
 	if err != nil {
-		return fail(refusedToken)
+		return proven{}, refusedToken, false
 	}
 	if !same(id.Nonce, st.Nonce) {
-		return fail(refusedNonce)
+		return proven{}, refusedNonce, false
 	}
 	var claims idClaims
 	if err := id.Claims(&claims); err != nil {
-		return fail(refusedToken)
+		return proven{}, refusedToken, false
 	}
 	pr, ok := o.proven(claims, len(id.Audience))
 	if !ok {
-		return fail(refusedToken)
+		return proven{}, refusedToken, false
 	}
-	return pr, nil, nil
+	return pr, "", true
 }
 
 // proven returns what c, the claims of an ID token with audiences
@@ -1158,15 +1167,8 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 	if err := log.record(ctx, a.ID, Event{Kind: EventProviderLinked, Actor: ActorAccount, Agent: c.Agent}); err != nil {
 		return nil, err
 	}
-	if n.mfa == account.ProviderMFAAsserted {
-		now := o.clock()
-		if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: now.UnixMilli(), ID: int64(a.ID)}); err != nil {
-			return nil, fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
-		}
-		// Active and set up at once: its first blog comes with it.
-		if err := giveFirstBlog(ctx, q, o.rnd, a, now); err != nil {
-			return nil, err
-		}
+	if err := o.createSetUp(ctx, q, a, n.mfa); err != nil {
+		return nil, err
 	}
 	acct, ok, err := accountIn(ctx, q, o.accounts.ways, a.ID)
 	switch {
@@ -1184,10 +1186,34 @@ func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set 
 	if acct.Admission() == account.AdmitActive {
 		return o.signInAs(ctx, q, at, acct, n.mfa, c)
 	}
+	return o.createdPending(ctx, q, at, acct, n.mfa, c)
+}
+
+// createSetUp marks a, the account create made, as set up, and gives it
+// its first blog, through q, when mfa says that the provider asserted a
+// second factor; it changes nothing when the provider asserted none.
+func (o *OIDC) createSetUp(ctx context.Context, q *storedb.Queries, a account.Account, mfa account.ProviderMFA) error {
+	if mfa != account.ProviderMFAAsserted {
+		return nil
+	}
+	now := o.clock()
+	if _, err := q.MarkEnrolled(ctx, storedb.MarkEnrolledParams{Now: now.UnixMilli(), ID: int64(a.ID)}); err != nil {
+		return fmt.Errorf("the account cannot be marked as set up in the database: %w", err)
+	}
+	// Active and set up at once: its first blog comes with it.
+	return giveFirstBlog(ctx, q, o.rnd, a, now)
+}
+
+// createdPending ends c's session for acct, an account create made that
+// waits for an admin's approval, through q: one set up already, as mfa
+// says, is *Waiting; one still to set up gets a session that may enrol.
+func (o *OIDC) createdPending(ctx context.Context, q *storedb.Queries, at *attempt, acct account.Account,
+	mfa account.ProviderMFA, c ProviderCallback,
+) (Result, error) {
 	if err := o.sessions.destroyIn(ctx, q, &at.ops, c.Session, endSignedInAgain); err != nil {
 		return nil, err
 	}
-	if n.mfa == account.ProviderMFAAsserted {
+	if mfa == account.ProviderMFAAsserted {
 		fresh, _, err := o.signIn.throttle.succeed(ctx, q, acct.ID, c.Device)
 		if err != nil {
 			return nil, err
@@ -1242,20 +1268,11 @@ func (o *OIDC) ChooseUsername(ctx context.Context, u ProviderUsername) (Result, 
 	var r Result
 	refused := refusal("")
 	err := o.store.InTx(ctx, func(q *storedb.Queries) error {
-		claim, won, err := o.flows.Claim(ctx, q, u.Flow, FlowProviderAccount)
+		claim, st, ok, err := o.claimProviderAccount(ctx, q, u.Flow)
 		if err != nil {
 			return err
 		}
-		if !won {
-			r = &StartOver{}
-			return nil
-		}
-		sf, ok, err := o.flows.read(ctx, q, u.Flow.Digest(), FlowProviderAccount)
-		if err != nil {
-			return err
-		}
-		st, isState := sf.flow.State.(*ProviderAccountState)
-		if !ok || !isState || st == nil {
+		if !ok {
 			r = &StartOver{}
 			return nil
 		}
@@ -1269,26 +1286,13 @@ func (o *OIDC) ChooseUsername(ctx context.Context, u ProviderUsername) (Result, 
 		if err != nil {
 			return err
 		}
-		n := newProviderAccount{state: account.StateActive, invite: st.Invite, subject: st.Subject, mfa: st.MFA}
-		var errs []error
-		switch entry := o.entryOf(set, st.Invite); entry {
-		case account.EntryRefused:
+		n, entered, err := o.chosenProviderAccount(set, st, u)
+		if err != nil {
+			return err
+		}
+		if !entered {
 			r = &SignupRefused{}
 			return o.flows.Spend(ctx, q, claim)
-		case account.EntryPending:
-			n.state = account.StatePending
-			if n.note, err = account.ParseNote(u.Note); err != nil {
-				errs = append(errs, noteRefused(err))
-			}
-		case account.EntryActive:
-		default:
-			return fmt.Errorf("account.EntryFor gave the entry %d, which app.OIDC does not know, %s", entry, bug)
-		}
-		if n.username, err = account.ParseUsername(u.Username); err != nil {
-			errs = append(errs, usernameRefused(err))
-		}
-		if err := errors.Join(errs...); err != nil {
-			return err
 		}
 		c := ProviderCallback{Flow: u.Flow, Agent: u.Agent, Device: u.Device, Session: u.Session}
 		if r, err = o.create(ctx, q, at, set, n, c); err != nil {
@@ -1307,6 +1311,61 @@ func (o *OIDC) ChooseUsername(ctx context.Context, u ProviderUsername) (Result, 
 		return o.refuse(ctx, PurposeSignIn, refused, at), nil
 	}
 	return r, nil
+}
+
+// claimProviderAccount claims, through q, the flow that flow names, in
+// which a provider's account waits for its username, and returns the
+// claim and its state; false when flow names no live, unspent flow of
+// that kind, or one that holds no such state.
+func (o *OIDC) claimProviderAccount(ctx context.Context, q *storedb.Queries, flow auth.Token) (Claimed,
+	*ProviderAccountState, bool, error,
+) {
+	claim, won, err := o.flows.Claim(ctx, q, flow, FlowProviderAccount)
+	if err != nil || !won {
+		return Claimed{}, nil, false, err
+	}
+	sf, ok, err := o.flows.read(ctx, q, flow.Digest(), FlowProviderAccount)
+	if err != nil {
+		return Claimed{}, nil, false, err
+	}
+	st, isState := sf.flow.State.(*ProviderAccountState)
+	if !ok || !isState || st == nil {
+		return Claimed{}, nil, false, nil
+	}
+	return claim, st, true, nil
+}
+
+// chosenProviderAccount returns the account that u's form asks for, as
+// st's provider account, on a site whose settings are set: active, or
+// pending with u's note, as the site's entry says, under u's username;
+// false when the entry refuses a new account. A note or username the
+// rules refuse is each an error, joined.
+func (o *OIDC) chosenProviderAccount(set account.Settings, st *ProviderAccountState, u ProviderUsername) (
+	newProviderAccount, bool, error,
+) {
+	n := newProviderAccount{state: account.StateActive, invite: st.Invite, subject: st.Subject, mfa: st.MFA}
+	var errs []error
+	var err error
+	switch entry := o.entryOf(set, st.Invite); entry {
+	case account.EntryRefused:
+		return newProviderAccount{}, false, nil
+	case account.EntryPending:
+		n.state = account.StatePending
+		if n.note, err = account.ParseNote(u.Note); err != nil {
+			errs = append(errs, noteRefused(err))
+		}
+	case account.EntryActive:
+	default:
+		return newProviderAccount{}, false, fmt.Errorf("account.EntryFor gave the entry %d, which app.OIDC does not "+
+			"know, %s", entry, bug)
+	}
+	if n.username, err = account.ParseUsername(u.Username); err != nil {
+		errs = append(errs, usernameRefused(err))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return newProviderAccount{}, false, err
+	}
+	return n, true, nil
 }
 
 // signedInAs returns the session c came with, and true, when it is a
@@ -1424,19 +1483,8 @@ func (o *OIDC) stepUpWith(ctx context.Context, c ProviderCallback, who FlowFor, 
 			r, err = o.signInAs(ctx, q, at, acct, pr.mfa, c)
 			return err
 		}
-		fresh, _, err := o.signIn.throttle.succeed(ctx, q, acct.ID, c.Device)
-		if err != nil {
-			return err
-		}
-		cookie, err := o.sessions.rotate(ctx, q, &at.ops, sess, auth.MethodProviderMFA, StepUpNow)
-		if errors.Is(err, ErrSessionGone) {
-			return &Unauthenticated{}
-		}
-		if err != nil {
-			return err
-		}
-		r = &SignedIn{Session: cookie, Device: fresh, Scope: acct.Scope(auth.MethodProviderMFA)}
-		return o.flows.endSetUp(ctx, q, c.Flow)
+		r, err = o.stepUpRotate(ctx, q, at, sess, acct, c)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -1446,6 +1494,31 @@ func (o *OIDC) stepUpWith(ctx context.Context, c ProviderCallback, who FlowFor, 
 		return o.refuse(ctx, PurposeStepUp, refused, at), nil
 	}
 	return r, nil
+}
+
+// stepUpRotate signs sess, the session of acct that the provider has just
+// stepped up with a second factor, in again, through q: the browser's
+// failures are forgiven, the session rotates to a step-up now, and the
+// set-up flow c names ends. A session gone meanwhile is
+// *Unauthenticated.
+func (o *OIDC) stepUpRotate(ctx context.Context, q *storedb.Queries, at *attempt, sess Session, acct account.Account,
+	c ProviderCallback,
+) (Result, error) {
+	fresh, _, err := o.signIn.throttle.succeed(ctx, q, acct.ID, c.Device)
+	if err != nil {
+		return nil, err
+	}
+	cookie, err := o.sessions.rotate(ctx, q, &at.ops, sess, auth.MethodProviderMFA, StepUpNow)
+	if errors.Is(err, ErrSessionGone) {
+		return nil, &Unauthenticated{}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := o.flows.endSetUp(ctx, q, c.Flow); err != nil {
+		return nil, err
+	}
+	return &SignedIn{Session: cookie, Device: fresh, Scope: acct.Scope(auth.MethodProviderMFA)}, nil
 }
 
 // Unlink unlinks the provider's account from the account of s, a session

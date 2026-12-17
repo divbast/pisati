@@ -259,21 +259,7 @@ func TestSetupBegin(t *testing.T) {
 	if n := w.count(t, `SELECT count(*) FROM sessions WHERE user_id = ?`, taken.ID); n != 1 {
 		t.Errorf("taken has %d sessions, want 1: the browser's own ended, and no other", n)
 	}
-	logged := w.setupLogs.String()
-	if !strings.Contains(logged, `"msg":"site's owner made on the setup page, and its browser sent to set up how the owner signs in"`) ||
-		!strings.Contains(logged, `"account":"`+owner.PublicID.String()+`"`) || strings.Count(logged, `"level":"INFO"`) != 1 {
-		t.Errorf("the operator's log does not tell of the owner, by its public ID, once:\n%s", logged)
-	}
-	sessions := w.sessionLogs.String()
-	if !strings.Contains(sessions, `"reason":"the browser signed in again"`) ||
-		!strings.Contains(sessions, `"msg":"session started","account":"`+owner.PublicID.String()+`"`) {
-		t.Errorf("the session records do not tell of the browser's session ended and the owner's started:\n%s", sessions)
-	}
-	for _, out := range []string{logged, sessions, w.logs.String()} {
-		if strings.Contains(out, right) || strings.Contains(out, setupSeed) || strings.Contains(out, c.Value) {
-			t.Errorf("a log holds the setup token or the session's ID:\n%s", out)
-		}
-	}
+	setupBeginCheckLogs(t, w, owner, right, c.Value)
 	if w.done(t) {
 		t.Error("Done before the owner has set up how it signs in")
 	}
@@ -285,6 +271,30 @@ func TestSetupBegin(t *testing.T) {
 	}
 	if n := w.count(t, `SELECT count(*) FROM users`); n != 2 {
 		t.Errorf("%d accounts, want taken and the owner", n)
+	}
+}
+
+// setupBeginCheckLogs checks the logs once Begin made owner with right,
+// the setup token, and gave its session the ID value: the operator's log
+// tells of the owner once, by its public ID, the session records of the
+// browser's session ended and the owner's started, and no log holds the
+// token or the session's ID.
+func setupBeginCheckLogs(t *testing.T, w *setupWorld, owner account.Account, right, value string) {
+	t.Helper()
+	logged := w.setupLogs.String()
+	if !strings.Contains(logged, `"msg":"site's owner made on the setup page, and its browser sent to set up how the owner signs in"`) ||
+		!strings.Contains(logged, `"account":"`+owner.PublicID.String()+`"`) || strings.Count(logged, `"level":"INFO"`) != 1 {
+		t.Errorf("the operator's log does not tell of the owner, by its public ID, once:\n%s", logged)
+	}
+	sessions := w.sessionLogs.String()
+	if !strings.Contains(sessions, `"reason":"the browser signed in again"`) ||
+		!strings.Contains(sessions, `"msg":"session started","account":"`+owner.PublicID.String()+`"`) {
+		t.Errorf("the session records do not tell of the browser's session ended and the owner's started:\n%s", sessions)
+	}
+	for _, out := range []string{logged, sessions, w.logs.String()} {
+		if strings.Contains(out, right) || strings.Contains(out, setupSeed) || strings.Contains(out, value) {
+			t.Errorf("a log holds the setup token or the session's ID:\n%s", out)
+		}
 	}
 }
 

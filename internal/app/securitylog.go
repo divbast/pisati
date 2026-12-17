@@ -120,63 +120,38 @@ const (
 // String returns k as the database spells it, as in method-added; "" for
 // the zero EventKind and for any value that is not one of the constants.
 func (k EventKind) String() string {
-	switch k {
-	case EventAccountCreated:
-		return "account-created"
-	case EventSignedIn:
-		return "signed-in"
-	case EventMethodAdded:
-		return "method-added"
-	case EventMethodRemoved:
-		return "method-removed"
-	case EventPasswordChanged:
-		return "password-changed"
-	case EventRecoveryCodesMade:
-		return "recovery-codes-made"
-	case EventRecoveryCodeUsed:
-		return "recovery-code-used"
-	case EventRecoveryCompleted:
-		return "recovery-completed"
-	case EventProviderLinked:
-		return "provider-linked"
-	case EventProviderUnlinked:
-		return "provider-unlinked"
-	case EventSessionRevoked:
-		return "session-revoked"
-	case EventOtherSessionsRevoked:
-		return "other-sessions-revoked"
-	case EventSignedOutEverywhere:
-		return "signed-out-everywhere"
-	case EventExported:
-		return "exported"
-	case EventRoleChanged:
-		return "role-changed"
-	case EventDisabled:
-		return "disabled"
-	case EventEnabled:
-		return "enabled"
-	case EventReset:
-		return "reset"
-	case EventBecameOwner:
-		return "became-owner"
-	case EventGaveOwnership:
-		return "gave-ownership"
-	case EventApproved:
-		return "approved"
-	case EventShareMade:
-		return "share-made"
-	case EventShareWithdrawn:
-		return "share-withdrawn"
-	case EventAddressAdded:
-		return "address-added"
-	case EventAddressChanged:
-		return "address-changed"
-	case EventAddressRemoved:
-		return "address-removed"
-	case EventAddressReported:
-		return "address-reported"
-	case EventPasswordReset:
-		return "password-reset"
+	spellings := [...]string{
+		EventAccountCreated:       "account-created",
+		EventSignedIn:             "signed-in",
+		EventMethodAdded:          "method-added",
+		EventMethodRemoved:        "method-removed",
+		EventPasswordChanged:      "password-changed",
+		EventRecoveryCodesMade:    "recovery-codes-made",
+		EventRecoveryCodeUsed:     "recovery-code-used",
+		EventRecoveryCompleted:    "recovery-completed",
+		EventProviderLinked:       "provider-linked",
+		EventProviderUnlinked:     "provider-unlinked",
+		EventSessionRevoked:       "session-revoked",
+		EventOtherSessionsRevoked: "other-sessions-revoked",
+		EventSignedOutEverywhere:  "signed-out-everywhere",
+		EventExported:             "exported",
+		EventRoleChanged:          "role-changed",
+		EventDisabled:             "disabled",
+		EventEnabled:              "enabled",
+		EventReset:                "reset",
+		EventBecameOwner:          "became-owner",
+		EventGaveOwnership:        "gave-ownership",
+		EventApproved:             "approved",
+		EventShareMade:            "share-made",
+		EventShareWithdrawn:       "share-withdrawn",
+		EventAddressAdded:         "address-added",
+		EventAddressChanged:       "address-changed",
+		EventAddressRemoved:       "address-removed",
+		EventAddressReported:      "address-reported",
+		EventPasswordReset:        "password-reset",
+	}
+	if int(k) < len(spellings) {
+		return spellings[k]
 	}
 	return ""
 }
@@ -362,6 +337,18 @@ type Event struct {
 // role on role-changed alone; and a reset's kind on reset alone. Each
 // refusal is a bug in the caller.
 func (e Event) check() error {
+	errs := e.checkKindAndActor()
+	errs = append(errs, e.checkMethodAndFactor()...)
+	errs = append(errs, e.checkDetail()...)
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("app.SecurityLog cannot record the event, %s: %w", bug, err)
+	}
+	return nil
+}
+
+// checkKindAndActor returns check's refusals of e's kind and actor: each
+// must be a constant.
+func (e Event) checkKindAndActor() []error {
 	var errs []error
 	if e.Kind.String() == "" {
 		errs = append(errs, fmt.Errorf("the event kind %d is not one the security log records", e.Kind))
@@ -369,6 +356,14 @@ func (e Event) check() error {
 	if e.Actor.String() == "" {
 		errs = append(errs, fmt.Errorf("the actor %d is not one the security log records", e.Actor))
 	}
+	return errs
+}
+
+// checkMethodAndFactor returns check's refusals of e's sign-in Method,
+// which signed-in alone has, and of its Factor, which method-added and
+// method-removed alone have.
+func (e Event) checkMethodAndFactor() []error {
+	var errs []error
 	signIn := e.Method.String() != "" && e.Method != auth.MethodEnrolment && e.Method != auth.MethodRecovered
 	switch {
 	case e.Kind == EventSignedIn && !signIn:
@@ -383,6 +378,14 @@ func (e Event) check() error {
 	case !factored && e.Factor != 0:
 		errs = append(errs, fmt.Errorf("an event of the kind %s has no factor", e.Kind))
 	}
+	return errs
+}
+
+// checkDetail returns check's refusals of e's Detail: a role on
+// role-changed alone, a reset's kind on reset alone, and the provider's
+// name on an event of the provider alone.
+func (e Event) checkDetail() []error {
+	var errs []error
 	role, named := e.Detail.Role()
 	switch {
 	case e.Kind == EventRoleChanged && role.String() == "":
@@ -405,10 +408,7 @@ func (e Event) check() error {
 	case !e.ofProvider() && named:
 		errs = append(errs, fmt.Errorf("an event of the kind %s names no provider", e.Kind))
 	}
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("app.SecurityLog cannot record the event, %s: %w", bug, err)
-	}
-	return nil
+	return errs
 }
 
 // SecurityLog keeps each account's security log, chained under the
@@ -794,32 +794,8 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 			errs = append(errs, err)
 		}
 	}
-	// The detail means what the kind says it does: a role-changed's role,
-	// and a reset's kind.
-	switch {
-	case e.Kind == EventRoleChanged && r.Detail.Valid:
-		role, err := account.ParseRole(r.Detail.String)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		e.Detail = DetailRole(role)
-	case e.Kind == EventRoleChanged:
-		errs = append(errs, errors.New("a role change holds no role"))
-	case e.Kind == EventReset && r.Detail.Valid:
-		k, err := parseSpelt(r.Detail.String, ResetPassword, "a kind of reset")
-		if err != nil {
-			errs = append(errs, err)
-		}
-		e.Detail = DetailReset(k)
-	case e.Kind == EventReset:
-		errs = append(errs, errors.New("a reset holds no kind"))
-	case e.ofProvider() && r.Detail.Valid && providerName(r.Detail.String):
-		e.Detail = EventDetail{provider: r.Detail.String}
-	case e.ofProvider():
-		errs = append(errs, fmt.Errorf("an event of the kind %s holds no provider's name of 1 to %d characters", e.Kind,
-			config.MaxProviderNameChars))
-	case r.Detail.Valid:
-		errs = append(errs, fmt.Errorf("an event of the kind %s holds a detail, which that kind does not have", e.Kind))
+	if e.Detail, err = eventDetailOf(e, r.Detail); err != nil {
+		errs = append(errs, err)
 	}
 	if r.AgentBrowser.Valid {
 		if e.Agent.Browser, err = auth.ParseBrowser(r.AgentBrowser.String); err != nil {
@@ -835,6 +811,35 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 		return Event{}, fmt.Errorf("an event in the security log cannot be read: %w", err)
 	}
 	return e, nil
+}
+
+// eventDetailOf returns the EventDetail that detail, a row's detail
+// column, holds for e, whose Kind and Method are read, or an error when
+// detail is not what the kind says it is: a role-changed's role, a
+// reset's kind, the provider's name of an event of the provider, and
+// nothing for any other kind.
+func eventDetailOf(e Event, detail sql.NullString) (EventDetail, error) {
+	switch {
+	case e.Kind == EventRoleChanged && detail.Valid:
+		role, err := account.ParseRole(detail.String)
+		return DetailRole(role), err
+	case e.Kind == EventRoleChanged:
+		return EventDetail{}, errors.New("a role change holds no role")
+	case e.Kind == EventReset && detail.Valid:
+		k, err := parseSpelt(detail.String, ResetPassword, "a kind of reset")
+		return DetailReset(k), err
+	case e.Kind == EventReset:
+		return EventDetail{}, errors.New("a reset holds no kind")
+	case e.ofProvider() && detail.Valid && providerName(detail.String):
+		return EventDetail{provider: detail.String}, nil
+	case e.ofProvider():
+		return EventDetail{}, fmt.Errorf("an event of the kind %s holds no provider's name of 1 to %d characters",
+			e.Kind, config.MaxProviderNameChars)
+	case detail.Valid:
+		return EventDetail{}, fmt.Errorf("an event of the kind %s holds a detail, which that kind does not have",
+			e.Kind)
+	}
+	return EventDetail{}, nil
 }
 
 // Sweep deletes every event that is SecurityLogRetention old or older,
