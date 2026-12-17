@@ -1,0 +1,8 @@
+{
+  "@context": "https://www.w3.org/ns/activitystreams",
+  "actor": "https://gts.example/users/gts.example",
+  "content": "Spam links in every post",
+  "id": "https://gts.example/reports/01JEXAMPLEREPORT00000000000",
+  "object": ["https://blog.example/users/b1", "https://blog.example/users/b1/posts/p1/1"],
+  "type": "Flag"
+}

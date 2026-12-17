@@ -5,9 +5,14 @@ package federation
 
 import (
 	"slices"
+	"strings"
+	"unicode"
+
+	"golang.org/x/net/html"
 
 	"github.com/divbast/pisati/internal/activitypub"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 )
 
 // MaxFollowers is the most followers one blog keeps: a follow past it is
@@ -86,9 +91,17 @@ type AccountGone struct{}
 type AccountChanged struct{}
 
 // Report is a report naming Blogs: each blog of this site the report
-// names, or names a post of, once, in the report's order.
+// names, or names a post of, once, in the report's order. Posts are the
+// posts of this site it names, each once, in its order, at most
+// admin.MaxReportPosts; the rest are left out. Comment is the comment it
+// came with, as plain text: HTML is reduced to its text; line breaks,
+// tabs and runs of spaces are one space; control characters, and format
+// characters but the zero width joiner and non-joiner, are removed; and
+// it is cut to admin.MaxComment characters, never inside one.
 type Report struct {
-	Blogs []account.PublicID
+	Blogs   []account.PublicID
+	Posts   []ObjectRef
+	Comment string
 }
 
 // QuoteAsked is a request to quote a post's object. ID is the request's
@@ -191,10 +204,13 @@ type ForgetAccount struct{}
 // when next needed.
 type RefetchAccount struct{}
 
-// LogReport records, in the operator's log, the reporting server and
-// Blogs. Nothing is stored.
-type LogReport struct {
-	Blogs []account.PublicID
+// StoreReport stores, for each of Blogs, one report from the sending
+// server, with those of Posts that are of that blog, and Comment, as far
+// as the server's limit on open reports allows. Nothing is sent back.
+type StoreReport struct {
+	Blogs   []account.PublicID
+	Posts   []ObjectRef
+	Comment string
 }
 
 // RefuseQuote sends a Reject of the quote request ID, from the blog of
@@ -217,7 +233,7 @@ func (AddReaction) isDecision()    {}
 func (RemoveReaction) isDecision() {}
 func (ForgetAccount) isDecision()  {}
 func (RefetchAccount) isDecision() {}
-func (LogReport) isDecision()      {}
+func (StoreReport) isDecision()    {}
 func (RefuseQuote) isDecision()    {}
 func (Drop) isDecision()           {}
 
@@ -383,14 +399,20 @@ func classifyUndone(in activitypub.Activity, addrs Addresses) Intent {
 }
 
 // classifyReport reads a Flag: the blogs of this site it names, or names
-// a post of, once each, in its order.
+// a post of, once each, in its order; the posts it names, once each, in
+// its order, up to admin.MaxReportPosts; and its comment.
 func classifyReport(a activitypub.Activity, addrs Addresses) Intent {
 	var blogs []account.PublicID
+	var posts []ObjectRef
 	for _, o := range a.Objects {
 		b, ok := addrs.ParseActor(o.String())
 		if !ok {
-			ref, isObject := addrs.ParseObject(o.String())
-			b, ok = ref.Blog, isObject
+			var ref ObjectRef
+			ref, ok = addrs.ParseObject(o.String())
+			b = ref.Blog
+			if ok && len(posts) < admin.MaxReportPosts && !slices.ContainsFunc(posts, samePost(ref)) {
+				posts = append(posts, ref)
+			}
 		}
 		if ok && !slices.Contains(blogs, b) {
 			blogs = append(blogs, b)
@@ -399,7 +421,118 @@ func classifyReport(a activitypub.Activity, addrs Addresses) Intent {
 	if len(blogs) == 0 {
 		return NotOurs{Why: whyReport}
 	}
-	return Report{Blogs: blogs}
+	return Report{Blogs: blogs, Posts: posts, Comment: reportComment(a.Content)}
+}
+
+// samePost returns whether an ObjectRef names the post ref names, at
+// any number.
+func samePost(ref ObjectRef) func(ObjectRef) bool {
+	return func(o ObjectRef) bool { return o.Blog == ref.Blog && o.Post == ref.Post }
+}
+
+// reportComment returns s, a report's comment, as Report's Comment holds
+// it. It reads s once, and stops once it holds admin.MaxComment
+// characters.
+func reportComment(s string) string {
+	var c commentText
+	z := html.NewTokenizer(strings.NewReader(s))
+	// skip is the name of the element whose text is being left out, ""
+	// for none.
+	skip := ""
+	for !c.full {
+		switch z.Next() {
+		case html.ErrorToken:
+			return c.b.String()
+		case html.TextToken:
+			if skip == "" {
+				c.write(string(z.Text()))
+			}
+		case html.StartTagToken:
+			name := tagName(z)
+			if commentDropped(name) {
+				skip = name
+			}
+			c.gap(name)
+		case html.EndTagToken:
+			name := tagName(z)
+			if name == skip {
+				skip = ""
+			}
+			c.gap(name)
+		case html.SelfClosingTagToken:
+			c.gap(tagName(z))
+		case html.CommentToken, html.DoctypeToken:
+		}
+	}
+	return c.b.String()
+}
+
+// tagName returns the name of the tag z read last.
+func tagName(z *html.Tokenizer) string {
+	name, _ := z.TagName()
+	return string(name)
+}
+
+// commentDropped reports whether the text of an element of this name is
+// left out of a report's comment: it is code or styling, never words.
+func commentDropped(name string) bool {
+	switch name {
+	case "script", "style", "template", "noscript", "iframe", "noembed", "noframes", "title", "textarea", "xmp":
+		return true
+	}
+	return false
+}
+
+// commentText is a report's comment as reportComment writes it: b, of n
+// characters; space, whether a space is due before the next character;
+// and full, once it holds admin.MaxComment characters, or cannot take a
+// space and one more.
+type commentText struct {
+	b     strings.Builder
+	n     int
+	space bool
+	full  bool
+}
+
+// gap marks the place of a tag of this name: a space is due there unless
+// the element sits within a line of text.
+func (c *commentText) gap(name string) {
+	switch name {
+	case "a", "abbr", "b", "bdi", "bdo", "cite", "code", "del", "em", "i", "ins", "kbd", "mark", "q", "s", "samp",
+		"small", "span", "strong", "sub", "sup", "u", "var", "wbr":
+		return
+	}
+	c.space = true
+}
+
+// write adds the text s, each line break, tab and run of spaces as one
+// space, without control characters or format characters but the zero
+// width joiner and non-joiner, until c is full.
+func (c *commentText) write(s string) {
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r), unicode.In(r, unicode.Zl, unicode.Zp):
+			c.space = true
+			continue
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d':
+			continue
+		}
+		if c.space && c.n > 0 {
+			if c.n+2 > admin.MaxComment {
+				c.full = true
+				return
+			}
+			c.b.WriteByte(' ')
+			c.n++
+		}
+		c.space = false
+		c.b.WriteRune(r)
+		c.n++
+		if c.n == admin.MaxComment {
+			c.full = true
+			return
+		}
+	}
 }
 
 // linked returns the IRI r links to; "" for an embedded or a
@@ -476,7 +609,7 @@ func Decide(in Intent, f Facts) Decision {
 	case AccountChanged:
 		return decideKnownAccount(f, RefetchAccount{})
 	case Report:
-		return LogReport{Blogs: slices.Clone(in.Blogs)}
+		return StoreReport{Blogs: slices.Clone(in.Blogs), Posts: slices.Clone(in.Posts), Comment: in.Comment}
 	case QuoteAsked:
 		return decideQuoteAsked(in, f)
 	case NotOurs:

@@ -198,7 +198,7 @@ func (in *Inbox) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, ops 
 			return fmt.Errorf("a remote account cannot be marked to be fetched again: %w", err)
 		}
 		return nil
-	case federation.LogReport:
+	case federation.StoreReport:
 		for _, b := range d.Blogs {
 			blogID, host := b.String(), rc.host
 			ops.add(func(ctx context.Context) {
