@@ -244,10 +244,10 @@ func followURL(jrd webfinger.JRD, v followValues) (string, bool) {
 // for a query, in place of its variable named variable, and true when
 // template is an https address with a host and no user information, holds
 // that variable, and has no variable in its host; and false for any other,
-// a relative one and a script's included. With clear, every other
+// a relative one and a script's included. With wipe, every other
 // variable of the template is replaced by the empty string, as FEP-3b86
 // asks of a server that does not know it.
-func followTemplate(template, variable, value string, clear bool) (string, bool) {
+func followTemplate(template, variable, value string, wipe bool) (string, bool) {
 	if template == "" || len(template) > maxFollowTemplate || !strings.Contains(template, variable) {
 		return "", false
 	}
@@ -261,7 +261,7 @@ func followTemplate(template, variable, value string, clear bool) (string, bool)
 		switch {
 		case m == variable:
 			return escaped
-		case clear:
+		case wipe:
 			return ""
 		}
 		return m

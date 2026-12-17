@@ -282,10 +282,10 @@ func (m *Manage) RemoveTOTP(ctx context.Context, s Session, current string, devi
 		})
 }
 
-// remove removes x, the factor f, from s's account with clear, as
+// remove removes x, the factor f, from s's account with drop, as
 // RemovePassword describes.
 func (m *Manage) remove(ctx context.Context, s Session, current string, device DeviceCookie, x account.Removal,
-	f auth.Factor, clear func(*storedb.Queries, auth.UserID) error,
+	f auth.Factor, drop func(*storedb.Queries, auth.UserID) error,
 ) (http.Cookie, error) {
 	if err := m.gate(s); err != nil {
 		return http.Cookie{}, err
@@ -298,7 +298,7 @@ func (m *Manage) remove(ctx context.Context, s Session, current string, device D
 	if err != nil {
 		return http.Cookie{}, err
 	}
-	return remover{store: m.store, signIn: m.signIn, log: m.log, sessions: m.sessions}.remove(ctx, s, pr, device, x, f, clear)
+	return remover{store: m.store, signIn: m.signIn, log: m.log, sessions: m.sessions}.remove(ctx, s, pr, device, x, f, drop)
 }
 
 // remover removes a factor from an account once its current credential
@@ -312,11 +312,11 @@ type remover struct {
 	sessions *Sessions
 }
 
-// remove removes x, the factor f, from s's account with clear, once pr,
+// remove removes x, the factor f, from s's account with drop, once pr,
 // the current credential checked before it, holds, as
 // Manage.RemovePassword describes.
 func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceCookie, x account.Removal, f auth.Factor,
-	clear func(*storedb.Queries, auth.UserID) error,
+	drop func(*storedb.Queries, auth.UserID) error,
 ) (http.Cookie, error) {
 	var c http.Cookie
 	err := changeWith(ctx, r.store, r.signIn, s, pr, device, nil, func(q *storedb.Queries, ops *opLog, now account.Account) error {
@@ -325,7 +325,7 @@ func (r remover) remove(ctx context.Context, s Session, pr proof, device DeviceC
 		if err := removal(now, x); err != nil {
 			return err
 		}
-		if err := clear(q, now.ID); err != nil {
+		if err := drop(q, now.ID); err != nil {
 			return err
 		}
 		log := r.log.in(q, ops)

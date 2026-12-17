@@ -662,7 +662,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	s, _ := newStore(t)
-	max := addWriter(t, s, "max", account.RoleUser, render.MathsOff)
+	most := addWriter(t, s, "max", account.RoleUser, render.MathsOff)
 	synctest.Test(t, func(t *testing.T) {
 		r, logs := newRenderer(t, s)
 		// Max saves the blog's settings during every try, and the save's
@@ -671,7 +671,7 @@ func TestWriterSavingEveryTryCannotHoldTheJob(t *testing.T) {
 		app.SetAfterRow(r, func(ctx context.Context) {
 			saves++
 			if _, err := s.DB().ExecContext(ctx, `UPDATE blogs SET description = ? WHERE id = ?`,
-				"Save "+strconv.Itoa(saves), max.blog); err != nil {
+				"Save "+strconv.Itoa(saves), most.blog); err != nil {
 				t.Error(err)
 			}
 		})

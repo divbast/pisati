@@ -143,8 +143,8 @@ func cutText(s string, most int) string {
 
 // lastSpace returns the index of the last space in runes, or -1.
 func lastSpace(runes []rune) int {
-	for i, rune := range slices.Backward(runes) {
-		if rune == ' ' {
+	for i, c := range slices.Backward(runes) {
+		if c == ' ' {
 			return i
 		}
 	}

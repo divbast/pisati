@@ -296,13 +296,13 @@ func (l *life) logger(h slog.Handler) *slog.Logger {
 	return l.log
 }
 
-// opened records close, which closes what serve has just opened, for a
+// opened records closer, which closes what serve has just opened, for a
 // halt to call. Each close must be safe to call again, and alongside
 // serve's own call: serve closes all it opened as well.
-func (l *life) opened(close func() error) {
+func (l *life) opened(closer func() error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.closers = append(l.closers, close)
+	l.closers = append(l.closers, closer)
 }
 
 // stopping logs "stopping", once, as the stop begins: from the first
