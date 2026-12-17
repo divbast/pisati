@@ -44,8 +44,8 @@ func logKey() sealedKey {
 
 // logKeyOf returns the security log's key of the bytes b the database
 // keeps.
-func logKeyOf(b [sealedKeySize]byte) (auth.LogKey, error) {
-	key, err := auth.NewLogKey(b)
+func logKeyOf(b *[sealedKeySize]byte) (auth.LogKey, error) {
+	key, err := auth.NewLogKey(*b)
 	if err != nil {
 		return auth.LogKey{}, fmt.Errorf("the key the security log is chained under is not a valid key, %s: %w",
 			restoreAdvice, err)

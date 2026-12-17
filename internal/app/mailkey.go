@@ -109,7 +109,7 @@ func mailKey() sealedKey {
 }
 
 // mailKeysOf returns the keys derived from b.
-func mailKeysOf(b [sealedKeySize]byte) (MailKeys, error) {
+func mailKeysOf(b *[sealedKeySize]byte) (MailKeys, error) {
 	lookup, err := derive(b, lookupInfo)
 	if err != nil {
 		return MailKeys{}, err
@@ -126,7 +126,7 @@ func mailKeysOf(b [sealedKeySize]byte) (MailKeys, error) {
 
 // derive returns the key HKDF-SHA-256 derives from b under info, with no
 // salt: b is 32 random bytes already.
-func derive(b [sealedKeySize]byte, info string) ([sealedKeySize]byte, error) {
+func derive(b *[sealedKeySize]byte, info string) ([sealedKeySize]byte, error) {
 	k, err := hkdf.Key(sha256.New, b[:], nil, info, sealedKeySize)
 	if err != nil {
 		return [sealedKeySize]byte{}, fmt.Errorf("the key mail is made under cannot be derived for %q: %w", info, err)

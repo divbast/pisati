@@ -92,9 +92,10 @@ func (k sealedKey) loadIn(ctx context.Context, q *storedb.Queries, keys *crypto.
 // caller naming which: it refuses a store Open did not return and a nil
 // keys or rnd, each as a bug; then, in one write transaction of s, loads
 // key as loadIn does, and returns what of makes of its bytes, which it
-// clears after.
+// clears after. of reads the bytes through a pointer, so the only copy
+// of them is the one it hands on.
 func loadSealedKey[T any](ctx context.Context, caller string, s *store.Store, keys *crypto.Keyring, rnd io.Reader,
-	key sealedKey, of func([sealedKeySize]byte) (T, error),
+	key sealedKey, of func(*[sealedKeySize]byte) (T, error),
 ) (T, error) {
 	var zero T
 	var errs []error
@@ -117,7 +118,7 @@ func loadSealedKey[T any](ctx context.Context, caller string, s *store.Store, ke
 		if err != nil {
 			return err
 		}
-		v, err = of(b)
+		v, err = of(&b)
 		return err
 	})
 	if err != nil {

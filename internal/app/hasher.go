@@ -55,8 +55,8 @@ func pepperKey() sealedKey {
 }
 
 // pepperOf returns the pepper of the bytes b the database keeps.
-func pepperOf(b [sealedKeySize]byte) (auth.Pepper, error) {
-	pepper, err := auth.NewPepper(pepperVersion, b)
+func pepperOf(b *[sealedKeySize]byte) (auth.Pepper, error) {
+	pepper, err := auth.NewPepper(pepperVersion, *b)
 	if err != nil {
 		return auth.Pepper{}, fmt.Errorf("the pepper the password hashes are made under is not one, %s: %w",
 			restoreAdvice, err)
