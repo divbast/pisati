@@ -22,23 +22,32 @@ linters:
     - gochecknoglobals
     - gochecknoinits
     - gochecksumtype
+    - gocritic
     - gocyclo
+    - godot
     - gomoddirectives
     - gosec
     - govet
     - iface
+    - intrange
     - ireturn
+    - misspell
     - musttag
     - nilerr
     - nilnil
     - noctx
     - nolintlint
+    - perfsprint
+    - predeclared
     - reassign
     - revive
     - rowserrcheck
     - sloglint
     - staticcheck
     - testpackage
+    - unconvert
+    - unused
+    - usestdlibvars
     - usetesting
   settings:
     gocyclo:
