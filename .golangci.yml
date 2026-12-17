@@ -33,6 +33,7 @@ linters:
     - ireturn
     - misspell
     - musttag
+    - nestif
     - nilerr
     - nilnil
     - noctx
@@ -40,16 +41,20 @@ linters:
     - perfsprint
     - predeclared
     - reassign
+    - recvcheck
     - revive
     - rowserrcheck
     - sloglint
     - staticcheck
     - testpackage
     - unconvert
+    - unparam
     - unused
     - usestdlibvars
     - usetesting
   settings:
+    staticcheck:
+      checks: ["all"]
     gocyclo:
       min-complexity: 15
     govet:
