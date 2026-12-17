@@ -60,7 +60,7 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 	case config.NoSecret:
 		return auth.SetupToken{}, nil
 	case config.Generated:
-		return auth.SetupToken{}, fmt.Errorf("the setup token was to be generated, as only the main key ever is, which " +
+		return auth.SetupToken{}, errors.New("the setup token was to be generated, as only the main key ever is, which " +
 			"is a bug in Pisati")
 	case config.FromFile:
 		// A token pasted in place of its file's path would be shown. A

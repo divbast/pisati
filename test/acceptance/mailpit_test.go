@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -270,7 +271,7 @@ func (r relay) envWithCA() map[string]string {
 func (r relay) env() map[string]string {
 	return map[string]string{
 		"PISATI_SMTP_HOST":          r.name,
-		"PISATI_SMTP_PORT":          fmt.Sprint(smtpPort),
+		"PISATI_SMTP_PORT":          strconv.Itoa(smtpPort),
 		"PISATI_SMTP_SECURITY":      "starttls",
 		"PISATI_SMTP_USERNAME":      relayUser,
 		"PISATI_SMTP_PASSWORD_FILE": pisatiMailDir + "/relay-password",

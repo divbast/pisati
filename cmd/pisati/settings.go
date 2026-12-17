@@ -616,7 +616,7 @@ func mailLine(smtp config.SMTP) string {
 	if !on {
 		return "off (no smtp section)"
 	}
-	return fmt.Sprintf("on (relay %s, %s)", net.JoinHostPort(host, strconv.Itoa(int(smtp.Port))), smtp.Security)
+	return fmt.Sprintf("on (relay %s, %s)", net.JoinHostPort(host, strconv.Itoa(smtp.Port)), smtp.Security)
 }
 
 // standardGopherPort is the port a gopher:// address leaves out.

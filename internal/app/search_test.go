@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -748,7 +749,7 @@ func ruleBlogMade(t *testing.T, w *searchWorld, rng *rand.Rand, name, vis string
 			e.Date = "2099-01-01T10:00"
 			id = w.create(t, rb.bw, e, app.HowPublish)
 		case 3:
-			e.Kind, e.Menu = post.KindPage, fmt.Sprint(n+1)
+			e.Kind, e.Menu = post.KindPage, strconv.Itoa(n+1)
 			id = w.create(t, rb.bw, e, app.HowPublish)
 			rb.published = append(rb.published, id)
 		}

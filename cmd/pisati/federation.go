@@ -262,7 +262,7 @@ func howLong(d time.Duration) string {
 // plural writes n of the unit, with an s unless n is 1.
 func plural(n int, unit string) string {
 	if n == 1 {
-		return fmt.Sprintf("1 %s", unit)
+		return "1 " + unit
 	}
 	return fmt.Sprintf("%d %ss", n, unit)
 }

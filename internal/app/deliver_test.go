@@ -263,7 +263,7 @@ func (w *delivWorld) try(t *testing.T, a app.DeliverArgs, attempt, most int) err
 func (w *delivWorld) posts(url string) []fedtest.Request {
 	var out []fedtest.Request
 	for _, r := range w.verse.Requests() {
-		if r.Method == "POST" && r.URL == url {
+		if r.Method == http.MethodPost && r.URL == url {
 			out = append(out, r)
 		}
 	}

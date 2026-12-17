@@ -362,7 +362,7 @@ func (q Searches) Snippet(ctx context.Context, query search.Query, hit SearchHit
 		return "", fmt.Errorf("a snippet was asked of a hit of the index %d, which is none, a bug in Pisati", hit.Index)
 	}
 	if match == "" {
-		return "", fmt.Errorf("a snippet was asked of a trigram hit of a query the trigram index cannot match, " +
+		return "", errors.New("a snippet was asked of a trigram hit of a query the trigram index cannot match, " +
 			"which is a bug in Pisati")
 	}
 	var snippet string

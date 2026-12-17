@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -542,7 +543,7 @@ func keysIn(ctx context.Context, tb testing.TB, checks *harness.Checks, files ma
 		return nil, false
 	}
 	// The site's and the blog's.
-	checks.True("the database holds a key for the site's actor and the blog's", actors >= 2, fmt.Sprint(actors))
+	checks.True("the database holds a key for the site's actor and the blog's", actors >= 2, strconv.Itoa(actors))
 	return secrets, actors >= 2 && len(main.data) >= minSecret
 }
 

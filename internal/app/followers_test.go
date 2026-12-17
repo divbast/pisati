@@ -109,7 +109,7 @@ func TestFollowersPageLists(t *testing.T) {
 	first := w.verse.Account("social.example", "first")
 	w.follow(t, w.remote(t, first, ownInbox))
 	for i := range app.FollowersPerPage {
-		w.follow(t, int64(remoteActor(t, w.s, "far.example", fmt.Sprintf("u%03d", i))))
+		w.follow(t, remoteActor(t, w.s, "far.example", fmt.Sprintf("u%03d", i)))
 	}
 	blocked := w.verse.Account("social.example", "mallory")
 	if _, err := w.s.DB().ExecContext(t.Context(), `INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at)
@@ -507,7 +507,7 @@ func TestExistingPageClamps(t *testing.T) {
 	}
 	want("no followers", 2, 1)
 	for i := range app.FollowersPerPage + 1 {
-		w.follow(t, int64(remoteActor(t, w.s, "far.example", fmt.Sprintf("u%03d", i))))
+		w.follow(t, remoteActor(t, w.s, "far.example", fmt.Sprintf("u%03d", i)))
 	}
 	want("101 followers", 2, 2)
 	want("101 followers", 3, 2)

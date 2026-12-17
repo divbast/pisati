@@ -72,7 +72,7 @@ func newsletterValuesOf(v app.NewsletterView) newsletterValues {
 	}
 	return newsletterValues{
 		on: v.Settings.On, format: v.Settings.Format.String(), length: v.Settings.Length.String(),
-		hold: strconv.Itoa(int(v.Settings.Hold.Minutes())), postal: v.Settings.Postal.String(), replyTo: reply,
+		hold: strconv.Itoa(v.Settings.Hold.Minutes()), postal: v.Settings.Postal.String(), replyTo: reply,
 	}
 }
 

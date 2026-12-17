@@ -10,6 +10,7 @@ import (
 	"crypto/sha1"
 	"encoding/base32"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"net/http"
@@ -274,7 +275,7 @@ func (w *writer) publish(t *testing.T, b blog, slug, title, text string) post {
 	}
 	a := w.sends(t, "/blogs/"+b.id+"/write", url.Values{
 		"post-title": {title}, "text": {text}, "kind": {"post"}, "font": {"serif"}, "lang": {"en"},
-		"dir": {"auto"}, "draft": {fmt.Sprintf("%x", draft)}, "do": {"publish"}, "slug": {slug},
+		"dir": {"auto"}, "draft": {hex.EncodeToString(draft)}, "do": {"publish"}, "slug": {slug},
 	}, "")
 	m := postAt.FindStringSubmatch(a.location())
 	if m == nil {

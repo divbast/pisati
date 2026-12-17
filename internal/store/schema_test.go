@@ -264,7 +264,7 @@ func (f *migrateToAccounts) accountDeleteCascades(t *testing.T) {
 	// rows of an account. Carol (3) was made by an invite the
 	// operator made.
 	for _, id := range []int64{1, 2} {
-		tag := fmt.Sprint(id)
+		tag := strconv.FormatInt(id, 10)
 		exec(t, s, `INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)`, id, []byte(tag))
 		exec(t, s, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
 			VALUES (?, ?, ?, x'00', 'Passkey', 1)`, "pk-"+tag, id, []byte(tag))

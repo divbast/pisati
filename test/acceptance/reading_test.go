@@ -304,7 +304,7 @@ var themeNext = regexp.MustCompile(`(<input type="hidden" name="next" value=")([
 func notFoundText(checks *harness.Checks, path string, resp harness.Response) string {
 	body := string(resp.Body)
 	found := themeNext.FindAllStringSubmatch(body, -1)
-	checks.True("the 404 page for "+path+" holds the theme switch's next field once", len(found) == 1, fmt.Sprint(len(found)))
+	checks.True("the 404 page for "+path+" holds the theme switch's next field once", len(found) == 1, strconv.Itoa(len(found)))
 	if len(found) == 1 {
 		harness.Equal(checks, "the 404 page for "+path+" has the address in its next field", path, html.UnescapeString(found[0][2]))
 	}

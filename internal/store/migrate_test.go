@@ -879,7 +879,7 @@ func TestMigrateToBlogs(t *testing.T) {
 			func() row {
 				i := next()
 				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
-				return row{"post_id": i, "token_hash": tokenHash(fmt.Sprint(i)), "created_at": 1, "expires_at": 2}
+				return row{"post_id": i, "token_hash": tokenHash(strconv.FormatInt(i, 10)), "created_at": 1, "expires_at": 2}
 			},
 			row{},
 			row{"token_hash": tokenHash("x")[:31]},
@@ -889,7 +889,7 @@ func TestMigrateToBlogs(t *testing.T) {
 			func() row {
 				i := next()
 				mustInsert(t, s, "posts", postRow(i, 1, fmt.Sprintf("p%d", i)))
-				return row{"post_id": i, "token_hash": tokenHash(fmt.Sprint(i)), "created_at": 1, "expires_at": 2}
+				return row{"post_id": i, "token_hash": tokenHash(strconv.FormatInt(i, 10)), "created_at": 1, "expires_at": 2}
 			},
 			row{},
 			row{"token_hash": tokenHash("one")},

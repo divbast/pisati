@@ -300,7 +300,7 @@ func TestGopherPortInUse(t *testing.T) {
 }
 
 // longPost adds the post long to pat's blog, which gopherPosts made: a
-// text near the longest a post may be, 256 KiB
+// text near the longest a post may be, 256 KiB.
 func longPost(t *testing.T, s *site) {
 	t.Helper()
 	para := strings.Repeat("The tide came in over the flats and went out again. ", 40)

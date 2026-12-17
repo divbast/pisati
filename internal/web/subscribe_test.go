@@ -6,6 +6,7 @@ package web_test
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,7 +64,7 @@ func (p *pisati) subscriber(bw blogWriter, addr string) int64 {
 		p.t.Fatal(err)
 	}
 	p.exec(`INSERT INTO subscribers (public_id, blog_id, address, lookup, created_at, expires_at)
-		VALUES (?, ?, x'', ?, 1, ?)`, fmt.Sprintf("%x", public), int64(bw.blog.ID), p.mailKeys.AddressLookup(parsed),
+		VALUES (?, ?, x'', ?, 1, ?)`, hex.EncodeToString(public), int64(bw.blog.ID), p.mailKeys.AddressLookup(parsed),
 		p.clock().Add(app.SubscribeLinkLife).UnixMilli())
 	id := int64(p.count(`SELECT max(id) FROM subscribers`))
 	sealed, err := p.keys.Seal([]byte(parsed.String()), app.SubscriberAddressField().Assoc(id))
