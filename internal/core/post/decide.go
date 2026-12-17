@@ -201,13 +201,12 @@ const (
 // that a standing never read never publishes.
 func Due(p Post, writer account.State, standing blog.Standing, now time.Time) DueVerdict {
 	s, ok := p.State.(Scheduled)
-	open := standing == blog.StandingNormal || standing == blog.StandingHidden
 	switch {
 	case !ok:
 		return DueNothing
 	case now.Before(s.At):
 		return DueLater
-	case writer != account.StateActive || !open:
+	case writer != account.StateActive || !standing.Reaches():
 		return DueHeld
 	}
 	return DueNow

@@ -200,7 +200,8 @@ func SearchBlog(s site.Settings, b Blog, a Asker) Decision {
 // the writer is active, b is not suspended, and b is public or unlisted.
 func HasFeeds(s site.Settings, b Blog) bool {
 	mo := membersOnly(s)
-	active := isActive(b.Writer) && known(b.Standing) != blog.StandingSuspended
+	suspended := known(b.Standing) == blog.StandingSuspended
+	active := isActive(b.Writer) && !suspended
 	var open bool
 	switch b.Visibility {
 	case blog.VisibilityPublic, blog.VisibilityUnlisted:

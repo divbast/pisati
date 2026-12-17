@@ -134,7 +134,7 @@ func AtHoldEnd(g Gate, p PostFacts) Decision {
 		return Drop{Reason: DropSiteOff}
 	case !g.Blog.On:
 		return Drop{Reason: DropBlogOff}
-	case !p.Public || g.Visibility != blog.VisibilityPublic || !sends(g.Standing):
+	case !p.Public || g.Visibility != blog.VisibilityPublic || !g.Standing.Reaches():
 		return Drop{Reason: DropNotPublic}
 	case g.Writer != account.StateActive:
 		return Drop{Reason: DropWriterOff}

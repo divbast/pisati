@@ -238,6 +238,11 @@ func TestUnknownValuesAreBugs(t *testing.T) {
 			b.Standing = 0
 			access.HasFeeds(open, b)
 		},
+		"feeds, zero standing, writer off": func() {
+			b := good
+			b.Writer, b.Standing = access.WriterOff, 0
+			access.HasFeeds(open, b)
+		},
 		"listed, zero standing": func() {
 			b := good
 			b.Standing = 0

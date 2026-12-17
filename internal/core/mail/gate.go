@@ -71,7 +71,7 @@ const (
 // any other.
 func Offers(g Gate) Offer {
 	if !g.Relay || g.Site != site.On || !g.Blog.On || g.Visibility != blog.VisibilityPublic ||
-		g.Writer != account.StateActive || !sends(g.Standing) {
+		g.Writer != account.StateActive || !g.Standing.Reaches() {
 		return OfferNone
 	}
 	if g.MembersOnly {
@@ -98,7 +98,7 @@ func Paused(g Gate) (PauseReason, bool) {
 		return 0, false
 	case g.Site != site.On:
 		return PausedSite, true
-	case !sends(g.Standing):
+	case !g.Standing.Reaches():
 		return PausedSuspended, true
 	case g.Visibility != blog.VisibilityPublic:
 		return PausedVisibility, true
@@ -108,16 +108,4 @@ func Paused(g Gate) (PauseReason, bool) {
 		// Offers says the writer is the one rule left unmet.
 		return PausedWriter, true
 	}
-}
-
-// sends reports whether a blog of standing s may send newsletters: a
-// normal or hidden one. A suspended blog may not, nor one of the zero
-// Standing, so a standing never read never sends.
-func sends(s blog.Standing) bool {
-	switch s {
-	case blog.StandingNormal, blog.StandingHidden:
-		return true
-	case blog.StandingSuspended:
-	}
-	return false
 }

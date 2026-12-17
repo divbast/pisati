@@ -56,3 +56,17 @@ func (s Standing) Writable() bool {
 	}
 	return false
 }
+
+// Reaches reports whether a blog of standing s reaches others: federates,
+// sends newsletters and publishes its scheduled posts. It is true for
+// StandingNormal and StandingHidden; false for StandingSuspended, and for
+// the zero Standing and any value that is not one of the constants, so a
+// standing never read never reaches anyone.
+func (s Standing) Reaches() bool {
+	switch s {
+	case StandingNormal, StandingHidden:
+		return true
+	case StandingSuspended:
+	}
+	return false
+}

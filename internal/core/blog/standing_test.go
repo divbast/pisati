@@ -51,3 +51,20 @@ func TestOnlySuspendedIsNotWritable(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyNormalAndHiddenReachOthers: a normal or hidden blog federates,
+// sends newsletters and publishes; a suspended one does not, and a
+// standing that is none of the constants never does.
+func TestOnlyNormalAndHiddenReachOthers(t *testing.T) {
+	for s, want := range map[blog.Standing]bool{
+		blog.StandingNormal:    true,
+		blog.StandingHidden:    true,
+		blog.StandingSuspended: false,
+		blog.Standing(0):       false,
+		blog.Standing(4):       false,
+	} {
+		if got := s.Reaches(); got != want {
+			t.Errorf("Standing(%d).Reaches() = %t, want %t", s, got, want)
+		}
+	}
+}

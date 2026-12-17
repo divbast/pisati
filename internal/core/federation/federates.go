@@ -14,9 +14,8 @@ import (
 // active, and its standing is normal or hidden. A suspended blog, and
 // one of the zero Standing, never federates.
 func Federates(f Settings, s site.Settings, v blog.Visibility, writer account.State, standing blog.Standing) bool {
-	shown := standing == blog.StandingNormal || standing == blog.StandingHidden
 	return f.Federation == site.On && s.MembersOnly != site.On &&
-		v == blog.VisibilityPublic && writer == account.StateActive && shown
+		v == blog.VisibilityPublic && writer == account.StateActive && standing.Reaches()
 }
 
 // WouldFederate reports whether a blog of visibility v would be federated
