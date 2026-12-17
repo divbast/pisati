@@ -288,7 +288,11 @@ func (w *DeliverWorker) find(ctx context.Context, a DeliverArgs) (delivery, erro
 	if lists.Admit(in.Host, set.Mode) != federation.Admitted {
 		return d, nil
 	}
-	on, err := w.actorSends(ctx, row.ActorID)
+	rule := w.fed.Federating
+	if OutboxKind(row.Kind) == OutboxDelete {
+		rule = w.fed.WouldFederate
+	}
+	on, err := w.actorSends(ctx, row.ActorID, rule)
 	if err != nil || !on {
 		return d, err
 	}
@@ -298,8 +302,12 @@ func (w *DeliverWorker) find(ctx context.Context, a DeliverArgs) (delivery, erro
 
 // actorSends reports whether the local actor actor may still send: it
 // departed, and sends its last activities; it is the site's; or its blog
-// is on the fediverse.
-func (w *DeliverWorker) actorSends(ctx context.Context, actor int64) (bool, error) {
+// is on the fediverse by federating: for a goodbye, the Delete of a post,
+// that is Federation.WouldFederate, so that a blog that only a suspension
+// or its writer being turned off keeps from the fediverse sends it too.
+func (w *DeliverWorker) actorSends(ctx context.Context, actor int64,
+	federating func(context.Context, blog.ID) (bool, error),
+) (bool, error) {
 	row, err := w.store.Queries().LocalActorByID(ctx, actor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -311,7 +319,7 @@ func (w *DeliverWorker) actorSends(ctx context.Context, actor int64) (bool, erro
 	case row.DepartedAt.Valid, row.PublicID == siteActorID:
 		return true, nil
 	case row.BlogID.Valid:
-		return w.fed.Federating(ctx, blog.ID(row.BlogID.Int64))
+		return federating(ctx, blog.ID(row.BlogID.Int64))
 	}
 	return false, nil
 }

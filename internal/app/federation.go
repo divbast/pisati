@@ -603,6 +603,24 @@ func (f *Federation) BlogNamed(ctx context.Context, name string) (FedBlog, bool,
 // federation's rule over the stored blog, its writer and the settings: a
 // blog that does not exist is not.
 func (f *Federation) Federating(ctx context.Context, b blog.ID) (bool, error) {
+	return f.federating(ctx, b, federatesIn)
+}
+
+// WouldFederate reports whether the blog b would be on the fediverse now
+// but for its standing or its writer's account: the rule of a goodbye,
+// the Delete of a blog or of a post of it, which a blog that a
+// suspension or a turned-off writer kept from federating sends too. A
+// blog that does not exist is not.
+func (f *Federation) WouldFederate(ctx context.Context, b blog.ID) (bool, error) {
+	return f.federating(ctx, b, func(ctx context.Context, q *storedb.Queries, vis, _, _ string) (bool, error) {
+		return wouldFederateIn(ctx, q, vis)
+	})
+}
+
+// federating reports whether the blog b is on the fediverse now, by rule.
+func (f *Federation) federating(ctx context.Context, b blog.ID,
+	rule func(ctx context.Context, q *storedb.Queries, vis, state, standing string) (bool, error),
+) (bool, error) {
 	if err := f.Made(); err != nil {
 		return false, err
 	}
@@ -615,7 +633,7 @@ func (f *Federation) Federating(ctx context.Context, b blog.ID) (bool, error) {
 		if err != nil {
 			return fmt.Errorf("the blog cannot be read from the database: %w", err)
 		}
-		on, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
+		on, err = rule(ctx, q, row.Visibility, row.State, row.Standing)
 		return err
 	})
 	if err != nil {
@@ -649,6 +667,24 @@ func federatesIn(ctx context.Context, q *storedb.Queries, vis, state, standing s
 		return false, err
 	}
 	return federation.Federates(set, own, v, st, s), nil
+}
+
+// wouldFederateIn applies federation.WouldFederate to a blog of
+// visibility vis and the settings through q.
+func wouldFederateIn(ctx context.Context, q *storedb.Queries, vis string) (bool, error) {
+	set, err := federationIn(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	own, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	v, ok := blog.ParseVisibility(vis)
+	if !ok {
+		return false, errors.New("a blog's visibility in the database is not one this Pisati writes")
+	}
+	return federation.WouldFederate(set, own, v), nil
 }
 
 // standingIn returns the blog standing the database spells s, or an error

@@ -511,6 +511,32 @@ func TestDeletingAPublishedPostSendsItsDelete(t *testing.T) {
 	}
 }
 
+// TestGoodbyeOfSuspendedBlogIsSent: the Delete of a post deleted from a
+// suspended blog reaches the follower, as that of a blog that federates
+// does.
+func TestGoodbyeOfSuspendedBlogIsSent(t *testing.T) {
+	t.Parallel()
+	w := newDelivWorld(t)
+	w.rig(t, nil, "remote.example")
+	bob := w.follower(t, "remote.example", "bob", ownInbox)
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	if err := w.fedDocsWorld.posts.Delete(t.Context(), w.sess(t, w.ann), w.post); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	rows := w.outbox(t)
+	if len(rows) != 1 || rows[0].kind != "delete" {
+		t.Fatalf("the outbox holds %+v, want the post's Delete", rows)
+	}
+	for _, d := range w.fanOut(t, rows[0].id) {
+		if err := w.try(t, d, 1, 16); err != nil {
+			t.Fatalf("deliver: %v", err)
+		}
+	}
+	if got := w.posts(bob.Inbox()); len(got) != 1 {
+		t.Fatalf("deliveries %d, want the object's Delete", len(got))
+	}
+}
+
 // TestDeliveryNeverReachesAPrivateAddress: an inbox at a private address,
 // written as one or as a name that resolves to one, is refused for good,
 // and nothing connects.
