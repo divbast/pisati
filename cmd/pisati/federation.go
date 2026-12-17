@@ -221,12 +221,15 @@ func (federationStatusCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		values := siteValues{fed: s.Settings}
-		for _, setting := range siteSettings() {
-			if setting.part != partFederation {
+		values, err := st.settings.Values(ctx)
+		if err != nil {
+			return err
+		}
+		for _, key := range app.SiteKeys() {
+			if key.Part != app.PartFederation {
 				continue
 			}
-			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", setting.name, setting.get(values)); err != nil {
+			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", key.Name, values[key.Name]); err != nil {
 				return err
 			}
 		}
@@ -284,7 +287,7 @@ func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
 			_, err := fmt.Fprint(h.Stdout, siteKeyLine)
 			return err
 		}
-		refused := explain.New(app.ErrNotOnFediverse, noKeyLine, cutRefused(c.Target))
+		refused := explain.New(app.ErrNotOnFediverse, noKeyLine, app.CutRefused(c.Target))
 		b, ok, err := st.fed.BlogNamed(ctx, c.Target)
 		if err != nil {
 			return err

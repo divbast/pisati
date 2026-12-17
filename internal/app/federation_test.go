@@ -63,7 +63,7 @@ func newFedWorldWith(t *testing.T, base string, newKey func() (*rsa.PrivateKey, 
 	if err != nil {
 		t.Fatalf("NewFederation: %v", err)
 	}
-	if w.settings, err = app.NewSettings(s, clock, log); err != nil {
+	if w.settings, err = app.NewSettings(s, clock, log, site.ModeMulti, baseURL(t, base)); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
 	return w

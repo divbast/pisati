@@ -279,7 +279,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	if p.settings, err = app.NewSettings(o.store, o.clock, log); err != nil {
+	if p.settings, err = app.NewSettings(o.store, o.clock, log, o.mode, base); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
 	p.newPisatiSignIn(t, o, base, ways, securityLog, log)

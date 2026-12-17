@@ -11,13 +11,14 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 func TestSettingsGetSet(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	ctx := t.Context()
-	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler))
+	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler), site.ModeMulti, baseURL(t, httpsBase))
 	if err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
@@ -63,7 +64,7 @@ func TestSettingsGetSet(t *testing.T) {
 	if err := settings.Set(ctx, account.Settings{}); err == nil {
 		t.Error("Set with no settings row returned no error")
 	}
-	if _, err := app.NewSettings(nil, nil, nil); err == nil {
+	if _, err := app.NewSettings(nil, nil, nil, site.ModeMulti, baseURL(t, httpsBase)); err == nil {
 		t.Error("NewSettings without a store returned no error")
 	}
 }
@@ -72,7 +73,7 @@ func TestSettingsChange(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	ctx := t.Context()
-	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler))
+	settings, err := app.NewSettings(s, time.Now, slog.New(slog.DiscardHandler), site.ModeMulti, baseURL(t, httpsBase))
 	if err != nil {
 		t.Fatal(err)
 	}

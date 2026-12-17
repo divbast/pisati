@@ -659,10 +659,10 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 	if err != nil {
 		return err
 	}
-	if uc.settings, err = app.NewSettings(st.db, h.Clock, log); err != nil {
+	if uc.settings, err = app.NewSettings(st.db, h.Clock, log, cfg.Site.Mode, cfg.Server.BaseURL); err != nil {
 		return err
 	}
-	if err := logSettingsAtStart(ctx, uc.settings, b.snd.fed, log); err != nil {
+	if err := logSettingsAtStart(ctx, uc.settings, log); err != nil {
 		return err
 	}
 	return startCredentials(h, cfg, st, b, log, uc)
@@ -670,14 +670,15 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 
 // logSettingsAtStart logs the site's settings as they are at start, named
 // as pisati settings names them.
-func logSettingsAtStart(ctx context.Context, settings *app.Settings, fed *app.Federation, log *slog.Logger) error {
-	live, err := readSettings(ctx, settings, fed)
+func logSettingsAtStart(ctx context.Context, settings *app.Settings, log *slog.Logger) error {
+	live, err := settings.Values(ctx)
 	if err != nil {
 		return err
 	}
-	inForce := make([]any, 0, 2*len(siteSettings()))
-	for _, setting := range siteSettings() {
-		inForce = append(inForce, setting.name, setting.get(live))
+	keys := app.SiteKeys()
+	inForce := make([]any, 0, 2*len(keys))
+	for _, k := range keys {
+		inForce = append(inForce, k.Name, live[k.Name])
 	}
 	log.InfoContext(ctx, "the site's settings at start", inForce...)
 	return nil

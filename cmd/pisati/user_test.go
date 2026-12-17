@@ -41,7 +41,8 @@ type logged struct {
 }
 
 // wantSaidLogging fails the test unless r exited 0 with out on stdout,
-// and on stderr exactly the records want, in order, each one JSON record.
+// and on stderr exactly the records want, in order, each one JSON record,
+// but the history's "admin change" lines.
 func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
 	t.Helper()
 	if r.code != 0 || r.stdout != out {
@@ -52,6 +53,10 @@ func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			t.Errorf("stderr holds %q, which is not one JSON record: %v", line, err)
+			continue
+		}
+		// The history's line for a change is pinned by the app's tests.
+		if rec["msg"] == "admin change" {
 			continue
 		}
 		got = append(got, rec)

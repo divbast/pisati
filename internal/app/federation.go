@@ -198,46 +198,54 @@ func (f *Federation) Change(ctx context.Context, change func(*federation.Setting
 		return federation.Settings{}, err
 	}
 	var saved federation.Settings
-	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
-		set, err := federationIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		before := set
-		if err := change(&set); err != nil {
-			return err
-		}
-		fed, okF := switchColumn(set.Federation)
-		usage, okU := switchColumn(set.Usage)
-		if !okF || !okU || set.Mode.String() == "" {
-			return fmt.Errorf("app.Federation was given a federation setting that is none of its values, %s", bug)
-		}
-		if before.Federation != site.On && set.Federation == site.On {
-			own, err := siteSettingsIn(ctx, q)
-			if err != nil {
-				return err
-			}
-			if err := federation.CanTurnOn(f.origin, own); err != nil {
-				return err
-			}
-		}
-		n, err := q.SetFederationSettings(ctx, storedb.SetFederationSettingsParams{
-			Federation: fed, FederationMode: set.Mode.String(), NodeinfoUsage: usage,
-		})
-		if err != nil {
-			return fmt.Errorf("the site's federation settings cannot be saved in the database: %w", err)
-		}
-		if n != 1 {
-			return errors.New("the site's federation settings cannot be saved, as the database has no row for them: " +
-				"the database's schema is damaged; restore a backup with pisati restore")
-		}
-		saved = set
-		return nil
+	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) (err error) {
+		saved, err = changeFederationIn(ctx, q, f.origin, change)
+		return err
 	})
 	if err != nil {
 		return federation.Settings{}, err
 	}
 	return saved, nil
+}
+
+// changeFederationIn is Change, through q, in the write transaction of its
+// caller, for the site at origin.
+func changeFederationIn(ctx context.Context, q *storedb.Queries, origin string,
+	change func(*federation.Settings) error,
+) (federation.Settings, error) {
+	set, err := federationIn(ctx, q)
+	if err != nil {
+		return federation.Settings{}, err
+	}
+	before := set
+	if err := change(&set); err != nil {
+		return federation.Settings{}, err
+	}
+	fed, okF := switchColumn(set.Federation)
+	usage, okU := switchColumn(set.Usage)
+	if !okF || !okU || set.Mode.String() == "" {
+		return federation.Settings{}, fmt.Errorf("app.Federation was given a federation setting that is none of its values, %s", bug)
+	}
+	if before.Federation != site.On && set.Federation == site.On {
+		own, err := siteSettingsIn(ctx, q)
+		if err != nil {
+			return federation.Settings{}, err
+		}
+		if err := federation.CanTurnOn(origin, own); err != nil {
+			return federation.Settings{}, err
+		}
+	}
+	n, err := q.SetFederationSettings(ctx, storedb.SetFederationSettingsParams{
+		Federation: fed, FederationMode: set.Mode.String(), NodeinfoUsage: usage,
+	})
+	if err != nil {
+		return federation.Settings{}, fmt.Errorf("the site's federation settings cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return federation.Settings{}, errors.New("the site's federation settings cannot be saved, as the database has no row for them: " +
+			"the database's schema is damaged; restore a backup with pisati restore")
+	}
+	return set, nil
 }
 
 // Listed returns the domains of the block list and of the allow list, each

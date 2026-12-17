@@ -47,7 +47,7 @@ func newHistoryWorld(t *testing.T) *historyWorld {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if h.settings, err = app.NewSettings(w.store, w.clock.now, log); err != nil {
+	if h.settings, err = app.NewSettings(w.store, w.clock.now, log, site.ModeMulti, baseURL(t, httpsBase)); err != nil {
 		t.Fatal(err)
 	}
 	keys, _ := newKeyring(t, w.store)

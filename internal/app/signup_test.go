@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 // signupWorld is an enrolment world with the sign-up's and the invites'
@@ -33,7 +34,7 @@ func newSignupWorld(t *testing.T) *signupWorld {
 	t.Helper()
 	w := &signupWorld{enrolWorld: newEnrolWorld(t), signupLogs: &logBuffer{}, inviteLogs: &logBuffer{}}
 	var err error
-	if w.settings, err = app.NewSettings(w.s, w.now, slog.New(slog.NewJSONHandler(w.inviteLogs, nil))); err != nil {
+	if w.settings, err = app.NewSettings(w.s, w.now, slog.New(slog.NewJSONHandler(w.inviteLogs, nil)), site.ModeMulti, baseURL(t, httpsBase)); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
 	if w.signups, err = app.NewSignups(w.signupDeps()); err != nil {

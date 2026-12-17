@@ -59,35 +59,43 @@ func (s *Settings) ChangeBlogs(ctx context.Context, change func(*blog.SiteSettin
 		return blog.SiteSettings{}, err
 	}
 	var saved blog.SiteSettings
-	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) error {
-		set, err := blogSettingsIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		if err := change(&set); err != nil {
-			return err
-		}
-		v := set.DefaultVisibility.String()
-		if _, ok := blog.ParseDefaultVisibility(v); !ok {
-			return fmt.Errorf("app.Settings was given a default visibility that no new blog may start with, %s", bug)
-		}
-		n, err := q.SetBlogSiteSettings(ctx, storedb.SetBlogSiteSettingsParams{
-			BlogsPerAccount: int64(set.PerAccount.Count()), DefaultVisibility: v,
-		})
-		if err != nil {
-			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
-		}
-		if n != 1 {
-			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
-				"database's schema is damaged; restore a backup with pisati restore")
-		}
-		saved = set
-		return nil
+	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) (err error) {
+		saved, err = s.changeBlogsIn(ctx, q, change)
+		return err
 	})
 	if err != nil {
 		return blog.SiteSettings{}, err
 	}
 	return saved, nil
+}
+
+// changeBlogsIn is ChangeBlogs, through q, in the write transaction of its
+// caller.
+func (s *Settings) changeBlogsIn(ctx context.Context, q *storedb.Queries, change func(*blog.SiteSettings) error) (
+	blog.SiteSettings, error,
+) {
+	set, err := blogSettingsIn(ctx, q)
+	if err != nil {
+		return blog.SiteSettings{}, err
+	}
+	if err := change(&set); err != nil {
+		return blog.SiteSettings{}, err
+	}
+	v := set.DefaultVisibility.String()
+	if _, ok := blog.ParseDefaultVisibility(v); !ok {
+		return blog.SiteSettings{}, fmt.Errorf("app.Settings was given a default visibility that no new blog may start with, %s", bug)
+	}
+	n, err := q.SetBlogSiteSettings(ctx, storedb.SetBlogSiteSettingsParams{
+		BlogsPerAccount: int64(set.PerAccount.Count()), DefaultVisibility: v,
+	})
+	if err != nil {
+		return blog.SiteSettings{}, fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return blog.SiteSettings{}, errors.New("the site's settings cannot be saved, as the database has no row for them: " +
+			"the database's schema is damaged; restore a backup with pisati restore")
+	}
+	return set, nil
 }
 
 // EmbedHosts returns the hosts a safe-set post may embed frames and media
@@ -278,52 +286,60 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		return site.Settings{}, err
 	}
 	var saved site.Settings
-	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) error {
-		set, err := siteSettingsIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		fed, err := federationIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		broken := checkIn(set, m, fed.Federation)
-		before := set.Subscriptions
-		if err := change(&set); err != nil {
-			return err
-		}
-		if err := newlyBroken(broken, checkIn(set, m, fed.Federation)); err != nil {
-			return err
-		}
-		cols, err := siteSwitchColumnsOf(set)
-		if err != nil {
-			return err
-		}
-		n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
-			SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: cols.reader,
-			Chorus: cols.chorus, MembersOnly: cols.members, ChangedAt: s.clock().UnixMilli(),
-		})
-		if err != nil {
-			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
-		}
-		if n != 1 {
-			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
-				"database's schema is damaged; restore a backup with pisati restore")
-		}
-		if set.Subscriptions != before {
-			if err := q.SetSiteSubscriptions(ctx, storedb.SetSiteSubscriptionsParams{
-				Subscriptions: cols.subs, ChangedAt: s.clock().UnixMilli(),
-			}); err != nil {
-				return fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
-			}
-		}
-		saved = set
-		return nil
+	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) (err error) {
+		saved, err = s.changeSiteIn(ctx, q, m, change)
+		return err
 	})
 	if err != nil {
 		return site.Settings{}, err
 	}
 	return saved, nil
+}
+
+// changeSiteIn is ChangeSite, through q, in the write transaction of its
+// caller.
+func (s *Settings) changeSiteIn(ctx context.Context, q *storedb.Queries, m site.Mode, change func(*site.Settings) error) (
+	site.Settings, error,
+) {
+	set, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return site.Settings{}, err
+	}
+	fed, err := federationIn(ctx, q)
+	if err != nil {
+		return site.Settings{}, err
+	}
+	broken := checkIn(set, m, fed.Federation)
+	before := set.Subscriptions
+	if err := change(&set); err != nil {
+		return site.Settings{}, err
+	}
+	if err := newlyBroken(broken, checkIn(set, m, fed.Federation)); err != nil {
+		return site.Settings{}, err
+	}
+	cols, err := siteSwitchColumnsOf(set)
+	if err != nil {
+		return site.Settings{}, err
+	}
+	n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
+		SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: cols.reader,
+		Chorus: cols.chorus, MembersOnly: cols.members, ChangedAt: s.clock().UnixMilli(),
+	})
+	if err != nil {
+		return site.Settings{}, fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return site.Settings{}, errors.New("the site's settings cannot be saved, as the database has no row for them: " +
+			"the database's schema is damaged; restore a backup with pisati restore")
+	}
+	if set.Subscriptions != before {
+		if err := q.SetSiteSubscriptions(ctx, storedb.SetSiteSubscriptionsParams{
+			Subscriptions: cols.subs, ChangedAt: s.clock().UnixMilli(),
+		}); err != nil {
+			return site.Settings{}, fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
+		}
+	}
+	return set, nil
 }
 
 // siteSwitchColumns are the site's switches as the database holds them.

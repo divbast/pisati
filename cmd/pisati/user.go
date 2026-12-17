@@ -315,7 +315,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 	if err != nil {
 		return nil, err
 	}
-	settings, err := app.NewSettings(db, h.Clock, log)
+	settings, err := app.NewSettings(db, h.Clock, log, cfg.Site.Mode, cfg.Server.BaseURL)
 	if err != nil {
 		return nil, err
 	}

@@ -95,7 +95,7 @@ func newOIDCWorld(t testing.TB, change func(*config.OIDC)) *oidcWorld {
 		fake: fake, oidcLogs: &logBuffer{}, drawn: newRecordingRand(), cookies: map[account.PublicID]string{},
 	}
 	w.clock = c
-	if w.settings, err = app.NewSettings(s, c.now, slog.New(slog.DiscardHandler)); err != nil {
+	if w.settings, err = app.NewSettings(s, c.now, slog.New(slog.DiscardHandler), site.ModeMulti, baseURL(t, httpsBase)); err != nil {
 		t.Fatal(err)
 	}
 	cfg := w.providerConfig(t)
