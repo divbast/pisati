@@ -396,7 +396,10 @@ func commandJobs(ctx context.Context, h Host, db *store.Store, keyring *crypto.K
 	case queuesNone, queuesNoneAfterServe:
 		return nil, false, nil
 	}
-	return client, err == nil, err
+	if err != nil {
+		return nil, false, err
+	}
+	return client, client != nil, nil
 }
 
 // newCommandJobs returns the jobs Client with the real workers, those
