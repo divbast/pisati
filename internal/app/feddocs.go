@@ -499,11 +499,9 @@ func (d *FedDocs) postObject(ctx context.Context, fb fedBlog, number int64, read
 	}
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
-	var got postObjectFound
+	got := postObjectFound{onFediverse: map[string]bool{}}
 	fr, err := d.reading.frameOf(ctx, limit, asStranger(), fb.Name, func(q *storedb.Queries, f readerFrame) error {
-		var err error
-		got, err = d.postObjectFind(ctx, q, f, fb, number, read)
-		return err
+		return d.postObjectFind(ctx, q, f, fb, number, read, &got)
 	})
 	if err != nil {
 		return publicObject{}, err
@@ -556,28 +554,24 @@ type postObjectFound struct {
 }
 
 // postObjectFind reads, through q in the reader's frame f of the blog fb,
-// the post read finds, for postObject; errAbsent unless it is a published
-// post, not a page, of that blog, at the object number number.
+// the post read finds into got, for postObject; errAbsent unless it is a
+// published post, not a page, of that blog, at the object number number.
 func (d *FedDocs) postObjectFind(ctx context.Context, q *storedb.Queries, f readerFrame, fb fedBlog, number int64,
-	read func(*storedb.Queries) (postFacts, error),
-) (postObjectFound, error) {
-	var got postObjectFound
+	read func(*storedb.Queries) (postFacts, error), got *postObjectFound,
+) error {
 	var err error
 	if got.facts, err = read(q); errors.Is(err, sql.ErrNoRows) {
-		return postObjectFound{}, errAbsent
+		return errAbsent
 	} else if err != nil {
-		return postObjectFound{}, fmt.Errorf("a post cannot be read from the database: %w", err)
+		return fmt.Errorf("a post cannot be read from the database: %w", err)
 	}
 	if !postObjectServed(got.facts, f, fb, number) {
-		return postObjectFound{}, errAbsent
+		return errAbsent
 	}
 	if got.shown, err = onePost(q.PublicPostByID(ctx, got.facts.ID)); err != nil {
-		return postObjectFound{}, err
+		return err
 	}
-	if err := d.postObjectMentions(ctx, q, &got); err != nil {
-		return postObjectFound{}, err
-	}
-	return got, nil
+	return d.postObjectMentions(ctx, q, got)
 }
 
 // postObjectServed reports whether the post of facts is a published post,
@@ -590,7 +584,8 @@ func postObjectServed(facts postFacts, f readerFrame, fb fedBlog, number int64) 
 }
 
 // postObjectMentions reads, through q, the mentions of the post got found
-// that its text still holds, and whether each may be named, into got.
+// that its text still holds, and whether each may be named, into got,
+// whose onFediverse map postObject made.
 func (d *FedDocs) postObjectMentions(ctx context.Context, q *storedb.Queries, got *postObjectFound) error {
 	stored, err := q.PostMentionTargets(ctx, got.facts.ID)
 	if err != nil {
@@ -611,7 +606,6 @@ func (d *FedDocs) postObjectMentions(ctx context.Context, q *storedb.Queries, go
 	if got.addressed, err = mentionsAddressed(ctx, q, got.mentions); err != nil {
 		return err
 	}
-	got.onFediverse = map[string]bool{}
 	for _, m := range got.mentions {
 		if !m.BlogPublicID.Valid {
 			continue

@@ -141,10 +141,10 @@ type Passkeys struct {
 func NewPasskeys(d PasskeyDeps) (*Passkeys, error) {
 	if err := missingDeps("app.NewPasskeys", "PasskeyDeps",
 		append(signInParts(d.Store, d.Credentials, d.Flows, d.Sessions, d.Log, d.Throttle),
-			need{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
-			need{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
-			need{"Clock", "a clock", d.Clock == nil},
-			need{"Rand", "a random source", d.Rand == nil},
+			depNeed{"SignIn", "a SignIn that NewSignIn made", d.SignIn.Made() != nil},
+			depNeed{"Base", "the site's base URL (the zero BaseURL)", d.Base == (config.BaseURL{})},
+			depNeed{"Clock", "a clock", d.Clock == nil},
+			depNeed{"Rand", "a random source", d.Rand == nil},
 		)...,
 	); err != nil {
 		return nil, err
@@ -1384,11 +1384,11 @@ func (p *Passkeys) AddFinish(ctx context.Context, s Session, n NewPasskey) (Resu
 	return r, nil
 }
 
-// addFinishInput is what AddFinish reads from its request before its
+// addFinishParsed is what AddFinish reads from its request before its
 // transaction: the passkey's name, the browser's parsed answer, whether
 // the session follows a code, as afterCode says, and whether its form
 // asks for the current password, with the hash checked when it does.
-type addFinishInput struct {
+type addFinishParsed struct {
 	name    account.PasskeyName
 	parsed  *protocol.ParsedCredentialCreationData
 	after   bool
@@ -1399,20 +1399,20 @@ type addFinishInput struct {
 // addFinishInput reads n, AddFinish's request in s, in AddFinish's order:
 // the name, the answer, whether s follows a code, and the current
 // password, which it checks when s's form asks for it.
-func (p *Passkeys) addFinishInput(ctx context.Context, s Session, n NewPasskey) (addFinishInput, error) {
-	var in addFinishInput
+func (p *Passkeys) addFinishInput(ctx context.Context, s Session, n NewPasskey) (addFinishParsed, error) {
+	var in addFinishParsed
 	var err error
 	if in.name, err = passkeyNameOr(n.Name); err != nil {
-		return addFinishInput{}, err
+		return addFinishParsed{}, err
 	}
 	if in.parsed, err = parseCreation(n.Response); err != nil {
-		return addFinishInput{}, err
+		return addFinishParsed{}, err
 	}
 	if in.after, err = p.afterCode(s); err != nil {
-		return addFinishInput{}, err
+		return addFinishParsed{}, err
 	}
 	if in.asks, in.checked, err = p.addCurrentChecked(ctx, s, n); err != nil {
-		return addFinishInput{}, err
+		return addFinishParsed{}, err
 	}
 	return in, nil
 }

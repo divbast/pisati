@@ -603,25 +603,7 @@ func (w *DispatchWorker) accountMessage(ctx context.Context, q *storedb.Queries,
 		Site: set.Name.String(), Base: strings.TrimSuffix(w.d.Mail.Base.String(), "/"), Username: to.account.Username,
 		At: time.UnixMilli(row.CreatedAt).UTC(),
 	}
-	var save func(context.Context, *storedb.Queries) error
-	switch k {
-	case mail.KindRecoveryUsed:
-		v.CodesLeft, err = recoveryCodesLeft(ctx, q, to.account.ID)
-	case mail.KindSecondStepFailed, mail.KindNewBrowser:
-		v.Agent, v.At, err = noticeAgent(ctx, q, row)
-	case mail.KindAdminReset:
-		v.Reset, err = adminResetOf(row.Detail)
-	case mail.KindReset:
-		save, err = w.resetLinkSave(&v, to, now)
-	case mail.KindAddressConfirm:
-		save, err = w.addressConfirmSave(&v, to)
-	case mail.KindAddressChanging, mail.KindAddressRemoved:
-		save, err = w.addressReportSave(&v, to)
-	case mail.KindAddressReported:
-		v.Username, err = reporterOf(ctx, q, row)
-	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
-		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
-	}
+	b, err := w.accountDetail(ctx, q, k, row, to, now, &v)
 	if err != nil {
 		return builder{}, err
 	}
@@ -629,7 +611,44 @@ func (w *DispatchWorker) accountMessage(ctx context.Context, q *storedb.Queries,
 	if err != nil {
 		return builder{}, unbuildablef("a message of kind %s cannot be written, %s: %w", k, bug, err)
 	}
-	return builder{from: set.Name.String(), parts: parts, save: save}, nil
+	b.from, b.parts = set.Name.String(), parts
+	return b, nil
+}
+
+// accountDetail fills in v what the account message row, of kind k, to
+// to, says beside what every account message says, and returns the
+// message's builder with what saves its link when it carries one.
+func (w *DispatchWorker) accountDetail(ctx context.Context, q *storedb.Queries, k mail.Kind, row storedb.MailOutbox,
+	to recipient, now time.Time, v *AccountMail,
+) (builder, error) {
+	var err error
+	var save func(context.Context, *storedb.Queries) error
+	switch k {
+	case mail.KindRecoveryUsed:
+		v.CodesLeft, err = recoveryCodesLeft(ctx, q, to.account.ID)
+		return builder{}, err
+	case mail.KindSecondStepFailed, mail.KindNewBrowser:
+		v.Agent, v.At, err = noticeAgent(ctx, q, row)
+		return builder{}, err
+	case mail.KindAdminReset:
+		v.Reset, err = adminResetOf(row.Detail)
+		return builder{}, err
+	case mail.KindReset:
+		save, err = w.resetLinkSave(v, to, now)
+		return builder{save: save}, err
+	case mail.KindAddressConfirm:
+		save, err = w.addressConfirmSave(v, to)
+		return builder{save: save}, err
+	case mail.KindAddressChanging, mail.KindAddressRemoved:
+		save, err = w.addressReportSave(v, to)
+		return builder{save: save}, err
+	case mail.KindAddressReported:
+		v.Username, err = reporterOf(ctx, q, row)
+		return builder{}, err
+	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
+		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
+	}
+	return builder{}, nil
 }
 
 // recoveryCodesLeft counts, through q, the recovery codes the account user

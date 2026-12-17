@@ -742,14 +742,15 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 		return &StartOver{}, nil
 	}
 	at.account, at.known = acct.PublicID, true
-	if res, admitted, err := s.secondStepAdmit(ctx, q, at, r, AccountName(acct)); !admitted {
+	who := AccountName(acct)
+	if res, admitted, err := s.secondStepAdmit(ctx, q, at, r, who); !admitted {
 		return res, err
 	}
 	m, right, err := r.check(ctx, q, acct, st)
 	if err != nil {
 		return nil, err
 	}
-	c := secondStepClaimed{claim: claim, sf: sf, st: st, acct: acct}
+	c := secondStepClaimed{claim: claim, sf: sf, st: st, acct: acct, who: who}
 	if !right {
 		return s.secondStepWrong(ctx, q, at, r, c)
 	}
@@ -757,13 +758,14 @@ func (s *SignIn) secondStepOutcome(ctx context.Context, q *storedb.Queries, at *
 }
 
 // secondStepClaimed is a second step's flow as secondStepOutcome has
-// claimed and read it: the claim, the stored flow, its state and its
-// account.
+// claimed and read it: the claim, the stored flow, its state, its
+// account, and the account's name as the throttle counts it.
 type secondStepClaimed struct {
 	claim Claimed
 	sf    storedFlow
 	st    *SecondStepState
 	acct  account.Account
+	who   Who
 }
 
 // secondStepAdmit judges, through q, a second step that r says the
@@ -801,7 +803,7 @@ func (s *SignIn) secondStepWrong(ctx context.Context, q *storedb.Queries, at *at
 	// factor still, and counts it; were it to refuse it, the step is held
 	// back, as for the check.
 	if r.judged == byThrottle {
-		held, admitted, err := s.record(ctx, q, at, AccountName(c.acct), r.device, throttle.Failed)
+		held, admitted, err := s.record(ctx, q, at, c.who, r.device, throttle.Failed)
 		switch {
 		case err != nil:
 			return nil, err
