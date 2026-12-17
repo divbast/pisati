@@ -224,7 +224,10 @@ func TestRenderIsDeterministic(t *testing.T) {
 }
 
 func TestRenderRefuses(t *testing.T) {
-	beforeMIT, _, _ := strings.Cut(licence, "The MIT License")
+	beforeMIT, _, found := strings.Cut(licence, "The MIT License")
+	if !found {
+		t.Fatal("the fixture's licence holds no \"The MIT License\", which the cases below cut it at")
+	}
 	t.Parallel()
 
 	withSun := func(sun string) fstest.MapFS {
