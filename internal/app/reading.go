@@ -505,6 +505,60 @@ func moreOf[T any](rows []T, size int) ([]T, More) {
 	return rows, NoMore
 }
 
+// pageOf reads the page p of the blog named b, for a, size rows to a
+// page, through frameOf and read, which it gives the rows pageQuery says
+// to read. It returns the frame, the rows cut to size and whether an older
+// page follows. A page past the first that holds no row is *NotFoundError.
+func pageOf[T any](ctx, limit context.Context, r *Reading, a Asking, b blog.Name, p address.PageNumber, size int,
+	read func(ctx context.Context, q *storedb.Queries, f readerFrame, most, skip int64) ([]T, error),
+) (readerFrame, []T, More, error) {
+	var rows []T
+	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
+		most, skip := pageQuery(p, size)
+		var err error
+		rows, err = read(ctx, q, f, most, skip)
+		return err
+	})
+	if err != nil {
+		return readerFrame{}, nil, NoMore, err
+	}
+	rows, older := moreOf(rows, size)
+	if len(rows) == 0 && p.Number() > 1 {
+		return readerFrame{}, nil, NoMore, &NotFoundError{}
+	}
+	return f, rows, older, nil
+}
+
+// homeRows reads, through q, most rows of a home page of the blog f
+// frames, skipping skip: the oldest first in a novel, and the newest first
+// otherwise.
+func homeRows(ctx context.Context, q *storedb.Queries, f readerFrame, most, skip int64) ([]postRead, error) {
+	id := f.rb.row.Blog.ID
+	if novel(f) {
+		return postsOf(q.OldestPostsOfBlog(ctx, storedb.OldestPostsOfBlogParams{
+			BlogID: id, Most: most, Skip: skip,
+		}))
+	}
+	return postsOf(q.NewestPostsOfBlog(ctx, storedb.NewestPostsOfBlogParams{
+		BlogID: id, Most: most, Skip: skip,
+	}))
+}
+
+// archiveRows reads, through q, most rows of a page of the archive of the
+// blog f frames, skipping skip: the oldest first in a novel, and the
+// newest first otherwise.
+func archiveRows(ctx context.Context, q *storedb.Queries, f readerFrame, most, skip int64) ([]archiveRead, error) {
+	id := f.rb.row.Blog.ID
+	if novel(f) {
+		return archiveOf(q.OldestArchiveOfBlog(ctx, storedb.OldestArchiveOfBlogParams{
+			BlogID: id, Most: most, Skip: skip,
+		}))
+	}
+	return archiveOf(q.NewestArchiveOfBlog(ctx, storedb.NewestArchiveOfBlogParams{
+		BlogID: id, Most: most, Skip: skip,
+	}))
+}
+
 // Home returns the page p of the blog named b's home, for a: its
 // published posts, not pages, HomePageSize to a page, the oldest first in
 // a novel and the newest first otherwise, each render shown fresh. A page
@@ -516,27 +570,9 @@ func (r *Reading) Home(ctx context.Context, a Asking, b blog.Name, p address.Pag
 	}
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
-	var rows []postRead
-	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
-		most, skip := pageQuery(p, HomePageSize)
-		var err error
-		if novel(f) {
-			rows, err = postsOf(q.OldestPostsOfBlog(ctx, storedb.OldestPostsOfBlogParams{
-				BlogID: f.rb.row.Blog.ID, Most: most, Skip: skip,
-			}))
-		} else {
-			rows, err = postsOf(q.NewestPostsOfBlog(ctx, storedb.NewestPostsOfBlogParams{
-				BlogID: f.rb.row.Blog.ID, Most: most, Skip: skip,
-			}))
-		}
-		return err
-	})
+	f, rows, older, err := pageOf(ctx, limit, r, a, b, p, HomePageSize, homeRows)
 	if err != nil {
 		return HomePage{}, err
-	}
-	rows, older := moreOf(rows, HomePageSize)
-	if len(rows) == 0 && p.Number() > 1 {
-		return HomePage{}, &NotFoundError{}
 	}
 	posts, err := r.shown(ctx, limit, &f, rows)
 	if err != nil {
@@ -760,27 +796,9 @@ func (r *Reading) Archive(ctx context.Context, a Asking, b blog.Name, p address.
 	}
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
-	var rows []archiveRead
-	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
-		most, skip := pageQuery(p, ArchivePageSize)
-		var err error
-		if novel(f) {
-			rows, err = archiveOf(q.OldestArchiveOfBlog(ctx, storedb.OldestArchiveOfBlogParams{
-				BlogID: f.rb.row.Blog.ID, Most: most, Skip: skip,
-			}))
-		} else {
-			rows, err = archiveOf(q.NewestArchiveOfBlog(ctx, storedb.NewestArchiveOfBlogParams{
-				BlogID: f.rb.row.Blog.ID, Most: most, Skip: skip,
-			}))
-		}
-		return err
-	})
+	f, rows, older, err := pageOf(ctx, limit, r, a, b, p, ArchivePageSize, archiveRows)
 	if err != nil {
 		return ArchivePage{}, err
-	}
-	rows, older := moreOf(rows, ArchivePageSize)
-	if len(rows) == 0 && p.Number() > 1 {
-		return ArchivePage{}, &NotFoundError{}
 	}
 	years, err := r.archiveYears(ctx, limit, &f, rows)
 	if err != nil {
