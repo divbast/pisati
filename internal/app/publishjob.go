@@ -126,7 +126,7 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 		}
 		public = p.PublicID
 		now := w.clock()
-		verdict = post.Due(p, writer, now)
+		verdict = post.Due(p, writer, blog.StandingNormal, now) // standing: Task 4
 		if verdict != post.DueNow {
 			return nil
 		}

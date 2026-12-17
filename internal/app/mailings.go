@@ -486,6 +486,7 @@ func (f newsletterFacts) gate(set site.Settings, on bool) mail.Gate {
 	return mail.Gate{
 		Relay: on, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: f.settings,
 		Visibility: f.vis, Writer: f.writer,
+		Standing: blog.StandingNormal, // standing: Task 4
 	}
 }
 

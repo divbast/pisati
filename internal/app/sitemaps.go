@@ -231,7 +231,11 @@ func (s *Sitemaps) entryOf(set site.Settings, row storedb.SitemapEntriesRow) (bo
 	if state == account.StateActive {
 		writer = access.WriterActive
 	}
-	if !access.InSitemap(set, access.Blog{Writer: writer, Visibility: vis}) {
+	facts := access.Blog{
+		Writer: writer, Visibility: vis,
+		Standing: blog.StandingNormal, // standing: Task 3
+	}
+	if !access.InSitemap(set, facts) {
 		return false, "", nil
 	}
 	if row.PostID == 0 {

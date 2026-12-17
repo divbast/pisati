@@ -314,7 +314,11 @@ func readerFacts(row readerRow) (access.Blog, account.Role, render.MathsSwitch, 
 	if state == account.StateActive {
 		writer = access.WriterActive
 	}
-	return access.Blog{Owner: auth.UserID(row.UserID), Writer: writer, Visibility: vis}, role, mathsOf(row.Maths), nil
+	facts := access.Blog{
+		Owner: auth.UserID(row.UserID), Writer: writer, Visibility: vis,
+		Standing: blog.StandingNormal, // standing: Task 3
+	}
+	return facts, role, mathsOf(row.Maths), nil
 }
 
 // readerEntryOf returns row as a ReaderEntry.

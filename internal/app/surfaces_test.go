@@ -29,7 +29,8 @@ type ruleLine struct {
 	feeds, listed, sitemap                             bool
 }
 
-// readRuleTable returns the lines of the read rule's table.
+// readRuleTable returns the lines of the read rule's table for a blog of
+// normal standing, the one standing the store has yet.
 func readRuleTable(t *testing.T) []ruleLine {
 	t.Helper()
 	f, err := os.Open("../core/access/testdata/readrule.txt")
@@ -49,9 +50,13 @@ func readRuleTable(t *testing.T) []ruleLine {
 			continue
 		}
 		fields := strings.Fields(text)
-		if len(fields) != 9 && len(fields) != 10 {
+		if len(fields) != 10 && len(fields) != 11 {
 			t.Fatalf("the read rule's line %q has %d fields", text, len(fields))
 		}
+		if fields[3] != "normal" { // standing: Task 3
+			continue
+		}
+		fields = slices.Delete(fields, 3, 4)
 		yes := func(s string) bool {
 			if s != "yes" && s != "no" {
 				t.Fatalf("the read rule's line %q holds %q where yes or no goes", text, s)

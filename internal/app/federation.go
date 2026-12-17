@@ -465,7 +465,7 @@ func (f *Federation) Status(ctx context.Context) (FedStatus, error) {
 		// active account, and only while the settings let a blog federate:
 		// federation's rule asked of such a blog, so that the settings' half
 		// of the rule is not written a second time.
-		if federation.Federates(st.Settings, own, blog.VisibilityPublic, account.StateActive) {
+		if federation.WouldFederate(st.Settings, own, blog.VisibilityPublic) {
 			blogs, err := q.CountFederatingBlogs(ctx)
 			if err != nil {
 				return fmt.Errorf("the blogs on the fediverse cannot be counted in the database: %w", err)
@@ -584,5 +584,5 @@ func federatesIn(ctx context.Context, q *storedb.Queries, vis, state string) (bo
 	if err != nil {
 		return false, fmt.Errorf("an account's state in the database cannot be read: %w", err)
 	}
-	return federation.Federates(set, own, v, st), nil
+	return federation.Federates(set, own, v, st, blog.StandingNormal), nil // standing: Task 4
 }

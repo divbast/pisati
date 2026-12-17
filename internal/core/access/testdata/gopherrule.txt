@@ -6,13 +6,15 @@
 # Gopher, so there is no asker and no lock. Tests read it; nothing
 # computes it.
 #
-# A line is six fields, split by spaces:
+# A line is seven fields, split by spaces:
 #
 #   members-only  off | on                  the site's setting
 #   reader        off | on                  the site's reader, which
 #                                           decides lists alone
 #   visibility    public | unlisted | password | private
 #   writer        active | off              the owner's account
+#   standing      normal | hidden | suspended  what the site's admins
+#                                           decided, read as on the web
 #   gopher        on | off                  the writer's switch
 #   read          what ReadGopher answers: missing, sign-in, or
 #                 allowed/<cache>/<robots>, as a stranger's page is
@@ -20,69 +22,197 @@
 # Lines starting with # and empty lines are skipped.
 
 # members-only off ----------------------------------------------------------
-off  off  public    active  on   allowed/shared/index
-off  off  public    active  off  missing
-off  off  public    off     on   missing
-off  off  public    off     off  missing
-off  off  unlisted  active  on   allowed/shared/hide
-off  off  unlisted  active  off  missing
-off  off  unlisted  off     on   missing
-off  off  unlisted  off     off  missing
-off  off  password  active  on   missing
-off  off  password  active  off  missing
-off  off  password  off     on   missing
-off  off  password  off     off  missing
-off  off  private   active  on   missing
-off  off  private   active  off  missing
-off  off  private   off     on   missing
-off  off  private   off     off  missing
-off  on   public    active  on   allowed/shared/index
-off  on   public    active  off  missing
-off  on   public    off     on   missing
-off  on   public    off     off  missing
-off  on   unlisted  active  on   allowed/shared/hide
-off  on   unlisted  active  off  missing
-off  on   unlisted  off     on   missing
-off  on   unlisted  off     off  missing
-off  on   password  active  on   missing
-off  on   password  active  off  missing
-off  on   password  off     on   missing
-off  on   password  off     off  missing
-off  on   private   active  on   missing
-off  on   private   active  off  missing
-off  on   private   off     on   missing
-off  on   private   off     off  missing
+off  off  public    active  normal    on   allowed/shared/index
+off  off  public    active  normal    off  missing
+off  off  public    active  hidden    on   allowed/shared/hide
+off  off  public    active  hidden    off  missing
+off  off  public    active  suspended on   missing
+off  off  public    active  suspended off  missing
+off  off  public    off     normal    on   missing
+off  off  public    off     normal    off  missing
+off  off  public    off     hidden    on   missing
+off  off  public    off     hidden    off  missing
+off  off  public    off     suspended on   missing
+off  off  public    off     suspended off  missing
+off  off  unlisted  active  normal    on   allowed/shared/hide
+off  off  unlisted  active  normal    off  missing
+off  off  unlisted  active  hidden    on   allowed/shared/hide
+off  off  unlisted  active  hidden    off  missing
+off  off  unlisted  active  suspended on   missing
+off  off  unlisted  active  suspended off  missing
+off  off  unlisted  off     normal    on   missing
+off  off  unlisted  off     normal    off  missing
+off  off  unlisted  off     hidden    on   missing
+off  off  unlisted  off     hidden    off  missing
+off  off  unlisted  off     suspended on   missing
+off  off  unlisted  off     suspended off  missing
+off  off  password  active  normal    on   missing
+off  off  password  active  normal    off  missing
+off  off  password  active  hidden    on   missing
+off  off  password  active  hidden    off  missing
+off  off  password  active  suspended on   missing
+off  off  password  active  suspended off  missing
+off  off  password  off     normal    on   missing
+off  off  password  off     normal    off  missing
+off  off  password  off     hidden    on   missing
+off  off  password  off     hidden    off  missing
+off  off  password  off     suspended on   missing
+off  off  password  off     suspended off  missing
+off  off  private   active  normal    on   missing
+off  off  private   active  normal    off  missing
+off  off  private   active  hidden    on   missing
+off  off  private   active  hidden    off  missing
+off  off  private   active  suspended on   missing
+off  off  private   active  suspended off  missing
+off  off  private   off     normal    on   missing
+off  off  private   off     normal    off  missing
+off  off  private   off     hidden    on   missing
+off  off  private   off     hidden    off  missing
+off  off  private   off     suspended on   missing
+off  off  private   off     suspended off  missing
+off  on   public    active  normal    on   allowed/shared/index
+off  on   public    active  normal    off  missing
+off  on   public    active  hidden    on   allowed/shared/hide
+off  on   public    active  hidden    off  missing
+off  on   public    active  suspended on   missing
+off  on   public    active  suspended off  missing
+off  on   public    off     normal    on   missing
+off  on   public    off     normal    off  missing
+off  on   public    off     hidden    on   missing
+off  on   public    off     hidden    off  missing
+off  on   public    off     suspended on   missing
+off  on   public    off     suspended off  missing
+off  on   unlisted  active  normal    on   allowed/shared/hide
+off  on   unlisted  active  normal    off  missing
+off  on   unlisted  active  hidden    on   allowed/shared/hide
+off  on   unlisted  active  hidden    off  missing
+off  on   unlisted  active  suspended on   missing
+off  on   unlisted  active  suspended off  missing
+off  on   unlisted  off     normal    on   missing
+off  on   unlisted  off     normal    off  missing
+off  on   unlisted  off     hidden    on   missing
+off  on   unlisted  off     hidden    off  missing
+off  on   unlisted  off     suspended on   missing
+off  on   unlisted  off     suspended off  missing
+off  on   password  active  normal    on   missing
+off  on   password  active  normal    off  missing
+off  on   password  active  hidden    on   missing
+off  on   password  active  hidden    off  missing
+off  on   password  active  suspended on   missing
+off  on   password  active  suspended off  missing
+off  on   password  off     normal    on   missing
+off  on   password  off     normal    off  missing
+off  on   password  off     hidden    on   missing
+off  on   password  off     hidden    off  missing
+off  on   password  off     suspended on   missing
+off  on   password  off     suspended off  missing
+off  on   private   active  normal    on   missing
+off  on   private   active  normal    off  missing
+off  on   private   active  hidden    on   missing
+off  on   private   active  hidden    off  missing
+off  on   private   active  suspended on   missing
+off  on   private   active  suspended off  missing
+off  on   private   off     normal    on   missing
+off  on   private   off     normal    off  missing
+off  on   private   off     hidden    on   missing
+off  on   private   off     hidden    off  missing
+off  on   private   off     suspended on   missing
+off  on   private   off     suspended off  missing
 
 # members-only on ----------------------------------------------------------
-on   off  public    active  on   sign-in
-on   off  public    active  off  sign-in
-on   off  public    off     on   sign-in
-on   off  public    off     off  sign-in
-on   off  unlisted  active  on   sign-in
-on   off  unlisted  active  off  sign-in
-on   off  unlisted  off     on   sign-in
-on   off  unlisted  off     off  sign-in
-on   off  password  active  on   sign-in
-on   off  password  active  off  sign-in
-on   off  password  off     on   sign-in
-on   off  password  off     off  sign-in
-on   off  private   active  on   sign-in
-on   off  private   active  off  sign-in
-on   off  private   off     on   sign-in
-on   off  private   off     off  sign-in
-on   on   public    active  on   sign-in
-on   on   public    active  off  sign-in
-on   on   public    off     on   sign-in
-on   on   public    off     off  sign-in
-on   on   unlisted  active  on   sign-in
-on   on   unlisted  active  off  sign-in
-on   on   unlisted  off     on   sign-in
-on   on   unlisted  off     off  sign-in
-on   on   password  active  on   sign-in
-on   on   password  active  off  sign-in
-on   on   password  off     on   sign-in
-on   on   password  off     off  sign-in
-on   on   private   active  on   sign-in
-on   on   private   active  off  sign-in
-on   on   private   off     on   sign-in
-on   on   private   off     off  sign-in
+on   off  public    active  normal    on   sign-in
+on   off  public    active  normal    off  sign-in
+on   off  public    active  hidden    on   sign-in
+on   off  public    active  hidden    off  sign-in
+on   off  public    active  suspended on   sign-in
+on   off  public    active  suspended off  sign-in
+on   off  public    off     normal    on   sign-in
+on   off  public    off     normal    off  sign-in
+on   off  public    off     hidden    on   sign-in
+on   off  public    off     hidden    off  sign-in
+on   off  public    off     suspended on   sign-in
+on   off  public    off     suspended off  sign-in
+on   off  unlisted  active  normal    on   sign-in
+on   off  unlisted  active  normal    off  sign-in
+on   off  unlisted  active  hidden    on   sign-in
+on   off  unlisted  active  hidden    off  sign-in
+on   off  unlisted  active  suspended on   sign-in
+on   off  unlisted  active  suspended off  sign-in
+on   off  unlisted  off     normal    on   sign-in
+on   off  unlisted  off     normal    off  sign-in
+on   off  unlisted  off     hidden    on   sign-in
+on   off  unlisted  off     hidden    off  sign-in
+on   off  unlisted  off     suspended on   sign-in
+on   off  unlisted  off     suspended off  sign-in
+on   off  password  active  normal    on   sign-in
+on   off  password  active  normal    off  sign-in
+on   off  password  active  hidden    on   sign-in
+on   off  password  active  hidden    off  sign-in
+on   off  password  active  suspended on   sign-in
+on   off  password  active  suspended off  sign-in
+on   off  password  off     normal    on   sign-in
+on   off  password  off     normal    off  sign-in
+on   off  password  off     hidden    on   sign-in
+on   off  password  off     hidden    off  sign-in
+on   off  password  off     suspended on   sign-in
+on   off  password  off     suspended off  sign-in
+on   off  private   active  normal    on   sign-in
+on   off  private   active  normal    off  sign-in
+on   off  private   active  hidden    on   sign-in
+on   off  private   active  hidden    off  sign-in
+on   off  private   active  suspended on   sign-in
+on   off  private   active  suspended off  sign-in
+on   off  private   off     normal    on   sign-in
+on   off  private   off     normal    off  sign-in
+on   off  private   off     hidden    on   sign-in
+on   off  private   off     hidden    off  sign-in
+on   off  private   off     suspended on   sign-in
+on   off  private   off     suspended off  sign-in
+on   on   public    active  normal    on   sign-in
+on   on   public    active  normal    off  sign-in
+on   on   public    active  hidden    on   sign-in
+on   on   public    active  hidden    off  sign-in
+on   on   public    active  suspended on   sign-in
+on   on   public    active  suspended off  sign-in
+on   on   public    off     normal    on   sign-in
+on   on   public    off     normal    off  sign-in
+on   on   public    off     hidden    on   sign-in
+on   on   public    off     hidden    off  sign-in
+on   on   public    off     suspended on   sign-in
+on   on   public    off     suspended off  sign-in
+on   on   unlisted  active  normal    on   sign-in
+on   on   unlisted  active  normal    off  sign-in
+on   on   unlisted  active  hidden    on   sign-in
+on   on   unlisted  active  hidden    off  sign-in
+on   on   unlisted  active  suspended on   sign-in
+on   on   unlisted  active  suspended off  sign-in
+on   on   unlisted  off     normal    on   sign-in
+on   on   unlisted  off     normal    off  sign-in
+on   on   unlisted  off     hidden    on   sign-in
+on   on   unlisted  off     hidden    off  sign-in
+on   on   unlisted  off     suspended on   sign-in
+on   on   unlisted  off     suspended off  sign-in
+on   on   password  active  normal    on   sign-in
+on   on   password  active  normal    off  sign-in
+on   on   password  active  hidden    on   sign-in
+on   on   password  active  hidden    off  sign-in
+on   on   password  active  suspended on   sign-in
+on   on   password  active  suspended off  sign-in
+on   on   password  off     normal    on   sign-in
+on   on   password  off     normal    off  sign-in
+on   on   password  off     hidden    on   sign-in
+on   on   password  off     hidden    off  sign-in
+on   on   password  off     suspended on   sign-in
+on   on   password  off     suspended off  sign-in
+on   on   private   active  normal    on   sign-in
+on   on   private   active  normal    off  sign-in
+on   on   private   active  hidden    on   sign-in
+on   on   private   active  hidden    off  sign-in
+on   on   private   active  suspended on   sign-in
+on   on   private   active  suspended off  sign-in
+on   on   private   off     normal    on   sign-in
+on   on   private   off     normal    off  sign-in
+on   on   private   off     hidden    on   sign-in
+on   on   private   off     hidden    off  sign-in
+on   on   private   off     suspended on   sign-in
+on   on   private   off     suspended off  sign-in

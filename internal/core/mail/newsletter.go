@@ -72,7 +72,7 @@ const (
 	// DropBlogOff is the blog's own switch being off when the hold ended.
 	DropBlogOff
 	// DropNotPublic is the post or the blog not being public when the
-	// hold ended.
+	// hold ended, a suspended blog among them.
 	DropNotPublic
 	// DropWriterOff is the blog's owner's account not being active when
 	// the hold ended.
@@ -120,11 +120,12 @@ func ParseDropReason(s string) (DropReason, bool) {
 
 // AtHoldEnd decides, from the state when a newsletter's hold ends, whether
 // it goes. It is sent only when mail, the site's switch and the blog's
-// switch are on, the post and the blog are public, the blog's owner's
-// account is active and the post is not skipped; a members-only site's
-// blog sends too. Otherwise it is dropped, for the first of DropMailOff,
-// DropSiteOff, DropBlogOff, DropNotPublic, DropWriterOff and DropSkipped
-// that holds.
+// switch are on, the post and the blog are public, the blog is not
+// suspended, the blog's owner's account is active and the post is not
+// skipped; a members-only site's blog sends too. Otherwise it is
+// dropped, for the first of DropMailOff, DropSiteOff, DropBlogOff,
+// DropNotPublic, DropWriterOff and DropSkipped that holds. A suspended
+// blog's is DropNotPublic, which is true for every reader.
 func AtHoldEnd(g Gate, p PostFacts) Decision {
 	switch {
 	case !g.Relay:
@@ -133,7 +134,7 @@ func AtHoldEnd(g Gate, p PostFacts) Decision {
 		return Drop{Reason: DropSiteOff}
 	case !g.Blog.On:
 		return Drop{Reason: DropBlogOff}
-	case !p.Public || g.Visibility != blog.VisibilityPublic:
+	case !p.Public || g.Visibility != blog.VisibilityPublic || !sends(g.Standing):
 		return Drop{Reason: DropNotPublic}
 	case g.Writer != account.StateActive:
 		return Drop{Reason: DropWriterOff}

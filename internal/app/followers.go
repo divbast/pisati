@@ -67,7 +67,7 @@ const (
 // agrees with federation.Federates.
 func fediverseOf(set federation.Settings, own site.Settings, v blog.Visibility, writer account.State) FediverseState {
 	switch {
-	case federation.Federates(set, own, v, writer):
+	case federation.Federates(set, own, v, writer, blog.StandingNormal): // standing: Task 4
 		return FediverseOn
 	case set.Federation != site.On || own.MembersOnly == site.On:
 		return FediverseOffSite

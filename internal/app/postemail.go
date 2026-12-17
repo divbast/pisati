@@ -432,6 +432,7 @@ func offersMail(ctx context.Context, q *storedb.Queries, b storedb.Blog) (bool, 
 	}
 	return mail.Offers(mail.Gate{
 		Relay: true, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: settings, Visibility: vis,
-		Writer: owner.state,
+		Writer:   owner.state,
+		Standing: blog.StandingNormal, // standing: Task 4
 	}) != mail.OfferNone, nil
 }

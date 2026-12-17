@@ -224,7 +224,10 @@ func (r *Reading) readerBlogOf(row readingBlogRow, set site.Settings, changed ti
 	}
 	return readerBlog{
 		row: row, blog: b, role: role, site: set, siteChanged: changed,
-		facts: access.Blog{Owner: b.Owner, Writer: writer, Visibility: b.Settings.Visibility, Gopher: b.Settings.Gopher},
+		facts: access.Blog{
+			Owner: b.Owner, Writer: writer, Visibility: b.Settings.Visibility, Gopher: b.Settings.Gopher,
+			Standing: blog.StandingNormal, // standing: Task 3
+		},
 	}, nil
 }
 
@@ -400,7 +403,7 @@ func (r *Reading) handleIn(ctx context.Context, q *storedb.Queries, rb readerBlo
 	if err != nil {
 		return "", fmt.Errorf("a blog's writer's state in the database: %w", err)
 	}
-	if !federation.Federates(set, rb.site, rb.blog.Settings.Visibility, writer) {
+	if !federation.Federates(set, rb.site, rb.blog.Settings.Visibility, writer, rb.facts.Standing) {
 		return "", nil
 	}
 	return r.fed.Handle(rb.blog.Name), nil

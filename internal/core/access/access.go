@@ -63,6 +63,9 @@ type Blog struct {
 	Owner auth.UserID
 	// Writer is whether Owner's account is active.
 	Writer Writer
+	// Standing is what the site's admins decided of the blog. The zero
+	// Standing is unspecified: the rule refuses it as a bug.
+	Standing blog.Standing
 	// Visibility is who the writer lets read the blog.
 	Visibility blog.Visibility
 	// Lock is whether the asker has unlocked the blog, for a password

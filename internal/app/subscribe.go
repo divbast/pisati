@@ -201,6 +201,7 @@ func subscribeGate(mailOn bool, set site.Settings, row storedb.Blog, writer stri
 	return mail.Gate{
 		Relay: mailOn, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: settings,
 		Visibility: vis, Writer: state,
+		Standing: blog.StandingNormal, // standing: Task 4
 	}, nil
 }
 

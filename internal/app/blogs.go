@@ -547,7 +547,10 @@ func gopherReachOf(own site.Settings, b blog.Blog, writer account.State) GopherR
 	if writer == account.StateActive {
 		w = access.WriterActive
 	}
-	facts := access.Blog{Owner: b.Owner, Writer: w, Visibility: b.Settings.Visibility, Gopher: blog.GopherOn}
+	facts := access.Blog{
+		Owner: b.Owner, Writer: w, Visibility: b.Settings.Visibility, Gopher: blog.GopherOn,
+		Standing: blog.StandingNormal, // standing: Task 3
+	}
 	if _, ok := access.ReadGopher(own, facts).(access.Allowed); ok {
 		return GopherOpen
 	}

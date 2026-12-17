@@ -195,6 +195,7 @@ func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (
 	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On}
 	v.PauseReason, v.Paused = mail.Paused(mail.Gate{
 		Relay: true, Site: own.Subscriptions, MembersOnly: v.MembersOnly, Blog: settings, Visibility: vis, Writer: owner.state,
+		Standing: blog.StandingNormal, // standing: Task 4
 	})
 	// On a members-only site address subscribers get no mail.
 	countOf := q.CountConfirmedSubscribers

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/closed"
 )
 
@@ -180,29 +181,33 @@ type DueVerdict uint8
 const (
 	// DueNothing is a post that is not scheduled: the job does nothing.
 	DueNothing DueVerdict = iota
-	// DueNow is a scheduled post whose time has come and whose writer is
-	// active: the job publishes it.
+	// DueNow is a scheduled post whose time has come, whose writer is
+	// active and whose blog is not suspended: the job publishes it.
 	DueNow
 	// DueLater is a scheduled post whose time has not come, as when it
 	// was scheduled again for later: the job does nothing, and the job
 	// queued for its new time publishes it.
 	DueLater
 	// DueHeld is a scheduled post whose time has come while its writer is
-	// not active: it stays scheduled, and is overdue once the writer is
-	// active again, until the writer publishes or schedules it again.
+	// not active, or its blog is suspended: it stays scheduled, and is
+	// overdue once both are lifted, until the writer publishes or
+	// schedules it again.
 	DueHeld
 )
 
 // Due decides what p's publish job does at now, when p's writer's account
-// is in the state writer.
-func Due(p Post, writer account.State, now time.Time) DueVerdict {
+// is in the state writer and p's blog has the standing standing. A
+// suspended blog's post is held, and so is one of the zero Standing, so
+// that a standing never read never publishes.
+func Due(p Post, writer account.State, standing blog.Standing, now time.Time) DueVerdict {
 	s, ok := p.State.(Scheduled)
+	open := standing == blog.StandingNormal || standing == blog.StandingHidden
 	switch {
 	case !ok:
 		return DueNothing
 	case now.Before(s.At):
 		return DueLater
-	case writer != account.StateActive:
+	case writer != account.StateActive || !open:
 		return DueHeld
 	}
 	return DueNow
