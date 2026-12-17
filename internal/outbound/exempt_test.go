@@ -182,16 +182,16 @@ func TestNewExemptHost(t *testing.T) {
 func TestGuardedHTTPClient(t *testing.T) {
 	t.Parallel()
 	f := newGuardedHTTPClient(t)
-	t.Run("it sends as Do does", f.caseItSendsAsDoDoes)
+	t.Run("it sends as Do does", f.sendsAsDo)
 	f.runRefusedAddresses(t)
-	t.Run("a redirect is checked", f.caseARedirectIsChecked)
-	t.Run("redirects are held to MaxRedirects", f.caseRedirectsAreHeldToMaxredirects)
-	t.Run("the body is held to MaxBody", f.caseTheBodyIsHeldToMaxbody)
-	t.Run("a caller's Accept-Encoding is refused", f.caseACallerSAcceptEncodingIs)
-	t.Run("a body the transport did not decode is refused", f.caseABodyTheTransportDidNot)
-	t.Run("the exempt host is exempt here too", f.caseTheExemptHostIsExemptHere)
-	t.Run("a request refused has its body closed", f.caseARequestRefusedHasItsBody)
-	t.Run("the zero Client's is refused", f.caseTheZeroClientSIsRefused)
+	t.Run("a redirect is checked", f.redirectChecked)
+	t.Run("redirects are held to MaxRedirects", f.redirectsLimited)
+	t.Run("the body is held to MaxBody", f.bodyLimited)
+	t.Run("a caller's Accept-Encoding is refused", f.acceptEncodingRefused)
+	t.Run("a body the transport did not decode is refused", f.undecodedBodyRefused)
+	t.Run("the exempt host is exempt here too", f.exemptHost)
+	t.Run("a request refused has its body closed", f.refusedRequestBodyClosed)
+	t.Run("the zero Client's is refused", f.zeroClientRefused)
 }
 
 // guardedHTTPClientBody is the body limit of the cases of TestGuardedHTTPClient.
@@ -232,8 +232,8 @@ func newGuardedHTTPClient(t *testing.T) *guardedHTTPClient {
 	return &guardedHTTPClient{opts: opts, over: over, get: get}
 }
 
-// caseItSendsAsDoDoes runs the case "it sends as Do does".
-func (f *guardedHTTPClient) caseItSendsAsDoDoes(t *testing.T) {
+// sendsAsDo runs the case "it sends as Do does".
+func (f *guardedHTTPClient) sendsAsDo(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
 	t.Parallel()
@@ -268,8 +268,8 @@ func (f *guardedHTTPClient) runRefusedAddresses(t *testing.T) {
 	}
 }
 
-// caseARedirectIsChecked runs the case "a redirect is checked".
-func (f *guardedHTTPClient) caseARedirectIsChecked(t *testing.T) {
+// redirectChecked runs the case "a redirect is checked".
+func (f *guardedHTTPClient) redirectChecked(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
 	t.Parallel()
@@ -280,8 +280,8 @@ func (f *guardedHTTPClient) caseARedirectIsChecked(t *testing.T) {
 	}
 }
 
-// caseRedirectsAreHeldToMaxredirects runs the case "redirects are held to MaxRedirects".
-func (f *guardedHTTPClient) caseRedirectsAreHeldToMaxredirects(t *testing.T) {
+// redirectsLimited runs the case "redirects are held to MaxRedirects".
+func (f *guardedHTTPClient) redirectsLimited(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
 	t.Parallel()
@@ -292,8 +292,8 @@ func (f *guardedHTTPClient) caseRedirectsAreHeldToMaxredirects(t *testing.T) {
 	}
 }
 
-// caseTheBodyIsHeldToMaxbody runs the case "the body is held to MaxBody".
-func (f *guardedHTTPClient) caseTheBodyIsHeldToMaxbody(t *testing.T) {
+// bodyLimited runs the case "the body is held to MaxBody".
+func (f *guardedHTTPClient) bodyLimited(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
 	t.Parallel()
@@ -311,8 +311,8 @@ func (f *guardedHTTPClient) caseTheBodyIsHeldToMaxbody(t *testing.T) {
 	}
 }
 
-// caseACallerSAcceptEncodingIs runs the case "a caller's Accept-Encoding is refused".
-func (f *guardedHTTPClient) caseACallerSAcceptEncodingIs(t *testing.T) {
+// acceptEncodingRefused runs the case "a caller's Accept-Encoding is refused".
+func (f *guardedHTTPClient) acceptEncodingRefused(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -334,8 +334,8 @@ func (f *guardedHTTPClient) caseACallerSAcceptEncodingIs(t *testing.T) {
 	}
 }
 
-// caseABodyTheTransportDidNot runs the case "a body the transport did not decode is refused".
-func (f *guardedHTTPClient) caseABodyTheTransportDidNot(t *testing.T) {
+// undecodedBodyRefused runs the case "a body the transport did not decode is refused".
+func (f *guardedHTTPClient) undecodedBodyRefused(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
 	t.Parallel()
@@ -346,8 +346,8 @@ func (f *guardedHTTPClient) caseABodyTheTransportDidNot(t *testing.T) {
 	}
 }
 
-// caseTheExemptHostIsExemptHere runs the case "the exempt host is exempt here too".
-func (f *guardedHTTPClient) caseTheExemptHostIsExemptHere(t *testing.T) {
+// exemptHost runs the case "the exempt host is exempt here too".
+func (f *guardedHTTPClient) exemptHost(t *testing.T) {
 	opts, over, get := f.opts, f.over, f.get
 
 	t.Parallel()
@@ -363,8 +363,8 @@ func (f *guardedHTTPClient) caseTheExemptHostIsExemptHere(t *testing.T) {
 	}
 }
 
-// caseARequestRefusedHasItsBody runs the case "a request refused has its body closed".
-func (f *guardedHTTPClient) caseARequestRefusedHasItsBody(t *testing.T) {
+// refusedRequestBodyClosed runs the case "a request refused has its body closed".
+func (f *guardedHTTPClient) refusedRequestBodyClosed(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -392,8 +392,8 @@ func (f *guardedHTTPClient) caseARequestRefusedHasItsBody(t *testing.T) {
 	}
 }
 
-// caseTheZeroClientSIsRefused runs the case "the zero Client's is refused".
-func (f *guardedHTTPClient) caseTheZeroClientSIsRefused(t *testing.T) {
+// zeroClientRefused runs the case "the zero Client's is refused".
+func (f *guardedHTTPClient) zeroClientRefused(t *testing.T) {
 	t.Parallel()
 
 	var zero outbound.Client

@@ -674,22 +674,22 @@ func (l *pipeListener) connect(ctx context.Context, _ netip.AddrPort) (net.Conn,
 func TestClientLimits(t *testing.T) {
 	t.Parallel()
 	f := newClientLimits(t)
-	t.Run("only http and https", f.caseOnlyHttpAndHttps)
-	t.Run("the body is held to MaxBody", f.caseTheBodyIsHeldToMaxbody)
-	t.Run("a gzipped body is held to MaxBody once decoded", f.caseAGzippedBodyIsHeldTo)
-	t.Run("a caller's Accept-Encoding is refused", f.caseACallerSAcceptEncodingIs)
-	t.Run("a body the transport did not decode is refused", f.caseABodyTheTransportDidNot)
-	t.Run("a MaxBody as large as an int64", f.caseAMaxbodyAsLargeAsAn)
-	t.Run("a response header is held to 64 KiB", f.caseAResponseHeaderIsHeldTo)
-	t.Run("reading past the limit keeps failing", f.caseReadingPastTheLimitKeepsFailing)
-	t.Run("a body closed unread", f.caseABodyClosedUnread)
-	t.Run("each refusal is a sentence that names no program", f.caseEachRefusalIsASentenceThat)
-	t.Run("MaxRedirects", f.caseMaxredirects)
-	t.Run("every redirect is checked", f.caseEveryRedirectIsChecked)
-	t.Run("a redirect to a new host connects to its address", f.caseARedirectToANewHost)
-	t.Run("Do sends with its own context", f.caseDoSendsWithItsOwnContext)
-	t.Run("the timeout bounds the whole exchange", f.caseTheTimeoutBoundsTheWholeExchange)
-	t.Run("an address that never connects leaves time for the next", f.caseAnAddressThatNeverConnectsLeaves)
+	t.Run("only http and https", f.onlyHTTPAndHTTPS)
+	t.Run("the body is held to MaxBody", f.bodyLimited)
+	t.Run("a gzipped body is held to MaxBody once decoded", f.gzippedBodyLimited)
+	t.Run("a caller's Accept-Encoding is refused", f.acceptEncodingRefused)
+	t.Run("a body the transport did not decode is refused", f.undecodedBodyRefused)
+	t.Run("a MaxBody as large as an int64", f.maxBodyOfAnInt64)
+	t.Run("a response header is held to 64 KiB", f.headerLimited)
+	t.Run("reading past the limit keeps failing", f.readPastLimitKeepsFailing)
+	t.Run("a body closed unread", f.bodyClosedUnread)
+	t.Run("each refusal is a sentence that names no program", f.refusalsNameNoProgram)
+	t.Run("MaxRedirects", f.maxRedirects)
+	t.Run("every redirect is checked", f.everyRedirectChecked)
+	t.Run("a redirect to a new host connects to its address", f.redirectToNewHost)
+	t.Run("Do sends with its own context", f.doUsesOwnContext)
+	t.Run("the timeout bounds the whole exchange", f.timeoutBoundsExchange)
+	t.Run("an address that never connects leaves time for the next", f.unreachableAddressLeavesTime)
 }
 
 // clientLimitsBody is the body limit of the cases of TestClientLimits.
@@ -717,8 +717,8 @@ func newClientLimits(t *testing.T) *clientLimits {
 	return &clientLimits{opts: opts, over: over}
 }
 
-// caseOnlyHttpAndHttps runs the case "only http and https".
-func (f *clientLimits) caseOnlyHttpAndHttps(t *testing.T) {
+// onlyHTTPAndHTTPS runs the case "only http and https".
+func (f *clientLimits) onlyHTTPAndHTTPS(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -737,8 +737,8 @@ func (f *clientLimits) caseOnlyHttpAndHttps(t *testing.T) {
 	}
 }
 
-// caseTheBodyIsHeldToMaxbody runs the case "the body is held to MaxBody".
-func (f *clientLimits) caseTheBodyIsHeldToMaxbody(t *testing.T) {
+// bodyLimited runs the case "the body is held to MaxBody".
+func (f *clientLimits) bodyLimited(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -763,8 +763,8 @@ func (f *clientLimits) caseTheBodyIsHeldToMaxbody(t *testing.T) {
 	}
 }
 
-// caseAGzippedBodyIsHeldTo runs the case "a gzipped body is held to MaxBody once decoded".
-func (f *clientLimits) caseAGzippedBodyIsHeldTo(t *testing.T) {
+// gzippedBodyLimited runs the case "a gzipped body is held to MaxBody once decoded".
+func (f *clientLimits) gzippedBodyLimited(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -787,8 +787,8 @@ func (f *clientLimits) caseAGzippedBodyIsHeldTo(t *testing.T) {
 	}
 }
 
-// caseACallerSAcceptEncodingIs runs the case "a caller's Accept-Encoding is refused".
-func (f *clientLimits) caseACallerSAcceptEncodingIs(t *testing.T) {
+// acceptEncodingRefused runs the case "a caller's Accept-Encoding is refused".
+func (f *clientLimits) acceptEncodingRefused(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -827,8 +827,8 @@ func (f *clientLimits) caseACallerSAcceptEncodingIs(t *testing.T) {
 	}
 }
 
-// caseABodyTheTransportDidNot runs the case "a body the transport did not decode is refused".
-func (f *clientLimits) caseABodyTheTransportDidNot(t *testing.T) {
+// undecodedBodyRefused runs the case "a body the transport did not decode is refused".
+func (f *clientLimits) undecodedBodyRefused(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -867,8 +867,8 @@ func (f *clientLimits) caseABodyTheTransportDidNot(t *testing.T) {
 	}
 }
 
-// caseAMaxbodyAsLargeAsAn runs the case "a MaxBody as large as an int64".
-func (f *clientLimits) caseAMaxbodyAsLargeAsAn(t *testing.T) {
+// maxBodyOfAnInt64 runs the case "a MaxBody as large as an int64".
+func (f *clientLimits) maxBodyOfAnInt64(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -884,8 +884,8 @@ func (f *clientLimits) caseAMaxbodyAsLargeAsAn(t *testing.T) {
 	}
 }
 
-// caseAResponseHeaderIsHeldTo runs the case "a response header is held to 64 KiB".
-func (f *clientLimits) caseAResponseHeaderIsHeldTo(t *testing.T) {
+// headerLimited runs the case "a response header is held to 64 KiB".
+func (f *clientLimits) headerLimited(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -901,8 +901,8 @@ func (f *clientLimits) caseAResponseHeaderIsHeldTo(t *testing.T) {
 	}
 }
 
-// caseReadingPastTheLimitKeepsFailing runs the case "reading past the limit keeps failing".
-func (f *clientLimits) caseReadingPastTheLimitKeepsFailing(t *testing.T) {
+// readPastLimitKeepsFailing runs the case "reading past the limit keeps failing".
+func (f *clientLimits) readPastLimitKeepsFailing(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -926,8 +926,8 @@ func (f *clientLimits) caseReadingPastTheLimitKeepsFailing(t *testing.T) {
 	}
 }
 
-// caseABodyClosedUnread runs the case "a body closed unread".
-func (f *clientLimits) caseABodyClosedUnread(t *testing.T) {
+// bodyClosedUnread runs the case "a body closed unread".
+func (f *clientLimits) bodyClosedUnread(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -943,8 +943,8 @@ func (f *clientLimits) caseABodyClosedUnread(t *testing.T) {
 	}
 }
 
-// caseEachRefusalIsASentenceThat runs the case "each refusal is a sentence that names no program".
-func (f *clientLimits) caseEachRefusalIsASentenceThat(t *testing.T) {
+// refusalsNameNoProgram runs the case "each refusal is a sentence that names no program".
+func (f *clientLimits) refusalsNameNoProgram(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -966,8 +966,8 @@ func (f *clientLimits) caseEachRefusalIsASentenceThat(t *testing.T) {
 	}
 }
 
-// caseMaxredirects runs the case "MaxRedirects".
-func (f *clientLimits) caseMaxredirects(t *testing.T) {
+// maxRedirects runs the case "MaxRedirects".
+func (f *clientLimits) maxRedirects(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -990,8 +990,8 @@ func (f *clientLimits) caseMaxredirects(t *testing.T) {
 	}
 }
 
-// caseEveryRedirectIsChecked runs the case "every redirect is checked".
-func (f *clientLimits) caseEveryRedirectIsChecked(t *testing.T) {
+// everyRedirectChecked runs the case "every redirect is checked".
+func (f *clientLimits) everyRedirectChecked(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -1011,8 +1011,8 @@ func (f *clientLimits) caseEveryRedirectIsChecked(t *testing.T) {
 	}
 }
 
-// caseARedirectToANewHost runs the case "a redirect to a new host connects to its address".
-func (f *clientLimits) caseARedirectToANewHost(t *testing.T) {
+// redirectToNewHost runs the case "a redirect to a new host connects to its address".
+func (f *clientLimits) redirectToNewHost(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -1028,8 +1028,8 @@ func (f *clientLimits) caseARedirectToANewHost(t *testing.T) {
 	}
 }
 
-// caseDoSendsWithItsOwnContext runs the case "Do sends with its own context".
-func (f *clientLimits) caseDoSendsWithItsOwnContext(t *testing.T) {
+// doUsesOwnContext runs the case "Do sends with its own context".
+func (f *clientLimits) doUsesOwnContext(t *testing.T) {
 	opts, over := f.opts, f.over
 
 	t.Parallel()
@@ -1050,8 +1050,8 @@ func (f *clientLimits) caseDoSendsWithItsOwnContext(t *testing.T) {
 	}
 }
 
-// caseTheTimeoutBoundsTheWholeExchange runs the case "the timeout bounds the whole exchange".
-func (f *clientLimits) caseTheTimeoutBoundsTheWholeExchange(t *testing.T) {
+// timeoutBoundsExchange runs the case "the timeout bounds the whole exchange".
+func (f *clientLimits) timeoutBoundsExchange(t *testing.T) {
 	opts := f.opts
 
 	t.Parallel()
@@ -1087,8 +1087,8 @@ func (f *clientLimits) caseTheTimeoutBoundsTheWholeExchange(t *testing.T) {
 	}
 }
 
-// caseAnAddressThatNeverConnectsLeaves runs the case "an address that never connects leaves time for the next".
-func (f *clientLimits) caseAnAddressThatNeverConnectsLeaves(t *testing.T) {
+// unreachableAddressLeavesTime runs the case "an address that never connects leaves time for the next".
+func (f *clientLimits) unreachableAddressLeavesTime(t *testing.T) {
 	opts := f.opts
 
 	t.Parallel()

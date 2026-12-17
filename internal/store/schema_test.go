@@ -87,14 +87,14 @@ func TestMigrateToAccounts(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	f := newMigrateToAccounts(t)
-	t.Run("the site's settings start as the defaults, in one row", f.caseTheSiteSSettingsStartAs)
-	t.Run("a notice names a browser and system exactly when its kind does", f.caseANoticeNamesABrowserAnd)
-	t.Run("one owner at most", f.caseOneOwnerAtMost)
-	t.Run("deleting an account deletes every row of it, but its tombstone", f.caseDeletingAnAccountDeletesEveryRow)
-	t.Run("an account has one link at most, of the three purposes", f.caseAnAccountHasOneLinkAt)
-	t.Run("invites count their uses within their bounds", f.caseInvitesCountTheirUsesWithinTheir)
-	t.Run("a deleted account's ID is never given again", f.caseADeletedAccountSIdIs)
-	t.Run("each child's foreign key leads an index", f.caseEachChildSForeignKeyLeads)
+	t.Run("the site's settings start as the defaults, in one row", f.siteSettingsDefaults)
+	t.Run("a notice names a browser and system exactly when its kind does", f.noticeBrowserAndSystem)
+	t.Run("one owner at most", f.oneOwner)
+	t.Run("deleting an account deletes every row of it, but its tombstone", f.accountDeleteCascades)
+	t.Run("an account has one link at most, of the three purposes", f.oneLinkPerPurpose)
+	t.Run("invites count their uses within their bounds", f.inviteUses)
+	t.Run("a deleted account's ID is never given again", f.deletedAccountIDNotReused)
+	t.Run("each child's foreign key leads an index", f.foreignKeysIndexed)
 }
 
 // migrateToAccounts is what the cases of TestMigrateToAccounts share.
@@ -115,8 +115,8 @@ func newMigrateToAccounts(t *testing.T) *migrateToAccounts {
 	return &migrateToAccounts{path: path, s: s}
 }
 
-// caseTheSiteSSettingsStartAs runs the case "the site's settings start as the defaults, in one row".
-func (f *migrateToAccounts) caseTheSiteSSettingsStartAs(t *testing.T) {
+// siteSettingsDefaults runs the case "the site's settings start as the defaults, in one row".
+func (f *migrateToAccounts) siteSettingsDefaults(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
 
@@ -163,8 +163,8 @@ func (f *migrateToAccounts) caseTheSiteSSettingsStartAs(t *testing.T) {
 	}
 }
 
-// caseANoticeNamesABrowserAnd runs the case "a notice names a browser and system exactly when its kind does".
-func (f *migrateToAccounts) caseANoticeNamesABrowserAnd(t *testing.T) {
+// noticeBrowserAndSystem runs the case "a notice names a browser and system exactly when its kind does".
+func (f *migrateToAccounts) noticeBrowserAndSystem(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 9, "nora", "user"); err != nil {
@@ -234,8 +234,8 @@ func (f *migrateToAccounts) caseANoticeNamesABrowserAnd(t *testing.T) {
 	exec(t, s, `DELETE FROM flows`)
 }
 
-// caseOneOwnerAtMost runs the case "one owner at most".
-func (f *migrateToAccounts) caseOneOwnerAtMost(t *testing.T) {
+// oneOwner runs the case "one owner at most".
+func (f *migrateToAccounts) oneOwner(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 1, "alice", "owner"); err != nil {
@@ -256,8 +256,8 @@ func (f *migrateToAccounts) caseOneOwnerAtMost(t *testing.T) {
 	}
 }
 
-// caseDeletingAnAccountDeletesEveryRow runs the case "deleting an account deletes every row of it, but its tombstone".
-func (f *migrateToAccounts) caseDeletingAnAccountDeletesEveryRow(t *testing.T) {
+// accountDeleteCascades runs the case "deleting an account deletes every row of it, but its tombstone".
+func (f *migrateToAccounts) accountDeleteCascades(t *testing.T) {
 	s := f.s
 
 	// Alice (1) and Bob (2) each get a row in every table that holds
@@ -316,8 +316,8 @@ func (f *migrateToAccounts) caseDeletingAnAccountDeletesEveryRow(t *testing.T) {
 	}
 }
 
-// caseAnAccountHasOneLinkAt runs the case "an account has one link at most, of the three purposes".
-func (f *migrateToAccounts) caseAnAccountHasOneLinkAt(t *testing.T) {
+// oneLinkPerPurpose runs the case "an account has one link at most, of the three purposes".
+func (f *migrateToAccounts) oneLinkPerPurpose(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 21, "lina", "user"); err != nil {
@@ -337,8 +337,8 @@ func (f *migrateToAccounts) caseAnAccountHasOneLinkAt(t *testing.T) {
 	}
 }
 
-// caseInvitesCountTheirUsesWithinTheir runs the case "invites count their uses within their bounds".
-func (f *migrateToAccounts) caseInvitesCountTheirUsesWithinTheir(t *testing.T) {
+// inviteUses runs the case "invites count their uses within their bounds".
+func (f *migrateToAccounts) inviteUses(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
 
@@ -360,8 +360,8 @@ func (f *migrateToAccounts) caseInvitesCountTheirUsesWithinTheir(t *testing.T) {
 	}
 }
 
-// caseADeletedAccountSIdIs runs the case "a deleted account's ID is never given again".
-func (f *migrateToAccounts) caseADeletedAccountSIdIs(t *testing.T) {
+// deletedAccountIDNotReused runs the case "a deleted account's ID is never given again".
+func (f *migrateToAccounts) deletedAccountIDNotReused(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
 
@@ -384,8 +384,8 @@ func (f *migrateToAccounts) caseADeletedAccountSIdIs(t *testing.T) {
 	}
 }
 
-// caseEachChildSForeignKeyLeads runs the case "each child's foreign key leads an index".
-func (f *migrateToAccounts) caseEachChildSForeignKeyLeads(t *testing.T) {
+// foreignKeysIndexed runs the case "each child's foreign key leads an index".
+func (f *migrateToAccounts) foreignKeysIndexed(t *testing.T) {
 	s := f.s
 
 	for _, c := range []struct{ table, column string }{
@@ -716,22 +716,22 @@ func TestFederationSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	f := newFederationSchema(t)
-	t.Run("the site's federation settings start off", f.caseTheSiteSFederationSettingsStart)
-	t.Run("every table is strict and no column holds an address of a visitor", f.caseEveryTableIsStrictAndNo)
+	t.Run("the site's federation settings start off", f.federationSettingsOff)
+	t.Run("every table is strict and no column holds an address of a visitor", f.strictTablesNoAddresses)
 	f.makeUsersBlogsAndPosts(t)
-	t.Run("a post keeps the number of its object, and when it went public", f.caseAPostKeepsTheNumberOf)
-	t.Run("a domain is on one list once", f.caseADomainIsOnOneList)
-	t.Run("a local actor has a public ID, at most one blog, and a key pair or none", f.caseALocalActorHasAPublic)
-	t.Run("a remote account is known by its address and its key's", f.caseARemoteAccountIsKnownBy)
-	t.Run("a domain's range of host keys holds it and its subdomains, and no other", f.caseADomainSRangeOfHost)
-	t.Run("a follower follows a blog once, and goes with the blog and with the account", f.caseAFollowerFollowsABlogOnce)
-	t.Run("a blog blocks an account once", f.caseABlogBlocksAnAccountOnce)
-	t.Run("a reaction is a like or a boost, once for each account and object", f.caseAReactionIsALikeOr)
-	t.Run("a mention names an account or a blog, and is read by its text", f.caseAMentionNamesAnAccountOr)
-	t.Run("an activity to send is of a kind, with what it is about and the inboxes to reach", f.caseAnActivityToSendIsOf)
-	t.Run("deleting a post removes its reactions, mentions and waiting create and update, and keeps its delete", f.caseDeletingAPostRemovesItsReactions)
-	t.Run("deleting a user removes its blogs' followers, blocks, reactions and mentions, and frees their actors", f.caseDeletingAUserRemovesItsBlogs)
-	t.Run("deleting a local actor removes what it was to send", f.caseDeletingALocalActorRemovesWhat)
+	t.Run("a post keeps the number of its object, and when it went public", f.postObjectNumber)
+	t.Run("a domain is on one list once", f.domainOnOneList)
+	t.Run("a local actor has a public ID, at most one blog, and a key pair or none", f.localActorRules)
+	t.Run("a remote account is known by its address and its key's", f.remoteAccountKeys)
+	t.Run("a domain's range of host keys holds it and its subdomains, and no other", f.hostKeyRange)
+	t.Run("a follower follows a blog once, and goes with the blog and with the account", f.followerOnce)
+	t.Run("a blog blocks an account once", f.blockOnce)
+	t.Run("a reaction is a like or a boost, once for each account and object", f.reactionKinds)
+	t.Run("a mention names an account or a blog, and is read by its text", f.mentionTargets)
+	t.Run("an activity to send is of a kind, with what it is about and the inboxes to reach", f.outboxActivityKinds)
+	t.Run("deleting a post removes its reactions, mentions and waiting create and update, and keeps its delete", f.postDeleteCascades)
+	t.Run("deleting a user removes its blogs' followers, blocks, reactions and mentions, and frees their actors", f.userDeleteCascades)
+	t.Run("deleting a local actor removes what it was to send", f.actorDeleteRemovesOutbox)
 }
 
 // federationSchema is what the cases of TestFederationSchema share.
@@ -747,8 +747,8 @@ func newFederationSchema(t *testing.T) *federationSchema {
 	return &federationSchema{s: s}
 }
 
-// caseTheSiteSFederationSettingsStart runs the case "the site's federation settings start off".
-func (f *federationSchema) caseTheSiteSFederationSettingsStart(t *testing.T) {
+// federationSettingsOff runs the case "the site's federation settings start off".
+func (f *federationSchema) federationSettingsOff(t *testing.T) {
 	s := f.s
 
 	var federation, usage int
@@ -768,8 +768,8 @@ func (f *federationSchema) caseTheSiteSFederationSettingsStart(t *testing.T) {
 	exec(t, s, `UPDATE site_settings SET federated_mode = 'multi'`)
 }
 
-// caseEveryTableIsStrictAndNo runs the case "every table is strict and no column holds an address of a visitor".
-func (f *federationSchema) caseEveryTableIsStrictAndNo(t *testing.T) {
+// strictTablesNoAddresses runs the case "every table is strict and no column holds an address of a visitor".
+func (f *federationSchema) strictTablesNoAddresses(t *testing.T) {
 	s := f.s
 
 	for _, name := range []string{
@@ -810,8 +810,8 @@ func (f *federationSchema) makeUsersBlogsAndPosts(t *testing.T) {
 	mustInsert(t, s, "posts", postRow(2, 2, "second"))
 }
 
-// caseAPostKeepsTheNumberOf runs the case "a post keeps the number of its object, and when it went public".
-func (f *federationSchema) caseAPostKeepsTheNumberOf(t *testing.T) {
+// postObjectNumber runs the case "a post keeps the number of its object, and when it went public".
+func (f *federationSchema) postObjectNumber(t *testing.T) {
 	s := f.s
 
 	var number, counts int
@@ -827,8 +827,8 @@ func (f *federationSchema) caseAPostKeepsTheNumberOf(t *testing.T) {
 	exec(t, s, `UPDATE posts SET object_number = 2, object_published_at = 5, counts_changed_at = 6 WHERE id = 1`)
 }
 
-// caseADomainIsOnOneList runs the case "a domain is on one list once".
-func (f *federationSchema) caseADomainIsOnOneList(t *testing.T) {
+// domainOnOneList runs the case "a domain is on one list once".
+func (f *federationSchema) domainOnOneList(t *testing.T) {
 	s := f.s
 
 	refusedBy(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'deny', 1)`,
@@ -838,8 +838,8 @@ func (f *federationSchema) caseADomainIsOnOneList(t *testing.T) {
 	refusedBy(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'block', 2)`)
 }
 
-// caseALocalActorHasAPublic runs the case "a local actor has a public ID, at most one blog, and a key pair or none".
-func (f *federationSchema) caseALocalActorHasAPublic(t *testing.T) {
+// localActorRules runs the case "a local actor has a public ID, at most one blog, and a key pair or none".
+func (f *federationSchema) localActorRules(t *testing.T) {
 	s := f.s
 
 	mustInsert(t, s, "local_actors", row{"id": 1, "public_id": "site", "made_at": 1})
@@ -857,8 +857,8 @@ func (f *federationSchema) caseALocalActorHasAPublic(t *testing.T) {
 	exec(t, s, `UPDATE local_actors SET public_key = 'pem', private_key = x'01', rotated_at = 3 WHERE id = 2`)
 }
 
-// caseARemoteAccountIsKnownBy runs the case "a remote account is known by its address and its key's".
-func (f *federationSchema) caseARemoteAccountIsKnownBy(t *testing.T) {
+// remoteAccountKeys runs the case "a remote account is known by its address and its key's".
+func (f *federationSchema) remoteAccountKeys(t *testing.T) {
 	s := f.s
 
 	insertRemote(t, s, 1, "far.example")
@@ -903,8 +903,8 @@ func (f *federationSchema) caseARemoteAccountIsKnownBy(t *testing.T) {
 	}
 }
 
-// caseADomainSRangeOfHost runs the case "a domain's range of host keys holds it and its subdomains, and no other".
-func (f *federationSchema) caseADomainSRangeOfHost(t *testing.T) {
+// hostKeyRange runs the case "a domain's range of host keys holds it and its subdomains, and no other".
+func (f *federationSchema) hostKeyRange(t *testing.T) {
 	s := f.s
 
 	hosts := []string{"b.example", "a.b.example", "ab.example", "example", "xb.example", "b.example.org"}
@@ -934,8 +934,8 @@ func (f *federationSchema) caseADomainSRangeOfHost(t *testing.T) {
 	exec(t, s, `DELETE FROM remote_actors WHERE id >= 100`)
 }
 
-// caseAFollowerFollowsABlogOnce runs the case "a follower follows a blog once, and goes with the blog and with the account".
-func (f *federationSchema) caseAFollowerFollowsABlogOnce(t *testing.T) {
+// followerOnce runs the case "a follower follows a blog once, and goes with the blog and with the account".
+func (f *federationSchema) followerOnce(t *testing.T) {
 	s := f.s
 
 	mustInsert(t, s, "followers", row{"id": 1, "public_id": "f1", "blog_id": 1, "actor_id": 1, "follow_iri": "https://far.example/f1", "created_at": 1})
@@ -953,8 +953,8 @@ func (f *federationSchema) caseAFollowerFollowsABlogOnce(t *testing.T) {
 	insertRemote(t, s, 2, "far.example")
 }
 
-// caseABlogBlocksAnAccountOnce runs the case "a blog blocks an account once".
-func (f *federationSchema) caseABlogBlocksAnAccountOnce(t *testing.T) {
+// blockOnce runs the case "a blog blocks an account once".
+func (f *federationSchema) blockOnce(t *testing.T) {
 	s := f.s
 
 	mustInsert(t, s, "blog_blocks", row{"id": 1, "public_id": "b1", "blog_id": 1, "actor_iri": "https://far.example/users/a1", "handle": "a1@far.example", "created_at": 1})
@@ -964,8 +964,8 @@ func (f *federationSchema) caseABlogBlocksAnAccountOnce(t *testing.T) {
 		`INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES ('b1', 1, 'https://far.example/other', 'h', 1)`)
 }
 
-// caseAReactionIsALikeOr runs the case "a reaction is a like or a boost, once for each account and object".
-func (f *federationSchema) caseAReactionIsALikeOr(t *testing.T) {
+// reactionKinds runs the case "a reaction is a like or a boost, once for each account and object".
+func (f *federationSchema) reactionKinds(t *testing.T) {
 	s := f.s
 
 	add := func(post, number int64, kind string, actor int64, iri string) row {
@@ -988,8 +988,8 @@ func (f *federationSchema) caseAReactionIsALikeOr(t *testing.T) {
 	}
 }
 
-// caseAMentionNamesAnAccountOr runs the case "a mention names an account or a blog, and is read by its text".
-func (f *federationSchema) caseAMentionNamesAnAccountOr(t *testing.T) {
+// mentionTargets runs the case "a mention names an account or a blog, and is read by its text".
+func (f *federationSchema) mentionTargets(t *testing.T) {
 	s := f.s
 
 	mustInsert(t, s, "post_mentions", row{"post_id": 1, "written": "@a1@far.example", "actor_id": 1, "link": "https://far.example/@a1", "resolved_at": 1})
@@ -1000,8 +1000,8 @@ func (f *federationSchema) caseAMentionNamesAnAccountOr(t *testing.T) {
 		`INSERT INTO post_mentions (post_id, written, actor_id, link, resolved_at) VALUES (99, '@x', 2, 'l', 1)`)
 }
 
-// caseAnActivityToSendIsOf runs the case "an activity to send is of a kind, with what it is about and the inboxes to reach".
-func (f *federationSchema) caseAnActivityToSendIsOf(t *testing.T) {
+// outboxActivityKinds runs the case "an activity to send is of a kind, with what it is about and the inboxes to reach".
+func (f *federationSchema) outboxActivityKinds(t *testing.T) {
 	s := f.s
 
 	out := func(id int64, kind string, over row) row {
@@ -1063,8 +1063,8 @@ func (f *federationSchema) caseAnActivityToSendIsOf(t *testing.T) {
 		`INSERT INTO outbox_inboxes (outbox_id, inbox, host) VALUES (99, 'https://far.example/x', 'far.example')`)
 }
 
-// caseDeletingAPostRemovesItsReactions runs the case "deleting a post removes its reactions, mentions and waiting create and update, and keeps its delete".
-func (f *federationSchema) caseDeletingAPostRemovesItsReactions(t *testing.T) {
+// postDeleteCascades runs the case "deleting a post removes its reactions, mentions and waiting create and update, and keeps its delete".
+func (f *federationSchema) postDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM posts WHERE id = 1`)
@@ -1083,8 +1083,8 @@ func (f *federationSchema) caseDeletingAPostRemovesItsReactions(t *testing.T) {
 	}
 }
 
-// caseDeletingAUserRemovesItsBlogs runs the case "deleting a user removes its blogs' followers, blocks, reactions and mentions, and frees their actors".
-func (f *federationSchema) caseDeletingAUserRemovesItsBlogs(t *testing.T) {
+// userDeleteCascades runs the case "deleting a user removes its blogs' followers, blocks, reactions and mentions, and frees their actors".
+func (f *federationSchema) userDeleteCascades(t *testing.T) {
 	s := f.s
 
 	mustInsert(t, s, "posts", postRow(3, 1, "third"))
@@ -1110,8 +1110,8 @@ func (f *federationSchema) caseDeletingAUserRemovesItsBlogs(t *testing.T) {
 	}
 }
 
-// caseDeletingALocalActorRemovesWhat runs the case "deleting a local actor removes what it was to send".
-func (f *federationSchema) caseDeletingALocalActorRemovesWhat(t *testing.T) {
+// actorDeleteRemovesOutbox runs the case "deleting a local actor removes what it was to send".
+func (f *federationSchema) actorDeleteRemovesOutbox(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM local_actors WHERE id = 2`)
@@ -1153,34 +1153,34 @@ func TestMailSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	f := newMailSchema(t)
-	t.Run("a dismissal outlives the migration", f.caseADismissalOutlivesTheMigration)
+	t.Run("a dismissal outlives the migration", f.dismissalSurvivesMigration)
 	f.openMigratedStore(t)
-	t.Run("the site offers subscriptions, and each blog starts with its newsletter off", f.caseTheSiteOffersSubscriptionsAndEach)
+	t.Run("the site offers subscriptions, and each blog starts with its newsletter off", f.subscriptionDefaults)
 	f.makeUsersBlogsAndPosts(t)
-	t.Run("a blog's newsletter settings and a post's skip start as the defaults", f.caseABlogSNewsletterSettingsAnd)
-	t.Run("the log and the notices take the kinds mail adds", f.caseTheLogAndTheNoticesTake)
-	t.Run("every table is strict, and the keyed ones have no rowid", f.caseEveryTableIsStrictAndThe)
-	t.Run("the mail key is one row", f.caseTheMailKeyIsOneRow)
+	t.Run("a blog's newsletter settings and a post's skip start as the defaults", f.newsletterDefaults)
+	t.Run("the log and the notices take the kinds mail adds", f.newKinds)
+	t.Run("every table is strict, and the keyed ones have no rowid", f.strictMailTables)
+	t.Run("the mail key is one row", f.mailKeyOneRow)
 	f.makeKeyBuilders(t)
-	t.Run("an account has one address, and an address one account", f.caseAnAccountHasOneAddressAnd)
+	t.Run("an account has one address, and an address one account", f.oneAddressPerAccount)
 	f.makeChangeRows(t)
-	t.Run("an address change is an add, a change or a removal, one pending at a time", f.caseAnAddressChangeIsAnAdd)
-	t.Run("an account has one reset token", f.caseAnAccountHasOneResetToken)
+	t.Run("an address change is an add, a change or a removal, one pending at a time", f.addressChangeKinds)
+	t.Run("an account has one reset token", f.oneResetToken)
 	f.makeSubscriberRows(t)
-	t.Run("a subscriber is an address or a member, once a blog", f.caseASubscriberIsAnAddressOr)
-	t.Run("a blog has one reply-to address, with a token only until confirmed", f.caseABlogHasOneReplyTo)
-	t.Run("a window counts one value for one purpose", f.caseAWindowCountsOneValueFor)
+	t.Run("a subscriber is an address or a member, once a blog", f.subscriberKinds)
+	t.Run("a blog has one reply-to address, with a token only until confirmed", f.oneReplyTo)
+	t.Run("a window counts one value for one purpose", f.windowCounts)
 	f.makeMailingRows(t)
-	t.Run("a mailing is a post's newsletter or an admin message, with its counts", f.caseAMailingIsAPostS)
-	t.Run("a recipient is a subscriber or an account, once a mailing", f.caseARecipientIsASubscriberOr)
-	t.Run("an outbox row is account or blog mail, with what it is about", f.caseAnOutboxRowIsAccountOr)
-	t.Run("deleting a subscriber removes its recipient rows and its outbox rows", f.caseDeletingASubscriberRemovesItsRecipient)
-	t.Run("deleting a post removes its mailing, its recipients and its outbox rows", f.caseDeletingAPostRemovesItsMailing)
-	t.Run("deleting a notice removes its outbox row", f.caseDeletingANoticeRemovesItsOutbox)
-	t.Run("deleting an admin message removes its mailing", f.caseDeletingAnAdminMessageRemovesIts)
-	t.Run("deleting a user removes all mail holds of it", f.caseDeletingAUserRemovesAllMail)
-	t.Run("deleting a member removes their subscriptions to other blogs", f.caseDeletingAMemberRemovesTheirSubscriptions)
-	t.Run("deleting a blog removes its reply-to address and its outbox rows", f.caseDeletingABlogRemovesItsReply)
+	t.Run("a mailing is a post's newsletter or an admin message, with its counts", f.mailingKinds)
+	t.Run("a recipient is a subscriber or an account, once a mailing", f.recipientKinds)
+	t.Run("an outbox row is account or blog mail, with what it is about", f.outboxRowKinds)
+	t.Run("deleting a subscriber removes its recipient rows and its outbox rows", f.subscriberDeleteCascades)
+	t.Run("deleting a post removes its mailing, its recipients and its outbox rows", f.postMailingDeleteCascades)
+	t.Run("deleting a notice removes its outbox row", f.noticeDeleteCascades)
+	t.Run("deleting an admin message removes its mailing", f.adminMessageDeleteCascades)
+	t.Run("deleting a user removes all mail holds of it", f.userMailDeleteCascades)
+	t.Run("deleting a member removes their subscriptions to other blogs", f.memberDeleteCascades)
+	t.Run("deleting a blog removes its reply-to address and its outbox rows", f.blogDeleteCascades)
 }
 
 // mailSchema is what the cases of TestMailSchema share.
@@ -1202,8 +1202,8 @@ func newMailSchema(t *testing.T) *mailSchema {
 	return &mailSchema{}
 }
 
-// caseADismissalOutlivesTheMigration runs the case "a dismissal outlives the migration".
-func (f *mailSchema) caseADismissalOutlivesTheMigration(t *testing.T) {
+// dismissalSurvivesMigration runs the case "a dismissal outlives the migration".
+func (f *mailSchema) dismissalSurvivesMigration(t *testing.T) {
 	path := dbPath(t)
 	lock := lockOn(t, filepath.Dir(path))
 	old, err := store.Open(t.Context(), path, store.WithMigrations(beforeMail(t)))
@@ -1247,8 +1247,8 @@ func (f *mailSchema) openMigratedStore(t *testing.T) {
 	f.s = migratedStore(t, dbPath(t))
 }
 
-// caseTheSiteOffersSubscriptionsAndEach runs the case "the site offers subscriptions, and each blog starts with its newsletter off".
-func (f *mailSchema) caseTheSiteOffersSubscriptionsAndEach(t *testing.T) {
+// subscriptionDefaults runs the case "the site offers subscriptions, and each blog starts with its newsletter off".
+func (f *mailSchema) subscriptionDefaults(t *testing.T) {
 	s := f.s
 
 	if n := countRows(t, s, `SELECT subscriptions FROM site_settings WHERE id = 1`); n != 1 {
@@ -1275,8 +1275,8 @@ func (f *mailSchema) makeUsersBlogsAndPosts(t *testing.T) {
 	mustInsert(t, s, "posts", postRow(3, 2, "third"))
 }
 
-// caseABlogSNewsletterSettingsAnd runs the case "a blog's newsletter settings and a post's skip start as the defaults".
-func (f *mailSchema) caseABlogSNewsletterSettingsAnd(t *testing.T) {
+// newsletterDefaults runs the case "a blog's newsletter settings and a post's skip start as the defaults".
+func (f *mailSchema) newsletterDefaults(t *testing.T) {
 	s := f.s
 
 	var on, hold, skip int
@@ -1306,8 +1306,8 @@ func (f *mailSchema) caseABlogSNewsletterSettingsAnd(t *testing.T) {
 	exec(t, s, `UPDATE posts SET mail_skip = 1 WHERE id = 3`)
 }
 
-// caseTheLogAndTheNoticesTake runs the case "the log and the notices take the kinds mail adds".
-func (f *mailSchema) caseTheLogAndTheNoticesTake(t *testing.T) {
+// newKinds runs the case "the log and the notices take the kinds mail adds".
+func (f *mailSchema) newKinds(t *testing.T) {
 	s := f.s
 
 	for seq, kind := range []string{"address-added", "address-changed", "address-removed", "address-reported", "password-reset"} {
@@ -1324,8 +1324,8 @@ func (f *mailSchema) caseTheLogAndTheNoticesTake(t *testing.T) {
 			VALUES ('n9', 1, 'address-changed', 'firefox', 'linux', 1, 99)`)
 }
 
-// caseEveryTableIsStrictAndThe runs the case "every table is strict, and the keyed ones have no rowid".
-func (f *mailSchema) caseEveryTableIsStrictAndThe(t *testing.T) {
+// strictMailTables runs the case "every table is strict, and the keyed ones have no rowid".
+func (f *mailSchema) strictMailTables(t *testing.T) {
 	s := f.s
 
 	all := []string{
@@ -1351,8 +1351,8 @@ func (f *mailSchema) caseEveryTableIsStrictAndThe(t *testing.T) {
 	}
 }
 
-// caseTheMailKeyIsOneRow runs the case "the mail key is one row".
-func (f *mailSchema) caseTheMailKeyIsOneRow(t *testing.T) {
+// mailKeyOneRow runs the case "the mail key is one row".
+func (f *mailSchema) mailKeyOneRow(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `INSERT INTO mail_key (id, sealed) VALUES (1, x'01')`)
@@ -1366,8 +1366,8 @@ func (f *mailSchema) makeKeyBuilders(t *testing.T) {
 	f.hash = func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
 }
 
-// caseAnAccountHasOneAddressAnd runs the case "an account has one address, and an address one account".
-func (f *mailSchema) caseAnAccountHasOneAddressAnd(t *testing.T) {
+// oneAddressPerAccount runs the case "an account has one address, and an address one account".
+func (f *mailSchema) oneAddressPerAccount(t *testing.T) {
 	s, lookup := f.s, f.lookup
 
 	mustInsert(t, s, "account_addresses", row{"user_id": 1, "address": []byte("sealed a"), "lookup": lookup(1), "confirmed_at": 1})
@@ -1407,8 +1407,8 @@ func (f *mailSchema) makeChangeRows(t *testing.T) {
 	}
 }
 
-// caseAnAddressChangeIsAnAdd runs the case "an address change is an add, a change or a removal, one pending at a time".
-func (f *mailSchema) caseAnAddressChangeIsAnAdd(t *testing.T) {
+// addressChangeKinds runs the case "an address change is an add, a change or a removal, one pending at a time".
+func (f *mailSchema) addressChangeKinds(t *testing.T) {
 	s, lookup, hash, change := f.s, f.lookup, f.hash, f.change
 
 	mustInsert(t, s, "address_changes", change(1, 1, "change", row{"confirm_token": hash(1), "report_token": hash(2)}))
@@ -1438,8 +1438,8 @@ func (f *mailSchema) caseAnAddressChangeIsAnAdd(t *testing.T) {
 	mustInsert(t, s, "address_changes", change(4, 1, "change", nil))
 }
 
-// caseAnAccountHasOneResetToken runs the case "an account has one reset token".
-func (f *mailSchema) caseAnAccountHasOneResetToken(t *testing.T) {
+// oneResetToken runs the case "an account has one reset token".
+func (f *mailSchema) oneResetToken(t *testing.T) {
 	s, hash := f.s, f.hash
 
 	mustInsert(t, s, "reset_tokens", row{"user_id": 1, "token": hash(3), "made_at": 1, "expires_at": 2})
@@ -1473,8 +1473,8 @@ func (f *mailSchema) makeSubscriberRows(t *testing.T) {
 	}
 }
 
-// caseASubscriberIsAnAddressOr runs the case "a subscriber is an address or a member, once a blog".
-func (f *mailSchema) caseASubscriberIsAnAddressOr(t *testing.T) {
+// subscriberKinds runs the case "a subscriber is an address or a member, once a blog".
+func (f *mailSchema) subscriberKinds(t *testing.T) {
 	s, hash, pending, confirmed, member := f.s, f.hash, f.pending, f.confirmed, f.member
 
 	mustInsert(t, s, "subscribers", pending(1, 1, 1).with(row{"confirm_token": hash(5)}))
@@ -1538,8 +1538,8 @@ func (f *mailSchema) caseASubscriberIsAnAddressOr(t *testing.T) {
 	}
 }
 
-// caseABlogHasOneReplyTo runs the case "a blog has one reply-to address, with a token only until confirmed".
-func (f *mailSchema) caseABlogHasOneReplyTo(t *testing.T) {
+// oneReplyTo runs the case "a blog has one reply-to address, with a token only until confirmed".
+func (f *mailSchema) oneReplyTo(t *testing.T) {
 	s, hash := f.s, f.hash
 
 	mustInsert(t, s, "blog_reply_to", row{"blog_id": 1, "address": []byte("sealed"), "token": hash(6), "expires_at": 9})
@@ -1553,8 +1553,8 @@ func (f *mailSchema) caseABlogHasOneReplyTo(t *testing.T) {
 		`UPDATE blog_reply_to SET address = NULL WHERE blog_id = 1`)
 }
 
-// caseAWindowCountsOneValueFor runs the case "a window counts one value for one purpose".
-func (f *mailSchema) caseAWindowCountsOneValueFor(t *testing.T) {
+// windowCounts runs the case "a window counts one value for one purpose".
+func (f *mailSchema) windowCounts(t *testing.T) {
 	s, lookup := f.s, f.lookup
 
 	// The column takes every window mail counts, and only those.
@@ -1582,8 +1582,8 @@ func (f *mailSchema) makeMailingRows(t *testing.T) {
 	}
 }
 
-// caseAMailingIsAPostS runs the case "a mailing is a post's newsletter or an admin message, with its counts".
-func (f *mailSchema) caseAMailingIsAPostS(t *testing.T) {
+// mailingKinds runs the case "a mailing is a post's newsletter or an admin message, with its counts".
+func (f *mailSchema) mailingKinds(t *testing.T) {
 	s, mailing := f.s, f.mailing
 
 	mustInsert(t, s, "admin_messages", row{"id": 1, "subject": "Maintenance", "body": []byte("text"), "created_at": 1})
@@ -1634,8 +1634,8 @@ func (f *mailSchema) caseAMailingIsAPostS(t *testing.T) {
 	exec(t, s, `UPDATE mailings SET state = 'sending', subject = 'Hello', html = x'01', text = x'02', total = 3 WHERE id = 1`)
 }
 
-// caseARecipientIsASubscriberOr runs the case "a recipient is a subscriber or an account, once a mailing".
-func (f *mailSchema) caseARecipientIsASubscriberOr(t *testing.T) {
+// recipientKinds runs the case "a recipient is a subscriber or an account, once a mailing".
+func (f *mailSchema) recipientKinds(t *testing.T) {
 	s := f.s
 
 	recipient := func(mailing, chunk int64, over row) row {
@@ -1662,8 +1662,8 @@ func (f *mailSchema) caseARecipientIsASubscriberOr(t *testing.T) {
 	}
 }
 
-// caseAnOutboxRowIsAccountOr runs the case "an outbox row is account or blog mail, with what it is about".
-func (f *mailSchema) caseAnOutboxRowIsAccountOr(t *testing.T) {
+// outboxRowKinds runs the case "an outbox row is account or blog mail, with what it is about".
+func (f *mailSchema) outboxRowKinds(t *testing.T) {
 	s := f.s
 
 	out := func(id int64, kind string, over row) row {
@@ -1706,8 +1706,8 @@ func (f *mailSchema) caseAnOutboxRowIsAccountOr(t *testing.T) {
 	}
 }
 
-// caseDeletingASubscriberRemovesItsRecipient runs the case "deleting a subscriber removes its recipient rows and its outbox rows".
-func (f *mailSchema) caseDeletingASubscriberRemovesItsRecipient(t *testing.T) {
+// subscriberDeleteCascades runs the case "deleting a subscriber removes its recipient rows and its outbox rows".
+func (f *mailSchema) subscriberDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM subscribers WHERE id = 6`)
@@ -1724,8 +1724,8 @@ func (f *mailSchema) caseDeletingASubscriberRemovesItsRecipient(t *testing.T) {
 	}
 }
 
-// caseDeletingAPostRemovesItsMailing runs the case "deleting a post removes its mailing, its recipients and its outbox rows".
-func (f *mailSchema) caseDeletingAPostRemovesItsMailing(t *testing.T) {
+// postMailingDeleteCascades runs the case "deleting a post removes its mailing, its recipients and its outbox rows".
+func (f *mailSchema) postMailingDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM posts WHERE id = 3`)
@@ -1742,8 +1742,8 @@ func (f *mailSchema) caseDeletingAPostRemovesItsMailing(t *testing.T) {
 	}
 }
 
-// caseDeletingANoticeRemovesItsOutbox runs the case "deleting a notice removes its outbox row".
-func (f *mailSchema) caseDeletingANoticeRemovesItsOutbox(t *testing.T) {
+// noticeDeleteCascades runs the case "deleting a notice removes its outbox row".
+func (f *mailSchema) noticeDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM notices WHERE id = 1`)
@@ -1752,8 +1752,8 @@ func (f *mailSchema) caseDeletingANoticeRemovesItsOutbox(t *testing.T) {
 	}
 }
 
-// caseDeletingAnAdminMessageRemovesIts runs the case "deleting an admin message removes its mailing".
-func (f *mailSchema) caseDeletingAnAdminMessageRemovesIts(t *testing.T) {
+// adminMessageDeleteCascades runs the case "deleting an admin message removes its mailing".
+func (f *mailSchema) adminMessageDeleteCascades(t *testing.T) {
 	s, mailing := f.s, f.mailing
 
 	exec(t, s, `INSERT INTO admin_messages (id, subject, body, created_at) VALUES (3, 'Gone', x'01', 1)`)
@@ -1764,8 +1764,8 @@ func (f *mailSchema) caseDeletingAnAdminMessageRemovesIts(t *testing.T) {
 	}
 }
 
-// caseDeletingAUserRemovesAllMail runs the case "deleting a user removes all mail holds of it".
-func (f *mailSchema) caseDeletingAUserRemovesAllMail(t *testing.T) {
+// userMailDeleteCascades runs the case "deleting a user removes all mail holds of it".
+func (f *mailSchema) userMailDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM users WHERE id = 1`)
@@ -1784,8 +1784,8 @@ func (f *mailSchema) caseDeletingAUserRemovesAllMail(t *testing.T) {
 	}
 }
 
-// caseDeletingAMemberRemovesTheirSubscriptions runs the case "deleting a member removes their subscriptions to other blogs".
-func (f *mailSchema) caseDeletingAMemberRemovesTheirSubscriptions(t *testing.T) {
+// memberDeleteCascades runs the case "deleting a member removes their subscriptions to other blogs".
+func (f *mailSchema) memberDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM users WHERE id = 3`)
@@ -1797,8 +1797,8 @@ func (f *mailSchema) caseDeletingAMemberRemovesTheirSubscriptions(t *testing.T) 
 	}
 }
 
-// caseDeletingABlogRemovesItsReply runs the case "deleting a blog removes its reply-to address and its outbox rows".
-func (f *mailSchema) caseDeletingABlogRemovesItsReply(t *testing.T) {
+// blogDeleteCascades runs the case "deleting a blog removes its reply-to address and its outbox rows".
+func (f *mailSchema) blogDeleteCascades(t *testing.T) {
 	s := f.s
 
 	exec(t, s, `DELETE FROM blogs WHERE id = 2`)

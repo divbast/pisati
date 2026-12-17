@@ -309,17 +309,17 @@ func TestPostsListQueriesReadTheSameColumns(t *testing.T) {
 func TestFederationQueries(t *testing.T) {
 	t.Parallel()
 	f := newFederationQueries(t)
-	t.Run("the settings and the lists", f.caseTheSettingsAndTheLists)
-	t.Run("an actor is made with no key, given one once, and departs holding none", f.caseAnActorIsMadeWithNo)
+	t.Run("the settings and the lists", f.settingsAndLists)
+	t.Run("an actor is made with no key, given one once, and departs holding none", f.localActorKeys)
 	f.makeRemoteActors(t)
-	t.Run("a remote account is stored again as it is fetched", f.caseARemoteAccountIsStoredAgain)
-	t.Run("followers are paged, replaced and removed", f.caseFollowersArePagedReplacedAndRemoved)
-	t.Run("the recipients are the followers, the mentioned and the likers, one inbox for each shared one", f.caseTheRecipientsAreTheFollowersThe)
-	t.Run("reactions are counted once, found by their activity, and dropped by a block", f.caseReactionsAreCountedOnceFoundBy)
-	t.Run("a post is found by its public ID, with the blog it is in now", f.caseAPostIsFoundByIts)
-	t.Run("the blocks are kept once and lifted by their public ID", f.caseTheBlocksAreKeptOnceAnd)
-	t.Run("a server's failing days are counted once each, and a delivery starts them again", f.caseAServerSFailingDaysAre)
-	t.Run("the sweep deletes the accounts no row names, the longest unused first", f.caseTheSweepDeletesTheAccountsNo)
+	t.Run("a remote account is stored again as it is fetched", f.remoteAccountRefetched)
+	t.Run("followers are paged, replaced and removed", f.followers)
+	t.Run("the recipients are the followers, the mentioned and the likers, one inbox for each shared one", f.recipients)
+	t.Run("reactions are counted once, found by their activity, and dropped by a block", f.reactions)
+	t.Run("a post is found by its public ID, with the blog it is in now", f.postByPublicID)
+	t.Run("the blocks are kept once and lifted by their public ID", f.blocks)
+	t.Run("a server's failing days are counted once each, and a delivery starts them again", f.failingServerDays)
+	t.Run("the sweep deletes the accounts no row names, the longest unused first", f.accountSweep)
 }
 
 // federationQueries is what the cases of TestFederationQueries share.
@@ -387,8 +387,8 @@ func newFederationQueries(t *testing.T) *federationQueries {
 	return &federationQueries{s: s, q: q, must: must, str: str, num: num, want: want, noRow: noRow, remote: remote}
 }
 
-// caseTheSettingsAndTheLists runs the case "the settings and the lists".
-func (f *federationQueries) caseTheSettingsAndTheLists(t *testing.T) {
+// settingsAndLists runs the case "the settings and the lists".
+func (f *federationQueries) settingsAndLists(t *testing.T) {
 	q, must := f.q, f.must
 
 	if n, err := q.SetFederationSettings(t.Context(), storedb.SetFederationSettingsParams{Federation: 1, FederationMode: "allow-list", NodeinfoUsage: 1}); err != nil || n != 1 {
@@ -429,8 +429,8 @@ func (f *federationQueries) caseTheSettingsAndTheLists(t *testing.T) {
 	}
 }
 
-// caseAnActorIsMadeWithNo runs the case "an actor is made with no key, given one once, and departs holding none".
-func (f *federationQueries) caseAnActorIsMadeWithNo(t *testing.T) {
+// localActorKeys runs the case "an actor is made with no key, given one once, and departs holding none".
+func (f *federationQueries) localActorKeys(t *testing.T) {
 	id := f.actorKeyedOnce(t)
 	f.actorDepartsHoldingNone(t, id)
 	f.actorsThatNeverSigned(t)
@@ -567,8 +567,8 @@ func (f *federationQueries) makeRemoteActors(t *testing.T) {
 	f.a7 = remote("quiet.example", "a7", "")
 }
 
-// caseARemoteAccountIsStoredAgain runs the case "a remote account is stored again as it is fetched".
-func (f *federationQueries) caseARemoteAccountIsStoredAgain(t *testing.T) {
+// remoteAccountRefetched runs the case "a remote account is stored again as it is fetched".
+func (f *federationQueries) remoteAccountRefetched(t *testing.T) {
 	s, q, must, remote, a1, a2 := f.s, f.q, f.must, f.remote, f.a1, f.a2
 
 	if again := remote("far.example", "a1", "https://far.example/shared"); again != a1 {
@@ -602,8 +602,8 @@ func (f *federationQueries) caseARemoteAccountIsStoredAgain(t *testing.T) {
 	}
 }
 
-// caseFollowersArePagedReplacedAndRemoved runs the case "followers are paged, replaced and removed".
-func (f *federationQueries) caseFollowersArePagedReplacedAndRemoved(t *testing.T) {
+// followers runs the case "followers are paged, replaced and removed".
+func (f *federationQueries) followers(t *testing.T) {
 	f.followersPagedAndReplaced(t)
 	f.followersFoundAndRemoved(t)
 }
@@ -679,8 +679,8 @@ func (f *federationQueries) followersFoundAndRemoved(t *testing.T) {
 	}
 }
 
-// caseTheRecipientsAreTheFollowersThe runs the case "the recipients are the followers, the mentioned and the likers, one inbox for each shared one".
-func (f *federationQueries) caseTheRecipientsAreTheFollowersThe(t *testing.T) {
+// recipients runs the case "the recipients are the followers, the mentioned and the likers, one inbox for each shared one".
+func (f *federationQueries) recipients(t *testing.T) {
 	f.followersAndMentions(t)
 	actorID, out := f.reactionsAndActivity(t)
 	inboxes := f.postRecipients(t, actorID, out)
@@ -890,8 +890,8 @@ func (f *federationQueries) activitiesOfADraft(t *testing.T, actorID int64) {
 	}
 }
 
-// caseReactionsAreCountedOnceFoundBy runs the case "reactions are counted once, found by their activity, and dropped by a block".
-func (f *federationQueries) caseReactionsAreCountedOnceFoundBy(t *testing.T) {
+// reactions runs the case "reactions are counted once, found by their activity, and dropped by a block".
+func (f *federationQueries) reactions(t *testing.T) {
 	q, must, noRow, a5, a6 := f.q, f.must, f.noRow, f.a5, f.a6
 
 	counts, err := q.ReactionCounts(t.Context(), storedb.ReactionCountsParams{PostID: 1, Number: 1})
@@ -945,8 +945,8 @@ func (f *federationQueries) caseReactionsAreCountedOnceFoundBy(t *testing.T) {
 	}
 }
 
-// caseAPostIsFoundByIts runs the case "a post is found by its public ID, with the blog it is in now".
-func (f *federationQueries) caseAPostIsFoundByIts(t *testing.T) {
+// postByPublicID runs the case "a post is found by its public ID, with the blog it is in now".
+func (f *federationQueries) postByPublicID(t *testing.T) {
 	s, q, num, noRow := f.s, f.q, f.num, f.noRow
 
 	p, err := q.PostByPublicID(t.Context(), "first")
@@ -970,8 +970,8 @@ func (f *federationQueries) caseAPostIsFoundByIts(t *testing.T) {
 	exec(t, s, `UPDATE posts SET blog_id = 1 WHERE id = 1`)
 }
 
-// caseTheBlocksAreKeptOnceAnd runs the case "the blocks are kept once and lifted by their public ID".
-func (f *federationQueries) caseTheBlocksAreKeptOnceAnd(t *testing.T) {
+// blocks runs the case "the blocks are kept once and lifted by their public ID".
+func (f *federationQueries) blocks(t *testing.T) {
 	q, must, want, noRow := f.q, f.must, f.want, f.noRow
 
 	add := storedb.InsertBlogBlockParams{PublicID: "k1", BlogID: 1, ActorIri: "https://far.example/users/a1", Handle: "a1@far.example", CreatedAt: 1}
@@ -1003,8 +1003,8 @@ func (f *federationQueries) caseTheBlocksAreKeptOnceAnd(t *testing.T) {
 	}
 }
 
-// caseAServerSFailingDaysAre runs the case "a server's failing days are counted once each, and a delivery starts them again".
-func (f *federationQueries) caseAServerSFailingDaysAre(t *testing.T) {
+// failingServerDays runs the case "a server's failing days are counted once each, and a delivery starts them again".
+func (f *federationQueries) failingServerDays(t *testing.T) {
 	q, num := f.q, f.num
 
 	fail := func(host string, at, day int64) {
@@ -1058,8 +1058,8 @@ func (f *federationQueries) caseAServerSFailingDaysAre(t *testing.T) {
 	}
 }
 
-// caseTheSweepDeletesTheAccountsNo runs the case "the sweep deletes the accounts no row names, the longest unused first".
-func (f *federationQueries) caseTheSweepDeletesTheAccountsNo(t *testing.T) {
+// accountSweep runs the case "the sweep deletes the accounts no row names, the longest unused first".
+func (f *federationQueries) accountSweep(t *testing.T) {
 	s, q, must, want, a1, a2, a3, a4, a7 := f.s, f.q, f.must, f.want, f.a1, f.a2, f.a3, f.a4, f.a7
 
 	exec(t, s, `UPDATE remote_actors SET used_at = 1`)

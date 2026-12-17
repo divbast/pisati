@@ -147,12 +147,12 @@ func backup(t *testing.T, s *store.Store, name string) string {
 func TestBackupTracked(t *testing.T) {
 	t.Parallel()
 	f := newBackupTracked(t)
-	t.Run("made first, and the finished copy removed", f.caseMadeFirstAndTheFinishedCopy)
-	t.Run("removed from the directory it was made in", f.caseRemovedFromTheDirectoryItWas)
-	t.Run("removed before it is made: nothing is made", f.caseRemovedBeforeItIsMadeNothing)
-	t.Run("refused: an earlier file at dest stays", f.caseRefusedAnEarlierFileAtDest)
-	t.Run("stopped before it is made: nothing is made", f.caseStoppedBeforeItIsMadeNothing)
-	t.Run("failed once made: the copy goes", f.caseFailedOnceMadeTheCopyGoes)
+	t.Run("made first, and the finished copy removed", f.madeFirst)
+	t.Run("removed from the directory it was made in", f.removedFromOwnDirectory)
+	t.Run("removed before it is made: nothing is made", f.removedBeforeMade)
+	t.Run("refused: an earlier file at dest stays", f.refusedExistingFile)
+	t.Run("stopped before it is made: nothing is made", f.stoppedBeforeMade)
+	t.Run("failed once made: the copy goes", f.failedAfterMade)
 }
 
 // backupTracked is what the cases of TestBackupTracked share.
@@ -168,8 +168,8 @@ func newBackupTracked(t *testing.T) *backupTracked {
 	return &backupTracked{s: s}
 }
 
-// caseMadeFirstAndTheFinishedCopy runs the case "made first, and the finished copy removed".
-func (f *backupTracked) caseMadeFirstAndTheFinishedCopy(t *testing.T) {
+// madeFirst runs the case "made first, and the finished copy removed".
+func (f *backupTracked) madeFirst(t *testing.T) {
 	s := f.s
 
 	dir := t.TempDir()
@@ -202,8 +202,8 @@ func (f *backupTracked) caseMadeFirstAndTheFinishedCopy(t *testing.T) {
 	}
 }
 
-// caseRemovedFromTheDirectoryItWas runs the case "removed from the directory it was made in".
-func (f *backupTracked) caseRemovedFromTheDirectoryItWas(t *testing.T) {
+// removedFromOwnDirectory runs the case "removed from the directory it was made in".
+func (f *backupTracked) removedFromOwnDirectory(t *testing.T) {
 	s := f.s
 
 	parent := t.TempDir()
@@ -239,8 +239,8 @@ func (f *backupTracked) caseRemovedFromTheDirectoryItWas(t *testing.T) {
 	}
 }
 
-// caseRemovedBeforeItIsMadeNothing runs the case "removed before it is made: nothing is made".
-func (f *backupTracked) caseRemovedBeforeItIsMadeNothing(t *testing.T) {
+// removedBeforeMade runs the case "removed before it is made: nothing is made".
+func (f *backupTracked) removedBeforeMade(t *testing.T) {
 	s := f.s
 
 	dir := t.TempDir()
@@ -255,8 +255,8 @@ func (f *backupTracked) caseRemovedBeforeItIsMadeNothing(t *testing.T) {
 	}
 }
 
-// caseRefusedAnEarlierFileAtDest runs the case "refused: an earlier file at dest stays".
-func (f *backupTracked) caseRefusedAnEarlierFileAtDest(t *testing.T) {
+// refusedExistingFile runs the case "refused: an earlier file at dest stays".
+func (f *backupTracked) refusedExistingFile(t *testing.T) {
 	s := f.s
 
 	dir := t.TempDir()
@@ -277,8 +277,8 @@ func (f *backupTracked) caseRefusedAnEarlierFileAtDest(t *testing.T) {
 	}
 }
 
-// caseStoppedBeforeItIsMadeNothing runs the case "stopped before it is made: nothing is made".
-func (f *backupTracked) caseStoppedBeforeItIsMadeNothing(t *testing.T) {
+// stoppedBeforeMade runs the case "stopped before it is made: nothing is made".
+func (f *backupTracked) stoppedBeforeMade(t *testing.T) {
 	s := f.s
 
 	dir := t.TempDir()
@@ -300,8 +300,8 @@ func (f *backupTracked) caseStoppedBeforeItIsMadeNothing(t *testing.T) {
 	}
 }
 
-// caseFailedOnceMadeTheCopyGoes runs the case "failed once made: the copy goes".
-func (f *backupTracked) caseFailedOnceMadeTheCopyGoes(t *testing.T) {
+// failedAfterMade runs the case "failed once made: the copy goes".
+func (f *backupTracked) failedAfterMade(t *testing.T) {
 	// A store closed meanwhile: the copy is made, and the copying
 	// into it fails.
 	closed := migratedStore(t, dbPath(t))
