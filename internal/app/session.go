@@ -128,25 +128,37 @@ const (
 // String returns r as the operator's log spells it, in a few plain
 // words; "" for the zero endReason and any value no constant names.
 func (r endReason) String() string {
-	spellings := [...]string{
-		endSignedOut:           "signed out",
-		endSignedOutEverywhere: "signed out everywhere",
-		endTurnedOff:           "account turned off",
-		endExpired:             "expired",
-		endTooMany:             "the account had more sessions than it may have",
-		endSignedInAgain:       "the browser signed in again",
-		endNeverSetUp:          "account never set up",
-		endAwaitingApproval:    "account set up, and waiting for an admin to approve it",
-		endRevoked:             "signed out from another of the account's sessions",
-		endLinkUsed:            "a one-time link of the account was used",
-		endReset:               "the account's sign-in was reset with a one-time link",
-		endResetAtOnce:         "the account's sign-in was reset at once by the operator",
-		endSetUpFromLink:       "set up from a one-time link, so the browser signs in next",
-		endDeclined:            "application declined",
-		endResetByMail:         "the account's password was reset with an emailed link",
-	}
-	if int(r) < len(spellings) {
-		return spellings[r]
+	switch r {
+	case endSignedOut:
+		return "signed out"
+	case endSignedOutEverywhere:
+		return "signed out everywhere"
+	case endTurnedOff:
+		return "account turned off"
+	case endExpired:
+		return "expired"
+	case endTooMany:
+		return "the account had more sessions than it may have"
+	case endSignedInAgain:
+		return "the browser signed in again"
+	case endNeverSetUp:
+		return "account never set up"
+	case endAwaitingApproval:
+		return "account set up, and waiting for an admin to approve it"
+	case endRevoked:
+		return "signed out from another of the account's sessions"
+	case endLinkUsed:
+		return "a one-time link of the account was used"
+	case endReset:
+		return "the account's sign-in was reset with a one-time link"
+	case endResetAtOnce:
+		return "the account's sign-in was reset at once by the operator"
+	case endSetUpFromLink:
+		return "set up from a one-time link, so the browser signs in next"
+	case endDeclined:
+		return "application declined"
+	case endResetByMail:
+		return "the account's password was reset with an emailed link"
 	}
 	return ""
 }

@@ -56,27 +56,39 @@ const (
 // String returns k as the database spells it, as in new-browser; "" for
 // the zero Kind and for any value that is not one of the constants.
 func (k Kind) String() string {
-	// The names run by the Kinds' values, which are consecutive.
-	names := [...]string{
-		KindMethodChanged:    "method-changed",
-		KindRecoveryUsed:     "recovery-used",
-		KindSecondStepFailed: "second-step-failed",
-		KindNewBrowser:       "new-browser",
-		KindAdminReset:       "admin-reset",
-		KindReset:            "reset",
-		KindAddressConfirm:   "address-confirm",
-		KindAddressChanging:  "address-changing",
-		KindAddressRemoved:   "address-removed",
-		KindAddressTaken:     "address-taken",
-		KindAddressReported:  "address-reported",
-		KindSubscribeConfirm: "subscribe-confirm",
-		KindReplyToConfirm:   "reply-to-confirm",
-		KindTest:             "test",
-		KindNewsletter:       "newsletter",
-		KindAdminMessage:     "admin-message",
-	}
-	if int(k) < len(names) {
-		return names[k]
+	switch k {
+	case KindMethodChanged:
+		return "method-changed"
+	case KindRecoveryUsed:
+		return "recovery-used"
+	case KindSecondStepFailed:
+		return "second-step-failed"
+	case KindNewBrowser:
+		return "new-browser"
+	case KindAdminReset:
+		return "admin-reset"
+	case KindReset:
+		return "reset"
+	case KindAddressConfirm:
+		return "address-confirm"
+	case KindAddressChanging:
+		return "address-changing"
+	case KindAddressRemoved:
+		return "address-removed"
+	case KindAddressTaken:
+		return "address-taken"
+	case KindAddressReported:
+		return "address-reported"
+	case KindSubscribeConfirm:
+		return "subscribe-confirm"
+	case KindReplyToConfirm:
+		return "reply-to-confirm"
+	case KindTest:
+		return "test"
+	case KindNewsletter:
+		return "newsletter"
+	case KindAdminMessage:
+		return "admin-message"
 	}
 	return ""
 }

@@ -50,69 +50,71 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 // does not know, and for one whose detail the catalogue has no words for.
 func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 	var text string
-	if words, ok := eventWords()[e.Kind]; ok {
-		text = words(l, e)
+	switch e.Kind {
+	case app.EventAccountCreated:
+		text = msg.EventCreated(l)
+	case app.EventSignedIn:
+		name, _ := e.Detail.Provider()
+		text = msg.EventSignedIn(l, e.Method, name)
+	case app.EventMethodAdded:
+		text = msg.EventMethodAdded(l, e.Factor)
+	case app.EventMethodRemoved:
+		text = msg.EventMethodRemoved(l, e.Factor)
+	case app.EventPasswordChanged:
+		text = msg.EventPasswordChanged(l)
+	case app.EventRecoveryCodesMade:
+		text = msg.EventCodesMade(l)
+	case app.EventRecoveryCodeUsed:
+		text = msg.EventCodeUsed(l)
+	case app.EventRecoveryCompleted:
+		text = msg.EventRecovered(l)
+	case app.EventProviderLinked:
+		name, _ := e.Detail.Provider()
+		text = msg.EventProviderLinked(l, name)
+	case app.EventProviderUnlinked:
+		name, _ := e.Detail.Provider()
+		text = msg.EventProviderUnlinked(l, name)
+	case app.EventSessionRevoked:
+		text = msg.EventSessionRevoked(l)
+	case app.EventOtherSessionsRevoked:
+		text = msg.EventOthersRevoked(l)
+	case app.EventSignedOutEverywhere:
+		text = msg.EventSignedOutEverywhere(l)
+	case app.EventExported:
+		text = msg.EventExported(l)
+	case app.EventRoleChanged:
+		role, _ := e.Detail.Role()
+		text = msg.EventRoleChanged(l, role)
+	case app.EventDisabled:
+		text = msg.EventDisabled(l)
+	case app.EventEnabled:
+		text = msg.EventEnabled(l)
+	case app.EventReset:
+		kind, _ := e.Detail.Reset()
+		text = msg.EventReset(l, kind)
+	case app.EventBecameOwner:
+		text = msg.EventBecameOwner(l)
+	case app.EventGaveOwnership:
+		text = msg.EventGaveOwnership(l)
+	case app.EventApproved:
+		text = msg.EventApproved(l)
+	case app.EventShareMade:
+		text = msg.EventShareMade(l)
+	case app.EventShareWithdrawn:
+		text = msg.EventShareWithdrawn(l)
+	case app.EventAddressAdded:
+		text = msg.EventAddressAdded(l)
+	case app.EventAddressChanged:
+		text = msg.EventAddressChanged(l)
+	case app.EventAddressRemoved:
+		text = msg.EventAddressRemoved(l)
+	case app.EventAddressReported:
+		text = msg.EventAddressReported(l)
+	case app.EventPasswordReset:
+		text = msg.EventPasswordReset(l)
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)
 	}
 	return text, nil
-}
-
-// eventWords returns, for each kind of event web can word, what words it,
-// in l, with what the event names: a sign-in's method, the factor added
-// or removed, the provider's name as it was when the event was written,
-// the role given, or the kind of reset.
-func eventWords() map[app.EventKind]func(msg.Lang, app.Event) string {
-	return map[app.EventKind]func(msg.Lang, app.Event) string{
-		app.EventAccountCreated: eventPlainWords(msg.EventCreated),
-		app.EventSignedIn: func(l msg.Lang, e app.Event) string {
-			name, _ := e.Detail.Provider()
-			return msg.EventSignedIn(l, e.Method, name)
-		},
-		app.EventMethodAdded:       func(l msg.Lang, e app.Event) string { return msg.EventMethodAdded(l, e.Factor) },
-		app.EventMethodRemoved:     func(l msg.Lang, e app.Event) string { return msg.EventMethodRemoved(l, e.Factor) },
-		app.EventPasswordChanged:   eventPlainWords(msg.EventPasswordChanged),
-		app.EventRecoveryCodesMade: eventPlainWords(msg.EventCodesMade),
-		app.EventRecoveryCodeUsed:  eventPlainWords(msg.EventCodeUsed),
-		app.EventRecoveryCompleted: eventPlainWords(msg.EventRecovered),
-		app.EventProviderLinked: func(l msg.Lang, e app.Event) string {
-			name, _ := e.Detail.Provider()
-			return msg.EventProviderLinked(l, name)
-		},
-		app.EventProviderUnlinked: func(l msg.Lang, e app.Event) string {
-			name, _ := e.Detail.Provider()
-			return msg.EventProviderUnlinked(l, name)
-		},
-		app.EventSessionRevoked:       eventPlainWords(msg.EventSessionRevoked),
-		app.EventOtherSessionsRevoked: eventPlainWords(msg.EventOthersRevoked),
-		app.EventSignedOutEverywhere:  eventPlainWords(msg.EventSignedOutEverywhere),
-		app.EventExported:             eventPlainWords(msg.EventExported),
-		app.EventRoleChanged: func(l msg.Lang, e app.Event) string {
-			role, _ := e.Detail.Role()
-			return msg.EventRoleChanged(l, role)
-		},
-		app.EventDisabled: eventPlainWords(msg.EventDisabled),
-		app.EventEnabled:  eventPlainWords(msg.EventEnabled),
-		app.EventReset: func(l msg.Lang, e app.Event) string {
-			kind, _ := e.Detail.Reset()
-			return msg.EventReset(l, kind)
-		},
-		app.EventBecameOwner:     eventPlainWords(msg.EventBecameOwner),
-		app.EventGaveOwnership:   eventPlainWords(msg.EventGaveOwnership),
-		app.EventApproved:        eventPlainWords(msg.EventApproved),
-		app.EventShareMade:       eventPlainWords(msg.EventShareMade),
-		app.EventShareWithdrawn:  eventPlainWords(msg.EventShareWithdrawn),
-		app.EventAddressAdded:    eventPlainWords(msg.EventAddressAdded),
-		app.EventAddressChanged:  eventPlainWords(msg.EventAddressChanged),
-		app.EventAddressRemoved:  eventPlainWords(msg.EventAddressRemoved),
-		app.EventAddressReported: eventPlainWords(msg.EventAddressReported),
-		app.EventPasswordReset:   eventPlainWords(msg.EventPasswordReset),
-	}
-}
-
-// eventPlainWords returns words as eventWords takes them, for a kind of
-// event that names nothing beside its kind.
-func eventPlainWords(words func(msg.Lang) string) func(msg.Lang, app.Event) string {
-	return func(l msg.Lang, _ app.Event) string { return words(l) }
 }

@@ -733,6 +733,16 @@ linters:
         linters:
           - gocyclo
         text: '^cyclomatic complexity (1[6-9]|2[0-9]|30) of func '
+      # An enum's name switch lists one case per constant, so exhaustive
+      # can check it; its complexity is the number of constants, so these
+      # four are exempt from gocyclo by name. A function joins this list
+      # only when it is a switch over an enum's constants that exhaustive
+      # must check and that cannot stay under 15, and only after the
+      # maintainer approves adding it, named here one by one.
+      - path: '^internal/(core/mail/kind|app/securitylog|app/session|web/securitylog)\.go$'
+        linters:
+          - gocyclo
+        text: '^cyclomatic complexity \d+ of func `(\(Kind\)\.String|\(EventKind\)\.String|\(endReason\)\.String|\(\*Site\)\.eventText)` is high '
       # The commands' main packages, where main wires everything once, and
       # the tests. A package under a command, as cmd/genicons/internal/,
       # is linted like any other.

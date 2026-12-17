@@ -120,38 +120,63 @@ const (
 // String returns k as the database spells it, as in method-added; "" for
 // the zero EventKind and for any value that is not one of the constants.
 func (k EventKind) String() string {
-	spellings := [...]string{
-		EventAccountCreated:       "account-created",
-		EventSignedIn:             "signed-in",
-		EventMethodAdded:          "method-added",
-		EventMethodRemoved:        "method-removed",
-		EventPasswordChanged:      "password-changed",
-		EventRecoveryCodesMade:    "recovery-codes-made",
-		EventRecoveryCodeUsed:     "recovery-code-used",
-		EventRecoveryCompleted:    "recovery-completed",
-		EventProviderLinked:       "provider-linked",
-		EventProviderUnlinked:     "provider-unlinked",
-		EventSessionRevoked:       "session-revoked",
-		EventOtherSessionsRevoked: "other-sessions-revoked",
-		EventSignedOutEverywhere:  "signed-out-everywhere",
-		EventExported:             "exported",
-		EventRoleChanged:          "role-changed",
-		EventDisabled:             "disabled",
-		EventEnabled:              "enabled",
-		EventReset:                "reset",
-		EventBecameOwner:          "became-owner",
-		EventGaveOwnership:        "gave-ownership",
-		EventApproved:             "approved",
-		EventShareMade:            "share-made",
-		EventShareWithdrawn:       "share-withdrawn",
-		EventAddressAdded:         "address-added",
-		EventAddressChanged:       "address-changed",
-		EventAddressRemoved:       "address-removed",
-		EventAddressReported:      "address-reported",
-		EventPasswordReset:        "password-reset",
-	}
-	if int(k) < len(spellings) {
-		return spellings[k]
+	switch k {
+	case EventAccountCreated:
+		return "account-created"
+	case EventSignedIn:
+		return "signed-in"
+	case EventMethodAdded:
+		return "method-added"
+	case EventMethodRemoved:
+		return "method-removed"
+	case EventPasswordChanged:
+		return "password-changed"
+	case EventRecoveryCodesMade:
+		return "recovery-codes-made"
+	case EventRecoveryCodeUsed:
+		return "recovery-code-used"
+	case EventRecoveryCompleted:
+		return "recovery-completed"
+	case EventProviderLinked:
+		return "provider-linked"
+	case EventProviderUnlinked:
+		return "provider-unlinked"
+	case EventSessionRevoked:
+		return "session-revoked"
+	case EventOtherSessionsRevoked:
+		return "other-sessions-revoked"
+	case EventSignedOutEverywhere:
+		return "signed-out-everywhere"
+	case EventExported:
+		return "exported"
+	case EventRoleChanged:
+		return "role-changed"
+	case EventDisabled:
+		return "disabled"
+	case EventEnabled:
+		return "enabled"
+	case EventReset:
+		return "reset"
+	case EventBecameOwner:
+		return "became-owner"
+	case EventGaveOwnership:
+		return "gave-ownership"
+	case EventApproved:
+		return "approved"
+	case EventShareMade:
+		return "share-made"
+	case EventShareWithdrawn:
+		return "share-withdrawn"
+	case EventAddressAdded:
+		return "address-added"
+	case EventAddressChanged:
+		return "address-changed"
+	case EventAddressRemoved:
+		return "address-removed"
+	case EventAddressReported:
+		return "address-reported"
+	case EventPasswordReset:
+		return "password-reset"
 	}
 	return ""
 }
