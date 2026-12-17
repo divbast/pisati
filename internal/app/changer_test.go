@@ -4,12 +4,15 @@
 package app_test
 
 import (
+	"crypto/rand"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 // adminOf returns ByAdmin of a new session of the account a, signed in
@@ -59,6 +62,17 @@ func TestNonAdminIsNotFound(t *testing.T) {
 	if _, err := w.sessions.Destroy(t.Context(), ended.Session); err != nil {
 		t.Fatal(err)
 	}
+	invites, err := app.NewInvites(app.InvitesDeps{
+		Store: w.store, Logger: slog.New(slog.DiscardHandler), Clock: w.clock.now, Rand: rand.Reader,
+		Mode: site.ModeMulti,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, _, err := invites.Make(t.Context(), &app.MakerOperator{}, app.InviteSpec{Expiry: app.Expiry7Days, Uses: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, by := range map[string]app.ByAdmin{
 		"no session":                   {},
 		"a trusted account":            w.adminOf(t, tia, auth.MethodPasskey),
@@ -70,12 +84,29 @@ func TestNonAdminIsNotFound(t *testing.T) {
 				t.Errorf("%s by %s: %v, want *app.NotFoundError", change, name, err)
 			}
 		}
+		// Every invite of the site is the panel's to list and withdraw.
+		listed := 0
+		if err := invites.List(t.Context(), &app.MakerAdmin{Session: by.Session}, func(app.Invite) error {
+			listed++
+			return nil
+		}); !isNotFound(err) || listed != 0 {
+			t.Errorf("List of the invites by %s: %d listed, %v; want none, *app.NotFoundError", name, listed, err)
+		}
+		if err := invites.Revoke(t.Context(), &app.MakerAdmin{Session: by.Session}, inv.ID); !isNotFound(err) {
+			t.Errorf("Revoke of an invite by %s: %v, want *app.NotFoundError", name, err)
+		}
 		// An account that does not exist answers the same.
 		if err := w.accounts.Disable(t.Context(), by, username(t, "nobody-here")); !isNotFound(err) {
 			t.Errorf("Disable of no account by %s: %v, want *app.NotFoundError", name, err)
 		}
 	}
 	w.wantUntouched(t, uma, "after the refusals")
+	// The panel makes no invite, even for an admin who may use it.
+	_, _, err = invites.Make(t.Context(), &app.MakerAdmin{Session: w.adminOf(t, ada, auth.MethodPasskey).Session},
+		app.InviteSpec{Expiry: app.Expiry7Days, Uses: 1})
+	if !isForbidden(err) {
+		t.Errorf("Make by an admin: %v, want *app.ForbiddenError", err)
+	}
 }
 
 func TestStaleAdminIsStepUp(t *testing.T) {

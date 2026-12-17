@@ -331,8 +331,7 @@ func TestEveryChangeOneEntry(t *testing.T) {
 func third[A, B any](_ A, _ B, err error) error { return err }
 
 // TestMessageOneEntry: an admin message, to every account or to one,
-// leaves one entry, by each side, naming the mailing and the one account;
-// a message to nobody leaves none.
+// leaves one entry, by each side, naming the mailing and the one account.
 func TestMessageOneEntry(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
