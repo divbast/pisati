@@ -22,9 +22,10 @@ import (
 // safe for concurrent use. The zero Settings has no database: its methods
 // return an error.
 type Settings struct {
-	store  *store.Store
-	clock  func() time.Time
-	logger *slog.Logger
+	store   *store.Store
+	clock   func() time.Time
+	logger  *slog.Logger
+	history *AdminHistory
 }
 
 // NewSettings returns the Settings kept in s, which read the time from
@@ -45,7 +46,7 @@ func NewSettings(s *store.Store, clock func() time.Time, log *slog.Logger) (*Set
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &Settings{store: s, clock: clock, logger: log}, nil
+	return &Settings{store: s, clock: clock, logger: log, history: newAdminHistory(s, clock, log)}, nil
 }
 
 // Made returns nil for Settings that NewSettings made, and an error for

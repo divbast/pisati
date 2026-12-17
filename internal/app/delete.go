@@ -132,9 +132,18 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 	}
 	return inSQLTx(ctx, a.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		now := a.clock()
-		acct, err := d.judge(ctx, q, now)
+		acct, who, err := d.judge(ctx, q, now)
 		if err != nil {
 			return err
+		}
+		// Written while the account is there, which the deletion then
+		// leaves known by its public ID alone.
+		if d.changer != nil {
+			if err := a.history.record(ctx, q, ops, who, Entry{
+				Kind: admin.KindAccountDeleted, Target: accountTarget(acct),
+			}); err != nil {
+				return err
+			}
 		}
 		// The account's posts take their search documents with them.
 		if err := searchIndexCurrent(ctx, q); err != nil {
@@ -181,26 +190,30 @@ type accountDeletion struct {
 	confirmed func(account.Account) error
 }
 
-// judge returns the account d names, through q at now, once it may be
-// deleted: by d's changer, if any, then as accountDeletable says, the
-// owner first, whatever was typed, then as d confirms what was typed.
-func (d accountDeletion) judge(ctx context.Context, q *storedb.Queries, now time.Time) (account.Account, error) {
+// judge returns the account d names, through q at now, and who d's
+// changer is, the zero changeBy for none, once it may be deleted: by d's
+// changer, if any, then as accountDeletable says, the owner first,
+// whatever was typed, then as d confirms what was typed.
+func (d accountDeletion) judge(ctx context.Context, q *storedb.Queries, now time.Time) (account.Account, changeBy,
+	error,
+) {
 	acct, err := d.find(q, now)
 	if err != nil {
-		return account.Account{}, err
+		return account.Account{}, changeBy{}, err
 	}
+	var who changeBy
 	if d.changer != nil {
-		if _, err := begin(ctx, q, d.changer, now, admin.ActAccount, accountOn(d.changer, acct)); err != nil {
-			return account.Account{}, err
+		if who, err = begin(ctx, q, d.changer, now, admin.ActAccount, accountOn(d.changer, acct)); err != nil {
+			return account.Account{}, changeBy{}, err
 		}
 	}
 	if err := accountDeletable(acct); err != nil {
-		return account.Account{}, err
+		return account.Account{}, changeBy{}, err
 	}
 	if err := d.confirmed(acct); err != nil {
-		return account.Account{}, err
+		return account.Account{}, changeBy{}, err
 	}
-	return acct, nil
+	return acct, who, nil
 }
 
 // deletionOf returns how Delete goes about the account r names, and

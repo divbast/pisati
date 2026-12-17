@@ -192,6 +192,9 @@ type Accounts struct {
 	mode site.Mode
 	// host is the site's host, "" when the site's address is not known.
 	host string
+	// history is the panel's history, which records the changes the
+	// panel and the command line make.
+	history *AdminHistory
 }
 
 // siteProvider is the site's OIDC provider as an export names a link to
@@ -252,6 +255,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
 		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, keys: d.Keyring, mode: d.Mode, host: d.Base.Hostname(),
+		history: newAdminHistory(d.Store, d.Clock, d.Logger),
 	}, nil
 }
 
@@ -359,9 +363,15 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 				return err
 			}
 		}
+		now := a.clock()
+		if err := a.history.record(ctx, q, log.ops, changeBy{actor: by, at: now}, Entry{
+			Kind: admin.KindAccountReset, Target: accountTarget(found),
+		}); err != nil {
+			return err
+		}
 		var err error
 		acct = found
-		link, err = issueLink(ctx, q, a.rnd, a.clock(), found.ID, p)
+		link, err = issueLink(ctx, q, a.rnd, now, found.ID, p)
 		return err
 	})
 	if err != nil {
@@ -461,17 +471,27 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 		return account.Account{}, fmt.Errorf("the new account cannot be saved in the database: %w", err)
 	}
 	user := auth.UserID(row)
-	if err := tx.record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
-		return account.Account{}, err
-	}
-	return account.Account{
+	made := account.Account{
 		ID:       user,
 		PublicID: id,
 		Username: n.Username,
 		Role:     n.Role,
 		State:    n.State,
 		Created:  time.UnixMilli(now.UnixMilli()).UTC(),
-	}, nil
+	}
+	// The command line's accounts are in the panel's history; those
+	// their own users make are not.
+	if by == ActorOperatorCLI {
+		if err := a.history.record(ctx, q, tx.ops, changeBy{actor: by, at: now}, Entry{
+			Kind: admin.KindAccountCreated, Target: accountTarget(made), New: n.Role.String(),
+		}); err != nil {
+			return account.Account{}, err
+		}
+	}
+	if err := tx.record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
+		return account.Account{}, err
+	}
+	return made, nil
 }
 
 // newAccountIDAndHandle returns a new account's public ID and WebAuthn
@@ -818,6 +838,11 @@ func (a *Accounts) SetRole(ctx context.Context, by Changer, u account.Username, 
 				return err
 			}
 		}
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindRoleChanged, Target: accountTarget(acct), Old: acct.Role.String(), New: r.String(),
+		}); err != nil {
+			return err
+		}
 		return log.record(ctx, acct.ID, Event{Kind: EventRoleChanged, Detail: DetailRole(r), Actor: who.actor})
 	})
 }
@@ -889,6 +914,11 @@ func (a *Accounts) Disable(ctx context.Context, by Changer, u account.Username) 
 		if err := endSecondSteps(ctx, log, acct.ID, allSteps); err != nil {
 			return err
 		}
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindAccountDisabled, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
 		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: who.actor})
 	})
 }
@@ -913,6 +943,11 @@ func (a *Accounts) Enable(ctx context.Context, by Changer, u account.Username) e
 			return err
 		}
 		if err := siteChanged(ctx, q, a.clock()); err != nil {
+			return err
+		}
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindAccountEnabled, Target: accountTarget(acct),
+		}); err != nil {
 			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventEnabled, Actor: who.actor})
@@ -972,6 +1007,11 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Changer, to account.Use
 			return fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 		}
 		if err := a.setRole(ctx, tx, q, acct, account.RoleOwner); err != nil {
+			return err
+		}
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindOwnershipMoved, Target: accountTarget(acct),
+		}); err != nil {
 			return err
 		}
 		return log.record(ctx, acct.ID, Event{Kind: EventBecameOwner, Actor: who.actor})
@@ -1044,6 +1084,11 @@ func (a *Accounts) SignOutUser(ctx context.Context, by Changer, u account.Userna
 	err := a.changeAs(ctx, by, u, actOn(admin.ActAccount), func(_ *sql.Tx, q *storedb.Queries, log *logTx,
 		acct account.Account, who changeBy,
 	) error {
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindSignedOut, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
 		var err error
 		ended, err = a.signOut(ctx, q, log, who.actor, acct.ID, acct.PublicID)
 		return err
@@ -1082,6 +1127,15 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 				return fmt.Errorf("the accounts cannot be read from the database: %w", err)
 			}
 			log := a.log.in(q, ops)
+			// The first transaction records the change once, for every
+			// account it signs out and those the ones after it do.
+			if after == "" && by == ActorOperatorCLI {
+				if err := a.history.record(ctx, q, ops, changeBy{actor: by, at: a.clock()}, Entry{
+					Kind: admin.KindEveryoneSignedOut, Target: EntryTarget{Kind: TargetSite},
+				}); err != nil {
+					return err
+				}
+			}
 			for _, r := range rows {
 				public, err := parsePublicID(r.PublicID)
 				if err != nil {

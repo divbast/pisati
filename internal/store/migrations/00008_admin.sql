@@ -184,8 +184,10 @@ CREATE INDEX fed_report_posts_by_post ON fed_report_posts (post_id);
 -- target_blog while the row exists, by target_public always, and by
 -- target_name, the username or blog name at the time, shown only while
 -- the row it names exists; with the old and new value of a setting, and
--- the reason given, if any. Nothing edits an entry: the sweep alone
--- removes it, past its time.
+-- the reason given, if any. Nothing edits an entry but the deletion of
+-- the account or blog it names, which clears its target_name, so that
+-- the entry then names it by its public ID alone: the sweep alone removes
+-- an entry, past its time.
 CREATE TABLE admin_history (
     id INTEGER PRIMARY KEY,
     at INTEGER NOT NULL,
@@ -218,6 +220,22 @@ CREATE INDEX admin_history_by_time ON admin_history (at);
 CREATE INDEX admin_history_by_actor ON admin_history (by_user) WHERE by_user IS NOT NULL;
 CREATE INDEX admin_history_by_target_user ON admin_history (target_user) WHERE target_user IS NOT NULL;
 CREATE INDEX admin_history_by_target_blog ON admin_history (target_blog) WHERE target_blog IS NOT NULL;
+
+-- The deletion of an account or a blog clears the name the history's
+-- entries know it by, in the same transaction, before its foreign keys
+-- set target_user and target_blog to NULL: a blog deleted with its
+-- account's deletion included.
+-- +goose StatementBegin
+CREATE TRIGGER admin_history_user_gone BEFORE DELETE ON users BEGIN
+    UPDATE admin_history SET target_name = NULL WHERE target_user = old.id;
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER admin_history_blog_gone BEFORE DELETE ON blogs BEGIN
+    UPDATE admin_history SET target_name = NULL WHERE target_blog = old.id;
+END;
+-- +goose StatementEnd
 
 -- The site's About and Privacy pages: the Markdown written in the panel,
 -- at version, and its render, whose columns are a working copy's

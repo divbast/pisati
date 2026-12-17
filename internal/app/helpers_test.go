@@ -136,6 +136,22 @@ func (b *logBuffer) String() string {
 	return b.buf.String()
 }
 
+// adminChangeMsg is the message of the operator's record of each entry
+// of the panel's history.
+const adminChangeMsg = "admin change"
+
+// butHistory returns every line logged so far but the records of the
+// panel's history, which every account the command line makes adds.
+func (b *logBuffer) butHistory() string {
+	var kept strings.Builder
+	for line := range strings.Lines(b.String()) {
+		if !strings.Contains(line, `"msg":"`+adminChangeMsg+`"`) {
+			kept.WriteString(line)
+		}
+	}
+	return kept.String()
+}
+
 // wantLogged fails the test unless the log holds exactly n records with
 // the message msg, each at level, and nothing that names value.
 func wantLogged(t *testing.T, logs *logBuffer, msg, level string, n int, value string) {

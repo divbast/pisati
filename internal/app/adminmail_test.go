@@ -277,7 +277,7 @@ func TestAdminMailLog(t *testing.T) {
 		app.ToEveryAccount()); err != nil {
 		t.Fatal(err)
 	}
-	got := w.logs.String()
+	got := w.logs.butHistory()
 	for _, want := range []string{`"msg":"an admin message was queued"`, `"by":"operator-cli"`, `"recipients":3`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the log lacks %s:\n%s", want, got)

@@ -74,14 +74,16 @@ type FederationDeps struct {
 // concurrent use. The zero Federation has no database: its methods return
 // an error.
 type Federation struct {
-	store  *store.Store
-	keys   *crypto.Keyring
-	clock  func() time.Time
-	rnd    io.Reader
-	log    *slog.Logger
-	origin string
-	host   string
-	mode   site.Mode
+	store *store.Store
+	keys  *crypto.Keyring
+	clock func() time.Time
+	rnd   io.Reader
+	log   *slog.Logger
+	// history is the panel's history, which records each change to a list.
+	history *AdminHistory
+	origin  string
+	host    string
+	mode    site.Mode
 	// addrs are the addresses of the site's actors; addrsErr says why
 	// there are none: a site that is not at an https name cannot turn
 	// federation on, so it never needs one.
@@ -126,7 +128,8 @@ func NewFederation(deps FederationDeps) (*Federation, error) {
 	}
 	return &Federation{
 		newKey: newKey, store: deps.Store, keys: deps.Keyring, clock: deps.Clock, rnd: deps.Rand, log: deps.Log, origin: origin,
-		host: deps.Base.Hostname(), mode: deps.Mode, addrs: addrs, addrsErr: addrsErr,
+		history: newAdminHistory(deps.Store, deps.Clock, deps.Log),
+		host:    deps.Base.Hostname(), mode: deps.Mode, addrs: addrs, addrsErr: addrsErr,
 	}, nil
 }
 
@@ -296,48 +299,22 @@ func (f *Federation) Block(ctx context.Context, by Changer, d federation.Domain)
 		return 0, err
 	}
 	removed := 0
-	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
-		if _, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{}); err != nil {
+	err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+		who, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{})
+		if err != nil {
 			return err
 		}
-		if _, err := f.list(ctx, q, d, listBlock); err != nil {
+		listed, err := f.list(ctx, q, d, listBlock)
+		if err != nil {
 			return err
 		}
-		from, to := d.KeyRange()
-		for {
-			if err := ctx.Err(); err != nil {
+		if listed {
+			if err := f.recordList(ctx, q, ops, who, admin.KindServerBlocked, d); err != nil {
 				return err
 			}
-			n, err := q.DeleteFollowersOfDomain(ctx, storedb.DeleteFollowersOfDomainParams{
-				KeyFrom: from, KeyTo: to, Max: removeBatch,
-			})
-			if err != nil {
-				return fmt.Errorf("the followers of a blocked server cannot be removed from the database: %w", err)
-			}
-			removed += int(n)
-			if n < removeBatch {
-				break
-			}
 		}
-		if _, err := q.SetCountsChangedOfDomainReactions(ctx, storedb.SetCountsChangedOfDomainReactionsParams{
-			ChangedAt: f.clock().UnixMilli(), KeyFrom: from, KeyTo: to,
-		}); err != nil {
-			return fmt.Errorf("the counts of a blocked server's likes and boosts cannot be marked changed in the database: %w", err)
-		}
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			n, err := q.DeleteReactionsOfDomain(ctx, storedb.DeleteReactionsOfDomainParams{
-				KeyFrom: from, KeyTo: to, Max: removeBatch,
-			})
-			if err != nil {
-				return fmt.Errorf("the likes and boosts of a blocked server cannot be removed from the database: %w", err)
-			}
-			if n < removeBatch {
-				return nil
-			}
-		}
+		removed, err = f.dropDomain(ctx, q, d)
+		return err
 	})
 	if err != nil {
 		return 0, err
@@ -345,10 +322,53 @@ func (f *Federation) Block(ctx context.Context, by Changer, d federation.Domain)
 	return removed, nil
 }
 
+// dropDomain removes, through q, in Block's transaction, the follows,
+// likes and boosts of every account of d and of its subdomains, recording
+// that the counts of each post they liked or boosted changed, and returns
+// how many followers it removed.
+func (f *Federation) dropDomain(ctx context.Context, q *storedb.Queries, d federation.Domain) (int, error) {
+	removed := 0
+	from, to := d.KeyRange()
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, err := q.DeleteFollowersOfDomain(ctx, storedb.DeleteFollowersOfDomainParams{
+			KeyFrom: from, KeyTo: to, Max: removeBatch,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("the followers of a blocked server cannot be removed from the database: %w", err)
+		}
+		removed += int(n)
+		if n < removeBatch {
+			break
+		}
+	}
+	if _, err := q.SetCountsChangedOfDomainReactions(ctx, storedb.SetCountsChangedOfDomainReactionsParams{
+		ChangedAt: f.clock().UnixMilli(), KeyFrom: from, KeyTo: to,
+	}); err != nil {
+		return 0, fmt.Errorf("the counts of a blocked server's likes and boosts cannot be marked changed in the database: %w", err)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		n, err := q.DeleteReactionsOfDomain(ctx, storedb.DeleteReactionsOfDomainParams{
+			KeyFrom: from, KeyTo: to, Max: removeBatch,
+		})
+		if err != nil {
+			return 0, fmt.Errorf("the likes and boosts of a blocked server cannot be removed from the database: %w", err)
+		}
+		if n < removeBatch {
+			return removed, nil
+		}
+	}
+}
+
 // Unblock takes d off the block list, by by, as Block is done, and reports
 // whether it was on it.
 func (f *Federation) Unblock(ctx context.Context, by Changer, d federation.Domain) (bool, error) {
-	return f.unlist(ctx, by, d, listBlock)
+	return f.unlist(ctx, by, d, listBlock, admin.KindServerUnblocked)
 }
 
 // Allow puts d on the allow list, by by, as Block is done, and reports
@@ -359,13 +379,15 @@ func (f *Federation) Allow(ctx context.Context, by Changer, d federation.Domain)
 		return false, err
 	}
 	var changed bool
-	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
-		if _, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{}); err != nil {
+	err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+		who, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{})
+		if err != nil {
 			return err
 		}
-		var err error
-		changed, err = f.list(ctx, q, d, listAllow)
-		return err
+		if changed, err = f.list(ctx, q, d, listAllow); err != nil || !changed {
+			return err
+		}
+		return f.recordList(ctx, q, ops, who, admin.KindServerAllowed, d)
 	})
 	if err != nil {
 		return false, err
@@ -376,7 +398,7 @@ func (f *Federation) Allow(ctx context.Context, by Changer, d federation.Domain)
 // Disallow takes d off the allow list, by by, as Block is done, and
 // reports whether it was on it.
 func (f *Federation) Disallow(ctx context.Context, by Changer, d federation.Domain) (bool, error) {
-	return f.unlist(ctx, by, d, listAllow)
+	return f.unlist(ctx, by, d, listAllow, admin.KindServerDisallowed)
 }
 
 // list puts d on the list through q, and reports whether it was not on it
@@ -413,27 +435,41 @@ func (f *Federation) list(ctx context.Context, q *storedb.Queries, d federation.
 	return n == 1, nil
 }
 
-// unlist takes d off the list, by by, and reports whether it was on it.
-func (f *Federation) unlist(ctx context.Context, by Changer, d federation.Domain, list string) (bool, error) {
+// unlist takes d off the list, by by, records kind in the panel's
+// history when it was on it, and reports whether it was.
+func (f *Federation) unlist(ctx context.Context, by Changer, d federation.Domain, list string, kind admin.Kind) (bool,
+	error,
+) {
 	if err := f.Made(); err != nil {
 		return false, err
 	}
 	var changed bool
-	err := inTx(ctx, f.store, func(q *storedb.Queries, _ *opLog) error {
-		if _, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{}); err != nil {
+	err := inTx(ctx, f.store, func(q *storedb.Queries, ops *opLog) error {
+		who, err := begin(ctx, q, by, f.clock(), admin.ActSettings, admin.Site{})
+		if err != nil {
 			return err
 		}
 		n, err := q.DeleteFederationDomain(ctx, storedb.DeleteFederationDomainParams{Domain: d.String(), List: list})
 		if err != nil {
 			return fmt.Errorf("the %s list cannot be saved in the database: %w", list, err)
 		}
-		changed = n == 1
-		return nil
+		if changed = n == 1; !changed {
+			return nil
+		}
+		return f.recordList(ctx, q, ops, who, kind, d)
 	})
 	if err != nil {
 		return false, err
 	}
 	return changed, nil
+}
+
+// recordList records kind, a change to a list of d, by who, in the panel's
+// history, through q.
+func (f *Federation) recordList(ctx context.Context, q *storedb.Queries, ops *opLog, who changeBy, kind admin.Kind,
+	d federation.Domain,
+) error {
+	return f.history.record(ctx, q, ops, who, Entry{Kind: kind, Target: EntryTarget{Kind: TargetServer, Name: d.String()}})
 }
 
 // FailingHost is a server whose deliveries have been failing, and since

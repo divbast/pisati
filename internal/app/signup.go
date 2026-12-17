@@ -346,6 +346,11 @@ func (s *Signups) Approve(ctx context.Context, by Changer, u account.Username) e
 		if err := giveFirstBlog(ctx, q, s.accounts.rnd, acct, s.clock()); err != nil {
 			return err
 		}
+		if err := s.accounts.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindSignupApproved, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
 		return log.record(ctx, acct.ID, Event{Kind: EventApproved, Actor: who.actor})
 	})
 }
@@ -357,7 +362,14 @@ func (s *Signups) Approve(ctx context.Context, by Changer, u account.Username) e
 // application waiting, as List says, is a *ConflictError wrapping
 // ErrNoApplication; no account u, a *NotFoundError.
 func (s *Signups) Decline(ctx context.Context, by Changer, u account.Username) error {
-	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account, _ changeBy) error {
+	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account, who changeBy) error {
+		// Written while the account is there, which the deletion then
+		// leaves known by its public ID alone.
+		if err := s.accounts.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindSignupDeclined, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
 		if _, err := s.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID, endDeclined); err != nil {
 			return err
 		}

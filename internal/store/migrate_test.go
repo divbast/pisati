@@ -342,6 +342,8 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"admin_history_by_actor":       "index",
 		"admin_history_by_target_user": "index",
 		"admin_history_by_target_blog": "index",
+		"admin_history_user_gone":      "trigger",
+		"admin_history_blog_gone":      "trigger",
 		"site_pages":                   "strict table",
 		"site_pages_by_editor":         "index",
 	}

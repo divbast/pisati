@@ -110,7 +110,7 @@ func (s *Settings) EmbedHosts(ctx context.Context) (render.EmbedHosts, error) {
 func (s *Settings) AddEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool,
 	error,
 ) {
-	return s.changeEmbeds(ctx, by, j, h, func(q *storedb.Queries) (int64, error) {
+	return s.changeEmbeds(ctx, by, j, h, admin.KindEmbedHostAdded, func(q *storedb.Queries) (int64, error) {
 		return q.AddEmbedHost(ctx, h.String())
 	})
 }
@@ -122,15 +122,16 @@ func (s *Settings) AddEmbedHost(ctx context.Context, by Changer, j Jobs, h rende
 func (s *Settings) RemoveEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts,
 	bool, error,
 ) {
-	return s.changeEmbeds(ctx, by, j, h, func(q *storedb.Queries) (int64, error) {
+	return s.changeEmbeds(ctx, by, j, h, admin.KindEmbedHostRemoved, func(q *storedb.Queries) (int64, error) {
 		return q.RemoveEmbedHost(ctx, h.String())
 	})
 }
 
 // changeEmbeds runs change, which adds or removes h and says how many
-// rows it changed, in one write transaction, and queues the job when it
-// changed one: see AddEmbedHost.
-func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h render.EmbedHost,
+// rows it changed, in one write transaction, and queues the job and
+// records kind in the panel's history when it changed one: see
+// AddEmbedHost.
+func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h render.EmbedHost, kind admin.Kind,
 	change func(*storedb.Queries) (int64, error),
 ) (render.EmbedHosts, bool, error) {
 	if err := s.Made(); err != nil {
@@ -141,8 +142,9 @@ func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h rende
 	}
 	var saved render.EmbedHosts
 	changed := false
-	err := inSQLTx(ctx, s.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
-		if _, err := begin(ctx, q, by, s.clock(), admin.ActSettings, admin.Site{}); err != nil {
+	err := inSQLTx(ctx, s.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		who, err := begin(ctx, q, by, s.clock(), admin.ActSettings, admin.Site{})
+		if err != nil {
 			return err
 		}
 		n, err := change(q)
@@ -163,6 +165,11 @@ func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h rende
 			return nil
 		}
 		changed = true
+		if err := s.history.record(ctx, q, ops, who, Entry{
+			Kind: kind, Target: EntryTarget{Kind: TargetServer, Name: h.String()},
+		}); err != nil {
+			return err
+		}
 		return queueRerender(ctx, tx, j, RerenderArgs{Scope: RerenderEmbeds})
 	})
 	if err != nil {

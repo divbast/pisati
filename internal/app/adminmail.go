@@ -16,6 +16,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -90,7 +91,10 @@ type AdminMailDeps struct {
 
 // AdminMail queues the messages the site's operators send to its
 // accounts: service messages, never marketing. Make it with NewAdminMail.
-type AdminMail struct{ d AdminMailDeps }
+type AdminMail struct {
+	d       AdminMailDeps
+	history *AdminHistory
+}
 
 // NewAdminMail returns AdminMail built from d, or an error naming each of
 // d's fields that is missing.
@@ -115,7 +119,7 @@ func NewAdminMail(d AdminMailDeps) (*AdminMail, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &AdminMail{d: d}, nil
+	return &AdminMail{d: d, history: newAdminHistory(d.Store, d.Clock, d.Log)}, nil
 }
 
 // Queue queues the message with subject and text body, due now, to to,
@@ -145,12 +149,13 @@ func (a *AdminMail) Queue(ctx context.Context, by Changer, subject string, body 
 	}
 	var n int
 	var who changeBy
-	err = inSQLTx(ctx, a.d.Store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+	err = inSQLTx(ctx, a.d.Store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		var err error
 		if who, err = begin(ctx, q, by, a.d.Clock(), admin.ActMessage, admin.Site{}); err != nil {
 			return err
 		}
 		var only int64
+		target := EntryTarget{Kind: TargetMessage, PublicID: public.String()}
 		if to.named {
 			id, ok, err := adminTarget(ctx, q, to.one)
 			if err != nil {
@@ -160,6 +165,7 @@ func (a *AdminMail) Queue(ctx context.Context, by Changer, subject string, body 
 				return ErrAdminNoRecipient
 			}
 			only, n = id, 1
+			target.Name, target.user = to.one.String(), auth.UserID(id)
 		} else {
 			var err error
 			if n, err = countAdminRecipients(ctx, q); err != nil || n == 0 {
@@ -183,7 +189,7 @@ func (a *AdminMail) Queue(ctx context.Context, by Changer, subject string, body 
 		if _, err := a.d.Jobs.InsertTx(ctx, tx, MailingArgs{Mailing: mailing, Account: only}); err != nil {
 			return fmt.Errorf("the job of an admin message's mailing cannot be queued: %w", err)
 		}
-		return nil
+		return a.history.record(ctx, q, ops, who, Entry{Kind: admin.KindMessageSent, Target: target})
 	})
 	if err != nil {
 		return 0, err

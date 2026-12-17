@@ -108,12 +108,14 @@ func TestDemotedMidwayChangesNothing(t *testing.T) {
 	if err := w.accounts.SetRole(t.Context(), app.ByOperator{}, ada.Username, account.RoleUser); err != nil {
 		t.Fatal(err)
 	}
+	mark := lastEntry(t, w)
 	for change, do := range w.panelChanges(t, uma) {
 		if err := do(by); !isNotFound(err) {
 			t.Errorf("%s by a demoted admin: %v, want *app.NotFoundError", change, err)
 		}
 	}
 	w.wantUntouched(t, uma, "after the refusals")
+	wantNoEntry(t, w, mark, "after the refusals")
 }
 
 func TestSecurityLogSaysAnAdmin(t *testing.T) {

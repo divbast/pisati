@@ -202,10 +202,11 @@ type InvitesDeps struct {
 // safe for concurrent use. The zero Invites has no database: its methods
 // return an error.
 type Invites struct {
-	store  *store.Store
-	logger *slog.Logger
-	clock  func() time.Time
-	rnd    io.Reader
+	store   *store.Store
+	history *AdminHistory
+	logger  *slog.Logger
+	clock   func() time.Time
+	rnd     io.Reader
 	// flows is nil for the command line's Invites.
 	flows *Flows
 	mode  site.Mode
@@ -224,7 +225,10 @@ func NewInvites(d InvitesDeps) (*Invites, error) {
 	); err != nil {
 		return nil, err
 	}
-	return &Invites{store: d.Store, logger: d.Logger, clock: d.Clock, rnd: d.Rand, flows: d.Flows, mode: d.Mode}, nil
+	return &Invites{
+		store: d.Store, history: newAdminHistory(d.Store, d.Clock, d.Logger), logger: d.Logger, clock: d.Clock, rnd: d.Rand,
+		flows: d.Flows, mode: d.Mode,
+	}, nil
 }
 
 // Steps returns nil for Invites that keep the invites page's step, which
@@ -838,7 +842,7 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 		return err
 	}
 	return inTx(ctx, i.store, func(q *storedb.Queries, ops *opLog) error {
-		m, err := i.withdrawer(ctx, q, by)
+		m, who, recorded, err := i.withdrawer(ctx, q, by)
 		if err != nil {
 			return err
 		}
@@ -854,6 +858,13 @@ func (i *Invites) Revoke(ctx context.Context, by InviteMaker, id account.PublicI
 		now := i.clock().UnixMilli()
 		if _, err := q.RevokeInvite(ctx, storedb.RevokeInviteParams{Now: sql.NullInt64{Int64: now, Valid: true}, ID: row.ID}); err != nil {
 			return fmt.Errorf("the invite cannot be withdrawn in the database: %w", err)
+		}
+		if recorded {
+			if err := i.history.record(ctx, q, ops, who, Entry{
+				Kind: admin.KindInviteWithdrawn, Target: EntryTarget{Kind: TargetInvite, PublicID: id.String()},
+			}); err != nil {
+				return err
+			}
 		}
 		if m.id.Valid {
 			public := m.account.PublicID.String()
@@ -883,20 +894,32 @@ func (i *Invites) lister(ctx context.Context, q *storedb.Queries, by InviteMaker
 }
 
 // withdrawer returns who by is as Revoke withdraws an invite, inside its
-// transaction q: an admin as the operator, any invite, once begin lets it
-// do admin.ActInvites; any other as makerOf says.
-func (i *Invites) withdrawer(ctx context.Context, q *storedb.Queries, by InviteMaker) (maker, error) {
-	a, ok := by.(*MakerAdmin)
-	if !ok {
-		return makerOf(by)
+// transaction q, and, for the panel's history, as which changer, and
+// whether the history records it: an admin as the operator, any invite,
+// once begin lets it do admin.ActInvites, and the operator, each recorded;
+// an account, as makerOf says, not recorded.
+func (i *Invites) withdrawer(ctx context.Context, q *storedb.Queries, by InviteMaker) (maker, changeBy, bool, error) {
+	var c Changer
+	switch by := by.(type) {
+	case *MakerAdmin:
+		if by == nil {
+			return maker{}, changeBy{}, false, fmt.Errorf("app.Invites was given a nil maker, %s", bug)
+		}
+		c = ByAdmin{Session: by.Session}
+	case *MakerOperator:
+		c = ByOperator{}
+	case *MakerSession:
+		m, err := makerOf(by)
+		return m, changeBy{}, false, err
+	default:
+		return maker{}, changeBy{}, false, fmt.Errorf("app.Invites was given the maker %T, which it does not know, %s",
+			by, bug)
 	}
-	if a == nil {
-		return maker{}, fmt.Errorf("app.Invites was given a nil maker, %s", bug)
+	who, err := begin(ctx, q, c, i.clock(), admin.ActInvites, admin.Site{})
+	if err != nil {
+		return maker{}, changeBy{}, false, err
 	}
-	if _, err := begin(ctx, q, ByAdmin{Session: a.Session}, i.clock(), admin.ActInvites, admin.Site{}); err != nil {
-		return maker{}, err
-	}
-	return maker{}, nil
+	return maker{}, who, true, nil
 }
 
 // inviteToWithdraw returns the invite id, through q, when m may withdraw
