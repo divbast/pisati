@@ -74,7 +74,7 @@ func combinatorOf(tk cssToken) string {
 		return " "
 	case tk.kind == css.ColumnToken:
 		return "||"
-	case tk.is(css.DelimToken, ">"), tk.is(css.DelimToken, "+"), tk.is(css.DelimToken, "~"):
+	case tk.isDelim(">"), tk.isDelim("+"), tk.isDelim("~"):
 		return tk.text
 	}
 	return ""
@@ -158,7 +158,7 @@ func isArea(part []cssToken) bool {
 	switch len(part) {
 	case 1:
 		return part[0].kind == css.IdentToken && slices.Contains(strings.Fields(areaTypes), strings.ToLower(cssUnescape(part[0].text))) ||
-			part[0].is(css.DelimToken, "&")
+			part[0].isDelim("&")
 	case 2:
 		return part[0].kind == css.ColonToken && part[1].kind == css.IdentToken &&
 			slices.Contains(strings.Fields(areaClasses), strings.ToLower(cssUnescape(part[1].text)))
@@ -259,7 +259,7 @@ func anchors(part []cssToken, p cssPlace) (bool, bool) {
 	top, deep := false, false
 	depth := 0
 	for i, tk := range part {
-		anchor := tk.is(css.DelimToken, "&") ||
+		anchor := tk.isDelim("&") ||
 			(p.kind == placeScoped || p.kind == placeScopeRoot) && tk.kind == css.ColonToken && i+1 < len(part) &&
 				part[i+1].kind == css.IdentToken && strings.ToLower(cssUnescape(part[i+1].text)) == "scope" &&
 				(i == 0 || part[i-1].kind != css.ColonToken)
@@ -362,7 +362,7 @@ func unanchoredSelector(c complexSelector, p cssPlace, deep bool) (string, areaR
 // onlyStars reports whether each of parts is a lone *.
 func onlyStars(parts [][]cssToken) bool {
 	for _, part := range parts {
-		if len(part) != 1 || !part[0].is(css.DelimToken, "*") {
+		if len(part) != 1 || !part[0].isDelim("*") {
 			return false
 		}
 	}
@@ -400,12 +400,12 @@ func parserReadsNested(c complexSelector) bool {
 	switch {
 	case tk.kind == css.IdentToken:
 		return true
-	case tk.is(css.DelimToken, "*") && len(first) == 1 && len(c.combs) > 0 && c.combs[0] == " ":
+	case tk.isDelim("*") && len(first) == 1 && len(c.combs) > 0 && c.combs[0] == " ":
 		next := c.parts[1][0]
 		return next.kind == css.IdentToken || next.kind == css.DelimToken
-	case tk.is(css.DelimToken, "*") && len(first) == 1:
+	case tk.isDelim("*") && len(first) == 1:
 		return len(c.combs) == 0 || c.combs[0] != "||"
-	case tk.is(css.DelimToken, "*"):
+	case tk.isDelim("*"):
 		return first[1].kind == css.IdentToken || first[1].kind == css.DelimToken
 	}
 	return tk.kind == css.DelimToken
@@ -569,7 +569,7 @@ func (s *pseudoScan) token(rest []cssToken) (pseudoFrame, int, bool) {
 func nthToken(tk cssToken) bool {
 	switch {
 	case tk.of(css.NumberToken, css.DimensionToken, css.WhitespaceToken),
-		tk.is(css.DelimToken, "+"), tk.is(css.DelimToken, "-"):
+		tk.isDelim("+"), tk.isDelim("-"):
 		return true
 	}
 	return tk.kind == css.IdentToken && strings.ToLower(cssUnescape(tk.text)) != "of"

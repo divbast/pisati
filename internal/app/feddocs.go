@@ -325,37 +325,36 @@ func (d *FedDocs) BlogActor(ctx context.Context, b account.PublicID) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	actor, _, err := d.blogActor(ctx, fb)
+	actor, err := d.blogActor(ctx, fb)
 	if err != nil {
 		return nil, servedAs(err)
 	}
 	return activitypub.Encode(&actor)
 }
 
-// blogActor builds the actor of fb, and returns the time its blog was
-// made.
-func (d *FedDocs) blogActor(ctx context.Context, fb fedBlog) (activitypub.Actor, time.Time, error) {
+// blogActor builds the actor of fb.
+func (d *FedDocs) blogActor(ctx context.Context, fb fedBlog) (activitypub.Actor, error) {
 	addrs, err := d.addrs()
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, err
+		return activitypub.Actor{}, err
 	}
 	key, err := d.fed.BlogPublicKey(ctx, fb.ID)
 	if errors.Is(err, ErrNotOnFediverse) {
-		return activitypub.Actor{}, time.Time{}, errAbsent
+		return activitypub.Actor{}, errAbsent
 	}
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, err
+		return activitypub.Actor{}, err
 	}
 	limit, cancel := context.WithTimeout(ctx, StaleRenderLimit)
 	defer cancel()
 	fr, err := d.reading.frameOf(ctx, limit, asStranger(), fb.Name, nil)
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, err
+		return activitypub.Actor{}, err
 	}
 	bp := fr.Blog
 	desc, err := apdoc.Content(bp.Description.String())
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, fmt.Errorf("a blog's description cannot be made fit for other servers: %w", err)
+		return activitypub.Actor{}, fmt.Errorf("a blog's description cannot be made fit for other servers: %w", err)
 	}
 	verification, _ := bp.Blog.Settings.Verification.URL()
 	made := millisUTC(fr.rb.row.Blog.CreatedAt)
@@ -365,9 +364,9 @@ func (d *FedDocs) blogActor(ctx context.Context, fb fedBlog) (activitypub.Actor,
 		Host: d.base.Hostname(), KeyPEM: key.PEM, Published: made,
 	})
 	if err != nil {
-		return activitypub.Actor{}, time.Time{}, fmt.Errorf("a blog's actor cannot be built: %w", err)
+		return activitypub.Actor{}, fmt.Errorf("a blog's actor cannot be built: %w", err)
 	}
-	return actor, made, nil
+	return actor, nil
 }
 
 // collection serves the collection of the blog b that at names, with n
@@ -1053,7 +1052,7 @@ func (d *FedDocs) actorUpdate(ctx context.Context, row storedb.LocalActor, at ti
 	if err != nil {
 		return activitypub.Activity{}, err
 	}
-	actor, _, err := d.blogActor(ctx, fb)
+	actor, err := d.blogActor(ctx, fb)
 	if absent(err) {
 		return activitypub.Activity{}, ErrNothingToSend
 	}

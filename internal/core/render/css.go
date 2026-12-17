@@ -149,9 +149,9 @@ func (tk cssToken) of(kinds ...css.TokenType) bool {
 	return slices.Contains(kinds, tk.kind)
 }
 
-// is reports whether tk is of kind k with text s.
-func (tk cssToken) is(k css.TokenType, s string) bool {
-	return tk.kind == k && tk.text == s
+// isDelim reports whether tk is the delimiter s.
+func (tk cssToken) isDelim(s string) bool {
+	return tk.kind == css.DelimToken && tk.text == s
 }
 
 // lexCSS returns s's tokens, ended by one ErrorToken on the last line. A

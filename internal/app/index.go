@@ -61,21 +61,21 @@ func indexPublic(ctx context.Context, q *storedb.Queries, r *Renderer, postID in
 // indexWriter writes, through q, the writer's search document of the post
 // postID from its working copy: its title as typed and the plain text of
 // its text, as indexPublic takes it, with no tags, as the working copy
-// records none apart from its text. It reports false, writing nothing,
-// for a post that is gone, whose documents went with it.
-func indexWriter(ctx context.Context, q *storedb.Queries, r *Renderer, postID int64) (bool, error) {
+// records none apart from its text. It writes nothing for a post that is
+// gone, whose documents went with it.
+func indexWriter(ctx context.Context, q *storedb.Queries, r *Renderer, postID int64) error {
 	row, err := q.WriterSearchText(ctx, postID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("a post's working copy cannot be read from the database to index it: %w", err)
+		return fmt.Errorf("a post's working copy cannot be read from the database to index it: %w", err)
 	}
 	body, err := r.plainText(row.Body, row.Font, row.Maths)
 	if err != nil {
-		return false, err
+		return err
 	}
-	return true, writeDoc(ctx, q, storedb.UpsertSearchDocParams{
+	return writeDoc(ctx, q, storedb.UpsertSearchDocParams{
 		PostID: postID, BlogID: row.BlogID, Audience: string(audienceWriter), Title: row.Title, Body: body,
 	})
 }

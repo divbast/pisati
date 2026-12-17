@@ -154,7 +154,7 @@ func (r *Renderer) reindexTexts(ctx context.Context, tx *sql.Tx, q *storedb.Quer
 		return fmt.Errorf("the posts to index again cannot be read from the database: %w", err)
 	}
 	for _, id := range ids {
-		if _, err := indexWriter(ctx, q, r, id); err != nil {
+		if err := indexWriter(ctx, q, r, id); err != nil {
 			return err
 		}
 		if err := indexPublic(ctx, q, r, id); err != nil {

@@ -88,7 +88,6 @@ func (w *IndexWorker) Work(ctx context.Context, j *river.Job[IndexPostArgs]) err
 		return river.JobCancel(fmt.Errorf("an index job names the post %d, which is none, %s", id, bug))
 	}
 	return w.r.store.InTx(ctx, func(q *storedb.Queries) error {
-		_, err := indexWriter(ctx, q, w.r, int64(id))
-		return err
+		return indexWriter(ctx, q, w.r, int64(id))
 	})
 }

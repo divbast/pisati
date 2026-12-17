@@ -283,7 +283,7 @@ func holdsFunction(toks []cssToken, names []string) bool {
 func plainTokens(toks []cssToken) bool {
 	for _, tk := range toks {
 		switch {
-		case tk.is(css.DelimToken, `\`), tk.kind == css.UnicodeRangeToken,
+		case tk.isDelim(`\`), tk.kind == css.UnicodeRangeToken,
 			tk.kind == css.CDOToken, tk.kind == css.CDCToken,
 			tk.kind == css.LeftBraceToken, tk.kind == css.RightBraceToken,
 			tk.kind == css.SemicolonToken:

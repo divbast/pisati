@@ -174,25 +174,25 @@ func (in SettingsForm) parsePassword() (auth.Password, bool, error) {
 // into s, and returns each refusal as parse does.
 func (in SettingsForm) parseLook(s *blog.Settings) []error {
 	var errs []error
-	refuse := func(f Field, r Reason, cause error) {
-		errs = append(errs, settingsRefusal(f, r, cause))
+	malformed := func(f Field, cause error) {
+		errs = append(errs, settingsRefusal(f, Malformed, cause))
 	}
 	var err error
 	var ok bool
 	if s.Look.Accent, err = blog.ParseAccentHue(in.Accent); err != nil {
-		refuse(FieldAccent, Malformed, err)
+		malformed(FieldAccent, err)
 	}
 	if s.Look.Width, ok = blog.ParseWidth(in.Width); !ok {
-		refuse(FieldWidth, Malformed, errors.New("the width is not one of the choices"))
+		malformed(FieldWidth, errors.New("the width is not one of the choices"))
 	}
 	if s.Look.Scheme, ok = blog.ParseScheme(in.Scheme); !ok {
-		refuse(FieldScheme, Malformed, errors.New("the scheme is not one of the choices"))
+		malformed(FieldScheme, errors.New("the scheme is not one of the choices"))
 	}
 	if s.Verification, err = blog.ParseVerification(in.Verification); err != nil {
-		refuse(FieldVerification, Malformed, err)
+		malformed(FieldVerification, err)
 	}
 	if s.Feed, ok = blog.ParseFeedContent(in.Feed); !ok {
-		refuse(FieldFeed, Malformed, errors.New("the feed content is not one of the choices"))
+		malformed(FieldFeed, errors.New("the feed content is not one of the choices"))
 	}
 	s.Gopher = in.Gopher
 	if s.Gopher.String() == "" {
