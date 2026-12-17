@@ -115,7 +115,8 @@ func newMigrateToAccounts(t *testing.T) *migrateToAccounts {
 	return &migrateToAccounts{path: path, s: s}
 }
 
-// siteSettingsDefaults runs the case "the site's settings start as the defaults, in one row".
+// siteSettingsDefaults checks that the site's settings start as the
+// defaults, in one row.
 func (f *migrateToAccounts) siteSettingsDefaults(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
@@ -163,7 +164,8 @@ func (f *migrateToAccounts) siteSettingsDefaults(t *testing.T) {
 	}
 }
 
-// noticeBrowserAndSystem runs the case "a notice names a browser and system exactly when its kind does".
+// noticeBrowserAndSystem checks that a notice names a browser and system
+// exactly when its kind does.
 func (f *migrateToAccounts) noticeBrowserAndSystem(t *testing.T) {
 	s := f.s
 
@@ -234,7 +236,8 @@ func (f *migrateToAccounts) noticeBrowserAndSystem(t *testing.T) {
 	exec(t, s, `DELETE FROM flows`)
 }
 
-// oneOwner runs the case "one owner at most".
+// oneOwner checks that the users table holds one owner at most, any number
+// of admins, and no role outside the set.
 func (f *migrateToAccounts) oneOwner(t *testing.T) {
 	s := f.s
 
@@ -256,7 +259,8 @@ func (f *migrateToAccounts) oneOwner(t *testing.T) {
 	}
 }
 
-// accountDeleteCascades runs the case "deleting an account deletes every row of it, but its tombstone".
+// accountDeleteCascades checks that deleting an account deletes every row
+// of it, but its tombstone.
 func (f *migrateToAccounts) accountDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -316,7 +320,8 @@ func (f *migrateToAccounts) accountDeleteCascades(t *testing.T) {
 	}
 }
 
-// oneLinkPerPurpose runs the case "an account has one link at most, of the three purposes".
+// oneLinkPerPurpose checks that an account has one link at most, of the
+// three purposes.
 func (f *migrateToAccounts) oneLinkPerPurpose(t *testing.T) {
 	s := f.s
 
@@ -337,7 +342,7 @@ func (f *migrateToAccounts) oneLinkPerPurpose(t *testing.T) {
 	}
 }
 
-// inviteUses runs the case "invites count their uses within their bounds".
+// inviteUses checks that invites count their uses within their bounds.
 func (f *migrateToAccounts) inviteUses(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
@@ -360,7 +365,8 @@ func (f *migrateToAccounts) inviteUses(t *testing.T) {
 	}
 }
 
-// deletedAccountIDNotReused runs the case "a deleted account's ID is never given again".
+// deletedAccountIDNotReused checks that a deleted account's ID is never
+// given again.
 func (f *migrateToAccounts) deletedAccountIDNotReused(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
@@ -384,7 +390,7 @@ func (f *migrateToAccounts) deletedAccountIDNotReused(t *testing.T) {
 	}
 }
 
-// foreignKeysIndexed runs the case "each child's foreign key leads an index".
+// foreignKeysIndexed checks that each child's foreign key leads an index.
 func (f *migrateToAccounts) foreignKeysIndexed(t *testing.T) {
 	s := f.s
 
@@ -747,7 +753,8 @@ func newFederationSchema(t *testing.T) *federationSchema {
 	return &federationSchema{s: s}
 }
 
-// federationSettingsOff runs the case "the site's federation settings start off".
+// federationSettingsOff checks that the site's federation settings start
+// off.
 func (f *federationSchema) federationSettingsOff(t *testing.T) {
 	s := f.s
 
@@ -768,7 +775,8 @@ func (f *federationSchema) federationSettingsOff(t *testing.T) {
 	exec(t, s, `UPDATE site_settings SET federated_mode = 'multi'`)
 }
 
-// strictTablesNoAddresses runs the case "every table is strict and no column holds an address of a visitor".
+// strictTablesNoAddresses checks that every table is strict and no column
+// holds an address of a visitor.
 func (f *federationSchema) strictTablesNoAddresses(t *testing.T) {
 	s := f.s
 
@@ -796,6 +804,7 @@ func (f *federationSchema) strictTablesNoAddresses(t *testing.T) {
 
 // makeUsersBlogsAndPosts makes two users, a blog of each, and a post in each blog.
 func (f *federationSchema) makeUsersBlogsAndPosts(t *testing.T) {
+	t.Helper()
 	s := f.s
 
 	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
@@ -810,7 +819,8 @@ func (f *federationSchema) makeUsersBlogsAndPosts(t *testing.T) {
 	mustInsert(t, s, "posts", postRow(2, 2, "second"))
 }
 
-// postObjectNumber runs the case "a post keeps the number of its object, and when it went public".
+// postObjectNumber checks that a post keeps the number of its object, and
+// when it went public.
 func (f *federationSchema) postObjectNumber(t *testing.T) {
 	s := f.s
 
@@ -827,7 +837,7 @@ func (f *federationSchema) postObjectNumber(t *testing.T) {
 	exec(t, s, `UPDATE posts SET object_number = 2, object_published_at = 5, counts_changed_at = 6 WHERE id = 1`)
 }
 
-// domainOnOneList runs the case "a domain is on one list once".
+// domainOnOneList checks that a domain is on one list once.
 func (f *federationSchema) domainOnOneList(t *testing.T) {
 	s := f.s
 
@@ -838,7 +848,8 @@ func (f *federationSchema) domainOnOneList(t *testing.T) {
 	refusedBy(t, s, `INSERT INTO federation_domains (domain, list, added_at) VALUES ('a.example', 'block', 2)`)
 }
 
-// localActorRules runs the case "a local actor has a public ID, at most one blog, and a key pair or none".
+// localActorRules checks that a local actor has a public ID, at most one
+// blog, and a key pair or none.
 func (f *federationSchema) localActorRules(t *testing.T) {
 	s := f.s
 
@@ -857,7 +868,8 @@ func (f *federationSchema) localActorRules(t *testing.T) {
 	exec(t, s, `UPDATE local_actors SET public_key = 'pem', private_key = x'01', rotated_at = 3 WHERE id = 2`)
 }
 
-// remoteAccountKeys runs the case "a remote account is known by its address and its key's".
+// remoteAccountKeys checks that a remote account is known by its address
+// and its key's.
 func (f *federationSchema) remoteAccountKeys(t *testing.T) {
 	s := f.s
 
@@ -903,7 +915,8 @@ func (f *federationSchema) remoteAccountKeys(t *testing.T) {
 	}
 }
 
-// hostKeyRange runs the case "a domain's range of host keys holds it and its subdomains, and no other".
+// hostKeyRange checks that a domain's range of host keys holds it and its
+// subdomains, and no other.
 func (f *federationSchema) hostKeyRange(t *testing.T) {
 	s := f.s
 
@@ -934,7 +947,8 @@ func (f *federationSchema) hostKeyRange(t *testing.T) {
 	exec(t, s, `DELETE FROM remote_actors WHERE id >= 100`)
 }
 
-// followerOnce runs the case "a follower follows a blog once, and goes with the blog and with the account".
+// followerOnce checks that a follower follows a blog once, and goes with
+// the blog and with the account.
 func (f *federationSchema) followerOnce(t *testing.T) {
 	s := f.s
 
@@ -953,7 +967,7 @@ func (f *federationSchema) followerOnce(t *testing.T) {
 	insertRemote(t, s, 2, "far.example")
 }
 
-// blockOnce runs the case "a blog blocks an account once".
+// blockOnce checks that a blog blocks an account once.
 func (f *federationSchema) blockOnce(t *testing.T) {
 	s := f.s
 
@@ -964,7 +978,8 @@ func (f *federationSchema) blockOnce(t *testing.T) {
 		`INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES ('b1', 1, 'https://far.example/other', 'h', 1)`)
 }
 
-// reactionKinds runs the case "a reaction is a like or a boost, once for each account and object".
+// reactionKinds checks that a reaction is a like or a boost, once for each
+// account and object.
 func (f *federationSchema) reactionKinds(t *testing.T) {
 	s := f.s
 
@@ -988,7 +1003,8 @@ func (f *federationSchema) reactionKinds(t *testing.T) {
 	}
 }
 
-// mentionTargets runs the case "a mention names an account or a blog, and is read by its text".
+// mentionTargets checks that a mention names an account or a blog, and is
+// read by its text.
 func (f *federationSchema) mentionTargets(t *testing.T) {
 	s := f.s
 
@@ -1000,7 +1016,8 @@ func (f *federationSchema) mentionTargets(t *testing.T) {
 		`INSERT INTO post_mentions (post_id, written, actor_id, link, resolved_at) VALUES (99, '@x', 2, 'l', 1)`)
 }
 
-// outboxActivityKinds runs the case "an activity to send is of a kind, with what it is about and the inboxes to reach".
+// outboxActivityKinds checks that an activity to send is of a kind, with
+// what it is about and the inboxes to reach.
 func (f *federationSchema) outboxActivityKinds(t *testing.T) {
 	s := f.s
 
@@ -1063,7 +1080,8 @@ func (f *federationSchema) outboxActivityKinds(t *testing.T) {
 		`INSERT INTO outbox_inboxes (outbox_id, inbox, host) VALUES (99, 'https://far.example/x', 'far.example')`)
 }
 
-// postDeleteCascades runs the case "deleting a post removes its reactions, mentions and waiting create and update, and keeps its delete".
+// postDeleteCascades checks that deleting a post removes its reactions,
+// mentions and waiting create and update, and keeps its delete.
 func (f *federationSchema) postDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1083,7 +1101,8 @@ func (f *federationSchema) postDeleteCascades(t *testing.T) {
 	}
 }
 
-// userDeleteCascades runs the case "deleting a user removes its blogs' followers, blocks, reactions and mentions, and frees their actors".
+// userDeleteCascades checks that deleting a user removes its blogs'
+// followers, blocks, reactions and mentions, and frees their actors.
 func (f *federationSchema) userDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1110,7 +1129,8 @@ func (f *federationSchema) userDeleteCascades(t *testing.T) {
 	}
 }
 
-// actorDeleteRemovesOutbox runs the case "deleting a local actor removes what it was to send".
+// actorDeleteRemovesOutbox checks that deleting a local actor removes what
+// it was to send.
 func (f *federationSchema) actorDeleteRemovesOutbox(t *testing.T) {
 	s := f.s
 
@@ -1202,7 +1222,8 @@ func newMailSchema(t *testing.T) *mailSchema {
 	return &mailSchema{}
 }
 
-// dismissalSurvivesMigration runs the case "a dismissal outlives the migration".
+// dismissalSurvivesMigration checks that a dismissal outlives the
+// migration.
 func (f *mailSchema) dismissalSurvivesMigration(t *testing.T) {
 	path := dbPath(t)
 	lock := lockOn(t, filepath.Dir(path))
@@ -1244,10 +1265,12 @@ func (f *mailSchema) dismissalSurvivesMigration(t *testing.T) {
 
 // openMigratedStore opens a migrated store.
 func (f *mailSchema) openMigratedStore(t *testing.T) {
+	t.Helper()
 	f.s = migratedStore(t, dbPath(t))
 }
 
-// subscriptionDefaults runs the case "the site offers subscriptions, and each blog starts with its newsletter off".
+// subscriptionDefaults checks that the site offers subscriptions, and each
+// blog starts with its newsletter off.
 func (f *mailSchema) subscriptionDefaults(t *testing.T) {
 	s := f.s
 
@@ -1261,6 +1284,7 @@ func (f *mailSchema) subscriptionDefaults(t *testing.T) {
 
 // makeUsersBlogsAndPosts makes three users, two blogs and three posts.
 func (f *mailSchema) makeUsersBlogsAndPosts(t *testing.T) {
+	t.Helper()
 	s := f.s
 
 	for id, name := range map[int64]string{1: "alice", 2: "bob", 3: "carol"} {
@@ -1275,7 +1299,8 @@ func (f *mailSchema) makeUsersBlogsAndPosts(t *testing.T) {
 	mustInsert(t, s, "posts", postRow(3, 2, "third"))
 }
 
-// newsletterDefaults runs the case "a blog's newsletter settings and a post's skip start as the defaults".
+// newsletterDefaults checks that a blog's newsletter settings and a post's
+// skip start as the defaults.
 func (f *mailSchema) newsletterDefaults(t *testing.T) {
 	s := f.s
 
@@ -1306,7 +1331,7 @@ func (f *mailSchema) newsletterDefaults(t *testing.T) {
 	exec(t, s, `UPDATE posts SET mail_skip = 1 WHERE id = 3`)
 }
 
-// newKinds runs the case "the log and the notices take the kinds mail adds".
+// newKinds checks that the log and the notices take the kinds mail adds.
 func (f *mailSchema) newKinds(t *testing.T) {
 	s := f.s
 
@@ -1324,7 +1349,8 @@ func (f *mailSchema) newKinds(t *testing.T) {
 			VALUES ('n9', 1, 'address-changed', 'firefox', 'linux', 1, 99)`)
 }
 
-// strictMailTables runs the case "every table is strict, and the keyed ones have no rowid".
+// strictMailTables checks that every table is strict, and the keyed ones
+// have no rowid.
 func (f *mailSchema) strictMailTables(t *testing.T) {
 	s := f.s
 
@@ -1351,7 +1377,7 @@ func (f *mailSchema) strictMailTables(t *testing.T) {
 	}
 }
 
-// mailKeyOneRow runs the case "the mail key is one row".
+// mailKeyOneRow checks that the mail key is one row.
 func (f *mailSchema) mailKeyOneRow(t *testing.T) {
 	s := f.s
 
@@ -1366,7 +1392,8 @@ func (f *mailSchema) makeKeyBuilders() {
 	f.hash = func(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
 }
 
-// oneAddressPerAccount runs the case "an account has one address, and an address one account".
+// oneAddressPerAccount checks that an account has one address, and an
+// address one account.
 func (f *mailSchema) oneAddressPerAccount(t *testing.T) {
 	s, lookup := f.s, f.lookup
 
@@ -1407,7 +1434,8 @@ func (f *mailSchema) makeChangeRows() {
 	}
 }
 
-// addressChangeKinds runs the case "an address change is an add, a change or a removal, one pending at a time".
+// addressChangeKinds checks that an address change is an add, a change or a
+// removal, one pending at a time.
 func (f *mailSchema) addressChangeKinds(t *testing.T) {
 	s, lookup, hash, change := f.s, f.lookup, f.hash, f.change
 
@@ -1438,7 +1466,7 @@ func (f *mailSchema) addressChangeKinds(t *testing.T) {
 	mustInsert(t, s, "address_changes", change(4, 1, "change", nil))
 }
 
-// oneResetToken runs the case "an account has one reset token".
+// oneResetToken checks that an account has one reset token.
 func (f *mailSchema) oneResetToken(t *testing.T) {
 	s, hash := f.s, f.hash
 
@@ -1473,7 +1501,8 @@ func (f *mailSchema) makeSubscriberRows() {
 	}
 }
 
-// subscriberKinds runs the case "a subscriber is an address or a member, once a blog".
+// subscriberKinds checks that a subscriber is an address or a member, once
+// a blog.
 func (f *mailSchema) subscriberKinds(t *testing.T) {
 	s, hash, pending, confirmed, member := f.s, f.hash, f.pending, f.confirmed, f.member
 
@@ -1538,7 +1567,8 @@ func (f *mailSchema) subscriberKinds(t *testing.T) {
 	}
 }
 
-// oneReplyTo runs the case "a blog has one reply-to address, with a token only until confirmed".
+// oneReplyTo checks that a blog has one reply-to address, with a token only
+// until confirmed.
 func (f *mailSchema) oneReplyTo(t *testing.T) {
 	s, hash := f.s, f.hash
 
@@ -1553,7 +1583,7 @@ func (f *mailSchema) oneReplyTo(t *testing.T) {
 		`UPDATE blog_reply_to SET address = NULL WHERE blog_id = 1`)
 }
 
-// windowCounts runs the case "a window counts one value for one purpose".
+// windowCounts checks that a window counts one value for one purpose.
 func (f *mailSchema) windowCounts(t *testing.T) {
 	s, lookup := f.s, f.lookup
 
@@ -1582,7 +1612,8 @@ func (f *mailSchema) makeMailingRows() {
 	}
 }
 
-// mailingKinds runs the case "a mailing is a post's newsletter or an admin message, with its counts".
+// mailingKinds checks that a mailing is a post's newsletter or an admin
+// message, with its counts.
 func (f *mailSchema) mailingKinds(t *testing.T) {
 	s, mailing := f.s, f.mailing
 
@@ -1634,7 +1665,8 @@ func (f *mailSchema) mailingKinds(t *testing.T) {
 	exec(t, s, `UPDATE mailings SET state = 'sending', subject = 'Hello', html = x'01', text = x'02', total = 3 WHERE id = 1`)
 }
 
-// recipientKinds runs the case "a recipient is a subscriber or an account, once a mailing".
+// recipientKinds checks that a recipient is a subscriber or an account,
+// once a mailing.
 func (f *mailSchema) recipientKinds(t *testing.T) {
 	s := f.s
 
@@ -1662,7 +1694,8 @@ func (f *mailSchema) recipientKinds(t *testing.T) {
 	}
 }
 
-// outboxRowKinds runs the case "an outbox row is account or blog mail, with what it is about".
+// outboxRowKinds checks that an outbox row is account or blog mail, with
+// what it is about.
 func (f *mailSchema) outboxRowKinds(t *testing.T) {
 	s := f.s
 
@@ -1706,7 +1739,8 @@ func (f *mailSchema) outboxRowKinds(t *testing.T) {
 	}
 }
 
-// subscriberDeleteCascades runs the case "deleting a subscriber removes its recipient rows and its outbox rows".
+// subscriberDeleteCascades checks that deleting a subscriber removes its
+// recipient rows and its outbox rows.
 func (f *mailSchema) subscriberDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1724,7 +1758,8 @@ func (f *mailSchema) subscriberDeleteCascades(t *testing.T) {
 	}
 }
 
-// postMailingDeleteCascades runs the case "deleting a post removes its mailing, its recipients and its outbox rows".
+// postMailingDeleteCascades checks that deleting a post removes its
+// mailing, its recipients and its outbox rows.
 func (f *mailSchema) postMailingDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1742,7 +1777,8 @@ func (f *mailSchema) postMailingDeleteCascades(t *testing.T) {
 	}
 }
 
-// noticeDeleteCascades runs the case "deleting a notice removes its outbox row".
+// noticeDeleteCascades checks that deleting a notice removes its outbox
+// row.
 func (f *mailSchema) noticeDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1752,7 +1788,8 @@ func (f *mailSchema) noticeDeleteCascades(t *testing.T) {
 	}
 }
 
-// adminMessageDeleteCascades runs the case "deleting an admin message removes its mailing".
+// adminMessageDeleteCascades checks that deleting an admin message removes
+// its mailing.
 func (f *mailSchema) adminMessageDeleteCascades(t *testing.T) {
 	s, mailing := f.s, f.mailing
 
@@ -1764,7 +1801,8 @@ func (f *mailSchema) adminMessageDeleteCascades(t *testing.T) {
 	}
 }
 
-// userMailDeleteCascades runs the case "deleting a user removes all mail holds of it".
+// userMailDeleteCascades checks that deleting a user removes all mail holds
+// of it.
 func (f *mailSchema) userMailDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1784,7 +1822,8 @@ func (f *mailSchema) userMailDeleteCascades(t *testing.T) {
 	}
 }
 
-// memberDeleteCascades runs the case "deleting a member removes their subscriptions to other blogs".
+// memberDeleteCascades checks that deleting a member removes their
+// subscriptions to other blogs.
 func (f *mailSchema) memberDeleteCascades(t *testing.T) {
 	s := f.s
 
@@ -1797,7 +1836,8 @@ func (f *mailSchema) memberDeleteCascades(t *testing.T) {
 	}
 }
 
-// blogDeleteCascades runs the case "deleting a blog removes its reply-to address and its outbox rows".
+// blogDeleteCascades checks that deleting a blog removes its reply-to
+// address and its outbox rows.
 func (f *mailSchema) blogDeleteCascades(t *testing.T) {
 	s := f.s
 

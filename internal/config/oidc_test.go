@@ -32,27 +32,27 @@ func providerEnv(more env) env {
 func TestOIDCSettings(t *testing.T) {
 	t.Parallel()
 
-	t.Run("none by default", testOidcNoneByDefault)
+	t.Run("none by default", testOIDCNoneByDefault)
 
-	t.Run("every setting", testOidcEverySetting)
+	t.Run("every setting", testOIDCEverySetting)
 
-	t.Run("every problem at once", testOidcEveryProblem)
+	t.Run("every problem at once", testOIDCEveryProblem)
 
-	t.Run("a name of 1 to 40 characters", testOidcName)
+	t.Run("a name of 1 to 40 characters", testOIDCName)
 
-	t.Run("a client ID of printable ASCII", testOidcClientID)
+	t.Run("a client ID of printable ASCII", testOIDCClientID)
 
-	t.Run("the issuer", testOidcIssuer)
+	t.Run("the issuer", testOIDCIssuer)
 
-	t.Run("the client secret is never a setting's value", testOidcSecretNeverValue)
+	t.Run("the client secret is never a setting's value", testOIDCSecretNeverValue)
 
-	t.Run("the client secret's credential", testOidcSecretCredential)
+	t.Run("the client secret's credential", testOIDCSecretCredential)
 
-	t.Run("a scope or a trusted value of no form", testOidcBadLists)
+	t.Run("a scope or a trusted value of no form", testOIDCBadLists)
 }
 
-// testOidcNoneByDefault reads no provider when none is set.
-func testOidcNoneByDefault(t *testing.T) {
+// testOIDCNoneByDefault reads no provider when none is set.
+func testOIDCNoneByDefault(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := setup{env: env{"PISATI_SERVER_BASE_URL": baseURL}}.load(t.Context())
@@ -70,8 +70,8 @@ func testOidcNoneByDefault(t *testing.T) {
 	}
 }
 
-// testOidcEverySetting reads every OIDC setting when all are given.
-func testOidcEverySetting(t *testing.T) {
+// testOIDCEverySetting reads every OIDC setting when all are given.
+func testOIDCEverySetting(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := setup{env: providerEnv(env{
@@ -95,8 +95,8 @@ func testOidcEverySetting(t *testing.T) {
 	}
 }
 
-// testOidcEveryProblem reports every problem at once.
-func testOidcEveryProblem(t *testing.T) {
+// testOIDCEveryProblem reports every problem at once.
+func testOIDCEveryProblem(t *testing.T) {
 	t.Parallel()
 
 	e := providerEnv(env{"PISATI_OIDC_ISSUER": "http://id.example.org", "PISATI_OIDC_NAME": strings.Repeat("n", 41)})
@@ -120,8 +120,8 @@ func testOidcEveryProblem(t *testing.T) {
 	}
 }
 
-// testOidcName takes a name of 1 to 40 characters and refuses the rest.
-func testOidcName(t *testing.T) {
+// testOIDCName takes a name of 1 to 40 characters and refuses the rest.
+func testOIDCName(t *testing.T) {
 	t.Parallel()
 
 	for _, name := range []string{"X", strings.Repeat("é", 40), "Example ID"} {
@@ -137,8 +137,8 @@ func testOidcName(t *testing.T) {
 	}
 }
 
-// testOidcClientID takes a client ID of printable ASCII and refuses the rest.
-func testOidcClientID(t *testing.T) {
+// testOIDCClientID takes a client ID of printable ASCII and refuses the rest.
+func testOIDCClientID(t *testing.T) {
 	t.Parallel()
 
 	for _, id := range []string{"pisati", "my client", "a-b_c.d~e"} {
@@ -153,8 +153,8 @@ func testOidcClientID(t *testing.T) {
 	}
 }
 
-// testOidcIssuer takes an https issuer, or http on localhost, and refuses the rest.
-func testOidcIssuer(t *testing.T) {
+// testOIDCIssuer takes an https issuer, or http on localhost, and refuses the rest.
+func testOIDCIssuer(t *testing.T) {
 	t.Parallel()
 
 	for _, issuer := range []string{
@@ -179,8 +179,8 @@ func testOidcIssuer(t *testing.T) {
 	}
 }
 
-// testOidcSecretNeverValue refuses the client secret as a setting's value and never repeats it.
-func testOidcSecretNeverValue(t *testing.T) {
+// testOIDCSecretNeverValue refuses the client secret as a setting's value and never repeats it.
+func testOIDCSecretNeverValue(t *testing.T) {
 	t.Parallel()
 
 	const secret = "correct-horse-battery-staple-client"
@@ -199,8 +199,8 @@ func testOidcSecretNeverValue(t *testing.T) {
 	}
 }
 
-// testOidcSecretCredential prefers the client secret's file to its credential.
-func testOidcSecretCredential(t *testing.T) {
+// testOIDCSecretCredential prefers the client secret's file to its credential.
+func testOIDCSecretCredential(t *testing.T) {
 	t.Parallel()
 
 	e := providerEnv(nil)
@@ -216,8 +216,8 @@ func testOidcSecretCredential(t *testing.T) {
 	}
 }
 
-// testOidcBadLists refuses a scope or a trusted value of no form.
-func testOidcBadLists(t *testing.T) {
+// testOIDCBadLists refuses a scope or a trusted value of no form.
+func testOIDCBadLists(t *testing.T) {
 	t.Parallel()
 
 	for key, value := range map[string]string{

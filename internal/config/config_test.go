@@ -2797,7 +2797,7 @@ func valid(t *testing.T, c config.Config) {
 	bu := validBaseURL(t, c.Server.BaseURL)
 	validServer(t, c)
 	validConstants(t, c)
-	validDev(t, c, bu)
+	validOptionalURLs(t, c, bu)
 	validSecretSources(t, c)
 }
 
@@ -2875,9 +2875,10 @@ func validConstants(t *testing.T, c config.Config) {
 	}
 }
 
-// validDev fails t for every rule c's telemetry and Vite settings break;
-// bu is c's base URL, parsed.
-func validDev(t *testing.T, c config.Config, bu *url.URL) {
+// validOptionalURLs fails t for every rule c's optional URLs, the
+// telemetry endpoint and the Vite URL, and the Vite certificate and key
+// files beside it break; bu is c's base URL, parsed.
+func validOptionalURLs(t *testing.T, c config.Config, bu *url.URL) {
 	t.Helper()
 
 	base := c.Server.BaseURL
