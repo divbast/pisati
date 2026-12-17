@@ -277,16 +277,13 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		if err := newlyBroken(broken, checkIn(set, m, fed.Federation)); err != nil {
 			return err
 		}
-		reader, okR := switchColumn(set.Reader)
-		chorus, okC := switchColumn(set.Chorus)
-		members, okM := switchColumn(set.MembersOnly)
-		subs, okS := switchColumn(set.Subscriptions)
-		if !okR || !okC || !okM || !okS || set.Name == (site.Name{}) {
-			return fmt.Errorf("app.Settings was given a site setting that is none of its values, %s", bug)
+		cols, err := siteSwitchColumnsOf(set)
+		if err != nil {
+			return err
 		}
 		n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
-			SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: reader, Chorus: chorus,
-			MembersOnly: members, ChangedAt: s.clock().UnixMilli(),
+			SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: cols.reader,
+			Chorus: cols.chorus, MembersOnly: cols.members, ChangedAt: s.clock().UnixMilli(),
 		})
 		if err != nil {
 			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
@@ -297,7 +294,7 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		}
 		if set.Subscriptions != before {
 			if err := q.SetSiteSubscriptions(ctx, storedb.SetSiteSubscriptionsParams{
-				Subscriptions: subs, ChangedAt: s.clock().UnixMilli(),
+				Subscriptions: cols.subs, ChangedAt: s.clock().UnixMilli(),
 			}); err != nil {
 				return fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
 			}
@@ -309,6 +306,25 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		return site.Settings{}, err
 	}
 	return saved, nil
+}
+
+// siteSwitchColumns are the site's switches as the database holds them.
+type siteSwitchColumns struct {
+	reader, chorus, members, subs int64
+}
+
+// siteSwitchColumnsOf returns the switches of set as the database holds
+// them, and an error, a bug, for a switch that is none of its values or
+// an empty name.
+func siteSwitchColumnsOf(set site.Settings) (siteSwitchColumns, error) {
+	reader, okR := switchColumn(set.Reader)
+	chorus, okC := switchColumn(set.Chorus)
+	members, okM := switchColumn(set.MembersOnly)
+	subs, okS := switchColumn(set.Subscriptions)
+	if !okR || !okC || !okM || !okS || set.Name == (site.Name{}) {
+		return siteSwitchColumns{}, fmt.Errorf("app.Settings was given a site setting that is none of its values, %s", bug)
+	}
+	return siteSwitchColumns{reader: reader, chorus: chorus, members: members, subs: subs}, nil
 }
 
 // checkIn returns the rules set breaks in mode m, and those it breaks in
