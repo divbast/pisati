@@ -609,21 +609,8 @@ func (f *Flows) startBy(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, prev auth.Token, k FlowKind, who FlowFor,
 	session sql.NullInt64, agent auth.Agent, st FlowState,
 ) (http.Cookie, error) {
-	var errs []error
-	if agent.Browser.String() == "" || agent.System.String() == "" {
-		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
-	}
-	if kind, err := kindOf(st); err != nil {
-		errs = append(errs, err)
-	} else if kind != k {
-		errs = append(errs, fmt.Errorf("the state is a flow of %s, but the flow asked for is of the kind %d %q", kind, k,
-			k.String()))
-	}
-	if err := who.check(); err != nil {
-		errs = append(errs, err)
-	}
-	if err := errors.Join(errs...); err != nil {
-		return http.Cookie{}, fmt.Errorf("app.Flows.Start cannot start the flow asked for, %s: %w", bug, err)
+	if err := flowStartRequestError(k, who, agent, st); err != nil {
+		return http.Cookie{}, err
 	}
 	tok, err := drawToken(f.rnd, "a new flow's token")
 	if err != nil {
@@ -650,43 +637,8 @@ func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 	var prevHash []byte
 	if old := prev.Digest(); old != (auth.Digest{}) {
 		prevHash = old[:]
-		replaced, err := q.DeleteFlow(ctx, old[:])
-		if err != nil {
-			return http.Cookie{}, fmt.Errorf("the browser's flow before this one cannot be deleted from the database: %w", err)
-		}
-		// A notice the browser's flow would have withdrawn by a sign-in, the
-		// new flow withdraws by one in its place, and its message waits for
-		// the new flow to expire.
-		if err := q.PassNoticeWithdrawal(ctx, storedb.PassNoticeWithdrawalParams{NewHash: digest[:], OldHash: old[:]}); err != nil {
-			return http.Cookie{}, fmt.Errorf("the notices the browser's flow before this one names cannot be passed on in "+
-				"the database: %w", err)
-		}
-		if _, err := q.HoldNoticeMail(ctx, storedb.HoldNoticeMailParams{
-			NextAt: w.until.UnixMilli(), WithdrawnBy: digest[:],
-		}); err != nil {
-			return http.Cookie{}, fmt.Errorf("the messages of the notices passed on cannot be held back in the database: %w", err)
-		}
-		log := f.log.in(q, ops)
-		for _, r := range replaced {
-			// A new second step for the same account is the browser giving
-			// that password again: the step it replaces tells of nothing.
-			// Any other flow tells of it, until it signs the account in.
-			if user, ok := passwordUnfinished(storedb.SweepFlowsRow(r)); ok && (k != FlowSecondStep || who != ForUser(user)) {
-				if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r), w); err != nil {
-					return http.Cookie{}, err
-				}
-			}
-		}
-		// A second step begun twice at once from the same flow, as by a
-		// form sent twice, leaves the one begun last: the other's password
-		// was the same browser's, and tells of nothing.
-		if user, mine := who.User(); mine && k == FlowSecondStep {
-			if _, err := q.DeleteTwinSecondSteps(ctx, storedb.DeleteTwinSecondStepsParams{
-				PrevHash: old[:], UserID: sql.NullInt64{Int64: int64(user), Valid: true},
-			}); err != nil {
-				return http.Cookie{}, fmt.Errorf("the account's second steps begun from the browser's flow cannot be deleted "+
-					"from the database: %w", err)
-			}
+		if err := f.replacePrevFlow(ctx, q, ops, old, k, who, w); err != nil {
+			return http.Cookie{}, err
 		}
 	}
 	first := firstFactorColumn(st)
@@ -702,6 +654,80 @@ func (f *Flows) startIn(ctx context.Context, q *storedb.Queries, ops *opLog, pre
 		return http.Cookie{}, err
 	}
 	return f.cookie.cookie(tok.Reveal(), int(k.Lifetime()/time.Second)), nil
+}
+
+// flowStartRequestError returns startIn's error for a request that is a
+// bug, naming every fault: an agent whose browser or system is not one of
+// auth's, a state that is not of the kind k, or a who that is none; nil
+// for a request startIn may start.
+func flowStartRequestError(k FlowKind, who FlowFor, agent auth.Agent, st FlowState) error {
+	var errs []error
+	if agent.Browser.String() == "" || agent.System.String() == "" {
+		errs = append(errs, fmt.Errorf("the browser %d or the system %d is not one of auth's", agent.Browser, agent.System))
+	}
+	if kind, err := kindOf(st); err != nil {
+		errs = append(errs, err)
+	} else if kind != k {
+		errs = append(errs, fmt.Errorf("the state is a flow of %s, but the flow asked for is of the kind %d %q", kind, k,
+			k.String()))
+	}
+	if err := who.check(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("app.Flows.Start cannot start the flow asked for, %s: %w", bug, err)
+	}
+	return nil
+}
+
+// replacePrevFlow deletes, through q, old, the digest of the browser's
+// flow before the new one of the kind k, of who, that w names, and passes
+// on what old withdraws: the notices it would have withdrawn by a sign-in,
+// whose messages wait for the new flow to expire. A password that a
+// replaced flow left unfinished is told of, and a second step begun twice
+// from old leaves the one begun last.
+func (f *Flows) replacePrevFlow(ctx context.Context, q *storedb.Queries, ops *opLog, old auth.Digest, k FlowKind,
+	who FlowFor, w withdrawal,
+) error {
+	replaced, err := q.DeleteFlow(ctx, old[:])
+	if err != nil {
+		return fmt.Errorf("the browser's flow before this one cannot be deleted from the database: %w", err)
+	}
+	// A notice the browser's flow would have withdrawn by a sign-in, the
+	// new flow withdraws by one in its place, and its message waits for
+	// the new flow to expire.
+	if err := q.PassNoticeWithdrawal(ctx, storedb.PassNoticeWithdrawalParams{NewHash: w.by[:], OldHash: old[:]}); err != nil {
+		return fmt.Errorf("the notices the browser's flow before this one names cannot be passed on in "+
+			"the database: %w", err)
+	}
+	if _, err := q.HoldNoticeMail(ctx, storedb.HoldNoticeMailParams{
+		NextAt: w.until.UnixMilli(), WithdrawnBy: w.by[:],
+	}); err != nil {
+		return fmt.Errorf("the messages of the notices passed on cannot be held back in the database: %w", err)
+	}
+	log := f.log.in(q, ops)
+	for _, r := range replaced {
+		// A new second step for the same account is the browser giving
+		// that password again: the step it replaces tells of nothing.
+		// Any other flow tells of it, until it signs the account in.
+		if user, ok := passwordUnfinished(storedb.SweepFlowsRow(r)); ok && (k != FlowSecondStep || who != ForUser(user)) {
+			if err := noticeUnfinished(ctx, log, user, storedb.SweepFlowsRow(r), w); err != nil {
+				return err
+			}
+		}
+	}
+	// A second step begun twice at once from the same flow, as by a
+	// form sent twice, leaves the one begun last: the other's password
+	// was the same browser's, and tells of nothing.
+	if user, mine := who.User(); mine && k == FlowSecondStep {
+		if _, err := q.DeleteTwinSecondSteps(ctx, storedb.DeleteTwinSecondStepsParams{
+			PrevHash: old[:], UserID: sql.NullInt64{Int64: int64(user), Valid: true},
+		}); err != nil {
+			return fmt.Errorf("the account's second steps begun from the browser's flow cannot be deleted "+
+				"from the database: %w", err)
+		}
+	}
+	return nil
 }
 
 // firstFactorColumn returns the first factor st names, as the flows
@@ -837,14 +863,8 @@ func (f *Flows) begunBy(ctx context.Context, q *storedb.Queries, s Session, prev
 	if !ok || s.id <= 0 {
 		return nil, false, nil
 	}
-	if digest := prev.Digest(); digest != (auth.Digest{}) {
-		sf, found, err := f.read(ctx, q, digest, k)
-		if err != nil {
-			return nil, false, err
-		}
-		if owner, mine := sf.flow.User(); found && !sf.flow.Spent && mine && owner == user && match(sf.flow.State) {
-			return sf.flow.State, true, nil
-		}
+	if st, ok, err := f.begunByPrev(ctx, q, prev, k, user, match); err != nil || ok {
+		return st, ok, err
 	}
 	now := f.clock()
 	row, err := q.FlowBegunBy(ctx, storedb.FlowBegunByParams{
@@ -869,6 +889,26 @@ func (f *Flows) begunBy(ctx context.Context, q *storedb.Queries, s Session, prev
 		return nil, false, err
 	}
 	return sf.flow.State, true, nil
+}
+
+// begunByPrev returns, through q, the state of prev, the browser's flow,
+// when it is a live, unspent flow of the kind k, of user, whose state
+// match accepts; false otherwise, as for the zero Token.
+func (f *Flows) begunByPrev(ctx context.Context, q *storedb.Queries, prev auth.Token, k FlowKind, user auth.UserID,
+	match func(FlowState) bool,
+) (FlowState, bool, error) {
+	digest := prev.Digest()
+	if digest == (auth.Digest{}) {
+		return nil, false, nil
+	}
+	sf, found, err := f.read(ctx, q, digest, k)
+	if err != nil {
+		return nil, false, err
+	}
+	if owner, mine := sf.flow.User(); found && !sf.flow.Spent && mine && owner == user && match(sf.flow.State) {
+		return sf.flow.State, true, nil
+	}
+	return nil, false, nil
 }
 
 // agentOf returns the browser and system that two columns spell.
@@ -1370,6 +1410,17 @@ func (s *PasskeyState) check() error {
 	if s.waiting() != (len(s.Codes) > 0) {
 		errs = append(errs, errors.New("it holds a passkey made without the codes it waits on, or codes without one"))
 	}
+	errs = append(errs, s.checkCodes()...)
+	if s.waiting() && s.Name == (account.PasskeyName{}) {
+		errs = append(errs, errors.New("its passkey made has no name"))
+	}
+	return errors.Join(errs...)
+}
+
+// checkCodes returns check's refusals of s's recovery codes: other than
+// none or a whole set, or a zero code among them.
+func (s *PasskeyState) checkCodes() []error {
+	var errs []error
 	if n := len(s.Codes); n != 0 && n != auth.RecoveryCodesPerSet {
 		errs = append(errs, fmt.Errorf("it holds %d recovery codes, but a set holds %d", n, auth.RecoveryCodesPerSet))
 	}
@@ -1378,10 +1429,7 @@ func (s *PasskeyState) check() error {
 			errs = append(errs, fmt.Errorf("its recovery code number %d is the zero RecoveryCode", i+1))
 		}
 	}
-	if s.waiting() && s.Name == (account.PasskeyName{}) {
-		errs = append(errs, errors.New("its passkey made has no name"))
-	}
-	return errors.Join(errs...)
+	return errs
 }
 
 // check returns an error for a NewCodesState that breaks its rules: other
@@ -1524,18 +1572,7 @@ func encodeState(st FlowState) ([]byte, error) {
 		}
 		return json.Marshal(w)
 	case *TOTPSetupState:
-		if s == nil {
-			return nil, errors.New("the TOTP set-up's state is nil")
-		}
-		if err := s.check(); err != nil {
-			return nil, fmt.Errorf("the TOTP set-up's state breaks its rules: %w", err)
-		}
-		w := totpSetupWire{
-			Key: s.Key.Raw(), Codes: reveal(s.Codes), Confirmed: s.Confirmed, Used: int64(s.Used),
-			Drift: int8(s.Drift), CredentialChecked: s.CredentialChecked,
-		}
-		defer clear(w.Key)
-		return json.Marshal(w)
+		return encodeTOTPSetup(s)
 	case *NewCodesState:
 		if s == nil {
 			return nil, errors.New("the new recovery codes' state is nil")
@@ -1545,20 +1582,7 @@ func encodeState(st FlowState) ([]byte, error) {
 		}
 		return json.Marshal(newCodesWire{Codes: reveal(s.Codes)})
 	case *PasskeyState:
-		if s == nil {
-			return nil, errors.New("the passkey ceremony's state is nil")
-		}
-		if err := s.check(); err != nil {
-			return nil, fmt.Errorf("the passkey ceremony's state breaks its rules: %w", err)
-		}
-		w := passkeyWire{
-			Data: s.Data, Purpose: s.Purpose.String(), CredentialChecked: s.CredentialChecked, Name: s.Name.String(),
-			Codes: reveal(s.Codes),
-		}
-		if s.waiting() {
-			w.Made = &s.Made
-		}
-		return json.Marshal(w)
+		return encodePasskey(s)
 	case *ProviderState, *ProviderAccountState:
 		return encodeProvider(st)
 	case *InviteState:
@@ -1570,6 +1594,42 @@ func encodeState(st FlowState) ([]byte, error) {
 		// No state, or a type outside app that embeds a variant: a bug.
 		return nil, fmt.Errorf("a flow's state of the type %T is none that app knows", st)
 	}
+}
+
+// encodeTOTPSetup returns s in its wire form, as JSON, as encodeState
+// does.
+func encodeTOTPSetup(s *TOTPSetupState) ([]byte, error) {
+	if s == nil {
+		return nil, errors.New("the TOTP set-up's state is nil")
+	}
+	if err := s.check(); err != nil {
+		return nil, fmt.Errorf("the TOTP set-up's state breaks its rules: %w", err)
+	}
+	w := totpSetupWire{
+		Key: s.Key.Raw(), Codes: reveal(s.Codes), Confirmed: s.Confirmed, Used: int64(s.Used),
+		Drift: int8(s.Drift), CredentialChecked: s.CredentialChecked,
+	}
+	defer clear(w.Key)
+	return json.Marshal(w)
+}
+
+// encodePasskey returns s in its wire form, as JSON, as encodeState
+// does.
+func encodePasskey(s *PasskeyState) ([]byte, error) {
+	if s == nil {
+		return nil, errors.New("the passkey ceremony's state is nil")
+	}
+	if err := s.check(); err != nil {
+		return nil, fmt.Errorf("the passkey ceremony's state breaks its rules: %w", err)
+	}
+	w := passkeyWire{
+		Data: s.Data, Purpose: s.Purpose.String(), CredentialChecked: s.CredentialChecked, Name: s.Name.String(),
+		Codes: reveal(s.Codes),
+	}
+	if s.waiting() {
+		w.Made = &s.Made
+	}
+	return json.Marshal(w)
 }
 
 // decodeFlow returns the flow that b, a payload opened, holds, as
@@ -1619,44 +1679,9 @@ func decodeFlow(b []byte) (sealedFlow, error) {
 func decodeState(k FlowKind, b []byte) (FlowState, error) {
 	switch k {
 	case FlowSecondStep:
-		var w secondStepWire
-		if err := decodeStrict(b, &w); err != nil {
-			return nil, flowDamaged(k, err)
-		}
-		first, err := parseSpelt(w.First, FirstPassword, "a first factor")
-		if err != nil {
-			return nil, flowDamaged(k, err)
-		}
-		st := &SecondStepState{First: first}
-		if w.Passkey != nil {
-			if w.Passkey.Challenge == "" {
-				return nil, flowDamaged(k, errors.New("its passkey ceremony holds no challenge"))
-			}
-			st.Passkey = *w.Passkey
-		}
-		return st, nil
+		return decodeSecondStep(b)
 	case FlowTOTPSetup:
-		var w totpSetupWire
-		err := decodeStrict(b, &w)
-		defer clear(w.Key)
-		if err != nil {
-			return nil, flowDamaged(k, err)
-		}
-		key, err := auth.ParseTOTPKey(w.Key)
-		if err != nil {
-			return nil, flowDamaged(k, err)
-		}
-		st := &TOTPSetupState{
-			Key: key, Confirmed: w.Confirmed, Used: auth.Step(w.Used), Drift: auth.Drift(w.Drift),
-			CredentialChecked: w.CredentialChecked,
-		}
-		if st.Codes, err = parseCodes(w.Codes); err != nil {
-			return nil, flowDamaged(k, err)
-		}
-		if err := st.check(); err != nil {
-			return nil, flowDamaged(k, err)
-		}
-		return st, nil
+		return decodeTOTPSetup(b)
 	case FlowNewCodes:
 		var w newCodesWire
 		if err := decodeStrict(b, &w); err != nil {
@@ -1687,6 +1712,53 @@ func decodeState(k FlowKind, b []byte) (FlowState, error) {
 		return &InviteState{Made: made}, nil
 	}
 	return nil, fmt.Errorf("a flow's state was read as the kind %d, which is none, %s", k, bug)
+}
+
+// decodeSecondStep returns the state of a second step that b holds in its
+// wire form, as decodeFlow says.
+func decodeSecondStep(b []byte) (FlowState, error) {
+	var w secondStepWire
+	if err := decodeStrict(b, &w); err != nil {
+		return nil, flowDamaged(FlowSecondStep, err)
+	}
+	first, err := parseSpelt(w.First, FirstPassword, "a first factor")
+	if err != nil {
+		return nil, flowDamaged(FlowSecondStep, err)
+	}
+	st := &SecondStepState{First: first}
+	if w.Passkey != nil {
+		if w.Passkey.Challenge == "" {
+			return nil, flowDamaged(FlowSecondStep, errors.New("its passkey ceremony holds no challenge"))
+		}
+		st.Passkey = *w.Passkey
+	}
+	return st, nil
+}
+
+// decodeTOTPSetup returns the state of an app's set-up that b holds in
+// its wire form, as decodeFlow says.
+func decodeTOTPSetup(b []byte) (FlowState, error) {
+	var w totpSetupWire
+	err := decodeStrict(b, &w)
+	defer clear(w.Key)
+	if err != nil {
+		return nil, flowDamaged(FlowTOTPSetup, err)
+	}
+	key, err := auth.ParseTOTPKey(w.Key)
+	if err != nil {
+		return nil, flowDamaged(FlowTOTPSetup, err)
+	}
+	st := &TOTPSetupState{
+		Key: key, Confirmed: w.Confirmed, Used: auth.Step(w.Used), Drift: auth.Drift(w.Drift),
+		CredentialChecked: w.CredentialChecked,
+	}
+	if st.Codes, err = parseCodes(w.Codes); err != nil {
+		return nil, flowDamaged(FlowTOTPSetup, err)
+	}
+	if err := st.check(); err != nil {
+		return nil, flowDamaged(FlowTOTPSetup, err)
+	}
+	return st, nil
 }
 
 // decodePasskey returns the state of a passkey ceremony that b holds in
