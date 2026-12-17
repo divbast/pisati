@@ -373,8 +373,8 @@ func hitsHold(hits []app.Hit, id account.PublicID) bool {
 
 // TestEverySurfaceAgreesWithTheReadRule: for every line of the read
 // rule's hand-written table (members-only, visibility, writer state,
-// standing, lock and asker) and every post state, each reading surface shows a
-// post, found by a word of its own, exactly when the table says.
+// standing, lock and asker) and every post state, each reading surface
+// shows a post, found by a word of its own, exactly when the table says.
 func TestEverySurfaceAgreesWithTheReadRule(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()

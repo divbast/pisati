@@ -273,8 +273,8 @@ func TestWrongPasswordHasOneAnswer(t *testing.T) {
 
 // TestMissingBlogAnswersAsNotFound: a blog that does not exist, a public
 // one, a private one, a password blog whose writer is off and one an
-// admin suspended are each *NotFoundError, whatever is typed, after one verification each that hashes,
-// as a wrong password's.
+// admin suspended are each *NotFoundError, whatever is typed, after one
+// verification each that hashes, as a wrong password's.
 func TestMissingBlogAnswersAsNotFound(t *testing.T) {
 	t.Parallel()
 	w := newUnlockWorld(t)

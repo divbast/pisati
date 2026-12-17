@@ -87,9 +87,18 @@ func TestAdminSchema(t *testing.T) {
 	})
 
 	t.Run("the history takes exactly the kinds the panel records", func(t *testing.T) {
+		// Kind's constants run from 1 with no gap; the cap stops the loop
+		// should String ever spell every value.
 		var want []string
-		for k := admin.Kind(1); k.String() != ""; k++ {
-			want = append(want, k.String())
+		for k := admin.Kind(1); k < 100; k++ {
+			spelt := k.String()
+			if spelt == "" {
+				break
+			}
+			if back, ok := admin.ParseKind(spelt); !ok || back != k {
+				t.Fatalf("admin.Kind %d spells %q, which parses as %d, %t", k, spelt, back, ok)
+			}
+			want = append(want, spelt)
 		}
 		got := checkList(t, s, "admin_history", "kind")
 		slices.Sort(got)
