@@ -151,7 +151,7 @@ func (p localPath) String() string {
 func locationOf(p localPath) string {
 	next := p.String()
 	var b strings.Builder
-	for i := 0; i < len(next); i++ {
+	for i := range len(next) {
 		c := next[i]
 		switch {
 		case c == '%' && i+2 < len(next) && isHex(next[i+1]) && isHex(next[i+2]):
