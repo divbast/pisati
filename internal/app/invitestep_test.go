@@ -192,18 +192,18 @@ func TestInviteStepRefuses(t *testing.T) {
 		t.Errorf("an account that may not make invites gets a step: %+v", st.Flow)
 	}
 	if err := w.invites.MakeOnPage(t.Context(), ula, flow, app.InviteSpec{Uses: 1}); !isForbidden(err) {
-		t.Errorf("a user's submit = %v, want *app.Forbidden", err)
+		t.Errorf("a user's submit = %v, want *app.ForbiddenError", err)
 	}
 	next := flowOf(t, w.step(t, ada, auth.Token{}).Flow)
 	err := w.invites.MakeOnPage(t.Context(), ada, next, app.InviteSpec{Uses: 0})
-	if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldUses {
-		t.Errorf("uses of 0 = %v, want *app.Invalid of uses", err)
+	if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldUses {
+		t.Errorf("uses of 0 = %v, want *app.InvalidError of uses", err)
 	}
 	if err := w.invites.MakeOnPage(t.Context(), ada, next, app.InviteSpec{Uses: 1}); err != nil {
 		t.Errorf("the step after a refused form: %v", err)
 	}
 	if _, err := w.invites.Step(t.Context(), app.Session{}, auth.Token{}); !isUnauthenticated(err) {
-		t.Errorf("Step with no session = %v, want *app.Unauthenticated", err)
+		t.Errorf("Step with no session = %v, want *app.UnauthenticatedError", err)
 	}
 	var none app.Invites
 	if _, err := none.Step(t.Context(), ada, auth.Token{}); err == nil {

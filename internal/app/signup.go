@@ -122,22 +122,22 @@ const signedUp = "account made by sign-up, and its browser sent to set up how it
 //   - with an invite, it takes one of the invite's uses: an invite that
 //     does not work, as Invites.Check says, its maker's right to make
 //     invites judged under the settings this transaction reads, is a
-//     *NotFound, whatever else f holds, so that it tells nothing of a
+//     *NotFoundError, whatever else f holds, so that it tells nothing of a
 //     name;
 //   - the site's sign-up mode then decides, as account.EntryFor says: no
-//     account, as a closed sign-up without an invite, is a *Forbidden,
+//     account, as a closed sign-up without an invite, is a *ForbiddenError,
 //     whatever else f holds;
 //   - f's username is read as one: one of the wrong length or form is an
-//     *Invalid of FieldUsername with Malformed, and a reserved one with
+//     *InvalidError of FieldUsername with Malformed, and a reserved one with
 //     NotAllowed, each wrapping account's error; for an application, the
 //     note too, of 1 to account.MaxNoteChars characters: none is an
-//     *Invalid of FieldNote with Required, a longer one TooLong, and one
+//     *InvalidError of FieldNote with Required, a longer one TooLong, and one
 //     of control characters or bytes that are not text Malformed. A name
 //     and a note both refused are joined, so that the form says both;
 //   - the account is made, a user, of OriginSignup, or of OriginInvite
 //     naming its invite, by the account itself: active, or pending with
 //     its note while sign-up needs approval; a name an account has, or
-//     had, is an *Invalid of FieldUsername with Taken;
+//     had, is an *InvalidError of FieldUsername with Taken;
 //   - f's session ends, as a sign-in ends the session its browser came
 //     with, and the account's first session starts, which ends once the
 //     account has set up how it signs in: an active account's gives way
@@ -169,7 +169,7 @@ func (s *Signups) Begin(ctx context.Context, f SignupForm) (http.Cookie, error) 
 				return err
 			}
 			if !ok {
-				return &NotFound{}
+				return &NotFoundError{}
 			}
 		}
 		n, err := newSignup(account.EntryFor(site.SignUpOpen(s.mode, set.Signup), via), f)
@@ -201,7 +201,7 @@ func (s *Signups) Begin(ctx context.Context, f SignupForm) (http.Cookie, error) 
 }
 
 // newSignup returns the account that f asks for, as entry says it starts,
-// or what refuses it: *Forbidden for no account; the refusals of f's
+// or what refuses it: *ForbiddenError for no account; the refusals of f's
 // username and, for an application, of its note, joined.
 func newSignup(entry account.Entry, f SignupForm) (NewAccount, error) {
 	n := NewAccount{Role: account.RoleUser, State: account.StateActive, Origin: OriginSignup}
@@ -213,7 +213,7 @@ func newSignup(entry account.Entry, f SignupForm) (NewAccount, error) {
 	case account.EntryPending:
 		n.State = account.StatePending
 	case account.EntryRefused:
-		return NewAccount{}, &Forbidden{}
+		return NewAccount{}, &ForbiddenError{}
 	default:
 		return NewAccount{}, fmt.Errorf("account.EntryFor gave the entry %d, which app.Signups does not know, %s", entry, bug)
 	}
@@ -236,7 +236,7 @@ func newSignup(entry account.Entry, f SignupForm) (NewAccount, error) {
 	return n, nil
 }
 
-// noteRefused returns the *Invalid of FieldNote that err, a refusal of
+// noteRefused returns the *InvalidError of FieldNote that err, a refusal of
 // account.ParseNote, comes to, wrapping err: Required for an empty note,
 // TooLong for a long one, and Malformed for any other.
 func noteRefused(err error) error {
@@ -247,7 +247,7 @@ func noteRefused(err error) error {
 	case errors.Is(err, account.ErrNoteLong):
 		reason = TooLong
 	}
-	return fmt.Errorf("%w: %w", &Invalid{Field: FieldNote, Reason: reason}, err)
+	return fmt.Errorf("%w: %w", &InvalidError{Field: FieldNote, Reason: reason}, err)
 }
 
 // Application is an applicant's account, as the operator sees it before
@@ -314,8 +314,8 @@ func applicationOf(r storedb.ListApplicationsRow) (Application, error) {
 
 // application runs fn on the account u in one write transaction, as
 // Accounts.change does, once it is an application waiting, as List gives
-// them: an account that is not one is a *Conflict wrapping
-// ErrNoApplication, and no account u a *NotFound. An actor that is not one
+// them: an account that is not one is a *ConflictError wrapping
+// ErrNoApplication, and no account u a *NotFoundError. An actor that is not one
 // of the constants is a bug, and an error that changes nothing.
 func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 	fn func(*storedb.Queries, *logTx, account.Account) error,
@@ -332,7 +332,7 @@ func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 			return fmt.Errorf("whether the account has set up how it signs in cannot be read from the database: %w", err)
 		}
 		if acct.State != account.StatePending || !enrolled {
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrNoApplication)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrNoApplication)
 		}
 		return fn(q, log, acct)
 	})
@@ -342,7 +342,7 @@ func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 // transaction, the account becomes active, gets its first blog
 // (giveFirstBlog), and its security log records approved, by by. It may
 // then sign in. An account with no application waiting, as List says, is
-// a *Conflict wrapping ErrNoApplication; no account u, a *NotFound.
+// a *ConflictError wrapping ErrNoApplication; no account u, a *NotFoundError.
 func (s *Signups) Approve(ctx context.Context, by Actor, u account.Username) error {
 	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		if err := setState(ctx, q, acct.ID, account.StateActive); err != nil {
@@ -360,8 +360,8 @@ func (s *Signups) Approve(ctx context.Context, by Actor, u account.Username) err
 // transaction, its sessions end, if it has any, and the account is
 // deleted with every row of it. It leaves no tombstone, as an application
 // was never public, so its username is free again. An account with no
-// application waiting, as List says, is a *Conflict wrapping
-// ErrNoApplication; no account u, a *NotFound.
+// application waiting, as List says, is a *ConflictError wrapping
+// ErrNoApplication; no account u, a *NotFoundError.
 func (s *Signups) Decline(ctx context.Context, by Actor, u account.Username) error {
 	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
 		if _, err := s.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID, endDeclined); err != nil {

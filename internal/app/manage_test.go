@@ -46,20 +46,20 @@ func (w *manageWorld) wantRotated(t *testing.T, c http.Cookie, before app.Sessio
 	}
 }
 
-// wantInvalid fails the test unless err is an *app.Invalid of f with r.
+// wantInvalid fails the test unless err is an *app.InvalidError of f with r.
 func wantRefusedAs(t *testing.T, what string, err error, f app.Field, r app.Reason) {
 	t.Helper()
-	if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != f || inv.Reason != r {
-		t.Errorf("%s: %v, want *app.Invalid of %s that %s", what, err, f, r)
+	if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != f || inv.Reason != r {
+		t.Errorf("%s: %v, want *app.InvalidError of %s that %s", what, err, f, r)
 	}
 }
 
-// wantRefused fails the test unless err is an *app.Conflict that wraps
+// wantRefused fails the test unless err is an *app.ConflictError that wraps
 // cause.
 func wantRefused(t *testing.T, what string, err error, cause error) {
 	t.Helper()
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, cause) {
-		t.Errorf("%s: %v, want an *app.Conflict that wraps %v", what, err, cause)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, cause) {
+		t.Errorf("%s: %v, want an *app.ConflictError that wraps %v", what, err, cause)
 	}
 }
 
@@ -135,7 +135,7 @@ func TestChangePassword(t *testing.T) {
 
 // TestStaleSessionNeedsStepUp: at exactly a step-up window after its
 // sign-in, a session can change nothing: each change is
-// *app.StepUpRequired, checks no credential and changes nothing.
+// *app.StepUpRequiredError, checks no credential and changes nothing.
 func TestStaleSessionNeedsStepUp(t *testing.T) {
 	t.Parallel()
 	w := newManageWorld(t)
@@ -167,8 +167,8 @@ func TestStaleSessionNeedsStepUp(t *testing.T) {
 		"RevokeSession":     w.manage.RevokeSession(ctx, sess, otherID),
 		"RevokeOthers":      func() error { _, err := w.manage.RevokeOthers(ctx, sess, d); return err }(),
 	} {
-		if _, ok := errors.AsType[*app.StepUpRequired](err); !ok {
-			t.Errorf("%s of a stale session: %v, want *app.StepUpRequired", name, err)
+		if _, ok := errors.AsType[*app.StepUpRequiredError](err); !ok {
+			t.Errorf("%s of a stale session: %v, want *app.StepUpRequiredError", name, err)
 		}
 	}
 	if n := w.verifier.calls.Load(); n != 0 {
@@ -182,15 +182,15 @@ func TestStaleSessionNeedsStepUp(t *testing.T) {
 	}
 }
 
-// TestManageNeedsFullSession: no session is *app.Unauthenticated, and a
+// TestManageNeedsFullSession: no session is *app.UnauthenticatedError, and a
 // session that may only enrol, or only set up a new second factor after
-// a recovery, *app.Forbidden: each sets up what it lacks first.
+// a recovery, *app.ForbiddenError: each sets up what it lacks first.
 func TestManageNeedsFullSession(t *testing.T) {
 	t.Parallel()
 	w := newManageWorld(t)
 	a, _, _ := w.alice(t)
 	if _, err := w.manage.RevokeOthers(t.Context(), app.Session{}, app.DeviceCookie{}); !isUnauthenticated(err) {
-		t.Errorf("the zero Session: %v, want *app.Unauthenticated", err)
+		t.Errorf("the zero Session: %v, want *app.UnauthenticatedError", err)
 	}
 	for _, m := range []auth.Method{auth.MethodPassword, auth.MethodPasswordRecovery, auth.MethodEnrolment} {
 		sess := loaded(t, w.sessions, renewWith(t, w.sessions, a.ID, m, firefoxOnMac).Value, m.String())
@@ -655,7 +655,7 @@ func TestRevokeSession(t *testing.T) {
 		"none":              loaded(t, w.sessions, bobs, "bob").Account().PublicID,
 	} {
 		if err := w.manage.RevokeSession(t.Context(), sess, id); !isNotFound(err) {
-			t.Errorf("revoking %s: %v, want *app.NotFound", name, err)
+			t.Errorf("revoking %s: %v, want *app.NotFoundError", name, err)
 		}
 	}
 	if err := w.manage.RevokeSession(t.Context(), sess, loaded(t, w.sessions, other, "other").PublicID()); err != nil {

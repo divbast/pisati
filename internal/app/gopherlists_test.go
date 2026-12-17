@@ -134,9 +134,9 @@ func TestBlogsLeavesOut(t *testing.T) {
 }
 
 // TestBlogsReaderOff: with the reader off, the list has the site's
-// settings and no blogs, a second page is *NotFound, and Gopher's site
-// search is *NotFound; on a members-only site both ask to sign in. A
-// page past the last is *NotFound, and the first is never.
+// settings and no blogs, a second page is *NotFoundError, and Gopher's site
+// search is *NotFoundError; on a members-only site both ask to sign in. A
+// page past the last is *NotFoundError, and the first is never.
 func TestBlogsReaderOff(t *testing.T) {
 	t.Parallel()
 	w := newGopherWorld(t)
@@ -208,7 +208,7 @@ func TestTagsCountPublishedOnly(t *testing.T) {
 }
 
 // TestTagsPages: 501 tags make a page of 500 and a second of one; a third
-// page is *NotFound, and a blog with no tags has an empty first page.
+// page is *NotFoundError, and a blog with no tags has an empty first page.
 func TestTagsPages(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -287,7 +287,7 @@ func TestBestInSiteSkipsSwitchedOff(t *testing.T) {
 
 // TestWebSearchStillFindsSwitchedOff: the web's site search, and its
 // search of the blog, still find a blog whose Gopher switch is off;
-// Gopher's search of that blog is *NotFound, and of a blog it serves
+// Gopher's search of that blog is *NotFoundError, and of a blog it serves
 // finds its posts.
 func TestWebSearchStillFindsSwitchedOff(t *testing.T) {
 	testtier.Slow(t)

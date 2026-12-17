@@ -378,7 +378,7 @@ func TestFeedHasMathML(t *testing.T) {
 }
 
 // TestNoFeedForPasswordPrivateOrMembersOnly: a password or a private
-// blog, and one whose writer is off, has no feed: each is *NotFound, as
+// blog, and one whose writer is off, has no feed: each is *NotFoundError, as
 // a missing blog's is; on a members-only site no blog has one, nor the
 // reader. An unlisted blog's feed is hidden from search engines, and a
 // public one's indexed.
@@ -413,7 +413,7 @@ func TestNoFeedForPasswordPrivateOrMembersOnly(t *testing.T) {
 	for what, b := range none {
 		for _, k := range []address.TagKey{{}, tagKey(t, "terns")} {
 			if _, err := w.feeds.Blog(ctx, b, k, address.FeedAtom); !isNotFound(err) {
-				t.Errorf("%s's feed of %v: %v, want *app.NotFound", what, k, err)
+				t.Errorf("%s's feed of %v: %v, want *app.NotFoundError", what, k, err)
 			}
 		}
 	}
@@ -426,18 +426,18 @@ func TestNoFeedForPasswordPrivateOrMembersOnly(t *testing.T) {
 	w.membersOnly(t, site.On)
 	for _, name := range []string{"ann", "ben"} {
 		if _, err := w.feeds.Blog(ctx, blogs[name].blog.Name, address.TagKey{}, address.FeedAtom); !isNotFound(err) {
-			t.Errorf("members-only, %s's feed: %v, want *app.NotFound", name, err)
+			t.Errorf("members-only, %s's feed: %v, want *app.NotFoundError", name, err)
 		}
 	}
 	if _, err := w.feeds.Reader(ctx, address.FeedAtom); !isNotFound(err) {
-		t.Errorf("members-only, the reader's feed: %v, want *app.NotFound", err)
+		t.Errorf("members-only, the reader's feed: %v, want *app.NotFoundError", err)
 	}
 }
 
 // TestTagFeed: a tag's feed holds a blog's published posts with that tag
 // alone, titled with the blog's title and the tag as a post writes it,
-// with an ID of its own; a tag no published post has is *NotFound; the
-// reader's feed is *NotFound while the reader is off.
+// with an ID of its own; a tag no published post has is *NotFoundError; the
+// reader's feed is *NotFoundError while the reader is off.
 func TestTagFeed(t *testing.T) {
 	t.Parallel()
 	w := newDiscoveryWorld(t)
@@ -455,11 +455,11 @@ func TestTagFeed(t *testing.T) {
 	}
 	for _, k := range []string{"later", "nothing"} {
 		if _, err := w.feeds.Blog(t.Context(), ann.blog.Name, tagKey(t, k), address.FeedAtom); !isNotFound(err) {
-			t.Errorf("the tag %s: %v, want *app.NotFound", k, err)
+			t.Errorf("the tag %s: %v, want *app.NotFoundError", k, err)
 		}
 	}
 	if _, err := w.feeds.Reader(t.Context(), address.FeedRSS); !isNotFound(err) {
-		t.Errorf("the reader off, its feed: %v, want *app.NotFound", err)
+		t.Errorf("the reader off, its feed: %v, want *app.NotFoundError", err)
 	}
 }
 

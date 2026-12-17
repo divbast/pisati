@@ -396,7 +396,7 @@ func exportZipCheckSecrets(t *testing.T, raw []byte, secrets [][]byte) {
 
 // TestExportNeedsStepUp: a session whose step-up is a window old, one
 // that may only enrol, and no session export nothing and record nothing:
-// *StepUpRequired, *Forbidden and *Unauthenticated.
+// *StepUpRequiredError, *ForbiddenError and *UnauthenticatedError.
 func TestExportNeedsStepUp(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -409,15 +409,15 @@ func TestExportNeedsStepUp(t *testing.T) {
 		want func(error) bool
 	}{
 		"a stale session": {loaded(t, w.sessions, stale, "the stale session"), func(err error) bool {
-			_, ok := errors.AsType[*app.StepUpRequired](err)
+			_, ok := errors.AsType[*app.StepUpRequiredError](err)
 			return ok
 		}},
 		"an enrolling session": {loaded(t, w.sessions, enrolling, "the enrolling session"), func(err error) bool {
-			_, ok := errors.AsType[*app.Forbidden](err)
+			_, ok := errors.AsType[*app.ForbiddenError](err)
 			return ok
 		}},
 		"no session": {app.Session{}, func(err error) bool {
-			_, ok := errors.AsType[*app.Unauthenticated](err)
+			_, ok := errors.AsType[*app.UnauthenticatedError](err)
 			return ok
 		}},
 	} {
@@ -555,7 +555,7 @@ func TestWriteZipToAFailedWriter(t *testing.T) {
 }
 
 // TestExportOfAnAccountGoneMeanwhile: a session whose account was deleted
-// after the session was loaded exports nothing: *app.Unauthenticated.
+// after the session was loaded exports nothing: *app.UnauthenticatedError.
 func TestExportOfAnAccountGoneMeanwhile(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -565,8 +565,8 @@ func TestExportOfAnAccountGoneMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, err := w.accounts.Export(t.Context(), sess)
-	if _, ok := errors.AsType[*app.Unauthenticated](err); !ok || e.Name() != "" {
-		t.Errorf("Export = %q, %v; want no export, *app.Unauthenticated", e.Name(), err)
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok || e.Name() != "" {
+		t.Errorf("Export = %q, %v; want no export, *app.UnauthenticatedError", e.Name(), err)
 	}
 }
 

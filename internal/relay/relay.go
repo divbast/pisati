@@ -6,7 +6,7 @@
 // own dialer; secures the connection with TLS, from the first byte or
 // after a STARTTLS that it requires, and checks the relay's certificate;
 // signs in with PLAIN or LOGIN only once TLS is up; and reads every answer
-// the relay gives into a Refusal or one of this package's errors, so that
+// the relay gives into a RefusalError or one of this package's errors, so that
 // a caller decides what a failure means without reading SMTP itself.
 //
 // go-mail writes the messages and speaks SMTP underneath.
@@ -160,12 +160,12 @@ type Conn struct {
 // when the relay offers it, or else LOGIN; it never sends the password
 // over a connection without TLS, and uses no other mechanism.
 //
-// It returns a *Failure wrapping ErrConnect when the relay cannot be
+// It returns a *FailureError wrapping ErrConnect when the relay cannot be
 // reached or stops answering, the sign-in included, ErrTLS when TLS
 // fails or the certificate is refused, ErrNoStartTLS when STARTTLS is
 // required and not offered, and ErrAuth when signing in fails, with the
-// relay's *Refusal as its cause when the relay refused it, and
-// ErrNoMechanism when it offers neither PLAIN nor LOGIN; and a *Refusal at
+// relay's *RefusalError as its cause when the relay refused it, and
+// ErrNoMechanism when it offers neither PLAIN nor LOGIN; and a *RefusalError at
 // mail.StageConnect when the relay refuses the connection, its greeting
 // or STARTTLS. When ctx ends, Open stops at once, with an error that
 // wraps ctx's.
@@ -233,13 +233,13 @@ func (r *Relay) open(ctx context.Context) (*Conn, *opening, error) {
 // ConnectTimeout, and for config.SecurityTLS does the TLS handshake too.
 func (op *opening) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	if network != "tcp" || addr != op.r.addr {
-		return nil, &Failure{Kind: ErrConnect, Cause: fmt.Errorf("relay: refused to dial %s %s, which is not the relay", network, addr)}
+		return nil, &FailureError{Kind: ErrConnect, Cause: fmt.Errorf("relay: refused to dial %s %s, which is not the relay", network, addr)}
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, op.r.o.ConnectTimeout)
 	defer cancel()
 	c, err := op.r.dial(dialCtx, "tcp", op.r.addr)
 	if err != nil {
-		return nil, &Failure{Kind: ErrConnect, Cause: err}
+		return nil, &FailureError{Kind: ErrConnect, Cause: err}
 	}
 	op.wire.attach(c)
 	op.connected = true
@@ -249,7 +249,7 @@ func (op *opening) dial(ctx context.Context, network, addr string) (net.Conn, er
 	tc := tls.Client(op.wire, op.tls)
 	if err := tc.HandshakeContext(ctx); err != nil {
 		closeErr := op.wire.Close()
-		return nil, &Failure{Kind: ErrTLS, Cause: errors.Join(err, closeErr)}
+		return nil, &FailureError{Kind: ErrTLS, Cause: errors.Join(err, closeErr)}
 	}
 	return tc, nil
 }
@@ -266,22 +266,22 @@ func (op *opening) classify(err error) error {
 	// refused to start, is ErrAuth.
 	switch {
 	case op.signingIn && isReply:
-		return &Failure{Kind: ErrAuth, Cause: refusal}
+		return &FailureError{Kind: ErrAuth, Cause: refusal}
 	case op.wire.sentStartTLS() && op.version == 0 && !isReply:
 		// STARTTLS was answered, and its handshake failed.
-		return &Failure{Kind: ErrTLS, Cause: err}
+		return &FailureError{Kind: ErrTLS, Cause: err}
 	case isReply:
 		return refusal
 	case ioError(err):
-		return &Failure{Kind: ErrConnect, Cause: err}
+		return &FailureError{Kind: ErrConnect, Cause: err}
 	case op.signingIn:
-		return &Failure{Kind: ErrAuth, Cause: err}
+		return &FailureError{Kind: ErrAuth, Cause: err}
 	case op.r.o.Security == config.SecurityStartTLS && op.connected && !op.wire.sentStartTLS():
 		// The relay greeted, and answered EHLO without STARTTLS: go-mail
 		// sends STARTTLS after every other EHLO, as TLSMandatory requires.
-		return &Failure{Kind: ErrNoStartTLS, Cause: err}
+		return &FailureError{Kind: ErrNoStartTLS, Cause: err}
 	}
-	return &Failure{Kind: ErrConnect, Cause: err}
+	return &FailureError{Kind: ErrConnect, Cause: err}
 }
 
 // SMTPUTF8 reports whether the relay offers SMTPUTF8 (RFC 6531), which a

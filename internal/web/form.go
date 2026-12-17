@@ -36,7 +36,7 @@ func (s *Site) readForm(w http.ResponseWriter, r *http.Request, fields ...app.Fi
 		if httpx.RefuseTooLarge(w, r, err, s) {
 			return nil, false
 		}
-		s.WriteError(w, r, &app.Invalid{Field: malformed, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: malformed, Reason: app.Malformed})
 		return nil, false
 	}
 	return form, true

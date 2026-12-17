@@ -180,8 +180,8 @@ func TestRefusalDaysRemove(t *testing.T) {
 		gone := w.reader(t, "gone@example.org")
 		back := w.reader(t, "back@example.org")
 		f := &addressRelay{}
-		f.answer("gone@example.org", refusedForGood)
-		f.answer("back@example.org", refusedForGood)
+		f.answer("gone@example.org", errRefusedForGood)
+		f.answer("back@example.org", errRefusedForGood)
 		days := func(id int64) int64 {
 			return w.id(t, `SELECT coalesce((SELECT refusal_days FROM subscribers WHERE id = ?), -1)`, id)
 		}
@@ -198,7 +198,7 @@ func TestRefusalDaysRemove(t *testing.T) {
 		if d, b := days(gone), days(back); d != -1 || b != 0 {
 			t.Errorf("on the third day: %d and %d refusal days, want gone's row gone and back's count 0", d, b)
 		}
-		f.answer("back@example.org", refusedForGood)
+		f.answer("back@example.org", errRefusedForGood)
 		time.Sleep(24 * time.Hour)
 		refusalDay(t, w, f)
 		if b := days(back); b != 1 {
@@ -222,7 +222,7 @@ func TestRelayFaultCountsNoRefusal(t *testing.T) {
 	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeRelay{reply: &relay.Refusal{Reply: mailkit.ParseReply(550, "5.7.1 Sender refused"), Stage: mail.StageMailFrom}}
+	f := &fakeRelay{reply: &relay.RefusalError{Reply: mailkit.ParseReply(550, "5.7.1 Sender refused"), Stage: mail.StageMailFrom}}
 	err := runChunk(t.Context(), w.chunkWorker(t, f, nil), id, 0)
 	if _, ok := snoozed(err); !ok {
 		t.Errorf("the chunk = %v, want a snooze", err)
@@ -316,7 +316,7 @@ func TestCutoffDrops(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := time.Now()
-			runs := untilDone(t, w.chunkWorker(t, &addressRelay{down: relayDown}, nil), id)
+			runs := untilDone(t, w.chunkWorker(t, &addressRelay{down: errRelayDown}, nil), id)
 			if runs <= 12 {
 				t.Errorf("the chunk ran %d times, want more than River's 12 attempts", runs)
 			}
@@ -346,7 +346,7 @@ func TestCutoffDrops(t *testing.T) {
 				t.Fatal(err)
 			}
 			f := &addressRelay{}
-			f.answer("last@example.org", &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connection reset")})
+			f.answer("last@example.org", &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.New("connection reset")})
 			untilDone(t, w.chunkWorker(t, f, nil), id)
 			if got := w.row(t, id); got != (mailingRow{state: "partly", reason: "relay-failing", total: 3, sent: 2, dropped: 1}) {
 				t.Errorf("the mailing is %+v, want partly for relay-failing", got)

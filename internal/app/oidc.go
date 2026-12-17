@@ -205,7 +205,7 @@ type OIDCDeps struct {
 // once it is fetched, so that Pisati starts while the provider is down.
 //
 // Its methods are safe for concurrent use. A nil *OIDC is a site with no
-// provider: Offered is false, and every other method is *NotFound.
+// provider: Offered is false, and every other method is *NotFoundError.
 type OIDC struct {
 	issuer, name, redirect string
 	clientID               string
@@ -326,10 +326,10 @@ func (o *OIDC) Name() string {
 	return o.name
 }
 
-// ready returns *NotFound for a site with no provider.
+// ready returns *NotFoundError for a site with no provider.
 func (o *OIDC) ready() error {
 	if !o.Offered() {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	return nil
 }
@@ -466,9 +466,9 @@ func (o *OIDC) draw(what string) (string, error) {
 //
 // A link needs a session that may make a sensitive change, as one of
 // account.ScopeFull that stepped up within auth.StepUpWindow: else
-// *Unauthenticated, *Forbidden or *StepUpRequired; and r.Current, the
+// *UnauthenticatedError, *ForbiddenError or *StepUpRequiredError; and r.Current, the
 // account's current credential, as Asks says it asks for one, checked as
-// Passkeys checks a change's, through r.Device: a wrong one is *Invalid
+// Passkeys checks a change's, through r.Device: a wrong one is *InvalidError
 // of its field with Wrong, counted, and starts nothing. The flow it starts
 // is marked as begun after it, and the callback links nothing for a flow
 // that is not. The same form sent again by r.Session, once the first
@@ -476,10 +476,10 @@ func (o *OIDC) draw(what string) (string, error) {
 // checks no credential, so the code the first took counts no failure: it
 // returns *GoToProvider with the first's URL and the zero http.Cookie, so
 // the browser keeps the cookie the first gave it. The throttle still
-// judges a code first: one it holds back is a *RateLimited.
+// judges a code first: one it holds back is a *RateLimitedError.
 //
 // A step-up needs a session of account.ScopeFull, of an account linked
-// to the provider: else *Unauthenticated or *Forbidden. A sign-in needs
+// to the provider: else *UnauthenticatedError or *ForbiddenError. A sign-in needs
 // nothing; only it takes an invite. A purpose that is none is a bug, and
 // an error; so is a random source that fails.
 func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
@@ -495,16 +495,16 @@ func (o *OIDC) Start(ctx context.Context, r ProviderRequest) (Result, error) {
 		user, ok := r.Session.User()
 		switch {
 		case !ok:
-			return nil, &Unauthenticated{}
+			return nil, &UnauthenticatedError{}
 		case r.Session.Scope() != account.ScopeFull:
-			return nil, &Forbidden{}
+			return nil, &ForbiddenError{}
 		}
 		linked, err := o.Linked(ctx, user)
 		if err != nil {
 			return nil, err
 		}
 		if !linked {
-			return nil, &Forbidden{}
+			return nil, &ForbiddenError{}
 		}
 		return o.authorize(ctx, r, ForUser(user), nil)
 	}
@@ -583,7 +583,7 @@ func (o *OIDC) authorize(ctx context.Context, r ProviderRequest, who FlowFor,
 		c, err = o.flows.Start(ctx, r.Flow, FlowProvider, who, r.Agent, st)
 	}
 	if errors.Is(err, ErrAccountGone) {
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return nil, err
@@ -597,7 +597,7 @@ func (o *OIDC) authorize(ctx context.Context, r ProviderRequest, who FlowFor,
 
 // Linked reports whether the account user is linked to the site's
 // provider: an account of the provider's, at its issuer, is the
-// account's. A site with no provider is *NotFound.
+// account's. A site with no provider is *NotFoundError.
 func (o *OIDC) Linked(ctx context.Context, user auth.UserID) (bool, error) {
 	if err := o.ready(); err != nil {
 		return false, err
@@ -734,8 +734,8 @@ type idClaims struct {
 //     follows, as a sign-in's does, *NeedSecondFactor or *NeedPasskey,
 //     whose sign-in starts a new session.
 //
-// A site with no provider is *NotFound; a link of a session that may no
-// longer make a sensitive change is its *StepUpRequired.
+// A site with no provider is *NotFoundError; a link of a session that may no
+// longer make a sensitive change is its *StepUpRequiredError.
 func (o *OIDC) Callback(ctx context.Context, c ProviderCallback) (ProviderOutcome, error) {
 	if err := o.ready(); err != nil {
 		return ProviderOutcome{}, err
@@ -1091,7 +1091,7 @@ func (o *OIDC) firstSignIn(ctx context.Context, q *storedb.Queries, at *attempt,
 				return nil, fmt.Errorf("app.OIDC.Callback was given no NewAccount to admit the account it makes, %s", bug)
 			}
 			if wait, ok := c.NewAccount(); !ok {
-				return nil, &RateLimited{RetryAfter: wait}
+				return nil, &RateLimitedError{RetryAfter: wait}
 			}
 			return o.create(ctx, q, at, set, newProviderAccount{
 				username: suggested, state: account.StateActive, invite: st.Invite, subject: pr.subject, mfa: pr.mfa,
@@ -1137,7 +1137,7 @@ type newProviderAccount struct {
 // nothing more; then an active account is signed in as signedIn does, and
 // a pending one, with nothing more to set up, ends at the waiting page,
 // *Waiting, or else gets the session that sets up its second factor,
-// whose last step ends there. A name taken is an *Invalid of
+// whose last step ends there. A name taken is an *InvalidError of
 // FieldUsername with Taken, and an invite that no longer works
 // errInviteDead, each of which rolls the transaction back.
 func (o *OIDC) create(ctx context.Context, q *storedb.Queries, at *attempt, set account.Settings, n newProviderAccount,
@@ -1229,7 +1229,7 @@ func (o *OIDC) createdPending(ctx context.Context, q *storedb.Queries, at *attem
 
 // Choice returns what the page where the first sign-in that flow names
 // chooses a username shows, and false when flow names no such sign-in
-// that is live and unspent. A site with no provider is *NotFound.
+// that is live and unspent. A site with no provider is *NotFoundError.
 func (o *OIDC) Choice(ctx context.Context, flow auth.Token) (ProviderChoice, bool, error) {
 	if err := o.ready(); err != nil {
 		return ProviderChoice{}, false, err
@@ -1259,7 +1259,7 @@ func (o *OIDC) Choice(ctx context.Context, flow auth.Token) (ProviderChoice, boo
 // has been linked meanwhile, the site's issuer has changed, or the invite
 // no longer works. A username refused, as Signups.Begin refuses one, and
 // an application's note refused, are joined, and change nothing, so that
-// the page asks again. A site with no provider is *NotFound.
+// the page asks again. A site with no provider is *NotFoundError.
 func (o *OIDC) ChooseUsername(ctx context.Context, u ProviderUsername) (Result, error) {
 	if err := o.ready(); err != nil {
 		return nil, err
@@ -1417,7 +1417,7 @@ func (o *OIDC) linkWith(ctx context.Context, c ProviderCallback, who FlowFor, st
 		if n > 0 {
 			// Another account of the provider's is linked to it already:
 			// the page offers no link then.
-			return fmt.Errorf("%w: the account is linked to another account of the provider's already", &Conflict{})
+			return fmt.Errorf("%w: the account is linked to another account of the provider's already", &ConflictError{})
 		}
 		if err := o.link(ctx, q, user, pr.subject); err != nil {
 			return err
@@ -1429,7 +1429,7 @@ func (o *OIDC) linkWith(ctx context.Context, c ProviderCallback, who FlowFor, st
 		}
 		cookie, err := o.sessions.rotate(ctx, q, ops, sess, sess.Method(), StepUpKept)
 		if errors.Is(err, ErrSessionGone) {
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		if err != nil {
 			return err
@@ -1500,7 +1500,7 @@ func (o *OIDC) stepUpWith(ctx context.Context, c ProviderCallback, who FlowFor, 
 // stepped up with a second factor, in again, through q: the browser's
 // failures are forgiven, the session rotates to a step-up now, and the
 // set-up flow c names ends. A session gone meanwhile is
-// *Unauthenticated.
+// *UnauthenticatedError.
 func (o *OIDC) stepUpRotate(ctx context.Context, q *storedb.Queries, at *attempt, sess Session, acct account.Account,
 	c ProviderCallback,
 ) (Result, error) {
@@ -1510,7 +1510,7 @@ func (o *OIDC) stepUpRotate(ctx context.Context, q *storedb.Queries, at *attempt
 	}
 	cookie, err := o.sessions.rotate(ctx, q, &at.ops, sess, auth.MethodProviderMFA, StepUpNow)
 	if errors.Is(err, ErrSessionGone) {
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return nil, err
@@ -1525,14 +1525,14 @@ func (o *OIDC) stepUpRotate(ctx context.Context, q *storedb.Queries, at *attempt
 // that may make a sensitive change, as sensitive says, when current is
 // the account's current credential, as Asks says it asks for one,
 // checked as Passkeys checks a change's, through device: a wrong one is
-// *Invalid of its field with Wrong, and counted. In one write
+// *InvalidError of its field with Wrong, and counted. In one write
 // transaction, unless what is left is below the account's rules, as
-// account.Account.CanRemove judges account.UnlinkProvider, a *Conflict
+// account.Account.CanRemove judges account.UnlinkProvider, a *ConflictError
 // wrapping account.ErrLastMethod or account.ErrBelowRule, which takes no
 // credential, it ends the account's second steps after the provider,
 // records provider-unlinked, which raises NoticeMethodChanged, and gives s
 // a new ID, its step-up kept, whose cookie it returns. An account linked
-// to no account of the provider's is *NotFound, as is a site with no
+// to no account of the provider's is *NotFoundError, as is a site with no
 // provider.
 func (o *OIDC) Unlink(ctx context.Context, s Session, current Current, device DeviceCookie) (http.Cookie, error) {
 	if err := o.ready(); err != nil {
@@ -1569,7 +1569,7 @@ func (o *OIDC) Unlink(ctx context.Context, s Session, current Current, device De
 			var err error
 			c, err = o.sessions.rotate(ctx, q, ops, s, s.Method(), StepUpKept)
 			if errors.Is(err, ErrSessionGone) {
-				return &Unauthenticated{}
+				return &UnauthenticatedError{}
 			}
 			return err
 		})
@@ -1580,11 +1580,11 @@ func (o *OIDC) Unlink(ctx context.Context, s Session, current Current, device De
 }
 
 // unlinkable returns nil when a holds a link to the provider the site
-// offers that it may unlink: *NotFound when it holds none, and the
+// offers that it may unlink: *NotFoundError when it holds none, and the
 // refusal of a removal that would leave it below its rules.
 func unlinkable(a account.Account) error {
 	if a.Methods.Providers <= 0 {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	return removal(a, account.UnlinkProvider)
 }

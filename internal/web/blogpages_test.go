@@ -964,7 +964,7 @@ func TestBusyPageIs503WithRetryAfter(t *testing.T) {
 	// Every other outcome a reading page may meet.
 	p.testRoutes(func(mux *http.ServeMux) {
 		for path, err := range map[string]error{
-			"/missing": &app.NotFound{},
+			"/missing": &app.NotFoundError{},
 			"/sign-in": app.ErrSignInNeeded,
 			"/failed":  errors.New("the database is gone"),
 		} {

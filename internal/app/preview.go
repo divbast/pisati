@@ -134,7 +134,7 @@ func (p *Posts) Preview(ctx context.Context, s Session, id account.PublicID) (Pr
 
 // SharedPreview returns the draft the share link t shows, as Preview
 // does, as PreviewShared, found as Shares.View finds it, in the same read
-// transaction as the post: *NotFound for a link that does not work, as
+// transaction as the post: *NotFoundError for a link that does not work, as
 // View says.
 func (p *Posts) SharedPreview(ctx context.Context, t auth.Token) (Preview, error) {
 	if err := p.Made(); err != nil {
@@ -156,18 +156,18 @@ func (p *Posts) SharedPreview(ctx context.Context, t auth.Token) (Preview, error
 }
 
 // sharedPost returns, through q, the row of the post shared shows, with
-// its blog: the post of that ID, in a blog of the writer's. *NotFound
+// its blog: the post of that ID, in a blog of the writer's. *NotFoundError
 // when there is none, as when it was deleted or moved since.
 func sharedPost(ctx context.Context, q *storedb.Queries, shared SharedPost) (storedb.OwnedPostRow, error) {
 	row, err := q.OwnedPost(ctx, storedb.OwnedPostParams{PublicID: shared.PublicID.String(), UserID: int64(shared.Writer)})
 	if errors.Is(err, sql.ErrNoRows) {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	if err != nil {
 		return storedb.OwnedPostRow{}, fmt.Errorf("a shared post cannot be read from the database: %w", err)
 	}
 	if row.ID != int64(shared.Post) {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	return row, nil
 }

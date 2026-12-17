@@ -33,14 +33,14 @@ type slugChoice struct {
 
 // chooseSlug returns the slug c's post is to have, through q. A typed
 // slug is the post's when no other post in the blog has it, current or
-// old; one another has is an *Invalid of FieldSlug with Taken, but a
+// old; one another has is an *InvalidError of FieldSlug with Taken, but a
 // moving post's current slug, which gets -2 and on in its new blog. With
 // none typed, a post that has ever been public keeps its slug, readers'
 // links to it, with -2 and on only when it moves to a blog where another
 // post has it; any other post's slug is made from one source: its title,
 // else its drawn summary's first words, else its public ID, -2 and on
 // when taken. A slug whose
-// post.MaxSlugTries forms are all taken is an *Invalid of FieldSlug with
+// post.MaxSlugTries forms are all taken is an *InvalidError of FieldSlug with
 // Taken, wrapping post.ErrSlugsExhausted.
 func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slug, error) {
 	taken := func(s post.Slug) (bool, error) {
@@ -63,7 +63,7 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 		case !used:
 			return base, nil
 		case base != c.current:
-			return post.Slug{}, &Invalid{Field: FieldSlug, Reason: Taken}
+			return post.Slug{}, &InvalidError{Field: FieldSlug, Reason: Taken}
 		}
 	case c.wasPublic && c.current != (post.Slug{}):
 		if !c.moving {
@@ -82,7 +82,7 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 	}
 	s, err := post.UniqueSlug(base, taken)
 	if errors.Is(err, post.ErrSlugsExhausted) {
-		return post.Slug{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldSlug, Reason: Taken}, err)
+		return post.Slug{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldSlug, Reason: Taken}, err)
 	}
 	if err != nil {
 		return post.Slug{}, err

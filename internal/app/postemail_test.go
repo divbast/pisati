@@ -131,8 +131,8 @@ func TestPostEmailRefuses(t *testing.T) {
 		"test, a page":           w.email.Test(t.Context(), w.sess(t, w.alice), pageID),
 		"test, another's":        w.email.Test(t.Context(), w.sess(t, bob), id),
 	} {
-		if _, ok := errors.AsType[*app.NotFound](got); !ok {
-			t.Errorf("%s: %v, want *app.NotFound", name, got)
+		if _, ok := errors.AsType[*app.NotFoundError](got); !ok {
+			t.Errorf("%s: %v, want *app.NotFoundError", name, got)
 		}
 	}
 }
@@ -192,8 +192,8 @@ func TestSkipRefusedAfterSending(t *testing.T) {
 		exec(t, w.s, `UPDATE mailings SET state = 'waiting', finished_at = NULL, reason = '' WHERE id = ?`, m)
 		exec(t, w.s, `UPDATE mailings SET `+set+` WHERE id = ?`, m)
 		err := w.email.SetSkip(t.Context(), w.sess(t, w.alice), id, app.EmailSkipped)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok {
-			t.Errorf("SetSkip with the newsletter %s = %v, want *app.Conflict", set, err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok {
+			t.Errorf("SetSkip with the newsletter %s = %v, want *app.ConflictError", set, err)
 		}
 		if v := w.show(t, id); v.Skip {
 			t.Errorf("the choice was stored with the newsletter %s", set)
@@ -214,9 +214,9 @@ func TestTestSendLimits(t *testing.T) {
 		}
 	}
 	err := w.email.Test(t.Context(), w.sess(t, w.alice), draft)
-	limited, ok := errors.AsType[*app.RateLimited](err)
+	limited, ok := errors.AsType[*app.RateLimitedError](err)
 	if !ok || limited.RetryAfter <= 0 || limited.RetryAfter > time.Hour {
-		t.Fatalf("the 6th test = %v, want *app.RateLimited with a wait of at most an hour", err)
+		t.Fatalf("the 6th test = %v, want *app.RateLimitedError with a wait of at most an hour", err)
 	}
 	if n := w.mail.outbox(t); n != 5 {
 		t.Errorf("%d tests wait in the outbox, want 5", n)
@@ -246,9 +246,9 @@ func TestTestSendNeedsAddressAndText(t *testing.T) {
 	draft := w.create(t, w.alice, titled("Draft", "Draft"), app.HowSave)
 	exec(t, w.s, `DELETE FROM account_addresses WHERE user_id = ?`, w.alice.acct.ID)
 	err := w.email.Test(t.Context(), w.sess(t, w.alice), draft)
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	if !ok || inv.Field != app.FieldEmail || inv.Reason != app.Required {
-		t.Errorf("a test with no address = %v, want an Invalid of FieldEmail, Required", err)
+		t.Errorf("a test with no address = %v, want an InvalidError of FieldEmail, Required", err)
 	}
 	if v := w.show(t, draft); v.CanTest || v.Address != "" {
 		t.Errorf("the page shows %+v for a writer with no address, want no test", v)
@@ -256,8 +256,8 @@ func TestTestSendNeedsAddressAndText(t *testing.T) {
 	w.mail.address(t, w.alice.acct.ID, "alice@example.org")
 	exec(t, w.s, `DELETE FROM revisions WHERE post_id = (SELECT id FROM posts WHERE public_id = ?)`, draft.String())
 	err = w.email.Test(t.Context(), w.sess(t, w.alice), draft)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok {
-		t.Errorf("a test of a post with no revision = %v, want *app.Conflict", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok {
+		t.Errorf("a test of a post with no revision = %v, want *app.ConflictError", err)
 	}
 	if n := w.mail.outbox(t); n != 0 {
 		t.Errorf("%d messages wait in the outbox after two refused tests, want 0", n)

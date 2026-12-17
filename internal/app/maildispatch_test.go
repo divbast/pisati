@@ -354,8 +354,8 @@ func (c fakeConn) Send(_ context.Context, m relay.Message) error {
 
 func (fakeConn) Close() error { return nil }
 
-// tryLater is the relay's temporary refusal of a recipient.
-var tryLater = &relay.Refusal{Reply: mailkit.ParseReply(451, "4.3.0 Try again later"), Stage: mail.StageRcpt}
+// errTryLater is the relay's temporary refusal of a recipient.
+var errTryLater = &relay.RefusalError{Reply: mailkit.ParseReply(451, "4.3.0 Try again later"), Stage: mail.StageRcpt}
 
 // TestDispatchSendsAndDeletes: a message queued is sent, once, to its
 // recipient's address, and its row is gone; with nothing left to send,
@@ -393,7 +393,7 @@ func TestDispatchRetriesThenDrops(t *testing.T) {
 		w := newMailWorld(t, s, keys, time.Now)
 		ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 		w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
-		f := &fakeRelay{reply: tryLater}
+		f := &fakeRelay{reply: errTryLater}
 		wk := w.worker(t, f, "relay.example", 465)
 		start := time.Now()
 		if err := dispatch(t, wk); err != nil {
@@ -432,7 +432,7 @@ func TestDispatchSnoozesOnRelayFault(t *testing.T) {
 	w, _ := newMailWorldAt(t)
 	ana := w.user(t, "ana", account.RoleUser, account.StateActive, "ana@example.org")
 	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: ana})
-	f := &fakeRelay{open: &relay.Failure{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}}
+	f := &fakeRelay{open: &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.New("connection refused")}}
 	err := dispatch(t, w.worker(t, f, "relay.example", 465))
 	if snooze, ok := errors.AsType[*river.JobSnoozeError](err); !ok || snooze.Duration < 24*time.Second ||
 		snooze.Duration > 36*time.Second {

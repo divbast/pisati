@@ -100,22 +100,22 @@ func (w *setupWorld) count(t *testing.T, query string, args ...any) int {
 	return n
 }
 
-// wantSetupInvalid fails the test unless err is an *app.Invalid of field with
+// wantSetupInvalid fails the test unless err is an *app.InvalidError of field with
 // reason.
 func wantSetupInvalid(t *testing.T, what string, err error, field app.Field, reason app.Reason) {
 	t.Helper()
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	if !ok || inv.Field != field || inv.Reason != reason {
-		t.Errorf("%s: %v, want *app.Invalid of %s that %s", what, err, field, reason)
+		t.Errorf("%s: %v, want *app.InvalidError of %s that %s", what, err, field, reason)
 	}
 }
 
-// wantOwnerExists fails the test unless err is a *app.Conflict wrapping
+// wantOwnerExists fails the test unless err is a *app.ConflictError wrapping
 // app.ErrOwnerExists.
 func wantOwnerExists(t *testing.T, what string, err error) {
 	t.Helper()
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrOwnerExists) {
-		t.Errorf("%s: %v, want *app.Conflict wrapping app.ErrOwnerExists", what, err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrOwnerExists) {
+		t.Errorf("%s: %v, want *app.ConflictError wrapping app.ErrOwnerExists", what, err)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestNewSetupRefuses(t *testing.T) {
 	}
 	for _, typed := range []string{"", setupTyped()} {
 		if _, err := w.setup.Begin(t.Context(), typed, "owen", app.Session{}, firefoxOnMac); !isNotFound(err) {
-			t.Errorf("Begin(%q) with no setup token: %v, want *app.NotFound", typed, err)
+			t.Errorf("Begin(%q) with no setup token: %v, want *app.NotFoundError", typed, err)
 		}
 	}
 	if n := w.count(t, `SELECT count(*) FROM users`); n != 0 {
@@ -160,7 +160,7 @@ func TestNewSetupRefuses(t *testing.T) {
 }
 
 // TestSetupChecksTheTokenFirst gives a wrong setup token with names of
-// each kind: each is the same *app.Invalid of the token, so that a wrong
+// each kind: each is the same *app.InvalidError of the token, so that a wrong
 // token tells nothing of the name, makes nothing, and is told to the
 // operator once, never with what was typed.
 func TestSetupChecksTheTokenFirst(t *testing.T) {
@@ -477,7 +477,7 @@ func TestSetupRaceOneOwner(t *testing.T) {
 				wantOwnerExists(t, "the second of two at once", err)
 				lost++
 			default:
-				t.Errorf("one of two at once: %v, want nil or *app.Conflict", err)
+				t.Errorf("one of two at once: %v, want nil or *app.ConflictError", err)
 			}
 		}
 		if won != 1 || lost != 1 {

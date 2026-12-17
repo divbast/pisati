@@ -26,7 +26,7 @@ import (
 // address answers as moved.
 func (h *Handler) post(ctx context.Context, ask gopher.Ask, a address.Post) (gopher.Answer, error) {
 	page, err := h.reading.Post(ctx, stranger(), a.Blog, a.Slug)
-	if m, ok := errors.AsType[*app.Moved](err); ok {
+	if m, ok := errors.AsType[*app.MovedError](err); ok {
 		return h.moved(ctx, ask, m.To)
 	}
 	if err != nil {
@@ -143,10 +143,10 @@ func (h *Handler) moved(ctx context.Context, ask gopher.Ask, to address.Address)
 		return nil, fmt.Errorf("a post moved to %T, which is no post's address, %s", to, bug)
 	}
 	page, err := h.reading.Post(ctx, stranger(), a.Blog, a.Slug)
-	if _, again := errors.AsType[*app.Moved](err); again {
+	if _, again := errors.AsType[*app.MovedError](err); again {
 		// Renamed again since the first read: not found, rather than a
 		// fault, and never followed further.
-		return nil, &app.NotFound{}
+		return nil, &app.NotFoundError{}
 	}
 	if err != nil {
 		return nil, err

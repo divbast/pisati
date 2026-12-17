@@ -124,7 +124,7 @@ func (k ResetKind) purpose() (LinkPurpose, bool) {
 }
 
 // The refusals of a reset that the account's state does not allow, each
-// beside a *Conflict.
+// beside a *ConflictError.
 var (
 	// ErrResetNeedsMethods is a reset of the password alone of an account
 	// that would keep no second factor beside a new password: one that
@@ -298,7 +298,7 @@ func (l *Links) Made() error {
 // Check returns what the page of the one-time link t shows, and changes
 // nothing: a link that does not exist, has expired or been used, been
 // replaced by a newer one, or whose account is turned off, is a
-// *NotFound, as each is a link that does not work, and the zero Token is
+// *NotFoundError, as each is a link that does not work, and the zero Token is
 // one too, which reads no database.
 func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
 	if err := l.Made(); err != nil {
@@ -306,11 +306,11 @@ func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
 	}
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return LinkView{}, &NotFound{}
+		return LinkView{}, &NotFoundError{}
 	}
 	row, err := l.store.Queries().LiveLink(ctx, storedb.LiveLinkParams{TokenHash: digest[:], Now: l.clock().UnixMilli()})
 	if errors.Is(err, sql.ErrNoRows) {
-		return LinkView{}, &NotFound{}
+		return LinkView{}, &NotFoundError{}
 	}
 	if err != nil {
 		return LinkView{}, fmt.Errorf("the one-time link cannot be read from the database: %w", err)
@@ -332,7 +332,7 @@ func (l *Links) Check(ctx context.Context, t auth.Token) (LinkView, error) {
 		return LinkView{}, fmt.Errorf("a one-time link in the database cannot be read: %w", err)
 	}
 	if st == account.StateDisabled {
-		return LinkView{}, &NotFound{}
+		return LinkView{}, &NotFoundError{}
 	}
 	return LinkView{Username: u, Purpose: p}, nil
 }
@@ -361,7 +361,7 @@ var errLinkTurnedOff = errors.New("the one-time link's account is turned off")
 //   - the browser gets a new device cookie for the account, as OWASP's
 //     device-cookie scheme gives one when a reset link is used.
 //
-// A link that does not work, as Check says, is a *NotFound, and changes
+// A link that does not work, as Check says, is a *NotFoundError, and changes
 // nothing; but one that prev, a session still under the ID it was loaded
 // by, is the session of, as when the browser posts the link's form again
 // once it has set prev's cookie, is the zero UsedLink: the browser goes
@@ -374,7 +374,7 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 	}
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return UsedLink{}, &NotFound{}
+		return UsedLink{}, &NotFoundError{}
 	}
 	var used UsedLink
 	err := inTx(ctx, l.store, func(q *storedb.Queries, ops *opLog) error {
@@ -404,7 +404,7 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 	})
 	switch {
 	case errors.Is(err, errLinkTurnedOff):
-		return UsedLink{}, &NotFound{}
+		return UsedLink{}, &NotFoundError{}
 	case errors.Is(err, errSpentHere):
 		return UsedLink{}, nil
 	}
@@ -416,18 +416,18 @@ func (l *Links) Use(ctx context.Context, t auth.Token, prev Session, agent auth.
 
 // linkNotSpent returns why a one-time link whose token hashes to digest
 // was not spent, through q: errSpentHere when prev is the session it
-// started, and *NotFound otherwise.
+// started, and *NotFoundError otherwise.
 func linkNotSpent(ctx context.Context, q *storedb.Queries, prev Session, digest auth.Digest) error {
 	if here, err := spentHere(ctx, q, prev, digest); err != nil {
 		return err
 	} else if here {
 		return errSpentHere
 	}
-	return &NotFound{}
+	return &NotFoundError{}
 }
 
 // linkAccount returns, through q, the account user a spent one-time link
-// is for: *NotFound when there is none, and errLinkTurnedOff when it is
+// is for: *NotFoundError when there is none, and errLinkTurnedOff when it is
 // disabled.
 func (l *Links) linkAccount(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.Account, error) {
 	acct, ok, err := accountIn(ctx, q, l.ways, user)
@@ -435,7 +435,7 @@ func (l *Links) linkAccount(ctx context.Context, q *storedb.Queries, user auth.U
 	case err != nil:
 		return account.Account{}, err
 	case !ok:
-		return account.Account{}, &NotFound{}
+		return account.Account{}, &NotFoundError{}
 	case acct.State == account.StateDisabled:
 		return account.Account{}, errLinkTurnedOff
 	}
@@ -503,7 +503,7 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 	case err != nil:
 		return UsedLink{}, err
 	case !ok:
-		return UsedLink{}, &NotFound{}
+		return UsedLink{}, &NotFoundError{}
 	}
 	// An account that the reset left with nothing to set up, as one that
 	// kept a passkey or a link to the provider while password sign-in is

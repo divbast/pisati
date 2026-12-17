@@ -68,7 +68,7 @@ func ParseOptionalIssuer(s string) (OptionalIssuer, error) {
 		why = "is an http URL on a host other than localhost, 127.0.0.1 or [::1], where Pisati takes only https"
 	}
 	if why != "" {
-		return OptionalIssuer{}, &badValue{hidden: whyURLHidden, why: why, fix: issuerFix}
+		return OptionalIssuer{}, &badValueError{hidden: whyURLHidden, why: why, fix: issuerFix}
 	}
 	return OptionalIssuer{u: u, set: true}, nil
 }
@@ -85,13 +85,13 @@ func parseProviderName(s string) (string, error) {
 	const fix = "Set it to the provider's name, as the site's visitors know it, such as Example ID: 1 to 40 characters"
 	switch n := utf8.RuneCountInString(s); {
 	case !utf8.ValidString(s):
-		return "", &badValue{value: strings.ToValidUTF8(s, "�"), why: "is not text in UTF-8", fix: fix}
+		return "", &badValueError{value: strings.ToValidUTF8(s, "�"), why: "is not text in UTF-8", fix: fix}
 	case strings.TrimSpace(s) == "":
-		return "", &badValue{value: s, why: "is empty, or only spaces", fix: fix}
+		return "", &badValueError{value: s, why: "is empty, or only spaces", fix: fix}
 	case n > MaxProviderNameChars:
-		return "", &badValue{value: s, why: "is longer than 40 characters", fix: fix}
+		return "", &badValueError{value: s, why: "is longer than 40 characters", fix: fix}
 	case strings.ContainsFunc(s, unicode.IsControl):
-		return "", &badValue{value: s, why: "has a control character in it, such as a tab or a line break", fix: fix}
+		return "", &badValueError{value: s, why: "has a control character in it, such as a tab or a line break", fix: fix}
 	}
 	return s, nil
 }
@@ -101,7 +101,7 @@ func parseProviderName(s string) (string, error) {
 // client ID.
 func parseClientID(s string) (string, error) {
 	if !asciiText(s) {
-		return "", &badValue{
+		return "", &badValueError{
 			value: strings.ToValidUTF8(s, "�"), why: "is not the client ID the provider gave Pisati: it holds a " +
 				"character other than a letter, a digit, a space or a punctuation mark of ASCII",
 			fix: "Set it to the client ID exactly as the provider shows it",
@@ -132,7 +132,7 @@ func applyTokens(what string, field func(*Config) *[]string) func(*Config, []str
 		kept := make([]string, 0, len(items))
 		for _, item := range items {
 			if !token(item) {
-				errs = append(errs, &badValue{
+				errs = append(errs, &badValueError{
 					value: strings.ToValidUTF8(item, "�"), item: true,
 					why: "is not " + what + ": it is empty, or holds a space, a double quote, a backslash or a " +
 						"character outside printable ASCII",

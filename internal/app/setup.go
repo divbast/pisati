@@ -161,14 +161,14 @@ func (s *Setup) Done(ctx context.Context) (bool, error) {
 //
 // It checks the token first, before it reads anything, so that a wrong
 // one tells nothing of the name, or of the site: a token that is not the
-// one the operator gave is an *Invalid of FieldToken with Wrong, which
+// one the operator gave is an *InvalidError of FieldToken with Wrong, which
 // the operator's log tells of, never with what was typed. Then, in one
 // write transaction, so that of two visitors at once one alone makes the
 // owner:
-//   - an owner already, set up or not, is a *Conflict wrapping
+//   - an owner already, set up or not, is a *ConflictError wrapping
 //     ErrOwnerExists;
 //   - name, as web trimmed it, is read as a username: one of the wrong
-//     length or form is an *Invalid of FieldUsername with Malformed, and a
+//     length or form is an *InvalidError of FieldUsername with Malformed, and a
 //     reserved one with NotAllowed, each wrapping account's error; one an
 //     account has, or had, with Taken;
 //   - the owner is made, active, of OriginSetup, by the account, with no
@@ -177,23 +177,23 @@ func (s *Setup) Done(ctx context.Context) (bool, error) {
 //   - the owner's first session starts, which ends once the owner has set
 //     up how it signs in, as any account's does, giving way to a full one.
 //
-// With no setup token given, Begin is a *NotFound, as the setup page is.
+// With no setup token given, Begin is a *NotFoundError, as the setup page is.
 func (s *Setup) Begin(ctx context.Context, typed, name string, prev Session, agent auth.Agent) (http.Cookie, error) {
 	if err := s.Made(); err != nil {
 		return http.Cookie{}, err
 	}
 	if !s.token.Configured() {
-		return http.Cookie{}, &NotFound{}
+		return http.Cookie{}, &NotFoundError{}
 	}
 	if !s.token.Matches(typed) {
 		s.logger.WarnContext(ctx, setupWrongToken)
-		return http.Cookie{}, &Invalid{Field: FieldToken, Reason: Wrong}
+		return http.Cookie{}, &InvalidError{Field: FieldToken, Reason: Wrong}
 	}
 	var c http.Cookie
 	err := inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
 		switch _, err := q.OwnerID(ctx); {
 		case err == nil:
-			return fmt.Errorf("%w: %w", &Conflict{}, ErrOwnerExists)
+			return fmt.Errorf("%w: %w", &ConflictError{}, ErrOwnerExists)
 		case !errors.Is(err, sql.ErrNoRows):
 			return fmt.Errorf("the site's owner cannot be read from the database: %w", err)
 		}
@@ -224,7 +224,7 @@ func (s *Setup) Begin(ctx context.Context, typed, name string, prev Session, age
 	return c, nil
 }
 
-// usernameRefused returns the *Invalid of FieldUsername that err, a
+// usernameRefused returns the *InvalidError of FieldUsername that err, a
 // refusal of account.ParseUsername, comes to, wrapping err: NotAllowed for
 // a reserved name, and Malformed for any other.
 func usernameRefused(err error) error {
@@ -232,5 +232,5 @@ func usernameRefused(err error) error {
 	if errors.Is(err, account.ErrUsernameReserved) {
 		reason = NotAllowed
 	}
-	return fmt.Errorf("%w: %w", &Invalid{Field: FieldUsername, Reason: reason}, err)
+	return fmt.Errorf("%w: %w", &InvalidError{Field: FieldUsername, Reason: reason}, err)
 }

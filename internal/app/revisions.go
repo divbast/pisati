@@ -31,7 +31,7 @@ type drawnRevision struct {
 // drawFor draws e's copy as the post post would keep it in the blog pl
 // names, for the writer's role, the embed hosts and the post's mention
 // links pl holds. A text that
-// nests too deep to show is an *Invalid of FieldText with Malformed,
+// nests too deep to show is an *InvalidError of FieldText with Malformed,
 // wrapping render.ErrTooDeep.
 func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEdit, pl placed) (drawnRevision, error) {
 	base, err := p.renderer.base(pl.target.Name)
@@ -45,7 +45,7 @@ func (p *Posts) drawFor(ctx context.Context, public account.PublicID, e parsedEd
 		Trust: trust, IDs: render.NewIDPrefix(public), Embeds: pl.embeds, Mentions: pl.links.links,
 	})
 	if errors.Is(err, render.ErrTooDeep) {
-		return drawnRevision{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldText, Reason: Malformed}, err)
+		return drawnRevision{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldText, Reason: Malformed}, err)
 	}
 	if err != nil {
 		return drawnRevision{}, fmt.Errorf("a revision of the post %s cannot be drawn: %w", public, err)

@@ -273,7 +273,7 @@ func TestWrongPasswordHasOneAnswer(t *testing.T) {
 
 // TestMissingBlogAnswersAsNotFound: a blog that does not exist, a public
 // one, a private one and a password blog whose writer is off are each
-// *NotFound, whatever is typed, after one verification each that hashes,
+// *NotFoundError, whatever is typed, after one verification each that hashes,
 // as a wrong password's.
 func TestMissingBlogAnswersAsNotFound(t *testing.T) {
 	t.Parallel()
@@ -289,8 +289,8 @@ func TestMissingBlogAnswersAsNotFound(t *testing.T) {
 		for _, typed := range []string{notesPhrase, "", strings.Repeat("a", 2000)} {
 			before := w.verifier.calls.Load()
 			r, err := w.unlocks.Try(t.Context(), access.Stranger{}, blogName(t, name), typed)
-			if _, ok := errors.AsType[*app.NotFound](err); !ok || r != nil {
-				t.Errorf("%s: Try = %v, %v; want *NotFound", name, r, err)
+			if _, ok := errors.AsType[*app.NotFoundError](err); !ok || r != nil {
+				t.Errorf("%s: Try = %v, %v; want *NotFoundError", name, r, err)
 			}
 			if n := w.verifier.calls.Load() - before; n != 1 {
 				t.Errorf("%s: %d verifications, want 1, as a wrong password has", name, n)
@@ -342,7 +342,7 @@ func TestUnlockOnAMembersOnlySiteAsksToSignIn(t *testing.T) {
 		t.Error("Try by a member with the password did not unlock the blog")
 	}
 	if _, err := w.unlocks.Try(t.Context(), member, blogName(t, "open"), notesPhrase); !isNotFound(err) {
-		t.Errorf("Try by a member of a public blog = %v, want *NotFound", err)
+		t.Errorf("Try by a member of a public blog = %v, want *NotFoundError", err)
 	}
 }
 
@@ -436,7 +436,7 @@ func (w *unlockWorld) afterCheck(f func(auth.Verdict)) {
 
 // TestChangeDuringTheCheckUnlocksNothing: a right password whose blog
 // changes while it is checked stores no unlock: a new password answers
-// *WrongPassword; a change to unlisted, and the blog deleted, *NotFound.
+// *WrongPassword; a change to unlisted, and the blog deleted, *NotFoundError.
 func TestChangeDuringTheCheckUnlocksNothing(t *testing.T) {
 	t.Parallel()
 	w := newUnlockWorld(t)
@@ -466,7 +466,7 @@ func TestChangeDuringTheCheckUnlocksNothing(t *testing.T) {
 	}
 	w.afterCheck(matched(func() { w.visibility(t, notes, "unlisted", "") }))
 	if _, err := w.unlocks.Try(t.Context(), access.Stranger{}, blogName(t, "notes"), otherPhrase); !isNotFound(err) {
-		t.Errorf("a change to unlisted during the check: Try = %v, want *NotFound", err)
+		t.Errorf("a change to unlisted during the check: Try = %v, want *NotFoundError", err)
 	}
 	if n := unlockRows(t, w, notes.blog.ID); n != 0 {
 		t.Errorf("%d unlocks stored, want none", n)
@@ -477,7 +477,7 @@ func TestChangeDuringTheCheckUnlocksNothing(t *testing.T) {
 		}
 	}))
 	if _, err := w.unlocks.Try(t.Context(), access.Stranger{}, blogName(t, "second"), notesPhrase); !isNotFound(err) {
-		t.Errorf("the blog deleted during the check: Try = %v, want *NotFound", err)
+		t.Errorf("the blog deleted during the check: Try = %v, want *NotFoundError", err)
 	}
 	var all int
 	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM blog_unlocks`).Scan(&all); err != nil || all != 0 {

@@ -613,7 +613,7 @@ func notGiven(s setting) error {
 // problem of s: a value refused is said of s, and any other problem
 // names s itself.
 func labelled(s setting, err error) error {
-	if b, ok := errors.AsType[*badValue](err); ok {
+	if b, ok := errors.AsType[*badValueError](err); ok {
 		return explain.New(err, "%s", b.of(s.label()))
 	}
 	return err
@@ -636,7 +636,7 @@ func stateDirectory(s string) (StateDir, error) {
 			"uses one. Set it to one directory, or set %s to the directory Pisati should use", s, label("storage.state_dir"))
 	}
 	dir, err := ParseStateDir(s)
-	if b, ok := errors.AsType[*badValue](err); ok {
+	if b, ok := errors.AsType[*badValueError](err); ok {
 		return StateDir{}, explain.New(err, "%s", b.of("STATE_DIRECTORY"))
 	}
 	return dir, err
@@ -679,10 +679,10 @@ func parsePrefix(s string) (netip.Prefix, error) {
 	if strings.Contains(s, "/") {
 		p, err := netip.ParsePrefix(s)
 		if err != nil {
-			return netip.Prefix{}, &badValue{value: s, item: true, why: notOne, fix: write}
+			return netip.Prefix{}, &badValueError{value: s, item: true, why: notOne, fix: write}
 		}
 		if p != p.Masked() {
-			return netip.Prefix{}, &badValue{
+			return netip.Prefix{}, &badValueError{
 				value: s, item: true,
 				why: "is a range written from an address inside it, not from its first address",
 				fix: "Write it as " + p.Masked().String(),
@@ -693,9 +693,9 @@ func parsePrefix(s string) (netip.Prefix, error) {
 	a, err := netip.ParseAddr(s)
 	switch {
 	case err != nil:
-		return netip.Prefix{}, &badValue{value: s, item: true, why: notOne, fix: write}
+		return netip.Prefix{}, &badValueError{value: s, item: true, why: notOne, fix: write}
 	case a.Zone() != "":
-		return netip.Prefix{}, &badValue{
+		return netip.Prefix{}, &badValueError{
 			value: s, item: true,
 			why: "has a zone, such as %eth0, after its address, which Pisati does not take", fix: "Remove the zone",
 		}

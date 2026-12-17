@@ -195,7 +195,7 @@ type lockedBlog struct {
 //  1. on a members-only site a Stranger gets ErrSignInNeeded, before the
 //     blog is read, whatever b is;
 //  2. a blog that is missing, not a password blog, or whose writer's
-//     account is off is *NotFound, after the same verification as a
+//     account is off is *NotFoundError, after the same verification as a
 //     wrong password;
 //  3. while the blog's failed guesses wait, it is *UnlockWait, and typed
 //     is not checked;
@@ -295,13 +295,13 @@ func unlockSiteReadable(ctx context.Context, q *storedb.Queries, who access.Aske
 }
 
 // unlockNotFound verifies p against the decoy, so that a blog not found
-// takes as long as a wrong password, and returns *NotFound, or the
+// takes as long as a wrong password, and returns *NotFoundError, or the
 // hasher's error.
 func (u *Unlocks) unlockNotFound(ctx context.Context, p auth.Password) error {
 	if _, err := u.hasher.Verify(ctx, p, auth.Hash{}); err != nil {
 		return err
 	}
-	return &NotFound{}
+	return &NotFoundError{}
 }
 
 // unlockWrongPassword records a wrong password in guesses, the blog's
@@ -444,7 +444,7 @@ func (u *Unlocks) newToken() (auth.Token, error) {
 // keepIfHeld stores tok as a new unlock of b, and upgraded, unless it is
 // the zero Hash, as b's hash, in one write transaction, while the blog
 // still holds b's hash, and returns the unlock. A blog that is no longer
-// a password blog of an active writer is *NotFound. A blog that holds
+// a password blog of an active writer is *NotFoundError. A blog that holds
 // another hash stores nothing, and returns no result, and the blog as it
 // is now.
 func (u *Unlocks) keepIfHeld(ctx context.Context, b lockedBlog, upgraded auth.Hash, tok auth.Token,
@@ -458,7 +458,7 @@ func (u *Unlocks) keepIfHeld(ctx context.Context, b lockedBlog, upgraded auth.Ha
 		case err != nil:
 			return err
 		case !found:
-			return &NotFound{}
+			return &NotFoundError{}
 		case current.hash.PHC() != b.hash.PHC():
 			now = current
 			return nil

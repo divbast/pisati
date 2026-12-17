@@ -169,7 +169,7 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	expiry, ok := app.ParseInviteExpiry(form.Get(string(expiresField)))
 	if !ok {
-		s.WriteError(w, r, &app.Invalid{Field: expiresField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: expiresField, Reason: app.Malformed})
 		return
 	}
 	typed := form.Get(string(usesField))
@@ -183,7 +183,7 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	flow, _ := flowToken(r, s.flows)
 	err := s.invites.MakeOnPage(r.Context(), sess, flow, app.InviteSpec{Expiry: expiry, Uses: uses})
-	if inv, refused := errors.AsType[*app.Invalid](err); refused && inv.Field == usesField {
+	if inv, refused := errors.AsType[*app.InvalidError](err); refused && inv.Field == usesField {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.invitesAgain(w, r, sess, expiry, typed, msg.InvalidReason(l, inv.Reason))
 		return

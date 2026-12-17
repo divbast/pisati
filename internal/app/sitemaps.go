@@ -98,7 +98,7 @@ func (s *Sitemaps) Made() error {
 // addresses are each blog access.InSitemap allows: its home, then its
 // published posts and pages, each with its last public change. A file
 // that does not exist, and every file on a members-only site, is
-// *NotFound.
+// *NotFoundError.
 func (s *Sitemaps) Part(ctx context.Context, n address.SitemapPart) (FeedDoc, error) {
 	if err := s.Made(); err != nil {
 		return FeedDoc{}, err
@@ -110,7 +110,7 @@ func (s *Sitemaps) Part(ctx context.Context, n address.SitemapPart) (FeedDoc, er
 			return err
 		}
 		if _, open := access.ReadSite(set, access.Stranger{}).(access.Allowed); !open {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		total, err := q.SitemapCount(ctx)
 		if err != nil {
@@ -126,7 +126,7 @@ func (s *Sitemaps) Part(ctx context.Context, n address.SitemapPart) (FeedDoc, er
 		case n.Number() <= parts:
 			doc.Body, err = s.urls(ctx, q, set, n.Number()-1, &doc.Modified)
 		default:
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		return err
 	})

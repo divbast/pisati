@@ -217,7 +217,7 @@ func (e DataExport) WriteZip(ctx context.Context, w io.Writer, readme string) er
 // records exported in its security log, in one write transaction, so that
 // the export and its record are of one moment. s must be a full session
 // that stepped up within auth.StepUpWindow, as every sensitive change asks:
-// sensitive's errors otherwise, and *Unauthenticated for an account gone
+// sensitive's errors otherwise, and *UnauthenticatedError for an account gone
 // meanwhile. The security log in it is read by allIn: its chain checked
 // in the same transaction, the operator's record
 // written once the transaction commits when the chain does not hold, and
@@ -242,7 +242,7 @@ func (a *Accounts) Export(ctx context.Context, s Session) (DataExport, error) {
 		case err != nil:
 			return err
 		case !ok:
-			return &Unauthenticated{}
+			return &UnauthenticatedError{}
 		}
 		// Recorded first, so that the log the export holds tells of it.
 		ev := Event{At: now, Kind: EventExported, Actor: ActorAccount, Agent: s.Agent()}

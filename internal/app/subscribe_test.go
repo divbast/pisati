@@ -381,8 +381,8 @@ func TestSubscriptionLinkGone(t *testing.T) {
 	if _, ok, err := off.Check(t.Context(), tok); ok || err != nil {
 		t.Errorf("with mail off, Check = %t, %v", ok, err)
 	}
-	if _, err := off.Subscribe(t.Context(), ana.blog.PublicID, "reader@example.org"); !errors.As(err, new(*app.NotFound)) {
-		t.Errorf("with mail off, Subscribe = %v, want *NotFound", err)
+	if _, err := off.Subscribe(t.Context(), ana.blog.PublicID, "reader@example.org"); !errors.As(err, new(*app.NotFoundError)) {
+		t.Errorf("with mail off, Subscribe = %v, want *NotFoundError", err)
 	}
 	w.clock.set(w.now().Add(app.SubscribeLinkLife))
 	if _, ok, err := w.subs.Check(t.Context(), tok); ok || err != nil {

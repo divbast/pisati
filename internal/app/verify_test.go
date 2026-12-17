@@ -432,9 +432,9 @@ func TestVerifyRefusesEachForgery(t *testing.T) {
 				return r, activityBody
 			},
 			check: func(t *testing.T, err error) {
-				na, ok := errors.AsType[*app.NotAdmitted](err)
+				na, ok := errors.AsType[*app.NotAdmittedError](err)
 				if !ok || na.Host != "" {
-					t.Errorf("verify: %v, want NotAdmitted naming no host", err)
+					t.Errorf("verify: %v, want NotAdmittedError naming no host", err)
 				}
 				for _, s := range []string{"planted", "<b>", "!$&"} {
 					if strings.Contains(err.Error(), s) {
@@ -495,13 +495,13 @@ func wantOff(t *testing.T, err error) {
 	wantErr(t, "verify", err, app.ErrFederationOff)
 }
 
-// wantNotAdmitted fails the test unless err is a NotAdmitted naming
+// wantNotAdmitted fails the test unless err is a NotAdmittedError naming
 // social.example.
 func wantNotAdmitted(t *testing.T, err error) {
 	t.Helper()
-	na, ok := errors.AsType[*app.NotAdmitted](err)
+	na, ok := errors.AsType[*app.NotAdmittedError](err)
 	if !ok || na.Host != "social.example" {
-		t.Errorf("verify: %v, want NotAdmitted for social.example", err)
+		t.Errorf("verify: %v, want NotAdmittedError for social.example", err)
 		return
 	}
 	wantErr(t, "verify", err, na)

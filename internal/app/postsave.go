@@ -33,7 +33,7 @@ type parsedEdit struct {
 }
 
 // parse parses e for a save done as h, its date read in loc, the zone of
-// the blog the post is in, and returns every refusal as an *Invalid of
+// the blog the post is in, and returns every refusal as an *InvalidError of
 // its field, wrapping the core's reason, joined. An autosave parses the
 // copy alone, as it writes nothing else.
 func (e Edit) parse(loc *time.Location, h How) (parsedEdit, error) {
@@ -51,7 +51,7 @@ func (e Edit) parse(loc *time.Location, h How) (parsedEdit, error) {
 func (e Edit) parseCopy(p *parsedEdit) []error {
 	var errs []error
 	refuse := func(f Field, r Reason, cause error) {
-		errs = append(errs, fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause))
+		errs = append(errs, fmt.Errorf("%w: %w", &InvalidError{Field: f, Reason: r}, cause))
 	}
 	var err error
 	if p.copy.Title, err = post.ParseTitle(e.Title); err != nil {
@@ -83,7 +83,7 @@ func (e Edit) parseCopy(p *parsedEdit) []error {
 func (e Edit) parsePlace(loc *time.Location, p *parsedEdit) []error {
 	var errs []error
 	refuse := func(f Field, r Reason, cause error) {
-		errs = append(errs, fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause))
+		errs = append(errs, fmt.Errorf("%w: %w", &InvalidError{Field: f, Reason: r}, cause))
 	}
 	var err error
 	if strings.TrimSpace(e.Slug) != "" {
@@ -179,7 +179,7 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 // that post's public ID and what a Save of it on version 0 answers, so
 // the same form sent twice is *Saved, changing nothing, and another copy
 // under the key is *Stale. A new post is at version 1. It returns
-// ownedBlog's errors; Save's refusals; and a *Conflict wrapping
+// ownedBlog's errors; Save's refusals; and a *ConflictError wrapping
 // post.ErrPostLimit or post.ErrPageLimit for a blog with as many posts or
 // pages as it may have.
 func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, key CreateKey, e Edit, h How) (
@@ -334,7 +334,7 @@ func createKeyColumn(key CreateKey) []byte {
 // update, an unpublish and a move write its public one in the save's
 // transaction.
 //
-// Every refusal changes nothing. Each field's is an *Invalid of it,
+// Every refusal changes nothing. Each field's is an *InvalidError of it,
 // joined, wrapping the core's reason:
 //   - FieldPostTitle: TooLong, Malformed for more than one line;
 //   - FieldText: TooLong, Malformed for text that is not UTF-8 and for
@@ -350,7 +350,7 @@ func createKeyColumn(key CreateKey) []byte {
 //     (post.ErrSlugsExhausted).
 //
 // It also returns ownedPost's errors, and ownedBlog's for a move; a
-// *Conflict wrapping post.ErrIsDraft for a draft unpublished; and one
+// *ConflictError wrapping post.ErrIsDraft for a draft unpublished; and one
 // wrapping post.ErrPostLimit or post.ErrPageLimit for a move or a kind
 // that would take the blog past its limit.
 func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base post.Version, e Edit, h How) (SaveResult, error) {
@@ -642,14 +642,14 @@ func decideCanAdd(ctx context.Context, q *storedb.Queries, w saveWork, was post.
 
 // decideHow returns the core's decision on p1, w's post renamed, for the
 // way w saves it, and the effects it decided; each refusal the core gives
-// as the *Invalid or *Conflict the save answers with.
+// as the *InvalidError or *ConflictError the save answers with.
 func decideHow(ctx context.Context, q *storedb.Queries, w saveWork, p1 post.Post) (post.Post, []post.Effect, error) {
 	var decided []post.Effect
 	var err error
 	switch w.how {
 	case HowSave:
 		if _, scheduled := p1.State.(post.Scheduled); scheduled && p1.Kind == post.KindPage {
-			return post.Post{}, nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, post.ErrPageScheduled)
+			return post.Post{}, nil, fmt.Errorf("%w: %w", &InvalidError{Field: FieldDate, Reason: NotAllowed}, post.ErrPageScheduled)
 		}
 		same, err := sameAsNewest(ctx, q, w.row.ID, w.edit.copy)
 		if err != nil {
@@ -665,12 +665,12 @@ func decideHow(ctx context.Context, q *storedb.Queries, w saveWork, p1 post.Post
 	case HowPublish:
 		p1, decided, err = post.Publish(p1, w.now)
 		if errors.Is(err, post.ErrPageScheduled) {
-			return post.Post{}, nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, err)
+			return post.Post{}, nil, fmt.Errorf("%w: %w", &InvalidError{Field: FieldDate, Reason: NotAllowed}, err)
 		}
 	case HowUnpublish:
 		p1, decided, err = post.Unpublish(p1)
 		if errors.Is(err, post.ErrIsDraft) {
-			return post.Post{}, nil, fmt.Errorf("%w: %w", &Conflict{}, err)
+			return post.Post{}, nil, fmt.Errorf("%w: %w", &ConflictError{}, err)
 		}
 	case HowAutosave:
 	}
@@ -758,7 +758,7 @@ func (w saveWork) readersSee(was, now post.Post, effects []post.Effect) bool {
 	return false
 }
 
-// canAdd returns a *Conflict wrapping the core's reason when the blog w's
+// canAdd returns a *ConflictError wrapping the core's reason when the blog w's
 // post is to be in may not take it as its kind: counted without the post,
 // when it is in that blog already.
 func canAdd(ctx context.Context, q *storedb.Queries, w saveWork, was post.Post) error {
@@ -781,7 +781,7 @@ func canAdd(ctx context.Context, q *storedb.Queries, w saveWork, was post.Post) 
 		kind = was.Kind
 	}
 	if err := post.CanAdd(kind, posts, pages); err != nil {
-		return fmt.Errorf("%w: %w", &Conflict{}, err)
+		return fmt.Errorf("%w: %w", &ConflictError{}, err)
 	}
 	return nil
 }

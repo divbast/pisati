@@ -145,7 +145,7 @@ func TestRelayRefusesWrongPassword(t *testing.T) {
 	s := relaytest.Start(t, relaytest.Config{Security: relaytest.Implicit, Cert: ca.Cert, Username: testUsername, Secret: "another"})
 	r := newRelay(t, options(t, s, config.SecurityTLS, ca))
 	_, err := r.Open(t.Context())
-	refusal, ok := errors.AsType[*relay.Refusal](err)
+	refusal, ok := errors.AsType[*relay.RefusalError](err)
 	if !errors.Is(err, relay.ErrAuth) || !ok || refusal.Reply.Code != 535 || refusal.Reply.Enhanced != "5.7.8" ||
 		refusal.Stage != mail.StageConnect {
 		t.Fatalf("Open: %v, want ErrAuth with the relay's 535 5.7.8 at connect", err)
@@ -153,7 +153,7 @@ func TestRelayRefusesWrongPassword(t *testing.T) {
 }
 
 // TestSignInFailures: a sign-in that fails says why. The relay's answer
-// is ErrAuth with its Refusal; a relay that offers neither PLAIN nor
+// is ErrAuth with its RefusalError; a relay that offers neither PLAIN nor
 // LOGIN is ErrAuth with ErrNoMechanism; a connection lost in the middle
 // of the sign-in is ErrConnect, never ErrAuth.
 func TestSignInFailures(t *testing.T) {
@@ -166,7 +166,7 @@ func TestSignInFailures(t *testing.T) {
 		"answered 535": {
 			server: relaytest.Config{Secret: "another"},
 			check: func(err error) bool {
-				refusal, ok := errors.AsType[*relay.Refusal](err)
+				refusal, ok := errors.AsType[*relay.RefusalError](err)
 				return errors.Is(err, relay.ErrAuth) && ok && refusal.Reply.Code == 535 &&
 					!errors.Is(err, relay.ErrNoMechanism) && !errors.Is(err, relay.ErrConnect)
 			},
@@ -175,7 +175,7 @@ func TestSignInFailures(t *testing.T) {
 		"neither PLAIN nor LOGIN": {
 			server: relaytest.Config{Mechanisms: []string{"CRAM-MD5"}},
 			check: func(err error) bool {
-				_, isRefusal := errors.AsType[*relay.Refusal](err)
+				_, isRefusal := errors.AsType[*relay.RefusalError](err)
 				return errors.Is(err, relay.ErrAuth) && errors.Is(err, relay.ErrNoMechanism) && !isRefusal &&
 					!errors.Is(err, relay.ErrConnect)
 			},

@@ -588,7 +588,7 @@ func TestBlogDeletionDeparts(t *testing.T) {
 		t.Fatalf("the outbox holds %+v, want the actor's Delete to its follower", rows)
 	}
 	if _, err := w.docs.BlogActor(t.Context(), other.PublicID); !isGone(err) {
-		t.Errorf("BlogActor of the departed blog = %v, want *app.Gone", err)
+		t.Errorf("BlogActor of the departed blog = %v, want *app.GoneError", err)
 	}
 	for _, d := range w.fanOut(t, rows[0].id) {
 		if err := w.try(t, d, 1, 16); err != nil {
@@ -604,9 +604,9 @@ func TestBlogDeletionDeparts(t *testing.T) {
 	}
 }
 
-// isGone reports whether err is *app.Gone.
+// isGone reports whether err is *app.GoneError.
 func isGone(err error) bool {
-	_, ok := errors.AsType[*app.Gone](err)
+	_, ok := errors.AsType[*app.GoneError](err)
 	return ok
 }
 
@@ -682,7 +682,7 @@ func TestHiddenBlogDeletionLeavesOnlyTheAddress(t *testing.T) {
 		t.Errorf("the outbox holds %s, want nothing", strings.Join(outboxKinds(rows), " "))
 	}
 	if _, err := w.docs.BlogActor(t.Context(), other.PublicID); !isGone(err) {
-		t.Errorf("BlogActor of the departed blog = %v, want *app.Gone", err)
+		t.Errorf("BlogActor of the departed blog = %v, want *app.GoneError", err)
 	}
 }
 

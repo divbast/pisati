@@ -150,7 +150,7 @@ func (s *Site) saveNewsletter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if form.Has(string(newsletterOnField)) && form.Get(string(newsletterOnField)) != newsletterOn {
-		s.WriteError(w, r, &app.Invalid{Field: newsletterOnField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: newsletterOnField, Reason: app.Malformed})
 		return
 	}
 	get := func(f app.Field) string { return form.Get(string(f)) }

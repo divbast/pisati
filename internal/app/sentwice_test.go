@@ -49,7 +49,7 @@ func TestChangePasswordSentTwice(t *testing.T) {
 	}
 	_, err := w.manage.ChangePassword(t.Context(), s, alicePhrase, newPhrase, newPhrase, app.DeviceCookie{})
 	if !isUnauthenticated(err) {
-		t.Errorf("ChangePassword sent again: %v, want *app.Unauthenticated", err)
+		t.Errorf("ChangePassword sent again: %v, want *app.UnauthenticatedError", err)
 	}
 	if n := w.failures(t, "alice"); n != 0 {
 		t.Errorf("the name's counter holds %d failures, want none", n)
@@ -79,7 +79,7 @@ func TestChangePasswordSentTwiceAtOnce(t *testing.T) {
 	racing.then.Store(&first)
 	_, err := w.manage.ChangePassword(t.Context(), s, alicePhrase, newPhrase, newPhrase, app.DeviceCookie{})
 	if !isUnauthenticated(err) {
-		t.Errorf("the second ChangePassword: %v, want *app.Unauthenticated", err)
+		t.Errorf("the second ChangePassword: %v, want *app.UnauthenticatedError", err)
 	}
 	if n := w.failures(t, "alice"); n != 0 {
 		t.Errorf("the name's counter holds %d failures, want none", n)

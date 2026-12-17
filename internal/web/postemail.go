@@ -148,7 +148,7 @@ func (s *Site) saveSkip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if form.Has(string(skipField)) && form.Get(string(skipField)) != skipOn {
-		s.WriteError(w, r, &app.Invalid{Field: skipField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: skipField, Reason: app.Malformed})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
@@ -192,7 +192,7 @@ func (s *Site) sendTest(w http.ResponseWriter, r *http.Request) {
 		s.showPostEmail(w, r, http.StatusOK, func(*postEmailView) {})
 		return
 	}
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		w.Header().Set("Retry-After", strconv.FormatInt(limited.RetryAfterSeconds(), 10))
 		s.showPostEmail(w, r, http.StatusTooManyRequests, func(v *postEmailView) { v.refused = msg.PostEmailTestTooMany(l) })
 		return
@@ -200,8 +200,8 @@ func (s *Site) sendTest(w http.ResponseWriter, r *http.Request) {
 	s.WriteError(w, r, err)
 }
 
-// isRefusal reports whether err is an *app.Invalid of field with reason.
+// isRefusal reports whether err is an *app.InvalidError of field with reason.
 func isRefusal(err error, field app.Field, reason app.Reason) bool {
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	return ok && inv.Field == field && inv.Reason == reason
 }

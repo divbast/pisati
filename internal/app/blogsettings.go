@@ -19,7 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// The fields the blog use cases name in an Invalid.
+// The fields the blog use cases name in an InvalidError.
 const (
 	// FieldBlogName is a blog's name, as it is made, or as it is typed to
 	// confirm its deletion.
@@ -82,7 +82,7 @@ type parsedSettings struct {
 }
 
 // parse parses every field of in, and returns each refusal as an
-// *Invalid of its field, wrapping the core's reason, so that the page
+// *InvalidError of its field, wrapping the core's reason, so that the page
 // says every one at once.
 func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 	var p parsedSettings
@@ -130,10 +130,10 @@ func (in SettingsForm) parse(zones Zones) (parsedSettings, []error) {
 	return p, append(errs, in.parseLook(s)...)
 }
 
-// settingsRefusal returns an *Invalid of the field f with the reason r,
+// settingsRefusal returns an *InvalidError of the field f with the reason r,
 // wrapping the core's cause.
 func settingsRefusal(f Field, r Reason, cause error) error {
-	return fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause)
+	return fmt.Errorf("%w: %w", &InvalidError{Field: f, Reason: r}, cause)
 }
 
 // settingsTitleReason returns the reason for the refusal err of the title
@@ -152,7 +152,7 @@ func settingsTitleReason(typed string, err error) Reason {
 
 // parsePassword parses the password typed for a password blog, and
 // returns it, true when it is a new one to set, and its refusal as an
-// *Invalid of FieldBlogPassword.
+// *InvalidError of FieldBlogPassword.
 func (in SettingsForm) parsePassword() (auth.Password, bool, error) {
 	pw, err := auth.ParsePassword(in.Password)
 	switch {
@@ -225,7 +225,7 @@ func zoneNamed(zones Zones, name string) (blog.TimeZone, error) {
 }
 
 // SaveSettings replaces the settings of the blog id of the account of s
-// with in, every field parsed by its rule. Every refusal is an *Invalid
+// with in, every field parsed by its rule. Every refusal is an *InvalidError
 // of its field, joined, and saves nothing:
 //   - FieldTitle: Required when empty, TooLong past blog.MaxTitleChars,
 //     Malformed for more than one line of plain text;
@@ -346,7 +346,7 @@ func (b *Blogs) settingsBeforeSave(ctx context.Context, s Session, id account.Pu
 func settingsRefused(refused []error, p parsedSettings, in SettingsForm, row storedb.Blog) error {
 	errs := slices.Clone(refused)
 	if p.settings.Visibility.NeedsPassword() && !p.newPassword && in.Password == "" && !row.PasswordHash.Valid {
-		errs = append(errs, &Invalid{Field: FieldBlogPassword, Reason: Required})
+		errs = append(errs, &InvalidError{Field: FieldBlogPassword, Reason: Required})
 	}
 	return errors.Join(errs...)
 }
@@ -490,7 +490,7 @@ func renameCSS(ctx context.Context, q *storedb.Queries, id, hue int64, role acco
 // SaveCSS replaces the custom CSS of the blog id of the account of s with
 // src, rewritten for the writer's trust now (render.RewriteCSS), in one
 // write transaction, with the blog's CSS file named again for the bytes
-// served, and the time of the save as when the blog changed. CSS longer than render.MaxCSSBytes is an *Invalid of FieldCSS
+// served, and the time of the save as when the blog changed. CSS longer than render.MaxCSSBytes is an *InvalidError of FieldCSS
 // with TooLong, and CSS that can't be read one with Malformed and the
 // line of the first token that can't be; each saves nothing. It returns
 // ownedBlog's errors too.
@@ -513,10 +513,10 @@ func (b *Blogs) SaveCSS(ctx context.Context, s Session, id account.PublicID, src
 		}
 		css, err := render.RewriteCSS(src, render.TrustOf(role))
 		if errors.Is(err, render.ErrCSSTooLong) {
-			return fmt.Errorf("%w: %w", &Invalid{Field: FieldCSS, Reason: TooLong}, err)
+			return fmt.Errorf("%w: %w", &InvalidError{Field: FieldCSS, Reason: TooLong}, err)
 		}
 		if syntax, ok := errors.AsType[*render.CSSSyntaxError](err); ok {
-			return fmt.Errorf("%w: %w", &Invalid{Field: FieldCSS, Reason: Malformed, Line: syntax.Line}, err)
+			return fmt.Errorf("%w: %w", &InvalidError{Field: FieldCSS, Reason: Malformed, Line: syntax.Line}, err)
 		}
 		if err != nil {
 			return fmt.Errorf("render.RewriteCSS refused CSS for a reason app does not know, %s: %w", bug, err)

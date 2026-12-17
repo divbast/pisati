@@ -134,17 +134,17 @@ func parseHost(s, hidden, fix, whose, scheme string) (string, error) {
 	}
 	if addr, err := netip.ParseAddr(s); err == nil {
 		if addr.Zone() != "" {
-			return "", &badValue{value: s, hidden: hidden, why: "has a zone in it, which " + whose + " never has", fix: fix}
+			return "", &badValueError{value: s, hidden: hidden, why: "has a zone in it, which " + whose + " never has", fix: fix}
 		}
 		return addr.String(), nil
 	}
 	switch {
 	case strings.Contains(s, "://"):
-		return "", &badValue{value: s, hidden: hidden, why: "starts with a scheme, such as " + scheme, fix: fix}
+		return "", &badValueError{value: s, hidden: hidden, why: "starts with a scheme, such as " + scheme, fix: fix}
 	case strings.ContainsAny(s, ":[]"):
-		return "", &badValue{value: s, hidden: hidden, why: "has a port or brackets in it", fix: fix}
+		return "", &badValueError{value: s, hidden: hidden, why: "has a port or brackets in it", fix: fix}
 	case !hostName(s):
-		return "", &badValue{value: s, hidden: hidden, why: "is neither a host name nor an IP address", fix: fix}
+		return "", &badValueError{value: s, hidden: hidden, why: "is neither a host name nor an IP address", fix: fix}
 	}
 	return strings.ToLower(s), nil
 }
@@ -153,7 +153,7 @@ func parseHost(s, hidden, fix, whose, scheme string) (string, error) {
 func parseSMTPPort(s string) (int, error) {
 	n, err := strconv.ParseUint(s, 10, 16)
 	if err != nil || n == 0 {
-		return 0, &badValue{
+		return 0, &badValueError{
 			value: s, why: "is not a port", fix: "Set it to a number from 1 to 65535, such as 465 for tls or 587 for starttls",
 		}
 	}
@@ -169,7 +169,7 @@ func parseSMTPUsername(s string) (string, error) {
 		if len(s) > MaxSMTPUsernameBytes {
 			why = "is longer than 256 characters"
 		}
-		return "", &badValue{hidden: "a user name may be a secret", why: why, fix: fix}
+		return "", &badValueError{hidden: "a user name may be a secret", why: why, fix: fix}
 	}
 	return s, nil
 }
@@ -178,7 +178,7 @@ func parseSMTPUsername(s string) (string, error) {
 func parseSMTPRate(s string) (int, error) {
 	n, err := strconv.ParseUint(s, 10, 16)
 	if err != nil || n == 0 || n > MaxSMTPRate {
-		return 0, &badValue{
+		return 0, &badValueError{
 			value: s, why: "is not a number of messages a minute that Pisati takes",
 			fix: "Set it to a number from 1 to 6000, such as 60",
 		}
@@ -195,13 +195,13 @@ func parseSMTPSender(s string) (mailkit.Address, error) {
 	)
 	a, err := mailkit.ParseAddress(s)
 	if err != nil {
-		return mailkit.Address{}, &badValue{
+		return mailkit.Address{}, &badValueError{
 			hidden: hidden, why: "is not one email address written as name@domain, with no display name or angle brackets",
 			fix: fix,
 		}
 	}
 	if !a.ASCII() {
-		return mailkit.Address{}, &badValue{
+		return mailkit.Address{}, &badValueError{
 			hidden: hidden, why: "has a letter outside English before the @, which a relay may refuse to send from",
 			fix: fix + ", with only English letters, digits and punctuation before the @",
 		}

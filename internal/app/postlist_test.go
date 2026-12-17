@@ -83,7 +83,7 @@ func numbered(prefix string, from, to int) []string {
 
 // TestListBlogPagesEachGroup: each group of a blog's list turns its own
 // pages, 50 a page, in its own order, saying whether an older page
-// follows; a page past the last of a group that has one is *NotFound.
+// follows; a page past the last of a group that has one is *NotFoundError.
 func TestListBlogPagesEachGroup(t *testing.T) {
 	t.Parallel()
 	w := newPostWorld(t)

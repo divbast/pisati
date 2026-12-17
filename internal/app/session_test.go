@@ -299,7 +299,7 @@ func TestRenewRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Each but the account turned off is a bug in the caller, refused
-	// before the database sees it; that one is a *Conflict.
+	// before the database sees it; that one is a *ConflictError.
 	for _, tc := range []struct {
 		name  string
 		user  auth.UserID
@@ -318,12 +318,12 @@ func TestRenewRefuses(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := w.sessions.Renew(t.Context(), tc.user, tc.m, tc.agent)
-			_, conflict := errors.AsType[*app.Conflict](err)
+			_, conflict := errors.AsType[*app.ConflictError](err)
 			switch {
 			case err == nil:
 				t.Errorf("Renew = %v, nil; want an error", c)
 			case tc.user == dee.ID && !conflict:
-				t.Errorf("Renew = %v, want *app.Conflict", err)
+				t.Errorf("Renew = %v, want *app.ConflictError", err)
 			case tc.user != dee.ID && (conflict || !strings.Contains(err.Error(), "bug in Pisati")):
 				t.Errorf("Renew = %v, want the error of a bug", err)
 			}

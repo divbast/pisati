@@ -186,7 +186,7 @@ func TestNewSignupsRefuses(t *testing.T) {
 }
 
 // TestSignupClosed: with sign-up closed, the default, a visitor with no
-// invite gets *Forbidden, whatever name it gives, and nothing is made.
+// invite gets *ForbiddenError, whatever name it gives, and nothing is made.
 func TestSignupClosed(t *testing.T) {
 	t.Parallel()
 
@@ -289,8 +289,8 @@ func TestSignupApproval(t *testing.T) {
 	// A name and a note both wrong are both said.
 	_, err := w.signups.Begin(t.Context(), form("Bad_Name", "", auth.Token{}))
 	wantSetupInvalid(t, "a wrong name and no note", err, app.FieldUsername, app.Malformed)
-	if !slices.ContainsFunc(invalidsOf(err), func(inv *app.Invalid) bool { return inv.Field == app.FieldNote && inv.Reason == app.Required }) {
-		t.Errorf("a wrong name and no note: %v, want the note's *app.Invalid too", err)
+	if !slices.ContainsFunc(invalidsOf(err), func(inv *app.InvalidError) bool { return inv.Field == app.FieldNote && inv.Reason == app.Required }) {
+		t.Errorf("a wrong name and no note: %v, want the note's *app.InvalidError too", err)
 	}
 	if n := w.accountCount(t); n != 0 {
 		t.Fatalf("%d accounts after refused applications", n)
@@ -375,18 +375,18 @@ func isWrongCode(r app.Result) bool {
 	return ok
 }
 
-// invalidsOf returns every *app.Invalid err holds, through its joins and
+// invalidsOf returns every *app.InvalidError err holds, through its joins and
 // the errors that wrap several.
-func invalidsOf(err error) []*app.Invalid {
+func invalidsOf(err error) []*app.InvalidError {
 	if j, ok := err.(interface{ Unwrap() []error }); ok {
-		var out []*app.Invalid
+		var out []*app.InvalidError
 		for _, e := range j.Unwrap() {
 			out = append(out, invalidsOf(e)...)
 		}
 		return out
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok {
-		return []*app.Invalid{inv}
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok {
+		return []*app.InvalidError{inv}
 	}
 	return nil
 }
@@ -428,8 +428,8 @@ func TestSignupListOnlyEnrolled(t *testing.T) {
 			"Decline": func(u account.Username) error { return w.signups.Decline(t.Context(), app.ActorOperatorCLI, u) },
 		} {
 			err := run(username(t, name))
-			if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrNoApplication) {
-				t.Errorf("%s(%s) = %v, want *app.Conflict wrapping app.ErrNoApplication", what, name, err)
+			if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrNoApplication) {
+				t.Errorf("%s(%s) = %v, want *app.ConflictError wrapping app.ErrNoApplication", what, name, err)
 			}
 		}
 		if _, ok := w.row(t, name); !ok {
@@ -437,10 +437,10 @@ func TestSignupListOnlyEnrolled(t *testing.T) {
 		}
 	}
 	if err := w.signups.Approve(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
-		t.Errorf("Approve of no account = %v, want *app.NotFound", err)
+		t.Errorf("Approve of no account = %v, want *app.NotFoundError", err)
 	}
 	if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
-		t.Errorf("Decline of no account = %v, want *app.NotFound", err)
+		t.Errorf("Decline of no account = %v, want *app.NotFoundError", err)
 	}
 	// More than a batch is read in batches, the oldest first.
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
@@ -467,7 +467,7 @@ func TestSignupUsernameRace(t *testing.T) {
 		})
 		close(results)
 		for err := range results {
-			inv, ok := errors.AsType[*app.Invalid](err)
+			inv, ok := errors.AsType[*app.InvalidError](err)
 			switch {
 			case err == nil:
 				made++

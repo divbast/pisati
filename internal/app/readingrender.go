@@ -70,10 +70,10 @@ func postsOf[R ~postFields](rows []R, err error) ([]postRead, error) {
 }
 
 // onePost returns row, which a query of one post returned with err, as a
-// postRead: *NotFound for no row.
+// postRead: *NotFoundError for no row.
 func onePost[R ~postFields](row R, err error) (postRead, error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		return postRead{}, &NotFound{}
+		return postRead{}, &NotFoundError{}
 	}
 	if err != nil {
 		return postRead{}, fmt.Errorf("a post cannot be read from the database: %w", err)

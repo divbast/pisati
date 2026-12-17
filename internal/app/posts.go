@@ -18,7 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/store"
 )
 
-// The fields the post use cases name in an Invalid, beside FieldLang,
+// The fields the post use cases name in an InvalidError, beside FieldLang,
 // which a post's language shares with a blog's.
 const (
 	// FieldPostTitle is a post's own title.
@@ -131,7 +131,7 @@ type PostsDeps struct {
 // posts and pages, each change in one write transaction. Every method
 // that names a post finds it through ownedPost, and every blog through
 // ownedBlog, so a post or blog of another account and none at all are
-// the same *NotFound. Its methods are safe for concurrent use. The zero
+// the same *NotFoundError. Its methods are safe for concurrent use. The zero
 // Posts has no database: its methods return an error.
 type Posts struct {
 	store    *store.Store

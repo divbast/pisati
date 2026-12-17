@@ -166,7 +166,7 @@ func (s *Site) makeBlog(w http.ResponseWriter, r *http.Request) {
 	}
 	l := msg.English
 	v := blogsView{typed: typed}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok && inv.Field == blogNameField {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == blogNameField {
 		switch inv.Reason {
 		case app.Malformed:
 			v.problem = msg.UsernameHint(l)

@@ -251,7 +251,7 @@ func TestWebAuthnConfig(t *testing.T) {
 	}
 	if _, _, err := at.SignInOptions(t.Context(), auth.Token{}, firefoxOnMac); !isNotFound(err) ||
 		!errors.Is(err, app.ErrPasskeysNeedDomain) {
-		t.Errorf("SignInOptions at an IP address: %v, want *app.NotFound wrapping ErrPasskeysNeedDomain", err)
+		t.Errorf("SignInOptions at an IP address: %v, want *app.NotFoundError wrapping ErrPasskeysNeedDomain", err)
 	}
 }
 
@@ -369,8 +369,8 @@ func TestPasskeyFinishRefuses(t *testing.T) {
 	resp := w.get(t, opts, passkeytest.Answer{})
 	for _, bad := range []string{"", "{", `{"id":"x"}`, "[]", `null`} {
 		_, err := w.passkeys.SignInFinish(t.Context(), app.PasskeyAttempt{Flow: tok, Response: strings.NewReader(bad)})
-		if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldPasskey || inv.Reason != app.Malformed {
-			t.Errorf("SignInFinish of %q: %v, want *app.Invalid of credential, Malformed", bad, err)
+		if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldPasskey || inv.Reason != app.Malformed {
+			t.Errorf("SignInFinish of %q: %v, want *app.InvalidError of credential, Malformed", bad, err)
 		}
 	}
 	if r := w.signInWith(t, auth.Token{}, resp); !isStartOver(r) {
@@ -446,8 +446,8 @@ func TestPasskeyRefusesUnverified(t *testing.T) {
 	}
 	nora := w.account(t, "nora", account.RoleUser, account.StateActive)
 	_, err := w.add(t, w.enrolling(t, nora), auth.Token{}, "", passkeytest.Answer{Unverified: true})
-	if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldPasskey || inv.Reason != app.Wrong {
-		t.Errorf("a passkey made without the user verified: %v, want *app.Invalid of credential, Wrong", err)
+	if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldPasskey || inv.Reason != app.Wrong {
+		t.Errorf("a passkey made without the user verified: %v, want *app.InvalidError of credential, Wrong", err)
 	}
 	if n := w.passkeysOf(t, nora.ID); n != 0 {
 		t.Errorf("a passkey made without the user verified is stored: %d", n)
@@ -634,7 +634,7 @@ func TestPasskeyAddFromSecurityPage(t *testing.T) {
 	value := w.signedIn(t, alice)
 	s := loaded(t, w.sessions, value, "alice's session")
 	if _, _, err := w.passkeys.AddOptions(t.Context(), s, auth.Token{}); !isForbidden(err) {
-		t.Errorf("an add the security page did not begin: %v, want *app.Forbidden", err)
+		t.Errorf("an add the security page did not begin: %v, want *app.ForbiddenError", err)
 	}
 	// An add begun before the session proved more, as while it could only
 	// enrol, is none a full session takes up.
@@ -644,7 +644,7 @@ func TestPasskeyAddFromSecurityPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, _, err := w.passkeys.AddOptions(t.Context(), s, token(t, early.Value)); !isForbidden(err) {
-		t.Errorf("an add an enrolling session began, taken up when full: %v, want *app.Forbidden", err)
+		t.Errorf("an add an enrolling session began, taken up when full: %v, want *app.ForbiddenError", err)
 	}
 	if adding, err := w.passkeys.Adding(t.Context(), s, token(t, early.Value)); err != nil || adding {
 		t.Errorf("Adding of an add an enrolling session began = %t, %v; want none", adding, err)
@@ -682,7 +682,7 @@ func TestPasskeyAddFromSecurityPage(t *testing.T) {
 	stale := loaded(t, w.sessions, in.Session.Value, "the stale session")
 	if _, err := w.passkeys.BeginAdd(t.Context(), stale, &app.TypedCurrent{Value: alicePhrase}, auth.Token{},
 		app.DeviceCookie{}); !isStepUpRequired(err) {
-		t.Errorf("BeginAdd by a stale session: %v, want *app.StepUpRequired", err)
+		t.Errorf("BeginAdd by a stale session: %v, want *app.StepUpRequiredError", err)
 	}
 
 	otto := w.passkeyOnly(t, "otto")
@@ -690,7 +690,7 @@ func TestPasskeyAddFromSecurityPage(t *testing.T) {
 	os := loaded(t, w.sessions, ottos, "otto's session")
 	if _, err := w.passkeys.BeginAdd(t.Context(), os, &app.TypedCurrent{Value: "anything"}, auth.Token{},
 		app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("a typed credential for a passkey-only account: %v, want *app.Forbidden", err)
+		t.Errorf("a typed credential for a passkey-only account: %v, want *app.ForbiddenError", err)
 	}
 	opts, sc, err := w.passkeys.StepUpOptions(t.Context(), os, auth.Token{})
 	step := token(t, sc.Value)
@@ -726,12 +726,12 @@ func mustCreate(t *testing.T, w *passkeyWorld) []byte {
 }
 
 func isForbidden(err error) bool {
-	_, ok := errors.AsType[*app.Forbidden](err)
+	_, ok := errors.AsType[*app.ForbiddenError](err)
 	return ok
 }
 
 func isStepUpRequired(err error) bool {
-	_, ok := errors.AsType[*app.StepUpRequired](err)
+	_, ok := errors.AsType[*app.StepUpRequiredError](err)
 	return ok
 }
 
@@ -748,7 +748,7 @@ func TestPasskeyCaps(t *testing.T) {
 	s := loaded(t, w.sessions, value, "otto's session")
 	if _, err := w.passkeys.BeginAdd(t.Context(), s, &app.PasskeyCurrent{Flow: randomToken(t), Response: "{}"},
 		auth.Token{}, app.DeviceCookie{}); !isConflict(err) {
-		t.Errorf("a 21st passkey: %v, want *app.Conflict", err)
+		t.Errorf("a 21st passkey: %v, want *app.ConflictError", err)
 	}
 	nora := w.account(t, "nora", account.RoleUser, account.StateActive)
 	_, err := w.add(t, w.enrolling(t, nora), auth.Token{}, strings.Repeat("n", 65), passkeytest.Answer{})
@@ -769,7 +769,7 @@ func TestPasskeyCaps(t *testing.T) {
 }
 
 func isConflict(err error) bool {
-	_, ok := errors.AsType[*app.Conflict](err)
+	_, ok := errors.AsType[*app.ConflictError](err)
 	return ok
 }
 
@@ -903,7 +903,7 @@ func TestPasskeyStepUp(t *testing.T) {
 	recovered := loaded(t, w.sessions, renewWith(t, w.sessions, alice.ID, auth.MethodPasswordRecovery, firefoxOnMac).Value,
 		"the recovered session")
 	if _, _, err := w.passkeys.StepUpOptions(t.Context(), recovered, auth.Token{}); !isForbidden(err) {
-		t.Errorf("a step-up by a recovered session: %v, want *app.Forbidden", err)
+		t.Errorf("a step-up by a recovered session: %v, want *app.ForbiddenError", err)
 	}
 }
 
@@ -988,7 +988,7 @@ func TestLastPasskeyStays(t *testing.T) {
 	as := loaded(t, w.sessions, av, "alice's session")
 	if _, err := w.passkeys.Remove(t.Context(), as, infos[0].ID, &app.TypedCurrent{Value: alicePhrase},
 		app.DeviceCookie{}); !isNotFound(err) {
-		t.Errorf("another account's passkey: %v, want *app.NotFound", err)
+		t.Errorf("another account's passkey: %v, want *app.NotFoundError", err)
 	}
 	c, err := w.passkeys.Remove(t.Context(), as, first, &app.TypedCurrent{Value: alicePhrase}, app.DeviceCookie{})
 	if err != nil {
@@ -1077,11 +1077,11 @@ func TestRenamePasskey(t *testing.T) {
 	alice, _, _ := w.alice(t)
 	as := loaded(t, w.sessions, w.signedIn(t, alice), "alice's session")
 	if err := w.passkeys.Rename(t.Context(), as, infos[0].ID, "Mine"); !isNotFound(err) {
-		t.Errorf("a rename of another account's passkey: %v, want *app.NotFound", err)
+		t.Errorf("a rename of another account's passkey: %v, want *app.NotFoundError", err)
 	}
 	w.clock.set(w.now().Add(auth.StepUpWindow))
 	if err := w.passkeys.Rename(t.Context(), s, infos[0].ID, "Later"); !isStepUpRequired(err) {
-		t.Errorf("a rename by a stale session: %v, want *app.StepUpRequired", err)
+		t.Errorf("a rename by a stale session: %v, want *app.StepUpRequiredError", err)
 	}
 }
 
@@ -1146,7 +1146,7 @@ func TestSecondStepPasskey(t *testing.T) {
 	nopasskey := w.toSecondStep(t, "alice", auth.Token{})
 	exec(t, w.s, `DELETE FROM passkeys WHERE user_id = ?`, alice.ID)
 	if _, err := w.passkeys.SecondStepOptions(t.Context(), nopasskey); !isNotFound(err) {
-		t.Errorf("the options at the second step of an account with no passkey: %v, want *app.NotFound", err)
+		t.Errorf("the options at the second step of an account with no passkey: %v, want *app.NotFoundError", err)
 	}
 	if _, err := w.passkeys.SecondStepOptions(t.Context(), randomToken(t)); !errors.Is(err, app.ErrFlowGone) {
 		t.Errorf("the options with no second step: %v, want ErrFlowGone", err)
@@ -1250,23 +1250,23 @@ func TestPasskeyGates(t *testing.T) {
 	alice, _, _ := w.alice(t)
 	w.give(t, alice.ID)
 	if _, _, err := w.passkeys.AddOptions(t.Context(), app.Session{}, auth.Token{}); !isUnauthenticated(err) {
-		t.Errorf("an add with no session: %v, want *app.Unauthenticated", err)
+		t.Errorf("an add with no session: %v, want *app.UnauthenticatedError", err)
 	}
 	if _, _, err := w.passkeys.StepUpOptions(t.Context(), app.Session{}, auth.Token{}); !isUnauthenticated(err) {
-		t.Errorf("a proof with no session: %v, want *app.Unauthenticated", err)
+		t.Errorf("a proof with no session: %v, want *app.UnauthenticatedError", err)
 	}
 	full := loaded(t, w.sessions, w.signedIn(t, alice), "alice's session")
 	w.clock.set(w.now().Add(auth.StepUpWindow))
 	if _, _, err := w.passkeys.AddOptions(t.Context(), full, auth.Token{}); !isStepUpRequired(err) {
-		t.Errorf("an add by a session that has not stepped up: %v, want *app.StepUpRequired", err)
+		t.Errorf("an add by a session that has not stepped up: %v, want *app.StepUpRequiredError", err)
 	}
 	enrolling := loaded(t, w.sessions, w.enrolling(t, alice), "alice's enrolling session")
 	if _, _, err := w.passkeys.AddOptions(t.Context(), enrolling, auth.Token{}); !isForbidden(err) {
-		t.Errorf("an add by an enrolling session of an account that lacks nothing: %v, want *app.Forbidden", err)
+		t.Errorf("an add by an enrolling session of an account that lacks nothing: %v, want *app.ForbiddenError", err)
 	}
 	linked := loaded(t, w.sessions, w.linkSession(t, alice), "alice's link session")
 	if _, _, err := w.passkeys.StepUpOptions(t.Context(), linked, auth.Token{}); !isForbidden(err) {
-		t.Errorf("a proof by a session a link started: %v, want *app.Forbidden", err)
+		t.Errorf("a proof by a session a link started: %v, want *app.ForbiddenError", err)
 	}
 }
 
@@ -1284,13 +1284,13 @@ func TestSetUpTOTPWithPasskey(t *testing.T) {
 	s := loaded(t, w.sessions, value, "otto's session")
 	if _, err := w.passkeys.SetUpTOTP(t.Context(), s, &app.TypedCurrent{Value: "anything"}, auth.Token{},
 		app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("a typed credential for a passkey-only account: %v, want *app.Forbidden", err)
+		t.Errorf("a typed credential for a passkey-only account: %v, want *app.ForbiddenError", err)
 	}
 	alice, _, _ := w.alice(t)
 	as := loaded(t, w.sessions, w.signedIn(t, alice), "alice's session")
 	if _, err := w.passkeys.SetUpTOTP(t.Context(), as, &app.TypedCurrent{Value: alicePhrase}, auth.Token{},
 		app.DeviceCookie{}); !isForbidden(err) {
-		t.Errorf("a typed password, which Manage.SetUpTOTP takes: %v, want *app.Forbidden", err)
+		t.Errorf("a typed password, which Manage.SetUpTOTP takes: %v, want *app.ForbiddenError", err)
 	}
 	_, err := w.passkeys.SetUpTOTP(t.Context(), s, &app.PasskeyCurrent{Flow: randomToken(t), Response: ""},
 		auth.Token{}, app.DeviceCookie{})

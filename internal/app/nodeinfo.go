@@ -25,7 +25,7 @@ const NodeInfoPath = "/nodeinfo/2.1"
 // active accounts, those among them who published in the last month and
 // in the last six, and the public posts. The document is worked out at
 // most once every NodeInfoCache and held in memory, and at once when
-// nodeinfo-usage changes. It is *NotFound while
+// nodeinfo-usage changes. It is *NotFoundError while
 // federation is off.
 func (d *FedDocs) NodeInfo(ctx context.Context) ([]byte, error) {
 	set, err := d.federating(ctx)
@@ -107,7 +107,7 @@ func (d *FedDocs) nodeInfo(ctx context.Context) ([]byte, error) {
 }
 
 // NodeInfoDiscovery returns the document served at /.well-known/nodeinfo,
-// which links to NodeInfo's. It is *NotFound while federation is off.
+// which links to NodeInfo's. It is *NotFoundError while federation is off.
 func (d *FedDocs) NodeInfoDiscovery(ctx context.Context) ([]byte, error) {
 	if _, err := d.federating(ctx); err != nil {
 		return nil, err

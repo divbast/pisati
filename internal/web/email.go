@@ -186,15 +186,15 @@ func (s *Site) removeEmail(w http.ResponseWriter, r *http.Request) {
 // words for the wait, 429 with a Retry-After of its whole seconds. It
 // returns 0 for any other err, which WriteError answers.
 func emailProblem(w http.ResponseWriter, l msg.Lang, err error, address, factor *string) int {
-	if inv, ok := errors.AsType[*app.Invalid](err); ok && inv.Field == app.FieldEmail {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldEmail {
 		*address = msg.EmailInvalid(l)
 		return http.StatusOK
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok && (inv.Field == app.FieldCurrentCode || inv.Field == app.FieldPasskey) {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && (inv.Field == app.FieldCurrentCode || inv.Field == app.FieldPasskey) {
 		*factor = msg.EmailWrongCode(l)
 		return http.StatusOK
 	}
-	if held, ok := errors.AsType[*app.RateLimited](err); ok {
+	if held, ok := errors.AsType[*app.RateLimitedError](err); ok {
 		seconds := held.RetryAfterSeconds()
 		w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
 		*factor = msg.SignInTryLater(l, int(seconds))

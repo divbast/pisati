@@ -81,13 +81,13 @@ var (
 // followers its Delete. Once it commits, the operator's log gets one record,
 // at info, naming the account by its public ID and who asked, never by
 // its username. It returns:
-//   - for a *DeleteBySession, sensitive's errors, and *Unauthenticated for
+//   - for a *DeleteBySession, sensitive's errors, and *UnauthenticatedError for
 //     an account gone meanwhile;
-//   - for a *DeleteByOperator, *NotFound when no account has the name;
-//   - for either, a *Conflict wrapping account.ErrOwnerCannotDelete for the
+//   - for a *DeleteByOperator, *NotFoundError when no account has the name;
+//   - for either, a *ConflictError wrapping account.ErrOwnerCannotDelete for the
 //     site's owner, as account.CanDelete says, whatever was typed, so that
 //     its page always says why;
-//   - for a *DeleteBySession of any other account, *Invalid of
+//   - for a *DeleteBySession of any other account, *InvalidError of
 //     FieldUsername with Mismatch when Typed, read as a username, with A
 //     to Z as a to z, is not the account's;
 //   - for either, ErrSearchIndexStale while the words search index was
@@ -204,13 +204,13 @@ func (a *Accounts) deletionBySession(ctx context.Context, r *DeleteBySession) (a
 			case err != nil:
 				return account.Account{}, err
 			case !ok:
-				return account.Account{}, &Unauthenticated{}
+				return account.Account{}, &UnauthenticatedError{}
 			}
 			return acct, nil
 		},
 		confirmed: func(acct account.Account) error {
 			if mismatch || typed != acct.Username {
-				return &Invalid{Field: FieldUsername, Reason: Mismatch}
+				return &InvalidError{Field: FieldUsername, Reason: Mismatch}
 			}
 			return nil
 		},
@@ -228,7 +228,7 @@ func (a *Accounts) deletionByOperator(ctx context.Context, r *DeleteByOperator) 
 			case err != nil:
 				return account.Account{}, err
 			case !ok:
-				return account.Account{}, &NotFound{}
+				return account.Account{}, &NotFoundError{}
 			}
 			return acct, nil
 		},
@@ -236,12 +236,12 @@ func (a *Accounts) deletionByOperator(ctx context.Context, r *DeleteByOperator) 
 	}
 }
 
-// accountDeletable returns nil when acct may be deleted; a *Conflict
+// accountDeletable returns nil when acct may be deleted; a *ConflictError
 // wrapping account.ErrOwnerCannotDelete for the site's owner; and any
 // other refusal of account.CanDelete.
 func accountDeletable(acct account.Account) error {
 	if err := account.CanDelete(acct); errors.Is(err, account.ErrOwnerCannotDelete) {
-		return fmt.Errorf("%w: %w", &Conflict{}, err)
+		return fmt.Errorf("%w: %w", &ConflictError{}, err)
 	} else if err != nil {
 		return fmt.Errorf("the account cannot be deleted: %w", err)
 	}

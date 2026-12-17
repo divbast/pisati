@@ -879,7 +879,7 @@ func (s *SignIn) secondStepRight(ctx context.Context, q *storedb.Queries, at *at
 // sess's account; the check of the code, after the first factor sess
 // proved, which takes it when it is right; and the outcome. A wrong code
 // counts a failure and is answered, once the transaction has committed,
-// as *Invalid of FieldCode with Wrong; a code sent again once another
+// as *InvalidError of FieldCode with Wrong; a code sent again once another
 // submit has given sess a new ID, as the first of a form sent twice does,
 // is *AlreadyDone, checked first, and counts nothing; the right one gives
 // sess a new
@@ -921,7 +921,7 @@ func (s *SignIn) prove(ctx context.Context, sess Session, code SecondCode, devic
 	}
 	if wrong {
 		s.refusedLog(ctx, at, at.account.String())
-		return nil, &Invalid{Field: FieldCode, Reason: Wrong}
+		return nil, &InvalidError{Field: FieldCode, Reason: Wrong}
 	}
 	s.tell(ctx, at, r)
 	return r, nil
@@ -941,7 +941,7 @@ func (s *SignIn) proveIn(ctx context.Context, q *storedb.Queries, at *attempt, s
 	case err != nil:
 		return nil, false, err
 	case !ok:
-		return nil, false, &Unauthenticated{}
+		return nil, false, &UnauthenticatedError{}
 	}
 	who := AccountName(acct)
 	at.account, at.known = acct.PublicID, true
@@ -1015,7 +1015,7 @@ func (s *SignIn) proven(ctx context.Context, q *storedb.Queries, at *attempt, se
 	}
 	c, err := s.sessions.rotate(ctx, q, &at.ops, sess, m, su)
 	if errors.Is(err, ErrSessionGone) {
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return nil, err
@@ -1067,7 +1067,7 @@ func setOwnPassword(sess Session) bool {
 // the zero Hash. A wrong one sent once another submit has given sess, the
 // session the password is typed in, a new ID, as the first of a form sent
 // twice does, counts nothing, and is *AlreadyDone. An account gone
-// meanwhile is *Unauthenticated.
+// meanwhile is *UnauthenticatedError.
 func (s *SignIn) passwordOf(ctx context.Context, at *attempt, sess Session, raw string, device DeviceCookie) (auth.Hash,
 	Result, error,
 ) {
@@ -1093,7 +1093,7 @@ func (s *SignIn) passwordOf(ctx context.Context, at *attempt, sess Session, raw 
 	case err != nil:
 		return auth.Hash{}, nil, err
 	case !found:
-		return auth.Hash{}, nil, &Unauthenticated{}
+		return auth.Hash{}, nil, &UnauthenticatedError{}
 	}
 	verdict, err := s.hasher.Verify(ctx, typed(raw), hash)
 	if err != nil {
@@ -1127,10 +1127,10 @@ func (s *SignIn) passwordOf(ctx context.Context, at *attempt, sess Session, raw 
 // changes the factors of acct, as passwordOf checks a password, and
 // returns the hash it matched, which the caller's transaction then holds
 // the account to with passCurrent. A password the throttle holds back is
-// a *RateLimited, with its wait; a wrong one, its failure counted, is
-// *Invalid of FieldCurrentPassword with Wrong; an account gone meanwhile,
+// a *RateLimitedError, with its wait; a wrong one, its failure counted, is
+// *InvalidError of FieldCurrentPassword with Wrong; an account gone meanwhile,
 // and a wrong one sent once another submit has given sess, the session it
-// is typed in, a new ID, are *Unauthenticated, the latter counted nowhere. Each refused or held back is logged as a sign-in's
+// is typed in, a new ID, are *UnauthenticatedError, the latter counted nowhere. Each refused or held back is logged as a sign-in's
 // step is.
 func (s *SignIn) checkCurrent(ctx context.Context, sess Session, raw string, device DeviceCookie) (auth.Hash,
 	error,
@@ -1145,12 +1145,12 @@ func (s *SignIn) checkCurrent(ctx context.Context, sess Session, raw string, dev
 	case nil:
 		return hash, nil
 	case *Throttled:
-		return auth.Hash{}, &RateLimited{RetryAfter: r.RetryAfter}
+		return auth.Hash{}, &RateLimitedError{RetryAfter: r.RetryAfter}
 	case *WrongCredentials:
-		return auth.Hash{}, &Invalid{Field: FieldCurrentPassword, Reason: Wrong}
+		return auth.Hash{}, &InvalidError{Field: FieldCurrentPassword, Reason: Wrong}
 	case *AlreadyDone:
 		// The ID sess was loaded by names no session now.
-		return auth.Hash{}, &Unauthenticated{}
+		return auth.Hash{}, &UnauthenticatedError{}
 	case *SignedIn, *NeedSecondFactor, *NeedPasskey, *WrongCode, *StartOver, *Continue, *Waiting,
 		*SignInNext, *GoToProvider, *ProviderUnreachable, *ProviderFailed, *ProviderInUse,
 		*ChooseUsername, *SignupRefused, *Linked,
@@ -1188,10 +1188,10 @@ func heldHash(ctx context.Context, q *storedb.Queries, acct account.Account, che
 // the one that makes the change it guards: the account acct must still
 // hold checked, the hash the password matched, and the throttle records
 // the right password as passed, judging it again, as a sign-in's right
-// password is. A password changed meanwhile is *Invalid of
+// password is. A password changed meanwhile is *InvalidError of
 // FieldCurrentPassword with Wrong, wrapping errPasswordChanged, whose
 // failure countChanged counts once the transaction has rolled back; one
-// the throttle no longer admits a *RateLimited. Either way the caller's
+// the throttle no longer admits a *RateLimitedError. Either way the caller's
 // transaction rolls back.
 func (s *SignIn) passCurrent(ctx context.Context, q *storedb.Queries, acct account.Account, checked auth.Hash,
 	device DeviceCookie,
@@ -1201,14 +1201,14 @@ func (s *SignIn) passCurrent(ctx context.Context, q *storedb.Queries, acct accou
 		return err
 	}
 	if !held {
-		return fmt.Errorf("%w: %w", &Invalid{Field: FieldCurrentPassword, Reason: Wrong}, errPasswordChanged)
+		return fmt.Errorf("%w: %w", &InvalidError{Field: FieldCurrentPassword, Reason: Wrong}, errPasswordChanged)
 	}
 	wait, admitted, err := s.throttle.record(ctx, q, AccountName(acct), device, throttle.Passed)
 	if err != nil {
 		return err
 	}
 	if !admitted {
-		return &RateLimited{RetryAfter: wait}
+		return &RateLimitedError{RetryAfter: wait}
 	}
 	return nil
 }
@@ -1217,8 +1217,8 @@ func (s *SignIn) passCurrent(ctx context.Context, q *storedb.Queries, acct accou
 // guarded, once it has counted the failure of a password changed since it
 // was checked, which rolled that transaction back: in a write transaction
 // of its own, on the counter that judged it, telling the operator's log,
-// as a wrong password is. The answer is then *Invalid of
-// FieldCurrentPassword with Wrong, or *RateLimited when that counter no
+// as a wrong password is. The answer is then *InvalidError of
+// FieldCurrentPassword with Wrong, or *RateLimitedError when that counter no
 // longer admits it. Any other err, nil among them, it returns as it is.
 func (s *SignIn) countChanged(ctx context.Context, acct account.Account, device DeviceCookie, err error) error {
 	if !errors.Is(err, errPasswordChanged) {
@@ -1235,9 +1235,9 @@ func (s *SignIn) countChanged(ctx context.Context, acct account.Account, device 
 	}
 	s.tell(ctx, at, r)
 	if held, ok := r.(*Throttled); ok {
-		return &RateLimited{RetryAfter: held.RetryAfter}
+		return &RateLimitedError{RetryAfter: held.RetryAfter}
 	}
-	return &Invalid{Field: FieldCurrentPassword, Reason: Wrong}
+	return &InvalidError{Field: FieldCurrentPassword, Reason: Wrong}
 }
 
 // proof is what a check of the current credential found before the
@@ -1327,9 +1327,9 @@ func wrongField(pr proof) Field {
 // and checked inside the change's transaction, which takes it, by
 // holdCurrent: a code of no form is the zero Code, which matches
 // nothing, and is answered and counted as a wrong one. A code the
-// throttle holds back is a *RateLimited, logged as held back. A passkey
+// throttle holds back is a *RateLimitedError, logged as held back. A passkey
 // is no typed credential: for an account that asks for one, it is
-// *Forbidden here, and Passkeys checks it as a passkeyProof, through
+// *ForbiddenError here, and Passkeys checks it as a passkeyProof, through
 // proofOf, for each form that takes one.
 func (s *SignIn) proveCurrent(ctx context.Context, sess Session, current string, device DeviceCookie) (proof,
 	error,
@@ -1357,7 +1357,7 @@ func (s *SignIn) proveCurrent(ctx context.Context, sess Session, current string,
 				return nil, err
 			}
 			s.tell(ctx, at, &Throttled{RetryAfter: wait})
-			return nil, &RateLimited{RetryAfter: wait}
+			return nil, &RateLimitedError{RetryAfter: wait}
 		}
 		code, err := auth.ParseCode(current)
 		if err != nil {
@@ -1365,7 +1365,7 @@ func (s *SignIn) proveCurrent(ctx context.Context, sess Session, current string,
 		}
 		return &codeProof{code: code}, nil
 	case AskPasskey:
-		return nil, &Forbidden{}
+		return nil, &ForbiddenError{}
 	default:
 		return nil, fmt.Errorf("app.Asks gave %d, which app.SignIn does not know, %s", ask, bug)
 	}
@@ -1380,7 +1380,7 @@ func (s *SignIn) proveCurrent(ctx context.Context, sess Session, current string,
 // outcome recorded: a right one passed, a wrong one a failure, whose
 // refusal ops holds for the operator's log, written once the transaction
 // commits; then it returns false, and the caller commits that failure
-// alone. A code the throttle no longer admits is a *RateLimited, which
+// alone. A code the throttle no longer admits is a *RateLimitedError, which
 // rolls the transaction back. A nil pr, or one of no variant, is a bug,
 // and an error.
 func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, pr proof,
@@ -1424,7 +1424,7 @@ func (s *SignIn) holdCurrent(ctx context.Context, q *storedb.Queries, ops *opLog
 // account's app checks it, taking it when it is right, and its outcome is
 // recorded: a right one passed, a wrong one a failure, whose refusal ops
 // holds for the operator's log. A code the throttle no longer admits is a
-// *RateLimited.
+// *RateLimitedError.
 func (s *SignIn) holdCurrentCode(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account,
 	code auth.Code, device DeviceCookie,
 ) (bool, error) {
@@ -1435,7 +1435,7 @@ func (s *SignIn) holdCurrentCode(ctx context.Context, q *storedb.Queries, ops *o
 		return false, err
 	}
 	if !admitted {
-		return false, &RateLimited{RetryAfter: wait}
+		return false, &RateLimitedError{RetryAfter: wait}
 	}
 	right, err := s.creds.CheckTOTP(ctx, q, acct.ID, code)
 	if err != nil {
@@ -1450,7 +1450,7 @@ func (s *SignIn) holdCurrentCode(ctx context.Context, q *storedb.Queries, ops *o
 	case err != nil:
 		return false, err
 	case !admitted:
-		return false, &RateLimited{RetryAfter: wait}
+		return false, &RateLimitedError{RetryAfter: wait}
 	case !right:
 		ops.add(func(ctx context.Context) { s.refusedLog(ctx, at, acct.PublicID.String()) })
 	}
@@ -1521,7 +1521,7 @@ func (s *SignIn) stepUpIn(ctx context.Context, q *storedb.Queries, at *attempt, 
 	case err != nil:
 		return nil, err
 	case !ok:
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	who := AccountName(now)
 	wait, admitted, err := s.throttle.check(ctx, q, who, device)
@@ -1581,7 +1581,7 @@ func (s *SignIn) stepUpSignIn(ctx context.Context, q *storedb.Queries, at *attem
 	}
 	cookie, err := s.sessions.rotate(ctx, q, &at.ops, sess, m, StepUpNow)
 	if errors.Is(err, ErrSessionGone) {
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return nil, err

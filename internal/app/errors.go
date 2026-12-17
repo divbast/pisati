@@ -26,9 +26,9 @@ import (
 	"time"
 )
 
-// Error is a failure the caller caused or can act on: NotFound,
-// Forbidden, Unauthenticated, StepUpRequired, Invalid, Conflict or
-// RateLimited. Each is a
+// Error is a failure the caller caused or can act on: NotFoundError,
+// ForbiddenError, UnauthenticatedError, StepUpRequiredError,
+// InvalidError, ConflictError or RateLimitedError. Each is a
 // pointer type, so a value of the struct alone is no Error. Its message
 // never holds a secret or personal data, and so may be logged.
 //
@@ -38,28 +38,28 @@ type Error interface {
 	appError()
 }
 
-// NotFound is a request for something that does not exist, or that the
+// NotFoundError is a request for something that does not exist, or that the
 // caller may not know exists.
-type NotFound struct{}
+type NotFoundError struct{}
 
-// Forbidden is a request the caller is signed in for, but may not make.
-type Forbidden struct{}
+// ForbiddenError is a request the caller is signed in for, but may not make.
+type ForbiddenError struct{}
 
-// Unauthenticated is a request that needs the caller to be signed in, when
+// UnauthenticatedError is a request that needs the caller to be signed in, when
 // they are not.
-type Unauthenticated struct{}
+type UnauthenticatedError struct{}
 
-// StepUpRequired is a request that needs the caller to have signed in
+// StepUpRequiredError is a request that needs the caller to have signed in
 // recently, as a change to how they sign in does, when their last sign-in
 // is too long ago: they confirm it is them, and then try again.
-type StepUpRequired struct{}
+type StepUpRequiredError struct{}
 
-// Invalid is an input that a rule refuses: Field names the input, and
+// InvalidError is an input that a rule refuses: Field names the input, and
 // Reason the rule it breaks. Neither is built from the input, so neither
 // repeats the value given, which may be a password. Line is the line of
 // the input the rule found broken first, counted from 1, for an input of
 // many lines, such as CSS; 0 for none.
-type Invalid struct {
+type InvalidError struct {
 	Field  Field
 	Reason Reason
 	Line   int
@@ -134,21 +134,21 @@ func (r Reason) String() string {
 	return "is refused, for no reason given"
 }
 
-// Conflict is a change that the current state refuses, such as a name
+// ConflictError is a change that the current state refuses, such as a name
 // already taken.
-type Conflict struct{}
+type ConflictError struct{}
 
-// RateLimited is a request refused for coming too often. RetryAfter is how
+// RateLimitedError is a request refused for coming too often. RetryAfter is how
 // long the caller should wait before trying again, and RetryAfterSeconds
 // gives it as a Retry-After header takes it.
-type RateLimited struct {
+type RateLimitedError struct {
 	RetryAfter time.Duration
 }
 
 // RetryAfterSeconds returns RetryAfter in whole seconds, rounded up, so
 // that a client that waits that long has waited long enough: 0 when
-// RetryAfter is zero or negative, and for a nil RateLimited.
-func (e *RateLimited) RetryAfterSeconds() int64 {
+// RetryAfter is zero or negative, and for a nil RateLimitedError.
+func (e *RateLimitedError) RetryAfterSeconds() int64 {
 	if e == nil {
 		return 0
 	}
@@ -171,28 +171,28 @@ func wholeSeconds(d time.Duration) int64 {
 	return seconds
 }
 
-func (*NotFound) Error() string  { return "the page or the item asked for does not exist" }
-func (*Forbidden) Error() string { return "the signed-in user may not do this" }
-func (*Unauthenticated) Error() string {
+func (*NotFoundError) Error() string  { return "the page or the item asked for does not exist" }
+func (*ForbiddenError) Error() string { return "the signed-in user may not do this" }
+func (*UnauthenticatedError) Error() string {
 	return "this needs a user to be signed in, and none is"
 }
 
-func (*StepUpRequired) Error() string {
+func (*StepUpRequiredError) Error() string {
 	return "this needs the signed-in user to confirm that it is them, as their last sign-in was too long ago"
 }
 
-func (*Conflict) Error() string {
+func (*ConflictError) Error() string {
 	return "the change does not agree with what is stored already: for example, it uses a name that is taken"
 }
 
-func (e *Invalid) Error() string {
+func (e *InvalidError) Error() string {
 	if e == nil {
 		return "an input is refused, for no reason given"
 	}
 	return "the input " + string(e.Field) + " " + e.Reason.String()
 }
 
-func (e *RateLimited) Error() string {
+func (e *RateLimitedError) Error() string {
 	if e == nil {
 		return "the request came too often"
 	}
@@ -203,19 +203,19 @@ func (e *RateLimited) Error() string {
 // holds every variant to that here, and refuses a value of one wherever
 // an Error is wanted.
 var (
-	_ Error = (*NotFound)(nil)
-	_ Error = (*Forbidden)(nil)
-	_ Error = (*Unauthenticated)(nil)
-	_ Error = (*StepUpRequired)(nil)
-	_ Error = (*Invalid)(nil)
-	_ Error = (*Conflict)(nil)
-	_ Error = (*RateLimited)(nil)
+	_ Error = (*NotFoundError)(nil)
+	_ Error = (*ForbiddenError)(nil)
+	_ Error = (*UnauthenticatedError)(nil)
+	_ Error = (*StepUpRequiredError)(nil)
+	_ Error = (*InvalidError)(nil)
+	_ Error = (*ConflictError)(nil)
+	_ Error = (*RateLimitedError)(nil)
 )
 
-func (*NotFound) appError()        {}
-func (*Forbidden) appError()       {}
-func (*Unauthenticated) appError() {}
-func (*StepUpRequired) appError()  {}
-func (*Invalid) appError()         {}
-func (*Conflict) appError()        {}
-func (*RateLimited) appError()     {}
+func (*NotFoundError) appError()        {}
+func (*ForbiddenError) appError()       {}
+func (*UnauthenticatedError) appError() {}
+func (*StepUpRequiredError) appError()  {}
+func (*InvalidError) appError()         {}
+func (*ConflictError) appError()        {}
+func (*RateLimitedError) appError()     {}

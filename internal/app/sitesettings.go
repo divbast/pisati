@@ -103,7 +103,7 @@ func (s *Settings) EmbedHosts(ctx context.Context) (render.EmbedHosts, error) {
 // input of (RerenderEmbeds). It returns the list saved, and whether it
 // changed: a host the list holds already changes nothing, and queues
 // nothing. A list that holds render.MaxEmbedHosts hosts already is a
-// *Conflict wrapping render.ErrTooManyEmbedHosts, and changes nothing.
+// *ConflictError wrapping render.ErrTooManyEmbedHosts, and changes nothing.
 func (s *Settings) AddEmbedHost(ctx context.Context, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
 	return s.changeEmbeds(ctx, j, h, func(q *storedb.Queries) (int64, error) {
 		return q.AddEmbedHost(ctx, h.String())
@@ -143,7 +143,7 @@ func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
 			return fmt.Errorf("the embed hosts cannot be read from the database: %w", err)
 		}
 		if len(list) > render.MaxEmbedHosts {
-			return fmt.Errorf("%w: %w", &Conflict{}, render.ErrTooManyEmbedHosts)
+			return fmt.Errorf("%w: %w", &ConflictError{}, render.ErrTooManyEmbedHosts)
 		}
 		if saved, err = loadEmbeds(ctx, q); err != nil {
 			return err
@@ -360,21 +360,21 @@ func newlyBroken(before, after error) error {
 	return errors.Join(broken...)
 }
 
-// SingleHoldsMany is CheckStart's refusal: a site in single mode whose
+// SingleHoldsManyError is CheckStart's refusal: a site in single mode whose
 // database holds Accounts accounts and Blogs blogs, more than one of
 // either. It wraps site.ErrSingleHoldsMany.
-type SingleHoldsMany struct {
+type SingleHoldsManyError struct {
 	Accounts, Blogs int
 }
 
-func (e *SingleHoldsMany) Error() string {
+func (e *SingleHoldsManyError) Error() string {
 	return fmt.Sprintf("%v: the database holds %d accounts and %d blogs", site.ErrSingleHoldsMany, e.Accounts, e.Blogs)
 }
 
-func (e *SingleHoldsMany) Unwrap() error { return site.ErrSingleHoldsMany }
+func (e *SingleHoldsManyError) Unwrap() error { return site.ErrSingleHoldsMany }
 
 // CheckStart counts the accounts and the blogs in s, of every state, and
-// returns a *SingleHoldsMany with the counts when site.StartCheck refuses
+// returns a *SingleHoldsManyError with the counts when site.StartCheck refuses
 // them for the mode m; else nil. pisati serve calls it once, before it
 // listens.
 func CheckStart(ctx context.Context, s *store.Store, m site.Mode) error {
@@ -386,7 +386,7 @@ func CheckStart(ctx context.Context, s *store.Store, m site.Mode) error {
 		return fmt.Errorf("the accounts and blogs cannot be counted in the database: %w", err)
 	}
 	if site.StartCheck(m, int(n.Accounts), int(n.Blogs)) != nil {
-		return &SingleHoldsMany{Accounts: int(n.Accounts), Blogs: int(n.Blogs)}
+		return &SingleHoldsManyError{Accounts: int(n.Accounts), Blogs: int(n.Blogs)}
 	}
 	return nil
 }

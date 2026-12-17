@@ -40,7 +40,7 @@ type SharesDeps struct {
 // nothing of the post, so that a deleted post leaves no trace there.
 //
 // Every method that names a post finds it through ownedPost, so a post
-// of another account and none at all are the same *NotFound. Its methods
+// of another account and none at all are the same *NotFoundError. Its methods
 // are safe for concurrent use. The zero Shares has no database: its
 // methods return an error.
 type Shares struct {
@@ -118,7 +118,7 @@ type SharedPost struct {
 // Make makes a share link for the post id of the account of s, in one
 // write transaction, and returns it: a link the post had stops working,
 // as a post has one at most, and the account's security log records
-// share-made. A post that is not a draft is a *Conflict wrapping
+// share-made. A post that is not a draft is a *ConflictError wrapping
 // post.ErrNotDraft, and gets none. It returns ownedPost's errors.
 func (sh *Shares) Make(ctx context.Context, s Session, id account.PublicID) (IssuedShare, error) {
 	if err := sh.Made(); err != nil {
@@ -140,7 +140,7 @@ func (sh *Shares) Make(ctx context.Context, s Session, id account.PublicID) (Iss
 			return err
 		}
 		if err := post.CanShare(p); err != nil {
-			return fmt.Errorf("%w: %w", &Conflict{}, err)
+			return fmt.Errorf("%w: %w", &ConflictError{}, err)
 		}
 		if err := q.UpsertShare(ctx, storedb.UpsertShareParams{
 			PostID: row.ID, TokenHash: digest[:], CreatedAt: link.Made.UnixMilli(), ExpiresAt: link.Expires.UnixMilli(),
@@ -218,7 +218,7 @@ func (sh *Shares) Status(ctx context.Context, s Session, id account.PublicID) (S
 }
 
 // View returns the draft the share link t shows. A link that does not
-// work is a *NotFound, whatever the reason, as post.ShareLive decides:
+// work is a *NotFoundError, whatever the reason, as post.ShareLive decides:
 // none has the token, as for the zero Token, which reads no database, or
 // one withdrawn or replaced; it has expired; its post is no longer a
 // draft; or its writer's account is turned off, which a link outlives,
@@ -239,11 +239,11 @@ func (sh *Shares) View(ctx context.Context, t auth.Token) (SharedPost, error) {
 func (sh *Shares) viewIn(ctx context.Context, q *storedb.Queries, t auth.Token) (SharedPost, error) {
 	digest := t.Digest()
 	if digest == (auth.Digest{}) {
-		return SharedPost{}, &NotFound{}
+		return SharedPost{}, &NotFoundError{}
 	}
 	row, err := q.ShareByHash(ctx, digest[:])
 	if errors.Is(err, sql.ErrNoRows) {
-		return SharedPost{}, &NotFound{}
+		return SharedPost{}, &NotFoundError{}
 	}
 	if err != nil {
 		return SharedPost{}, fmt.Errorf("a share link cannot be read from the database: %w", err)
@@ -254,7 +254,7 @@ func (sh *Shares) viewIn(ctx context.Context, q *storedb.Queries, t auth.Token) 
 	}
 	link := post.ShareLink{Made: time.UnixMilli(row.CreatedAt).UTC(), Expires: shared.Expires}
 	if !post.ShareLive(link, sh.clock(), p, writer) {
-		return SharedPost{}, &NotFound{}
+		return SharedPost{}, &NotFoundError{}
 	}
 	return shared, nil
 }

@@ -145,7 +145,7 @@ func TestFollowersPageLists(t *testing.T) {
 	}
 	three, _ := address.PageNumberOf(3)
 	if _, err := w.fc.Page(t.Context(), w.sess(t, w.ann), w.ann.blog.PublicID, three); !isNotFound(err) {
-		t.Errorf("page 3 = %v, want *NotFound", err)
+		t.Errorf("page 3 = %v, want *NotFoundError", err)
 	}
 }
 
@@ -243,7 +243,7 @@ func TestRemoveSendsReject(t *testing.T) {
 		t.Errorf("a hidden blog queued %d activities, want none", n-before)
 	}
 	if _, err := w.fc.Remove(t.Context(), w.sess(t, w.ann), w.ann.blog.PublicID, carolID); !isNotFound(err) {
-		t.Errorf("removing a follower twice = %v, want *NotFound", err)
+		t.Errorf("removing a follower twice = %v, want *NotFoundError", err)
 	}
 }
 
@@ -302,7 +302,7 @@ func TestBlockDropsReactionsAndRefusesLaterFollows(t *testing.T) {
 		t.Errorf("%d rejects queued, want the block's and the refused follow's", n)
 	}
 	if _, err := w.fc.Block(t.Context(), w.sess(t, w.ann), w.ann.blog.PublicID, newPublicID(t)); !isNotFound(err) {
-		t.Errorf("blocking a follower no one holds = %v, want *NotFound", err)
+		t.Errorf("blocking a follower no one holds = %v, want *NotFoundError", err)
 	}
 }
 
@@ -324,7 +324,7 @@ func TestUnblock(t *testing.T) {
 	block := w.blockID(t, alice)
 	bob := w.writer(t, "bob", account.RoleUser)
 	if _, err := w.fc.Unblock(ctx, w.sess(t, bob), bob.blog.PublicID, block); !isNotFound(err) {
-		t.Errorf("another blog's Unblock = %v, want *NotFound", err)
+		t.Errorf("another blog's Unblock = %v, want *NotFoundError", err)
 	}
 	handle, err := w.fc.Unblock(ctx, sess, w.ann.blog.PublicID, block)
 	if err != nil || !strings.EqualFold(handle, "@alice@social.example") {
@@ -334,7 +334,7 @@ func TestUnblock(t *testing.T) {
 		t.Errorf("the blocked list = %+v after the unblock, want none", p.Blocked)
 	}
 	if _, err := w.fc.Unblock(ctx, sess, w.ann.blog.PublicID, block); !isNotFound(err) {
-		t.Errorf("a second Unblock = %v, want *NotFound", err)
+		t.Errorf("a second Unblock = %v, want *NotFoundError", err)
 	}
 	wantAnswer(t, "alice's follow after the unblock", w.send(t, alice, w.act(alice, "Follow", w.blogActor())), app.InboxAccepted{})
 	if n := w.followsOf(t, alice.ID()); n != 1 {
@@ -385,8 +385,8 @@ func TestBlocksAreCapped(t *testing.T) {
 }
 
 // TestOtherWritersCannotTouch: another account's blog, and a follower or
-// a block of another blog, are *NotFound whatever is asked, a request with
-// no session is *Unauthenticated, and nothing changes.
+// a block of another blog, are *NotFoundError whatever is asked, a request with
+// no session is *UnauthenticatedError, and nothing changes.
 func TestOtherWritersCannotTouch(t *testing.T) {
 	t.Parallel()
 
@@ -414,13 +414,13 @@ func TestOtherWritersCannotTouch(t *testing.T) {
 		"Remove a follower no blog holds":     second(w.fc.Remove(ctx, sess, bob.blog.PublicID, newPublicID(t))),
 	} {
 		if !isNotFound(err) {
-			t.Errorf("%s = %v, want *NotFound", name, err)
+			t.Errorf("%s = %v, want *NotFoundError", name, err)
 		}
 	}
 	if _, err := w.fc.Remove(ctx, app.Session{}, w.ann.blog.PublicID, carolID); err == nil {
 		t.Error("Remove with no session was no error")
-	} else if _, ok := errors.AsType[*app.Unauthenticated](err); !ok {
-		t.Errorf("Remove with no session = %v, want *Unauthenticated", err)
+	} else if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+		t.Errorf("Remove with no session = %v, want *UnauthenticatedError", err)
 	}
 	if n := w.followsOf(t, carol.ID()); n != 1 {
 		t.Errorf("carol holds %d follows, want 1", n)
@@ -513,9 +513,9 @@ func TestExistingPageClamps(t *testing.T) {
 	want("101 followers", 3, 2)
 	want("101 followers", 1, 1)
 	if _, err := w.fc.ExistingPage(t.Context(), w.sess(t, w.writer(t, "bob", account.RoleUser)), w.ann.blog.PublicID, at(1)); !isNotFound(err) {
-		t.Errorf("another account's ExistingPage = %v, want *NotFound", err)
+		t.Errorf("another account's ExistingPage = %v, want *NotFoundError", err)
 	}
 	if _, err := w.fc.Page(t.Context(), sess, w.ann.blog.PublicID, at(3)); !isNotFound(err) {
-		t.Errorf("Page(3) = %v, want *NotFound", err)
+		t.Errorf("Page(3) = %v, want *NotFoundError", err)
 	}
 }

@@ -90,7 +90,7 @@ func longestNewAccountWait() int64 {
 // showing that the limit of new accounts held back the account a first
 // sign-in would make, for limited's wait: at least a second, so that the
 // page always has one to give, and at most longestNewAccountWait.
-func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
+func toTooMany(w http.ResponseWriter, limited *app.RateLimitedError) {
 	wait := min(max(limited.RetryAfterSeconds(), 1), longestNewAccountWait())
 	q := url.Values{
 		shownField: {string(shownTooMany)}, purposeField: {app.PurposeSignIn.String()},
@@ -112,13 +112,13 @@ func toTooMany(w http.ResponseWriter, limited *app.RateLimited) {
 func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	if !s.oidc.Offered() {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	q := r.URL.Query()
 	p, ok := closed.Parse(q.Get(purposeField), app.PurposeSignIn)
 	if !ok {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	next := nextIn(q)
@@ -144,7 +144,7 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 	case shownTooMany:
 		wait, err := strconv.ParseInt(q.Get(waitField), 10, 64)
 		if err != nil || wait < 1 {
-			s.WriteError(w, r, &app.NotFound{})
+			s.WriteError(w, r, &app.NotFoundError{})
 			return
 		}
 		// The query is the browser's to change: it never asks for longer
@@ -152,7 +152,7 @@ func (s *Site) oidcAnswerPage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", strconv.FormatInt(min(wait, longestNewAccountWait()), 10))
 		s.problem(w, r, http.StatusTooManyRequests, msg.TooManyTitle(l), msg.TooManyBody(l))
 	default:
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 	}
 }
 
@@ -206,7 +206,7 @@ func (s *Site) providerProblem(w http.ResponseWriter, r *http.Request, p app.Pro
 	case app.PurposeStepUp:
 		sess, ok := SessionFrom(r.Context())
 		if !ok {
-			s.WriteError(w, r, &app.Unauthenticated{})
+			s.WriteError(w, r, &app.UnauthenticatedError{})
 			return
 		}
 		v := s.confirmViewOf(sess, next.field(), "")
@@ -318,7 +318,7 @@ func (s *Site) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		// as the sign-up form does.
 		NewAccount: func() (time.Duration, bool) { return s.newAccounts.Admit(r, s.ip) },
 	})
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		toTooMany(w, limited)
 		return
 	}

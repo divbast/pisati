@@ -303,7 +303,7 @@ func TestAdminMailRechecksAtSend(t *testing.T) {
 	id := w.runQueued(t, true)
 	w.exec(t, `UPDATE users SET state = 'disabled' WHERE username = 'bob'`)
 	f := &addressRelay{}
-	f.answer("cy@example.org", refusedForGood)
+	f.answer("cy@example.org", errRefusedForGood)
 	wk := w.chunkWorker(t, f, nil)
 	for _, c := range w.chunks() {
 		if err := runChunk(t.Context(), wk, c.Mailing, c.Chunk); err != nil {

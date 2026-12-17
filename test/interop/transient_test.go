@@ -22,7 +22,7 @@ func TestTransient(t *testing.T) {
 	read := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
 	// What a client's own timeout, or its wait for the answer's headers,
 	// returns: a url.Error that times out, around a deadline.
-	timedOut := &url.Error{Op: "Get", URL: "https://x.test/", Err: clientTimeout{}}
+	timedOut := &url.Error{Op: "Get", URL: "https://x.test/", Err: clientTimeoutError{}}
 	for _, c := range []struct {
 		name string
 		err  error
@@ -50,13 +50,13 @@ func TestTransient(t *testing.T) {
 	}
 }
 
-// clientTimeout is what net/http's client wraps in a url.Error when its
+// clientTimeoutError is what net/http's client wraps in a url.Error when its
 // timeout ends a request: an error that times out, and is a deadline.
-type clientTimeout struct{}
+type clientTimeoutError struct{}
 
-func (clientTimeout) Error() string {
+func (clientTimeoutError) Error() string {
 	return "context deadline exceeded (Client.Timeout exceeded while awaiting headers)"
 }
-func (clientTimeout) Timeout() bool   { return true }
-func (clientTimeout) Temporary() bool { return true }
-func (clientTimeout) Unwrap() error   { return context.DeadlineExceeded }
+func (clientTimeoutError) Timeout() bool   { return true }
+func (clientTimeoutError) Temporary() bool { return true }
+func (clientTimeoutError) Unwrap() error   { return context.DeadlineExceeded }

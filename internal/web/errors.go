@@ -21,18 +21,18 @@ import (
 // WriteError answers r with the page err calls for, mapping each
 // app.Error, found with errors.AsType, once:
 //
-//   - *app.NotFound: 404, marked private on a members-only site;
-//   - *app.Forbidden: 403;
-//   - *app.Unauthenticated: 303 See Other to /login, with the page to come
+//   - *app.NotFoundError: 404, marked private on a members-only site;
+//   - *app.ForbiddenError: 403;
+//   - *app.UnauthenticatedError: 303 See Other to /login, with the page to come
 //     back to once the visitor has signed in as next (returnPage), and
 //     Cache-Control: no-store;
-//   - *app.StepUpRequired: 303 See Other to /account/confirm, with the
+//   - *app.StepUpRequiredError: 303 See Other to /account/confirm, with the
 //     page to come back to once the visitor has confirmed it is them as
 //     next (returnPage), and Cache-Control: no-store;
-//   - *app.Invalid: 400, saying which rule its Reason names, and never
+//   - *app.InvalidError: 400, saying which rule its Reason names, and never
 //     what was sent; for CSS that can't be read, the line it stops at;
-//   - *app.Conflict: 409;
-//   - *app.RateLimited: 429, with Retry-After its whole seconds.
+//   - *app.ConflictError: 409;
+//   - *app.RateLimitedError: 429, with Retry-After its whole seconds.
 //
 // Any other error, nil among them, is the server's fault: it is logged,
 // once, at error level, and answered 500 with a page that says nothing of
@@ -47,28 +47,28 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	}
 	switch e := e.(type) {
-	case *app.NotFound:
+	case *app.NotFoundError:
 		// A members-only site keeps all it says from strangers' caches and
 		// from search engines, its 404 among it.
 		if s.siteSettings(r).MembersOnly == site.On {
 			markPrivate(r)
 		}
 		s.problem(w, r, http.StatusNotFound, msg.NotFoundTitle(l), msg.NotFoundBody(l))
-	case *app.Forbidden:
+	case *app.ForbiddenError:
 		s.problem(w, r, http.StatusForbidden, msg.ForbiddenTitle(l), msg.ForbiddenBody(l))
-	case *app.Unauthenticated:
+	case *app.UnauthenticatedError:
 		s.redirectToSignIn(w, r)
-	case *app.StepUpRequired:
+	case *app.StepUpRequiredError:
 		s.redirectToConfirm(w, r)
-	case *app.Invalid:
+	case *app.InvalidError:
 		reason := msg.InvalidReason(l, e.Reason)
 		if e.Field == app.FieldCSS && e.Reason == app.Malformed && e.Line > 0 {
 			reason = msg.CSSUnreadable(l, e.Line)
 		}
 		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), reason)
-	case *app.Conflict:
+	case *app.ConflictError:
 		s.problem(w, r, http.StatusConflict, msg.ConflictTitle(l), msg.ConflictBody(l))
-	case *app.RateLimited:
+	case *app.RateLimitedError:
 		w.Header().Set("Retry-After", strconv.FormatInt(e.RetryAfterSeconds(), 10))
 		s.problem(w, r, http.StatusTooManyRequests, msg.TooManyTitle(l), msg.TooManyBody(l))
 	default:
@@ -106,7 +106,7 @@ func (s *Site) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal)
 
 // notFound answers a request for a page that does not exist.
 func (s *Site) notFound(w http.ResponseWriter, r *http.Request) {
-	s.WriteError(w, r, &app.NotFound{})
+	s.WriteError(w, r, &app.NotFoundError{})
 }
 
 // serverError logs err, once, and answers 500 with a page that says

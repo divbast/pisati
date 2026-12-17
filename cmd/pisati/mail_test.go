@@ -302,8 +302,8 @@ func TestCheckFailureNeitherLineOnlyForNoMechanism(t *testing.T) {
 		err  error
 		want bool
 	}{
-		"no mechanism":         {&relay.Failure{Kind: relay.ErrAuth, Cause: relay.ErrNoMechanism}, true},
-		"another auth failure": {&relay.Failure{Kind: relay.ErrAuth, Cause: other}, false},
+		"no mechanism":         {&relay.FailureError{Kind: relay.ErrAuth, Cause: relay.ErrNoMechanism}, true},
+		"another auth failure": {&relay.FailureError{Kind: relay.ErrAuth, Cause: other}, false},
 	} {
 		got := checkFailure(c.err, config.SMTP{Port: 465})
 		if (got != nil && got.Error() == neither) != c.want {

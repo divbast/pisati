@@ -103,7 +103,7 @@ func (s *Site) readFormOrMultipart(w http.ResponseWriter, r *http.Request) (url.
 		if httpx.RefuseTooLarge(w, r, err, s) {
 			return nil, false
 		}
-		s.WriteError(w, r, &app.Invalid{Field: formField, Reason: app.Malformed})
+		s.WriteError(w, r, &app.InvalidError{Field: formField, Reason: app.Malformed})
 		return nil, false
 	}
 	return values, true

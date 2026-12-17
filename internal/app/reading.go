@@ -160,8 +160,8 @@ type readingBlogRow readingBlogFields
 // SurfaceWeb access.ReadBlog, and Via SurfaceGopher access.ReadGopher,
 // which reads neither a's asker nor its unlock. A blog that does not
 // exist answers as a private one: ErrSignInNeeded for a Stranger on a
-// members-only site, else *NotFound. The rule's Missing is *NotFound,
-// SignIn ErrSignInNeeded and Password *Locked. A password blog's unlock
+// members-only site, else *NotFoundError. The rule's Missing is *NotFoundError,
+// SignIn ErrSignInNeeded and Password *LockedError. A password blog's unlock
 // is looked up only once the rule asks for the password.
 func (r *Reading) decideIn(ctx context.Context, q *storedb.Queries, a Asking, b blog.Name) (readerBlog, error) {
 	who, err := a.asker()
@@ -178,7 +178,7 @@ func (r *Reading) decideIn(ctx context.Context, q *storedb.Queries, a Asking, b 
 		case access.SignIn:
 			return readerBlog{}, ErrSignInNeeded
 		case access.Allowed:
-			return readerBlog{}, &NotFound{}
+			return readerBlog{}, &NotFoundError{}
 		case access.Missing, access.Password:
 		}
 		return readerBlog{}, errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
@@ -269,11 +269,11 @@ func allowedOf(d access.Decision, b blog.Name) (access.Allowed, error) {
 	case access.Allowed:
 		return d, nil
 	case access.Missing:
-		return access.Allowed{}, &NotFound{}
+		return access.Allowed{}, &NotFoundError{}
 	case access.SignIn:
 		return access.Allowed{}, ErrSignInNeeded
 	case access.Password:
-		return access.Allowed{}, &Locked{Blog: b}
+		return access.Allowed{}, &LockedError{Blog: b}
 	}
 	return access.Allowed{}, fmt.Errorf("the read rule answered %T, which is none of its answers, %s", d, bug)
 }
@@ -508,7 +508,7 @@ func moreOf[T any](rows []T, size int) ([]T, More) {
 // Home returns the page p of the blog named b's home, for a: its
 // published posts, not pages, HomePageSize to a page, the oldest first in
 // a novel and the newest first otherwise, each render shown fresh. A page
-// past the first that holds no post is *NotFound. It answers as frameOf,
+// past the first that holds no post is *NotFoundError. It answers as frameOf,
 // and ErrRenderBusy when a stale render is not drawn again in time.
 func (r *Reading) Home(ctx context.Context, a Asking, b blog.Name, p address.PageNumber) (HomePage, error) {
 	if err := r.Made(); err != nil {
@@ -536,7 +536,7 @@ func (r *Reading) Home(ctx context.Context, a Asking, b blog.Name, p address.Pag
 	}
 	rows, older := moreOf(rows, HomePageSize)
 	if len(rows) == 0 && p.Number() > 1 {
-		return HomePage{}, &NotFound{}
+		return HomePage{}, &NotFoundError{}
 	}
 	posts, err := r.shown(ctx, limit, &f, rows)
 	if err != nil {
@@ -547,7 +547,7 @@ func (r *Reading) Home(ctx context.Context, a Asking, b blog.Name, p address.Pag
 
 // Tag returns the page p of the blog named b's posts whose public
 // revision has the tag t, for a, as Home does. A tag no published post of
-// the blog has is *NotFound, on every page.
+// the blog has is *NotFoundError, on every page.
 func (r *Reading) Tag(ctx context.Context, a Asking, b blog.Name, t address.TagKey, p address.PageNumber) (TagPage,
 	error,
 ) {
@@ -559,7 +559,7 @@ func (r *Reading) Tag(ctx context.Context, a Asking, b blog.Name, t address.TagK
 	var rows []postRead
 	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		if t == (address.TagKey{}) {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		most, skip := pageQuery(p, HomePageSize)
 		var err error
@@ -579,7 +579,7 @@ func (r *Reading) Tag(ctx context.Context, a Asking, b blog.Name, t address.TagK
 	}
 	rows, older := moreOf(rows, HomePageSize)
 	if len(rows) == 0 {
-		return TagPage{}, &NotFound{}
+		return TagPage{}, &NotFoundError{}
 	}
 	posts, err := r.shown(ctx, limit, &f, rows)
 	if err != nil {
@@ -609,9 +609,9 @@ func novel(f readerFrame) bool {
 // Post returns the post or page whose slug is s in the blog named b, for
 // a: its public revision, its render fresh, and, for a post in a novel,
 // the posts before and after it. A draft or a scheduled post is
-// *NotFound, to its writer too. A slug the post had before, in this blog,
-// is *Moved to where the post is now when the read rule lets a read it
-// there, and *NotFound otherwise, so that an old address never names a
+// *NotFoundError, to its writer too. A slug the post had before, in this blog,
+// is *MovedError to where the post is now when the read rule lets a read it
+// there, and *NotFoundError otherwise, so that an old address never names a
 // blog a may not read. It answers as frameOf, and ErrRenderBusy as Home
 // does.
 func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) (PostPage, error) {
@@ -626,7 +626,7 @@ func (r *Reading) Post(ctx context.Context, a Asking, b blog.Name, s post.Slug) 
 	f, err := r.frameOf(ctx, limit, a, b, func(q *storedb.Queries, f readerFrame) error {
 		sl, err := q.SlugInBlog(ctx, storedb.SlugInBlogParams{BlogID: f.rb.row.Blog.ID, Slug: s.String()})
 		if errors.Is(err, sql.ErrNoRows) {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		if err != nil {
 			return fmt.Errorf("a post's slug cannot be read from the database: %w", err)
@@ -706,11 +706,11 @@ func postReadable(rb readerBlog, state string, a Asking) error {
 	return err
 }
 
-// moved answers a slug sl the post had before in the blog rb: *Moved to
+// moved answers a slug sl the post had before in the blog rb: *MovedError to
 // the post's address now when the read rule lets a read it there, read
-// through q, and *NotFound for any other answer, so that the address
+// through q, and *NotFoundError for any other answer, so that the address
 // names no blog a may not read. a's unlock is rb's alone, so a password
-// blog the post moved to answers *NotFound.
+// blog the post moved to answers *NotFoundError.
 func (r *Reading) moved(ctx context.Context, q *storedb.Queries, a Asking, rb readerBlog, sl storedb.SlugInBlogRow,
 ) error {
 	there := rb
@@ -724,13 +724,13 @@ func (r *Reading) moved(ctx context.Context, q *storedb.Queries, a Asking, rb re
 		}
 	}
 	if err := postReadable(there, sl.State, a); err != nil {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	slug, err := post.ParseSlug(sl.Slug)
 	if err != nil {
 		return fmt.Errorf("a post's slug in the database: %w", err)
 	}
-	return &Moved{To: address.Post{Blog: there.blog.Name, Slug: slug}}
+	return &MovedError{To: address.Post{Blog: there.blog.Name, Slug: slug}}
 }
 
 // neighbour returns rows, at most one post next to another in a novel,
@@ -753,7 +753,7 @@ func (r *Reading) neighbour(ctx, limit context.Context, f *readerFrame, rows []p
 // blog's time zone, the oldest first in a novel and the newest first
 // otherwise. An untitled post's display title comes from its render, and
 // a stale one is drawn again, as Home's are. A page past the first that
-// holds no post is *NotFound.
+// holds no post is *NotFoundError.
 func (r *Reading) Archive(ctx context.Context, a Asking, b blog.Name, p address.PageNumber) (ArchivePage, error) {
 	if err := r.Made(); err != nil {
 		return ArchivePage{}, err
@@ -780,7 +780,7 @@ func (r *Reading) Archive(ctx context.Context, a Asking, b blog.Name, p address.
 	}
 	rows, older := moreOf(rows, ArchivePageSize)
 	if len(rows) == 0 && p.Number() > 1 {
-		return ArchivePage{}, &NotFound{}
+		return ArchivePage{}, &NotFoundError{}
 	}
 	years, err := r.archiveYears(ctx, limit, &f, rows)
 	if err != nil {
@@ -791,8 +791,8 @@ func (r *Reading) Archive(ctx context.Context, a Asking, b blog.Name, p address.
 
 // Unlock decides the unlock form of the blog named b, for a: the blog's
 // name, for the form, when it is a password blog a has not unlocked;
-// *Moved to its home when a may read it already, unlocked or its writer;
-// ErrSignInNeeded for a Stranger on a members-only site; and *NotFound
+// *MovedError to its home when a may read it already, unlocked or its writer;
+// ErrSignInNeeded for a Stranger on a members-only site; and *NotFoundError
 // for a blog that is missing, that a may not read, or that is not a
 // password blog.
 func (r *Reading) Unlock(ctx context.Context, a Asking, b blog.Name) (blog.Name, error) {
@@ -805,16 +805,16 @@ func (r *Reading) Unlock(ctx context.Context, a Asking, b blog.Name) (blog.Name,
 		rb, err = r.decideIn(ctx, q, a, b)
 		return err
 	})
-	if _, locked := errors.AsType[*Locked](err); locked {
+	if _, locked := errors.AsType[*LockedError](err); locked {
 		return b, nil
 	}
 	if err != nil {
 		return blog.Name{}, err
 	}
 	if !rb.blog.Settings.Visibility.NeedsPassword() {
-		return blog.Name{}, &NotFound{}
+		return blog.Name{}, &NotFoundError{}
 	}
-	return blog.Name{}, &Moved{To: address.BlogHome{Blog: b}}
+	return blog.Name{}, &MovedError{To: address.BlogHome{Blog: b}}
 }
 
 // reactionCounts are the likes and boosts of a post's object, and when

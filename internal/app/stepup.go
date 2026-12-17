@@ -103,9 +103,9 @@ func (u *StepUp) Made() error {
 // The password is checked outside any transaction, as a sign-in's is;
 // one write transaction then holds the account to the hash it matched,
 // judges the throttle again, checks the code, taking it when it is right,
-// and records the outcome, with the new ID. It returns *Unauthenticated
+// and records the outcome, with the new ID. It returns *UnauthenticatedError
 // for the zero Session and for one that has ended meanwhile, and
-// *Forbidden for a session that may not do what its account's role
+// *ForbiddenError for a session that may not do what its account's role
 // allows, as one that may only enrol, or only set up a new second factor
 // after a recovery: those set up what they lack first, on the enrolment
 // page.
@@ -114,10 +114,10 @@ func (u *StepUp) Password(ctx context.Context, s Session, password, code string,
 		return nil, err
 	}
 	if _, ok := s.User(); !ok {
-		return nil, &Unauthenticated{}
+		return nil, &UnauthenticatedError{}
 	}
 	if scope := s.Scope(); scope != account.ScopeFull {
-		return nil, &Forbidden{}
+		return nil, &ForbiddenError{}
 	}
 	return u.signIn.stepUp(ctx, s, password, code, device)
 }
@@ -125,23 +125,23 @@ func (u *StepUp) Password(ctx context.Context, s Session, password, code string,
 // sensitive returns nil when s may make a sensitive change at now, as
 // every change to how an account signs in asks first: s is a session of
 // account.ScopeFull that stepped up less than auth.StepUpWindow before
-// now, as Session.Fresh says. It returns *Unauthenticated for the zero
-// Session, *Forbidden for a session of any other scope, which sets up
-// what it lacks first, and *StepUpRequired for a full session that is not
+// now, as Session.Fresh says. It returns *UnauthenticatedError for the zero
+// Session, *ForbiddenError for a session of any other scope, which sets up
+// what it lacks first, and *StepUpRequiredError for a full session that is not
 // fresh.
 func sensitive(s Session, now time.Time) error {
 	if _, ok := s.User(); !ok {
-		return &Unauthenticated{}
+		return &UnauthenticatedError{}
 	}
 	switch scope := s.Scope(); scope {
 	case account.ScopeFull:
 	case account.ScopeEnrol, account.ScopeRecover:
-		return &Forbidden{}
+		return &ForbiddenError{}
 	default:
 		return fmt.Errorf("a session has the scope %d, which app does not know, %s", scope, bug)
 	}
 	if !s.Fresh(now) {
-		return &StepUpRequired{}
+		return &StepUpRequiredError{}
 	}
 	return nil
 }

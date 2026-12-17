@@ -50,7 +50,7 @@ func (s *Site) deleteOnePost(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
 	// The blog is read before the post goes, for the list answered.
 	pv, err := s.posts.Get(r.Context(), sess, id)
-	if _, missing := errors.AsType[*app.NotFound](err); missing {
+	if _, missing := errors.AsType[*app.NotFoundError](err); missing {
 		// The form sent again, as a second click sends it, names the
 		// post's blog: a blog of the account's answers as the first did.
 		if blog, ok := account.ParsePublicID(form.Get(string(app.FieldBlog))); ok {

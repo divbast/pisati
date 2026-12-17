@@ -198,9 +198,9 @@ func TestNewsletterSave(t *testing.T) {
 			f := offered()
 			c.change(&f)
 			err := w.news.Save(t.Context(), w.sess(t, ana), ana.blog.PublicID, f)
-			inv, ok := errors.AsType[*app.Invalid](err)
+			inv, ok := errors.AsType[*app.InvalidError](err)
 			if !ok || inv.Field != c.field || inv.Reason != c.reason {
-				t.Errorf("Save = %v, want an Invalid of %s, %v", err, c.field, c.reason)
+				t.Errorf("Save = %v, want an InvalidError of %s, %v", err, c.field, c.reason)
 			}
 			if after := w.settingsOf(t, ana); after != before {
 				t.Errorf("a refused save changed the settings from %q to %q", before, after)
@@ -216,7 +216,7 @@ func TestNewsletterSave(t *testing.T) {
 	err := w.news.Save(t.Context(), w.sess(t, ana), ana.blog.PublicID, bad)
 	var fields []string
 	for _, e := range joined(err) {
-		if inv, ok := errors.AsType[*app.Invalid](e); ok {
+		if inv, ok := errors.AsType[*app.InvalidError](e); ok {
 			fields = append(fields, string(inv.Field))
 		}
 	}
@@ -231,10 +231,10 @@ func TestNewsletterSave(t *testing.T) {
 	before := w.settingsOf(t, ana)
 	for _, id := range []account.PublicID{ana.blog.PublicID, newPublicID(t)} {
 		if err := w.news.Save(t.Context(), w.sess(t, bob), id, offered()); !isNotFound(err) {
-			t.Errorf("Save of %s by another account = %v, want *NotFound", id, err)
+			t.Errorf("Save of %s by another account = %v, want *NotFoundError", id, err)
 		}
 		if _, err := w.news.Show(t.Context(), w.sess(t, bob), id); !isNotFound(err) {
-			t.Errorf("Show of %s by another account = %v, want *NotFound", id, err)
+			t.Errorf("Show of %s by another account = %v, want *NotFoundError", id, err)
 		}
 	}
 	if after := w.settingsOf(t, ana); after != before {
@@ -556,10 +556,10 @@ func TestNewsletterHiddenWhenMailOff(t *testing.T) {
 		t.Error("a Newsletter made with mail off says it is on")
 	}
 	if _, err := news.Show(t.Context(), w.sess(t, ana), ana.blog.PublicID); !isNotFound(err) {
-		t.Errorf("Show with mail off = %v, want *NotFound", err)
+		t.Errorf("Show with mail off = %v, want *NotFoundError", err)
 	}
 	if err := news.Save(t.Context(), w.sess(t, ana), ana.blog.PublicID, offered()); !isNotFound(err) {
-		t.Errorf("Save with mail off = %v, want *NotFound", err)
+		t.Errorf("Save with mail off = %v, want *NotFoundError", err)
 	}
 	var on int
 	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT mail_on FROM blogs WHERE id = ?`, int64(ana.blog.ID)).Scan(&on); err != nil || on != 0 {

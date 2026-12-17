@@ -44,15 +44,15 @@ func TestResetLinkNeverPassesAKeptApp(t *testing.T) {
 	value := w.linkSession(t, kai)
 	s := loaded(t, w.sessions, value, "the link's session")
 
-	if _, err := w.add(t, value, auth.Token{}, "Phone", passkeytest.Answer{}); !errors.As(err, new(*app.Forbidden)) {
-		t.Errorf("an add with no code = %v, want *Forbidden", err)
+	if _, err := w.add(t, value, auth.Token{}, "Phone", passkeytest.Answer{}); !errors.As(err, new(*app.ForbiddenError)) {
+		t.Errorf("an add with no code = %v, want *ForbiddenError", err)
 	}
 	if n := w.passkeysOf(t, kai.ID); n != 0 {
 		t.Fatalf("the link alone made %d passkeys, want none", n)
 	}
 	if _, err := w.passkeys.BeginAdd(t.Context(), s, &app.TypedCurrent{Value: "000000"}, auth.Token{},
-		app.DeviceCookie{}); !errors.As(err, new(*app.Invalid)) {
-		t.Errorf("an add begun with a wrong code = %v, want *Invalid", err)
+		app.DeviceCookie{}); !errors.As(err, new(*app.InvalidError)) {
+		t.Errorf("an add begun with a wrong code = %v, want *InvalidError", err)
 	}
 	if n := w.passkeysOf(t, kai.ID); n != 0 {
 		t.Fatalf("a wrong code made %d passkeys, want none", n)
@@ -105,8 +105,8 @@ func TestNoPasskeyInPlaceOfAWayIn(t *testing.T) {
 	lia := w.account(t, "lia", account.RoleUser, account.StateActive)
 	w.give(t, lia.ID)
 	value := w.linkSession(t, lia)
-	if _, err := w.add(t, value, auth.Token{}, "Phone", passkeytest.Answer{}); !errors.As(err, new(*app.Forbidden)) {
-		t.Errorf("an add by the link's session of an account that kept a passkey = %v, want *Forbidden", err)
+	if _, err := w.add(t, value, auth.Token{}, "Phone", passkeytest.Answer{}); !errors.As(err, new(*app.ForbiddenError)) {
+		t.Errorf("an add by the link's session of an account that kept a passkey = %v, want *ForbiddenError", err)
 	}
 	if n := w.passkeysOf(t, lia.ID); n != 1 {
 		t.Errorf("the account holds %d passkeys, want the 1 it kept", n)

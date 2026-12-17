@@ -55,7 +55,7 @@ func (s *Site) webFinger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := s.docs.WebFinger(r.Context(), resource)
-	if _, missing := errors.AsType[*app.NotFound](err); missing {
+	if _, missing := errors.AsType[*app.NotFoundError](err); missing {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
@@ -91,10 +91,10 @@ func (s *Site) nodeInfo(w http.ResponseWriter, r *http.Request) {
 
 // lookupServed reports whether err, a NodeInfo document's, leaves it to
 // be served, with lookupHeaders set. Otherwise it answers r: the 404 page
-// for *app.NotFound, which is federation off, and the server's fault for
+// for *app.NotFoundError, which is federation off, and the server's fault for
 // any other.
 func (s *Site) lookupServed(w http.ResponseWriter, r *http.Request, err error) bool {
-	if _, missing := errors.AsType[*app.NotFound](err); missing {
+	if _, missing := errors.AsType[*app.NotFoundError](err); missing {
 		s.notFound(w, r)
 		return false
 	}

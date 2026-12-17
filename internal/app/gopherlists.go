@@ -106,7 +106,7 @@ func (l *GopherLists) Made() error {
 // Gopher switch is on, GopherBlogsPageSize to a page. It answers
 // ErrSignInNeeded on a members-only site; while the reader is off, the
 // site's settings and no blogs. A page past the first that holds no blog
-// is *NotFound.
+// is *NotFoundError.
 func (l *GopherLists) Blogs(ctx context.Context, p address.PageNumber) (BlogList, error) {
 	if err := l.Made(); err != nil {
 		return BlogList{}, err
@@ -140,7 +140,7 @@ func (l *GopherLists) Blogs(ctx context.Context, p address.PageNumber) (BlogList
 	}
 	rows, list.Older = moreOf(rows, GopherBlogsPageSize)
 	if len(rows) == 0 && p.Number() > 1 {
-		return BlogList{}, &NotFound{}
+		return BlogList{}, &NotFoundError{}
 	}
 	list.Blogs = make([]BlogEntry, 0, len(rows))
 	for _, r := range rows {
@@ -174,7 +174,7 @@ func (l *GopherLists) blogEntryOf(r storedb.GopherBlogsRow) (BlogEntry, error) {
 // posts, not pages, by key, GopherTagsPageSize to a page, as a stranger
 // may read it over Gopher. It answers first as the blog's pages do over
 // Gopher, through Reading's frame and access.ReadGopher. A page past the
-// first that holds no tag is *NotFound.
+// first that holds no tag is *NotFoundError.
 func (l *GopherLists) Tags(ctx context.Context, b blog.Name, p address.PageNumber) (TagList, error) {
 	if err := l.Made(); err != nil {
 		return TagList{}, err
@@ -196,7 +196,7 @@ func (l *GopherLists) Tags(ctx context.Context, b blog.Name, p address.PageNumbe
 	}
 	rows, older := moreOf(rows, GopherTagsPageSize)
 	if len(rows) == 0 && p.Number() > 1 {
-		return TagList{}, &NotFound{}
+		return TagList{}, &NotFoundError{}
 	}
 	list := TagList{Frame: f.Frame, Tags: make([]TagEntry, 0, len(rows)), Page: p, Older: older}
 	for _, r := range rows {

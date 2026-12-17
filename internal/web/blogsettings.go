@@ -211,7 +211,7 @@ func (s *Site) saveBlogSettings(w http.ResponseWriter, r *http.Request) {
 	maths := render.MathsOff
 	if form.Has(string(mathsField)) {
 		if form.Get(string(mathsField)) != boxOn {
-			s.WriteError(w, r, &app.Invalid{Field: mathsField, Reason: app.Malformed})
+			s.WriteError(w, r, &app.InvalidError{Field: mathsField, Reason: app.Malformed})
 			return
 		}
 		maths = render.MathsOn
@@ -219,7 +219,7 @@ func (s *Site) saveBlogSettings(w http.ResponseWriter, r *http.Request) {
 	gopherOn := blog.GopherOff
 	if form.Has(string(gopherField)) {
 		if form.Get(string(gopherField)) != boxOn {
-			s.WriteError(w, r, &app.Invalid{Field: gopherField, Reason: app.Malformed})
+			s.WriteError(w, r, &app.InvalidError{Field: gopherField, Reason: app.Malformed})
 			return
 		}
 		gopherOn = blog.GopherOn
@@ -276,25 +276,25 @@ type joinedError interface {
 	Unwrap() []error
 }
 
-// invalidsOf returns each *app.Invalid that err holds, however app
+// invalidsOf returns each *app.InvalidError that err holds, however app
 // joined and wrapped its refusals: one for each refusal, or none when err
 // holds none, or holds anything but refusals, as a database's error
 // joined beside one, which its caller then answers as an error. Below the
 // first join on err's chain, each error it joins is walked so in turn. An
-// *app.Invalid wrapped with its cause, as app writes a refusal, is one.
-func invalidsOf(err error) []*app.Invalid {
+// *app.InvalidError wrapped with its cause, as app writes a refusal, is one.
+func invalidsOf(err error) []*app.InvalidError {
 	joined, ok := errors.AsType[joinedError](err)
 	if !ok {
-		if inv, ok := errors.AsType[*app.Invalid](err); ok {
-			return []*app.Invalid{inv}
+		if inv, ok := errors.AsType[*app.InvalidError](err); ok {
+			return []*app.InvalidError{inv}
 		}
 		return nil
 	}
 	parts := joined.Unwrap()
 	if inv, ok := refusalWithCause(joined, parts); ok {
-		return []*app.Invalid{inv}
+		return []*app.InvalidError{inv}
 	}
-	var out []*app.Invalid
+	var out []*app.InvalidError
 	for _, inner := range parts {
 		found := invalidsOf(inner)
 		if len(found) == 0 {
@@ -305,22 +305,22 @@ func invalidsOf(err error) []*app.Invalid {
 	return out
 }
 
-// refusalWithCause returns the *app.Invalid of joined, whose wrapped
+// refusalWithCause returns the *app.InvalidError of joined, whose wrapped
 // errors are parts, when it is one refusal as app writes it,
 // fmt.Errorf("%w: %w", invalid, cause): two parts, the first the refusal,
 // and the message theirs joined by ": ", as errors.Join never writes one.
-func refusalWithCause(joined joinedError, parts []error) (*app.Invalid, bool) {
+func refusalWithCause(joined joinedError, parts []error) (*app.InvalidError, bool) {
 	if len(parts) != 2 {
 		return nil, false
 	}
-	inv, ok := errors.AsType[*app.Invalid](parts[0])
+	inv, ok := errors.AsType[*app.InvalidError](parts[0])
 	if !ok || joined.Error() != parts[0].Error()+": "+parts[1].Error() {
 		return nil, false
 	}
 	return inv, true
 }
 
-// refusal is a field and the rule it breaks, as an *app.Invalid names
+// refusal is a field and the rule it breaks, as an *app.InvalidError names
 // them.
 type refusal struct {
 	field  app.Field
@@ -331,7 +331,7 @@ type refusal struct {
 // inv refuses, by its reason, and false for a refusal the approved text
 // has no line for: a choice no page offers, and a password that is not
 // UTF-8.
-func settingsProblem(l msg.Lang, inv *app.Invalid) (string, bool) {
+func settingsProblem(l msg.Lang, inv *app.InvalidError) (string, bool) {
 	line, ok := map[refusal]func(msg.Lang) string{
 		{app.FieldTitle, app.Required}:         msg.BlogTitleLength,
 		{app.FieldTitle, app.TooLong}:          msg.BlogTitleLength,
@@ -374,7 +374,7 @@ func (s *Site) saveBlogCSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	var problem string
 	switch {
 	case !ok || inv.Field != app.FieldCSS:

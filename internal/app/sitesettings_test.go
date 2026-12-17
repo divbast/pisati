@@ -220,7 +220,7 @@ func TestCheckStart(t *testing.T) {
 	wantMany := func(what string, accounts, blogs int) {
 		t.Helper()
 		err := app.CheckStart(ctx, w.s, site.ModeSingle)
-		many, ok := errors.AsType[*app.SingleHoldsMany](err)
+		many, ok := errors.AsType[*app.SingleHoldsManyError](err)
 		if !ok || !errors.Is(err, site.ErrSingleHoldsMany) || many.Accounts != accounts || many.Blogs != blogs {
 			t.Errorf("CheckStart(single) %s: %v, want %d accounts and %d blogs", what, err, accounts, blogs)
 		}
@@ -358,8 +358,8 @@ func TestSingleModeRefusesInvites(t *testing.T) {
 		t.Errorf("the operator's invite in single mode: %v, want ErrSingleMode", err)
 	}
 	_, _, err = single.Make(t.Context(), &app.MakerSession{Session: w.sess(t, olive)}, spec)
-	if _, forbidden := errors.AsType[*app.Forbidden](err); !forbidden || !errors.Is(err, app.ErrSingleMode) {
-		t.Errorf("the owner's invite in single mode: %v, want a *app.Forbidden that wraps ErrSingleMode", err)
+	if _, forbidden := errors.AsType[*app.ForbiddenError](err); !forbidden || !errors.Is(err, app.ErrSingleMode) {
+		t.Errorf("the owner's invite in single mode: %v, want a *app.ForbiddenError that wraps ErrSingleMode", err)
 	}
 	if may, err := single.MayMake(t.Context(), w.sess(t, olive)); err != nil || may {
 		t.Errorf("MayMake for the owner in single mode = %t, %v; want false", may, err)

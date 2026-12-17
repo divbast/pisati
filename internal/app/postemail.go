@@ -140,27 +140,27 @@ func (e *PostEmail) MailOn() bool {
 }
 
 // post returns the post id of s's account, through q, when mail is on and
-// it is a post, not a page: *NotFound for mail off, a page, a post of
+// it is a post, not a page: *NotFoundError for mail off, a page, a post of
 // another account and none; ownedPost's other errors.
 func (e *PostEmail) post(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.OwnedPostRow, error) {
 	if err := e.Made(); err != nil {
 		return storedb.OwnedPostRow{}, err
 	}
 	if !e.d.MailOn {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	row, err := ownedPost(ctx, q, s, id)
 	if err != nil {
 		return storedb.OwnedPostRow{}, err
 	}
 	if row.Kind != post.KindPost.String() {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	return row, nil
 }
 
 // Show returns what the email page of the post id shows, as the database
-// holds it now. It returns *NotFound for mail off, a page, a post of
+// holds it now. It returns *NotFoundError for mail off, a page, a post of
 // another account, and none.
 func (e *PostEmail) Show(ctx context.Context, s Session, id account.PublicID) (PostEmailView, error) {
 	if err := e.Made(); err != nil {
@@ -254,7 +254,7 @@ const (
 )
 
 // SetSkip stores whether the writer chose not to email the post id, in one
-// write transaction. It returns Show's errors, and *Conflict once its
+// write transaction. It returns Show's errors, and *ConflictError once its
 // newsletter has left its hold: sending, or ended.
 func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID, skip EmailChoice) error {
 	if err := e.Made(); err != nil {
@@ -270,7 +270,7 @@ func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID,
 			return fmt.Errorf("a post's newsletter cannot be read from the database: %w", err)
 		}
 		if err == nil && mailingState(m.State) != mailingWaiting {
-			return &Conflict{}
+			return &ConflictError{}
 		}
 		n := int64(0)
 		if skip == EmailSkipped {
@@ -287,9 +287,9 @@ func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID,
 // confirmed address: the newsletter as it would go to subscribers, from
 // the post's public revision, or from its newest when it has none, so that
 // a draft saved can be tried. At most 5 go in an hour, however many posts
-// (mail.WindowTest). It returns Show's errors; *Invalid of FieldEmail with
-// Required for a writer with no confirmed address; *Conflict for a post
-// with no saved revision to send; and *RateLimited past the limit, which
+// (mail.WindowTest). It returns Show's errors; *InvalidError of FieldEmail with
+// Required for a writer with no confirmed address; *ConflictError for a post
+// with no saved revision to send; and *RateLimitedError past the limit, which
 // stores nothing.
 func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) error {
 	if err := e.Made(); err != nil {
@@ -305,14 +305,14 @@ func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) er
 			return err
 		}
 		if _, err := q.AccountAddress(ctx, int64(acct.ID)); errors.Is(err, sql.ErrNoRows) {
-			return &Invalid{Field: FieldEmail, Reason: Required}
+			return &InvalidError{Field: FieldEmail, Reason: Required}
 		} else if err != nil {
 			return fmt.Errorf("an account's address cannot be read from the database: %w", err)
 		}
 		if _, ok, err := readTestFacts(ctx, q, row.ID); err != nil {
 			return err
 		} else if !ok {
-			return &Conflict{}
+			return &ConflictError{}
 		}
 		now := e.d.Clock()
 		w, err := openWindow(ctx, q, mail.WindowTest, e.d.Keys.Lookup(LookupUser, []byte(acct.PublicID.String())), now)
@@ -321,7 +321,7 @@ func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) er
 		}
 		if !w.admits() {
 			_, span := mail.WindowTest.Limit()
-			return &RateLimited{RetryAfter: time.UnixMilli(w.start).Add(span).Sub(now)}
+			return &RateLimitedError{RetryAfter: time.UnixMilli(w.start).Add(span).Sub(now)}
 		}
 		w.take()
 		if err := w.store(ctx, q, now); err != nil {

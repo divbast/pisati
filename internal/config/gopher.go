@@ -63,7 +63,7 @@ func ParseGopherHost(s string) (GopherHost, error) {
 func parseGopherPort(s string) (int, error) {
 	n, err := strconv.ParseUint(s, 10, 16)
 	if err != nil || n == 0 {
-		return 0, &badValue{value: s, why: "is not a port", fix: "Set it to a number from 1 to 65535, such as 70"}
+		return 0, &badValueError{value: s, why: "is not a port", fix: "Set it to a number from 1 to 65535, such as 70"}
 	}
 	return int(n), nil
 }
@@ -75,7 +75,7 @@ func parseGopherContact(s string) (mailkit.Address, error) {
 		"English letters, digits and punctuation"
 	a, err := mailkit.ParseAddress(s)
 	if err != nil || !a.ASCII() {
-		return mailkit.Address{}, &badValue{
+		return mailkit.Address{}, &badValueError{
 			value: s, why: "is not one email address written as name@domain in English letters, with no display name or " +
 				"angle brackets",
 			fix: fix,

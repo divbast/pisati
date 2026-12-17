@@ -67,7 +67,7 @@ func TestPreviewShowsWorkingCopy(t *testing.T) {
 
 	bob := w.writer(t, "bob", account.RoleUser)
 	if _, err := w.posts.Preview(t.Context(), w.sess(t, bob), draft); !isNotFound(err) {
-		t.Errorf("bob's preview of alice's draft: %v, want *app.NotFound", err)
+		t.Errorf("bob's preview of alice's draft: %v, want *app.NotFoundError", err)
 	}
 }
 
@@ -126,11 +126,11 @@ func TestSharedPreview(t *testing.T) {
 	}
 	var other auth.Token
 	if _, err := w.posts.SharedPreview(t.Context(), other); !isNotFound(err) {
-		t.Errorf("SharedPreview of no token: %v, want *app.NotFound", err)
+		t.Errorf("SharedPreview of no token: %v, want *app.NotFoundError", err)
 	}
 	w.saved(t, alice, id, 2, text("Out."), app.HowPublish)
 	if _, err := w.posts.SharedPreview(t.Context(), issued.Token); !isNotFound(err) {
-		t.Errorf("SharedPreview once published: %v, want *app.NotFound", err)
+		t.Errorf("SharedPreview once published: %v, want *app.NotFoundError", err)
 	}
 }
 
@@ -199,7 +199,7 @@ func TestSharedPreviewWithdrawnWhileDrawn(t *testing.T) {
 		}
 	})
 	if p, err := w.posts.SharedPreview(t.Context(), issued.Token); !isNotFound(err) {
-		t.Errorf("SharedPreview of a link withdrawn while drawn = %q, %v; want *app.NotFound", p.Render.Body, err)
+		t.Errorf("SharedPreview of a link withdrawn while drawn = %q, %v; want *app.NotFoundError", p.Render.Body, err)
 	}
 }
 

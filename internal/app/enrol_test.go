@@ -210,11 +210,11 @@ func (w *enrolWorld) wantEvents(t *testing.T, what string, user auth.UserID, wan
 	}
 }
 
-// wantForbidden fails the test unless err is a *app.Forbidden.
+// wantForbidden fails the test unless err is a *app.ForbiddenError.
 func wantForbidden(t *testing.T, what string, err error) {
 	t.Helper()
-	if _, ok := errors.AsType[*app.Forbidden](err); !ok {
-		t.Errorf("%s: %v, want *app.Forbidden", what, err)
+	if _, ok := errors.AsType[*app.ForbiddenError](err); !ok {
+		t.Errorf("%s: %v, want *app.ForbiddenError", what, err)
 	}
 }
 
@@ -473,8 +473,8 @@ func TestEnrolNeedsStepUpWhenFull(t *testing.T) {
 
 	w.clock.set(at.Add(auth.StepUpWindow))
 	for name, err := range steps(w.session(t, value)) {
-		if _, ok := errors.AsType[*app.StepUpRequired](err); !ok {
-			t.Errorf("%s of a full session signed in 10 minutes ago: %v, want *app.StepUpRequired", name, err)
+		if _, ok := errors.AsType[*app.StepUpRequiredError](err); !ok {
+			t.Errorf("%s of a full session signed in 10 minutes ago: %v, want *app.StepUpRequiredError", name, err)
 		}
 	}
 
@@ -949,12 +949,12 @@ func TestEnrolKeepsTheCodesDrift(t *testing.T) {
 	}
 }
 
-// wantSetUpAlready fails the test unless err is the *app.Conflict of a
+// wantSetUpAlready fails the test unless err is the *app.ConflictError of a
 // set-up whose account holds a second factor already.
 func wantSetUpAlready(t *testing.T, what string, err error) {
 	t.Helper()
-	if _, ok := errors.AsType[*app.Conflict](err); !ok {
-		t.Errorf("%s: %v, want *app.Conflict", what, err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok {
+		t.Errorf("%s: %v, want *app.ConflictError", what, err)
 	}
 }
 
@@ -1157,8 +1157,8 @@ func TestEnrolAsksCurrentPassword(t *testing.T) {
 	heldValue := renewWith(t, w.sessions, held.ID, auth.MethodPassword, firefoxOnMac).Value
 	_, heldTok, heldKey := w.startTOTP(t, heldValue, auth.Token{})
 	err := w.confirmWith(t, heldValue, heldTok, codeAt(t, heldKey, w.now()), alicePhrase)
-	if limited, ok := errors.AsType[*app.RateLimited](err); !ok || limited.RetryAfter <= 0 {
-		t.Errorf("a held-back current password: %v, want *app.RateLimited with a wait", err)
+	if limited, ok := errors.AsType[*app.RateLimitedError](err); !ok || limited.RetryAfter <= 0 {
+		t.Errorf("a held-back current password: %v, want *app.RateLimitedError with a wait", err)
 	}
 
 	// The operator's log tells of each, as of a sign-in's step: the two
@@ -1252,7 +1252,7 @@ func TestStartTOTPLeavesAPasskeyCeremony(t *testing.T) {
 	ceremony := token(t, c.Value)
 	s := loaded(t, w.sessions, value, "enrolling")
 	if _, _, err := w.enrol.StartTOTP(t.Context(), s, ceremony); !isForbidden(err) {
-		t.Fatalf("StartTOTP during a passkey's ceremony: %v, want *app.Forbidden", err)
+		t.Fatalf("StartTOTP during a passkey's ceremony: %v, want *app.ForbiddenError", err)
 	}
 	if f, live, err := w.flows.Load(t.Context(), ceremony, app.FlowPasskey); err != nil || !live || f.Spent {
 		t.Errorf("the ceremony's flow loads %t, spent %t, %v; want it live, as it was", live, f.Spent, err)

@@ -61,7 +61,7 @@ func (w *shareWorld) share(t *testing.T, bw blogWriter, id account.PublicID) app
 }
 
 // works reports whether the link tok shows the post id, failing the test
-// on any error but *app.NotFound.
+// on any error but *app.NotFoundError.
 func (w *shareWorld) works(t *testing.T, shares *app.Shares, tok auth.Token, id account.PublicID) bool {
 	t.Helper()
 	got, err := shares.View(t.Context(), tok)
@@ -104,7 +104,7 @@ func (w *shareWorld) localIn(t *testing.T, bw blogWriter, at time.Time) string {
 }
 
 // TestShareOnlyDrafts: a draft gets a link, which works for 7 days; a
-// scheduled or published post is a *Conflict wrapping post.ErrNotDraft,
+// scheduled or published post is a *ConflictError wrapping post.ErrNotDraft,
 // and gets none.
 func TestShareOnlyDrafts(t *testing.T) {
 	t.Parallel()
@@ -136,7 +136,7 @@ func TestShareOnlyDrafts(t *testing.T) {
 	for name, id := range map[string]account.PublicID{"published": published, "scheduled": scheduled} {
 		_, err := w.shares.Make(t.Context(), w.sess(t, alice), id)
 		if !isConflict(err) || !errors.Is(err, post.ErrNotDraft) {
-			t.Errorf("Make of a %s post: %v, want *app.Conflict wrapping post.ErrNotDraft", name, err)
+			t.Errorf("Make of a %s post: %v, want *app.ConflictError wrapping post.ErrNotDraft", name, err)
 		}
 		status, err := w.shares.Status(t.Context(), w.sess(t, alice), id)
 		if _, ok := status.Expires(); err != nil || ok {
@@ -342,7 +342,7 @@ func TestShareStoresOnlyTheDigest(t *testing.T) {
 	}
 	var zero auth.Token
 	if _, err := w.shares.View(t.Context(), zero); !isNotFound(err) {
-		t.Errorf("View of the zero Token: %v, want *app.NotFound", err)
+		t.Errorf("View of the zero Token: %v, want *app.NotFoundError", err)
 	}
 }
 
@@ -422,7 +422,7 @@ func TestShareEventsRecorded(t *testing.T) {
 
 // TestShareForeignIsMissing: every Shares method that names a post finds
 // it through its owner: another writer's post, and no post, are the same
-// *NotFound, a published one too; and no session, or one that may only
+// *NotFoundError, a published one too; and no session, or one that may only
 // enrol, is refused before anything is read.
 func TestShareForeignIsMissing(t *testing.T) {
 	testtier.Slow(t)
@@ -446,7 +446,7 @@ func TestShareForeignIsMissing(t *testing.T) {
 			for _, other := range []blogWriter{alice, ada} {
 				err := call(w.sess(t, other), target)
 				if !isNotFound(err) {
-					t.Errorf("%s of bob's by %s: %v, want *app.NotFound", name, other.acct.Username, err)
+					t.Errorf("%s of bob's by %s: %v, want *app.NotFoundError", name, other.acct.Username, err)
 					continue
 				}
 				if first == "" {
@@ -457,13 +457,13 @@ func TestShareForeignIsMissing(t *testing.T) {
 			}
 		}
 		if err := call(w.sess(t, bob), newPublicID(t)); !isNotFound(err) || err.Error() != first {
-			t.Errorf("%s of an ID nothing has: %v, want the same *app.NotFound", name, err)
+			t.Errorf("%s of an ID nothing has: %v, want the same *app.NotFoundError", name, err)
 		}
 		if err := call(app.Session{}, draft); !isUnauthenticated(err) {
-			t.Errorf("%s with no session: %v, want *app.Unauthenticated", name, err)
+			t.Errorf("%s with no session: %v, want *app.UnauthenticatedError", name, err)
 		}
 		if err := call(w.session(t, enrolling), draft); !isForbidden(err) {
-			t.Errorf("%s by a session that may only enrol: %v, want *app.Forbidden", name, err)
+			t.Errorf("%s by a session that may only enrol: %v, want *app.ForbiddenError", name, err)
 		}
 	}
 	if n := w.count(t, `SELECT count(*) FROM share_links`); n != 1 {

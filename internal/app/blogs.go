@@ -57,7 +57,7 @@ type BlogsDeps struct {
 // Blogs makes, reads, changes and deletes a writer's blogs, each change
 // in one write transaction. Every method that names a blog by its public
 // ID finds it through ownedBlog, so a blog of another account and no blog
-// at all are the same *NotFound. Its methods are safe for concurrent use.
+// at all are the same *NotFoundError. Its methods are safe for concurrent use.
 // The zero Blogs has no database: its methods return an error.
 type Blogs struct {
 	store    *store.Store
@@ -127,15 +127,15 @@ func (b *Blogs) Made() error {
 	return nil
 }
 
-// writerOf returns the account of s, which writes: *Unauthenticated for
-// the zero Session, and *Forbidden for a session that may do less than
+// writerOf returns the account of s, which writes: *UnauthenticatedError for
+// the zero Session, and *ForbiddenError for a session that may do less than
 // its account's role allows, as one that may only enrol.
 func writerOf(s Session) (account.Account, error) {
 	if _, ok := s.User(); !ok {
-		return account.Account{}, &Unauthenticated{}
+		return account.Account{}, &UnauthenticatedError{}
 	}
 	if s.Scope() != account.ScopeFull {
-		return account.Account{}, &Forbidden{}
+		return account.Account{}, &ForbiddenError{}
 	}
 	return s.Account(), nil
 }
@@ -143,7 +143,7 @@ func writerOf(s Session) (account.Account, error) {
 // ownedBlog returns the row of the blog whose public ID is id when the
 // account of s owns it, through q: the one place a blog's ownership is
 // checked, which every method that names a blog goes through. It returns
-// writerOf's errors, and *NotFound for a blog of another account,
+// writerOf's errors, and *NotFoundError for a blog of another account,
 // whatever the caller's role, and for no blog at all, alike. blogOf reads
 // the row as a blog.Blog.
 func ownedBlog(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.Blog, error) {
@@ -153,7 +153,7 @@ func ownedBlog(ctx context.Context, q *storedb.Queries, s Session, id account.Pu
 	}
 	row, err := q.OwnedBlog(ctx, storedb.OwnedBlogParams{PublicID: id.String(), UserID: int64(acct.ID)})
 	if errors.Is(err, sql.ErrNoRows) {
-		return storedb.Blog{}, &NotFound{}
+		return storedb.Blog{}, &NotFoundError{}
 	}
 	if err != nil {
 		return storedb.Blog{}, fmt.Errorf("a blog cannot be read from the database: %w", err)
@@ -164,7 +164,7 @@ func ownedBlog(ctx context.Context, q *storedb.Queries, s Session, id account.Pu
 // ownedPost returns the post whose public ID is id, with its blog, when
 // the account of s owns its blog, through q, by ownedBlog's rule: the
 // blog's owner is the account. It returns writerOf's errors, and
-// *NotFound for a post of another account's blog and for no post alike.
+// *NotFoundError for a post of another account's blog and for no post alike.
 func ownedPost(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.OwnedPostRow, error) {
 	acct, err := writerOf(s)
 	if err != nil {
@@ -172,7 +172,7 @@ func ownedPost(ctx context.Context, q *storedb.Queries, s Session, id account.Pu
 	}
 	row, err := q.OwnedPost(ctx, storedb.OwnedPostParams{PublicID: id.String(), UserID: int64(acct.ID)})
 	if errors.Is(err, sql.ErrNoRows) {
-		return storedb.OwnedPostRow{}, &NotFound{}
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	if err != nil {
 		return storedb.OwnedPostRow{}, fmt.Errorf("a post cannot be read from the database: %w", err)
@@ -332,7 +332,7 @@ func summaryOf(row storedb.BlogsOfUserRow) (BlogSummary, error) {
 // blog another account deleted or a deleted account's username among
 // them, is false, as a name never used is, so that no account learns
 // which names another account's deletions keep. A name the rules refuse
-// is an *Invalid of FieldBlogName with Malformed; it returns writerOf's
+// is an *InvalidError of FieldBlogName with Malformed; it returns writerOf's
 // errors too.
 func (b *Blogs) Gone(ctx context.Context, s Session, typed string) (blog.Name, bool, error) {
 	if err := b.Made(); err != nil {
@@ -344,7 +344,7 @@ func (b *Blogs) Gone(ctx context.Context, s Session, typed string) (blog.Name, b
 	}
 	n, err := blog.ParseName(strings.TrimSpace(typed))
 	if err != nil {
-		return blog.Name{}, false, fmt.Errorf("%w: %w", &Invalid{Field: FieldBlogName, Reason: Malformed}, err)
+		return blog.Name{}, false, fmt.Errorf("%w: %w", &InvalidError{Field: FieldBlogName, Reason: Malformed}, err)
 	}
 	var gone bool
 	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
@@ -381,9 +381,9 @@ func ownBlogNamed(ctx context.Context, q *storedb.Queries, user auth.UserID, n b
 // Make makes a blog named name for the account of s: the name as typed,
 // read by the username rules, with A to Z as a to z; the default settings,
 // with the site's default visibility. It returns writerOf's errors; an
-// *Invalid of FieldBlogName with Malformed for a name the rules refuse,
+// *InvalidError of FieldBlogName with Malformed for a name the rules refuse,
 // NotAllowed for a reserved one, and Taken for one an account, a blog or
-// a tombstone holds, the account's own username aside; and a *Conflict
+// a tombstone holds, the account's own username aside; and a *ConflictError
 // wrapping blog.ErrBlogLimit for an account with as many blogs as the
 // site allows. The name is checked, and the blog made, in one write
 // transaction, so that no two takers both get it. A name of a blog of the
@@ -427,13 +427,13 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 			return fmt.Errorf("the account's blogs cannot be counted in the database: %w", err)
 		}
 		if err := blog.CanMake(int(have), set); err != nil {
-			return fmt.Errorf("%w: %w", &Conflict{}, err)
+			return fmt.Errorf("%w: %w", &ConflictError{}, err)
 		}
 		switch free, err := nameFreeFor(ctx, q, n, acct.ID); {
 		case err != nil:
 			return err
 		case !free:
-			return &Invalid{Field: FieldBlogName, Reason: Taken}
+			return &InvalidError{Field: FieldBlogName, Reason: Taken}
 		}
 		role, err := roleOf(ctx, q, acct.ID)
 		if err != nil {
@@ -453,7 +453,7 @@ func (b *Blogs) Make(ctx context.Context, s Session, name string) (blog.Blog, er
 }
 
 // blogNameToMake reads name, as typed for a new blog, by the username
-// rules: an *Invalid of FieldBlogName with NotAllowed for a reserved name,
+// rules: an *InvalidError of FieldBlogName with NotAllowed for a reserved name,
 // and with Malformed for any other the rules refuse.
 func blogNameToMake(name string) (blog.Name, error) {
 	n, err := blog.ParseName(strings.TrimSpace(name))
@@ -462,7 +462,7 @@ func blogNameToMake(name string) (blog.Name, error) {
 		if errors.Is(err, account.ErrUsernameReserved) {
 			reason = NotAllowed
 		}
-		return blog.Name{}, fmt.Errorf("%w: %w", &Invalid{Field: FieldBlogName, Reason: reason}, err)
+		return blog.Name{}, fmt.Errorf("%w: %w", &InvalidError{Field: FieldBlogName, Reason: reason}, err)
 	}
 	return n, nil
 }
@@ -494,7 +494,7 @@ func (b *Blogs) Single(ctx context.Context) (blog.Name, bool, error) {
 func roleOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.Role, error) {
 	st, err := q.UserStanding(ctx, int64(user))
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, &Unauthenticated{}
+		return 0, &UnauthenticatedError{}
 	}
 	if err != nil {
 		return 0, fmt.Errorf("the account's role cannot be read from the database: %w", err)
@@ -622,9 +622,9 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 // fediverse sends its followers its Delete. Once it commits,
 // the operator's log gets one record, at info, naming the blog and its
 // account by their public IDs. It returns sensitive's errors, as it asks
-// for a step-up; ownedBlog's; a *Conflict wrapping blog.ErrAccountBlog
+// for a step-up; ownedBlog's; a *ConflictError wrapping blog.ErrAccountBlog
 // for the blog named after its account, whatever was typed; and an
-// *Invalid of FieldBlogName with Mismatch when typed is not its name. Each
+// *InvalidError of FieldBlogName with Mismatch when typed is not its name. Each
 // refusal deletes nothing.
 func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, typed string) error {
 	if err := b.Made(); err != nil {
@@ -651,7 +651,7 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 			return err
 		}
 		if nameErr != nil || name.String() != row.Name {
-			return &Invalid{Field: FieldBlogName, Reason: Mismatch}
+			return &InvalidError{Field: FieldBlogName, Reason: Mismatch}
 		}
 		now := b.clock()
 		if err := departBlog(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
@@ -683,11 +683,11 @@ func (b *Blogs) Delete(ctx context.Context, s Session, id account.PublicID, type
 }
 
 // blogDeletable returns nil when the blog found may be deleted by the
-// account username; a *Conflict wrapping blog.ErrAccountBlog for the blog
+// account username; a *ConflictError wrapping blog.ErrAccountBlog for the blog
 // named after the account; and any other refusal of blog.CanDelete.
 func blogDeletable(found blog.Blog, username account.Username) error {
 	if err := blog.CanDelete(found, username); errors.Is(err, blog.ErrAccountBlog) {
-		return fmt.Errorf("%w: %w", &Conflict{}, err)
+		return fmt.Errorf("%w: %w", &ConflictError{}, err)
 	} else if err != nil {
 		return fmt.Errorf("the blog cannot be deleted: %w", err)
 	}

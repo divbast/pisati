@@ -188,29 +188,29 @@ func (a *Addresses) MailOn() bool {
 
 // page returns nil when s may see the email page: mail is on, and its
 // account is not waiting to be approved or set up. Mail off is
-// *NotFound; a pending account is *Forbidden; the zero Session is
-// *Unauthenticated.
+// *NotFoundError; a pending account is *ForbiddenError; the zero Session is
+// *UnauthenticatedError.
 func (a *Addresses) page(s Session) error {
 	if err := a.Made(); err != nil {
 		return err
 	}
 	if !a.d.MailOn {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	if _, ok := s.User(); !ok {
-		return &Unauthenticated{}
+		return &UnauthenticatedError{}
 	}
 	return mayHaveAddress(s.Account().State)
 }
 
 // mayHaveAddress returns nil for an account in state st that may have an
-// address, active or disabled, and *Forbidden for a pending one.
+// address, active or disabled, and *ForbiddenError for a pending one.
 func mayHaveAddress(st account.State) error {
 	switch st {
 	case account.StateActive, account.StateDisabled:
 		return nil
 	case account.StatePending:
-		return &Forbidden{}
+		return &ForbiddenError{}
 	}
 	return fmt.Errorf("an account has the state %d, which app.Addresses does not know, %s", st, bug)
 }
@@ -305,12 +305,12 @@ func (a *Addresses) userLookup(acct account.Account) []byte {
 // Change asks to add or change the address of s's account to in.Address,
 // once in.Current, its second factor, is right, as checkSecondFactor
 // checks it, from the browser whose device cookie is device. It returns:
-//   - page's errors, and sensitive's: *StepUpRequired for a session that
+//   - page's errors, and sensitive's: *StepUpRequiredError for a session that
 //     has not signed in recently;
-//   - *Invalid of FieldEmail with Malformed for an address
+//   - *InvalidError of FieldEmail with Malformed for an address
 //     mailkit.ParseAddress refuses, before the factor is looked at;
-//   - the factor's answers: *Invalid of FieldCurrentCode or FieldPasskey
-//     with Wrong, committing that failure alone, and *RateLimited;
+//   - the factor's answers: *InvalidError of FieldCurrentCode or FieldPasskey
+//     with Wrong, committing that failure alone, and *RateLimitedError;
 //   - otherwise, after one write transaction that upserts the account's
 //     change window and the address's taken window in every case: an
 //     *AddressTooMany past the change window, changing nothing; else, as
@@ -331,7 +331,7 @@ func (a *Addresses) Change(ctx context.Context, s Session, in ChangeForm, device
 	}
 	proposed, err := mailkit.ParseAddress(in.Address)
 	if err != nil {
-		return nil, &Invalid{Field: FieldEmail, Reason: Malformed}
+		return nil, &InvalidError{Field: FieldEmail, Reason: Malformed}
 	}
 	pr, err := checkSecondFactor(ctx, a.d.SignIn, a.d.Passkeys, s.Account(), in.Current, device)
 	if err != nil {
@@ -624,7 +624,7 @@ func (a *Addresses) confirmable(ctx context.Context, q *storedb.Queries, token s
 		return storedb.AddressChangeRow{}, false, err
 	}
 	err = mayHaveAddress(st)
-	if _, pending := errors.AsType[*Forbidden](err); pending {
+	if _, pending := errors.AsType[*ForbiddenError](err); pending {
 		return storedb.AddressChangeRow{}, false, nil
 	}
 	if err != nil {

@@ -264,7 +264,7 @@ func TestNewOIDCRefusesMissingDeps(t *testing.T) {
 		t.Error("a nil OIDC offers a provider")
 	}
 	if _, err := none.Start(t.Context(), app.ProviderRequest{Purpose: app.PurposeSignIn}); !isNotFound(err) {
-		t.Errorf("a nil OIDC's Start: %v, want *NotFound", err)
+		t.Errorf("a nil OIDC's Start: %v, want *NotFoundError", err)
 	}
 }
 
@@ -543,8 +543,8 @@ func TestFirstSignInFollowsMode(t *testing.T) {
 			t.Fatalf("Choice = %+v, %t, %v; want the note asked for, dave suggested", choice, live, err)
 		}
 		_, err = w.oidc.ChooseUsername(t.Context(), app.ProviderUsername{Flow: flow, Username: "dave", Agent: firefoxOnMac})
-		if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldNote {
-			t.Fatalf("no note: %v, want *Invalid of the note", err)
+		if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldNote {
+			t.Fatalf("no note: %v, want *InvalidError of the note", err)
 		}
 		r, err = w.oidc.ChooseUsername(t.Context(), app.ProviderUsername{
 			Flow: flow, Username: "dave", Note: "I write about birds.", Agent: firefoxOnMac,
@@ -647,8 +647,8 @@ func TestUsernameFromProvider(t *testing.T) {
 		}
 		flow := token(t, choose.Flow.Value)
 		_, err := w.oidc.ChooseUsername(t.Context(), app.ProviderUsername{Flow: flow, Username: "taken", Agent: firefoxOnMac})
-		if inv, ok := errors.AsType[*app.Invalid](err); !ok || inv.Field != app.FieldUsername || inv.Reason != app.Taken {
-			t.Errorf("a taken name chosen: %v, want *Invalid of the username, taken", err)
+		if inv, ok := errors.AsType[*app.InvalidError](err); !ok || inv.Field != app.FieldUsername || inv.Reason != app.Taken {
+			t.Errorf("a taken name chosen: %v, want *InvalidError of the username, taken", err)
 		}
 		name := "chosen-" + string(rune('a'+i))
 		r, err = w.oidc.ChooseUsername(t.Context(), app.ProviderUsername{Flow: flow, Username: name, Agent: firefoxOnMac})
@@ -875,7 +875,7 @@ func TestLinkUnlink(t *testing.T) {
 		w.clock.set(w.now().Add(auth.StepUpWindow + time.Second))
 		_, err := w.oidc.Start(t.Context(), app.ProviderRequest{Purpose: app.PurposeLink, Session: stale, Agent: firefoxOnMac})
 		if !isStepUpRequired(err) {
-			t.Errorf("a link by a stale session: %v, want *StepUpRequired", err)
+			t.Errorf("a link by a stale session: %v, want *StepUpRequiredError", err)
 		}
 		w.clock.set(time.Now())
 	})
@@ -894,7 +894,7 @@ func TestLinkUnlink(t *testing.T) {
 		}
 		if _, err := w.oidc.Unlink(t.Context(), w.fresh(t, a), &app.TypedCurrent{Value: "a long enough password for hana"},
 			app.DeviceCookie{}); !isNotFound(err) {
-			t.Errorf("Unlink of an account not linked: %v, want *NotFound", err)
+			t.Errorf("Unlink of an account not linked: %v, want *NotFoundError", err)
 		}
 	})
 
@@ -906,7 +906,7 @@ func TestLinkUnlink(t *testing.T) {
 		}))
 		_, err := w.oidc.Unlink(t.Context(), sess, &app.TypedCurrent{}, app.DeviceCookie{})
 		if !isConflict(err) || !errors.Is(err, account.ErrLastMethod) {
-			t.Errorf("Unlink of an account's only way to sign in: %v, want a *Conflict of ErrLastMethod", err)
+			t.Errorf("Unlink of an account's only way to sign in: %v, want a *ConflictError of ErrLastMethod", err)
 		}
 	})
 }
@@ -1001,7 +1001,7 @@ func TestProviderStepUp(t *testing.T) {
 			Agent: firefoxOnMac,
 		})
 		if !isForbidden(err) {
-			t.Errorf("a step-up of an account not linked: %v, want *Forbidden", err)
+			t.Errorf("a step-up of an account not linked: %v, want *ForbiddenError", err)
 		}
 	})
 
@@ -1282,7 +1282,7 @@ func TestProviderEdges(t *testing.T) {
 		w.clock.set(w.now().Add(auth.StepUpWindow + time.Second))
 		defer w.clock.set(time.Now())
 		if _, err := w.oidc.Unlink(t.Context(), stale, &app.TypedCurrent{Value: piaPhrase}, app.DeviceCookie{}); !isStepUpRequired(err) {
-			t.Errorf("an unlink by a stale session: %v, want *StepUpRequired", err)
+			t.Errorf("an unlink by a stale session: %v, want *StepUpRequiredError", err)
 		}
 	})
 
@@ -1299,19 +1299,19 @@ func TestProviderEdges(t *testing.T) {
 	t.Run("a site with no provider", func(t *testing.T) {
 		var none *app.OIDC
 		if _, err := none.Callback(t.Context(), app.ProviderCallback{}); !isNotFound(err) {
-			t.Errorf("Callback: %v, want *NotFound", err)
+			t.Errorf("Callback: %v, want *NotFoundError", err)
 		}
 		if _, err := none.Unlink(t.Context(), app.Session{}, &app.TypedCurrent{}, app.DeviceCookie{}); !isNotFound(err) {
-			t.Errorf("Unlink: %v, want *NotFound", err)
+			t.Errorf("Unlink: %v, want *NotFoundError", err)
 		}
 		if _, _, err := none.Choice(t.Context(), auth.Token{}); !isNotFound(err) {
-			t.Errorf("Choice: %v, want *NotFound", err)
+			t.Errorf("Choice: %v, want *NotFoundError", err)
 		}
 		if _, err := none.ChooseUsername(t.Context(), app.ProviderUsername{}); !isNotFound(err) {
-			t.Errorf("ChooseUsername: %v, want *NotFound", err)
+			t.Errorf("ChooseUsername: %v, want *NotFoundError", err)
 		}
 		if _, err := none.Linked(t.Context(), 1); !isNotFound(err) {
-			t.Errorf("Linked: %v, want *NotFound", err)
+			t.Errorf("Linked: %v, want *NotFoundError", err)
 		}
 	})
 
@@ -1319,7 +1319,7 @@ func TestProviderEdges(t *testing.T) {
 		enrolling := w.sessionOf(t, renewWith(t, w.sessions, a.ID, auth.MethodEnrolment, firefoxOnMac))
 		_, err := w.oidc.Start(t.Context(), app.ProviderRequest{Purpose: app.PurposeStepUp, Session: enrolling, Agent: firefoxOnMac})
 		if !isForbidden(err) {
-			t.Errorf("a step-up of an enrolling session: %v, want *Forbidden", err)
+			t.Errorf("a step-up of an enrolling session: %v, want *ForbiddenError", err)
 		}
 		if _, err := w.oidc.Start(t.Context(), app.ProviderRequest{Purpose: app.PurposeStepUp, Agent: firefoxOnMac}); err == nil {
 			t.Error("a step-up of no session started")
@@ -1401,7 +1401,7 @@ func TestProviderUnusable(t *testing.T) {
 // TestProviderNewAccountIsAdmitted: in open mode, a first sign-in with
 // the provider that makes an account at once asks the callback's
 // admission first, as the sign-up form's new-account limit does: held
-// back, it is *RateLimited, with the wait, and makes no account; admitted,
+// back, it is *RateLimitedError, with the wait, and makes no account; admitted,
 // it makes the account.
 func TestProviderNewAccountIsAdmitted(t *testing.T) {
 	t.Parallel()
@@ -1413,8 +1413,8 @@ func TestProviderNewAccountIsAdmitted(t *testing.T) {
 		Flow: flow, Query: w.fake.follow(t, u.String()), Agent: firefoxOnMac,
 		NewAccount: func() (time.Duration, bool) { return 7 * time.Second, false },
 	})
-	if limited, ok := errors.AsType[*app.RateLimited](err); !ok || limited.RetryAfter != 7*time.Second {
-		t.Errorf("a new account held back: %v, want *RateLimited of 7 s", err)
+	if limited, ok := errors.AsType[*app.RateLimitedError](err); !ok || limited.RetryAfter != 7*time.Second {
+		t.Errorf("a new account held back: %v, want *RateLimitedError of 7 s", err)
 	}
 	if _, found, err := w.accounts.Find(t.Context(), username(t, "nia")); err != nil || found {
 		t.Errorf("Find(nia) after the refusal = %t, %v; want no account", found, err)

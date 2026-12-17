@@ -140,7 +140,7 @@ type FollowerControlsDeps struct {
 // accounts it blocks, and removes, blocks and unblocks them, each change
 // in one write transaction. Every method that names a blog by its public
 // ID finds it through ownedBlog, so a blog of another account and no blog
-// at all are the same *NotFound, as are a follower or a block of another
+// at all are the same *NotFoundError, as are a follower or a block of another
 // blog. Its methods are safe for concurrent use. The zero FollowerControls
 // has no database: its methods return an error.
 type FollowerControls struct {
@@ -213,7 +213,7 @@ func hostOfIRI(iri string) string {
 // ExistingPage returns page, or, when the blog's followers no longer reach
 // it, the last page they do: the page a browser can be sent back to after
 // a follower is removed or blocked. Page itself still refuses a page that
-// is past the last. It returns *NotFound for a blog of another account or
+// is past the last. It returns *NotFoundError for a blog of another account or
 // none, and ownedBlog's errors.
 func (f *FollowerControls) ExistingPage(ctx context.Context, s Session, b account.PublicID, page address.PageNumber) (address.PageNumber, error) {
 	if err := f.Made(); err != nil {
@@ -242,7 +242,7 @@ func (f *FollowerControls) ExistingPage(ctx context.Context, s Session, b accoun
 }
 
 // Page returns page of the followers page of the blog b of the account of
-// s: *NotFound for a blog of another account, for none, and for a page
+// s: *NotFoundError for a blog of another account, for none, and for a page
 // past the last. It returns ownedBlog's errors.
 func (f *FollowerControls) Page(ctx context.Context, s Session, b account.PublicID, page address.PageNumber) (FollowersPage, error) {
 	if err := f.Made(); err != nil {
@@ -269,7 +269,7 @@ func (f *FollowerControls) Page(ctx context.Context, s Session, b account.Public
 		out.Count = int(n)
 		skip := (page.Number() - 1) * FollowersPerPage
 		if skip > 0 && skip >= out.Count {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		out.Newer, out.Older = page.Number() > 1, out.Count > skip+FollowersPerPage
 		rows, err := q.FollowersOfBlogPage(ctx, storedb.FollowersOfBlogPageParams{
@@ -329,11 +329,11 @@ func (f *FollowerControls) reject(ctx context.Context, tx *sql.Tx, q *storedb.Qu
 }
 
 // followerOf returns the follower of the blog row whose public ID is id,
-// *NotFound for one of another blog, or none.
+// *NotFoundError for one of another blog, or none.
 func followerOf(ctx context.Context, q *storedb.Queries, blogID int64, id account.PublicID) (storedb.FollowerOfBlogByPublicIDRow, error) {
 	row, err := q.FollowerOfBlogByPublicID(ctx, storedb.FollowerOfBlogByPublicIDParams{PublicID: id.String(), BlogID: blogID})
 	if errors.Is(err, sql.ErrNoRows) {
-		return row, &NotFound{}
+		return row, &NotFoundError{}
 	}
 	if err != nil {
 		return row, fmt.Errorf("a follower cannot be read from the database: %w", err)
@@ -341,12 +341,12 @@ func followerOf(ctx context.Context, q *storedb.Queries, blogID int64, id accoun
 	return row, nil
 }
 
-// dropFollower deletes the follower id of the blog blogID, *NotFound when
+// dropFollower deletes the follower id of the blog blogID, *NotFoundError when
 // the blog has none by it.
 func dropFollower(ctx context.Context, q *storedb.Queries, blogID int64, id account.PublicID) error {
 	_, err := q.DeleteFollowerOfBlog(ctx, storedb.DeleteFollowerOfBlogParams{PublicID: id.String(), BlogID: blogID})
 	if errors.Is(err, sql.ErrNoRows) {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	if err != nil {
 		return fmt.Errorf("a follower cannot be removed from the database: %w", err)
@@ -358,7 +358,7 @@ func dropFollower(ctx context.Context, q *storedb.Queries, blogID int64, id acco
 // of the account of s, and, while the blog is on the fediverse, queues a
 // Reject of its follow, to that account alone: the account may follow
 // again. It returns the account's handle, as @name@server, for the page's
-// notice; ownedBlog's errors; and *NotFound for a follower of another
+// notice; ownedBlog's errors; and *NotFoundError for a follower of another
 // blog, or none.
 func (f *FollowerControls) Remove(ctx context.Context, s Session, b, follower account.PublicID) (string, error) {
 	if err := f.Made(); err != nil {
@@ -396,7 +396,7 @@ func (f *FollowerControls) Remove(ctx context.Context, s Session, b, follower ac
 // with a Reject, the account's likes and boosts on the blog's posts go,
 // and each such post's counts are marked changed, and the account's later
 // follows are refused. It returns the account's handle, as @name@server,
-// for the page's notice; ownedBlog's errors; *NotFound for a follower of
+// for the page's notice; ownedBlog's errors; *NotFoundError for a follower of
 // another blog, or none; and ErrBlocksFull, changing nothing, when the
 // blog blocks MaxBlocks accounts.
 func (f *FollowerControls) Block(ctx context.Context, s Session, b, follower account.PublicID) (string, error) {
@@ -479,7 +479,7 @@ func (f *FollowerControls) addBlock(ctx context.Context, q *storedb.Queries, blo
 // Unblock lifts the block whose public ID is block from the blog b of the
 // account of s, so that the account may follow again. It returns the
 // account's handle, as @name@server, for the page's notice; ownedBlog's
-// errors; and *NotFound for a block of another blog, or none.
+// errors; and *NotFoundError for a block of another blog, or none.
 func (f *FollowerControls) Unblock(ctx context.Context, s Session, b, block account.PublicID) (string, error) {
 	if err := f.Made(); err != nil {
 		return "", err
@@ -492,7 +492,7 @@ func (f *FollowerControls) Unblock(ctx context.Context, s Session, b, block acco
 		}
 		blk, err := q.BlockOfBlogByPublicID(ctx, storedb.BlockOfBlogByPublicIDParams{PublicID: block.String(), BlogID: row.ID})
 		if errors.Is(err, sql.ErrNoRows) {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		if err != nil {
 			return fmt.Errorf("a block cannot be read from the database: %w", err)
@@ -501,7 +501,7 @@ func (f *FollowerControls) Unblock(ctx context.Context, s Session, b, block acco
 		case err != nil:
 			return fmt.Errorf("a block cannot be lifted in the database: %w", err)
 		case n != 1:
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		handle = atHandle(blk.Handle)
 		log, public, host := f.log, row.PublicID, hostOfIRI(blk.ActorIri)

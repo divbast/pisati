@@ -107,16 +107,16 @@ func loadSetupToken(ctx context.Context, src config.SecretSource, creds fs.FS, l
 func setupTokenRefusal(err error, in string) error {
 	switch {
 	case errors.Is(err, auth.ErrSetupTokenShort):
-		return &asWritten{err: explain.New(err, "the setup token in %s is too short. %s", in, setupTokenHow)}
+		return &asWrittenError{err: explain.New(err, "the setup token in %s is too short. %s", in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenZero):
-		return &asWritten{err: explain.New(err, "the setup token in %s holds only zero bytes, which "+
+		return &asWrittenError{err: explain.New(err, "the setup token in %s holds only zero bytes, which "+
 			"are not random. %s", in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenCarriageReturn):
-		return &asWritten{err: explain.New(err, "the setup token in %s ends its line with a carriage "+
+		return &asWrittenError{err: explain.New(err, "the setup token in %s ends its line with a carriage "+
 			"return, as some editors on Windows write it. Save the file with a line feed alone at the end, or none. %s",
 			in, setupTokenHow)}
 	case errors.Is(err, auth.ErrSetupTokenForm):
-		return &asWritten{err: explain.New(err, "the setup token in %s is not written in base64, on "+
+		return &asWrittenError{err: explain.New(err, "the setup token in %s is not written in base64, on "+
 			"one line. Pisati does not show what it holds. %s", in, setupTokenHow)}
 	}
 	return err

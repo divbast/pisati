@@ -109,14 +109,14 @@ func revisionItem(number int64, role string, saved int64) (RevisionItem, error) 
 }
 
 // revisionOf returns, through q, the revision rev of the post id, with
-// its copy: *NotFound when it has none of that number.
+// its copy: *NotFoundError when it has none of that number.
 func revisionOf(ctx context.Context, q *storedb.Queries, id int64, rev RevisionNumber) (revisionView, error) {
 	if rev < 1 {
-		return revisionView{}, &NotFound{}
+		return revisionView{}, &NotFoundError{}
 	}
 	r, err := q.RevisionByNumber(ctx, storedb.RevisionByNumberParams{PostID: id, Number: int64(rev)})
 	if errors.Is(err, sql.ErrNoRows) {
-		return revisionView{}, &NotFound{}
+		return revisionView{}, &NotFoundError{}
 	}
 	if err != nil {
 		return revisionView{}, fmt.Errorf("a post's revision cannot be read from the database: %w", err)
@@ -138,7 +138,7 @@ func revisionOf(ctx context.Context, q *storedb.Queries, id int64, rev RevisionN
 // on which a restore of it is based; and the working copy's language and
 // direction, which a page marks both texts with. It reads both in one
 // transaction, and compares them after it. A number the post has no
-// revision of is the same *NotFound as another account's post. It
+// revision of is the same *NotFoundError as another account's post. It
 // returns ownedPost's errors.
 func (p *Posts) Compare(ctx context.Context, s Session, id account.PublicID, rev RevisionNumber,
 ) (RevisionComparison, error) {
@@ -183,7 +183,7 @@ func (p *Posts) Compare(ctx context.Context, s Session, id account.PublicID, rev
 // returns the revision's copy too, as it read it, so that a stale
 // restore can be shown beside the server's copy without reading the
 // revision again, which a prune may have deleted meanwhile. A number the
-// post has no revision of is the same *NotFound as another account's
+// post has no revision of is the same *NotFoundError as another account's
 // post. It returns ownedPost's errors.
 func (p *Posts) Restore(ctx context.Context, s Session, id account.PublicID, rev RevisionNumber, base post.Version,
 ) (SaveResult, post.Copy, error) {

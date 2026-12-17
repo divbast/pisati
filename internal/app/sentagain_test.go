@@ -180,9 +180,9 @@ func TestLaterSubmitBeginsAgain(t *testing.T) {
 			}
 			// Two steps on: the step after the first's has passed too.
 			f.w.clock.set(f.w.now().Add(time.Minute))
-			if _, flow, err := f.send(code, auth.Token{}); !errors.As(err, new(*app.Invalid)) ||
+			if _, flow, err := f.send(code, auth.Token{}); !errors.As(err, new(*app.InvalidError)) ||
 				flow.Digest() != (auth.Digest{}) {
-				t.Errorf("a later submit with the code the first took = %v; want *app.Invalid, and no flow", err)
+				t.Errorf("a later submit with the code the first took = %v; want *app.InvalidError, and no flow", err)
 			}
 			if n := f.w.deviceFailuresOf(t, f.a.ID, f.device); n != 1 {
 				t.Errorf("the browser's counter holds %d failures, want the later submit's", n)

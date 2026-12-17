@@ -32,13 +32,13 @@ import (
 // worked out again.
 const NodeInfoCache = 30 * time.Minute
 
-// Gone is an address of an actor that has departed. It is not an Error:
+// GoneError is an address of an actor that has departed. It is not an Error:
 // the sealed set has no empty 410 to answer it with, so the route that
 // serves the address answers it itself.
-type Gone struct{}
+type GoneError struct{}
 
 // Error says the actor departed, naming none of it.
-func (*Gone) Error() string { return "the actor has departed" }
+func (*GoneError) Error() string { return "the actor has departed" }
 
 // ErrNothingToSend is an activity whose body cannot be built any more,
 // because what it is about is no longer there to send: a post that is not
@@ -88,7 +88,7 @@ type FedDocsDeps struct {
 // wait in the outbox. Every method that serves a document answers a
 // blog that is hidden, missing, private, disabled or not on the
 // fediverse, and every address while federation is off, with the same
-// *NotFound, by the same path: one read of the blog, then the same
+// *NotFoundError, by the same path: one read of the blog, then the same
 // answer. It is safe for concurrent use.
 type FedDocs struct {
 	store       *store.Store
@@ -177,9 +177,9 @@ type fedBlog struct {
 type blogRow = storedb.FederationBlogByIDRow
 
 // blogWhere returns the blog find reads, when federation is on and the
-// blog is on the fediverse, and *NotFound otherwise, whatever the reason:
+// blog is on the fediverse, and *NotFoundError otherwise, whatever the reason:
 // the same reads, then the same answer. A departedID that names an actor
-// that departed is *Gone, while federation is on; "" asks for none.
+// that departed is *GoneError, while federation is on; "" asks for none.
 func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*storedb.Queries) (blogRow, error)) (fedBlog, error) {
 	if err := d.Made(); err != nil {
 		return fedBlog{}, err
@@ -210,10 +210,10 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 		return fedBlog{}, err
 	}
 	if gone {
-		return fedBlog{}, &Gone{}
+		return fedBlog{}, &GoneError{}
 	}
 	if !on {
-		return fedBlog{}, &NotFound{}
+		return fedBlog{}, &NotFoundError{}
 	}
 	public, ok := account.ParsePublicID(row.PublicID)
 	if !ok {
@@ -254,12 +254,12 @@ func (d *FedDocs) blogOf(ctx context.Context, id account.PublicID) (fedBlog, err
 	return d.blogWhere(ctx, "", byPublicID(ctx, id))
 }
 
-// actorOf is blogOf, and *Gone for an actor that departed.
+// actorOf is blogOf, and *GoneError for an actor that departed.
 func (d *FedDocs) actorOf(ctx context.Context, id account.PublicID) (fedBlog, error) {
 	return d.blogWhere(ctx, id.String(), byPublicID(ctx, id))
 }
 
-// federating returns the settings when federation is on, and *NotFound
+// federating returns the settings when federation is on, and *NotFoundError
 // when it is off.
 func (d *FedDocs) federating(ctx context.Context) (federation.Settings, error) {
 	if err := d.Made(); err != nil {
@@ -270,7 +270,7 @@ func (d *FedDocs) federating(ctx context.Context) (federation.Settings, error) {
 		return federation.Settings{}, err
 	}
 	if set.Federation != site.On {
-		return federation.Settings{}, &NotFound{}
+		return federation.Settings{}, &NotFoundError{}
 	}
 	return set, nil
 }
@@ -281,24 +281,24 @@ func absent(err error) bool {
 	if errors.Is(err, errAbsent) || errors.Is(err, ErrSignInNeeded) {
 		return true
 	}
-	if _, ok := errors.AsType[*NotFound](err); ok {
+	if _, ok := errors.AsType[*NotFoundError](err); ok {
 		return true
 	}
-	_, locked := errors.AsType[*Locked](err)
+	_, locked := errors.AsType[*LockedError](err)
 	return locked
 }
 
 // servedAs returns err as a served document answers it: an absent blog
-// or post is *NotFound.
+// or post is *NotFoundError.
 func servedAs(err error) error {
 	if absent(err) {
-		return &NotFound{}
+		return &NotFoundError{}
 	}
 	return err
 }
 
 // SiteActor returns the site's own actor, which is served with no
-// signature. It is *NotFound while federation is off.
+// signature. It is *NotFoundError while federation is off.
 func (d *FedDocs) SiteActor(ctx context.Context) ([]byte, error) {
 	if _, err := d.federating(ctx); err != nil {
 		return nil, err
@@ -318,8 +318,8 @@ func (d *FedDocs) SiteActor(ctx context.Context) ([]byte, error) {
 	return activitypub.Encode(&actor)
 }
 
-// BlogActor returns the actor of the blog b. It is *NotFound for any blog
-// that is not on the fediverse, and *Gone for one that departed.
+// BlogActor returns the actor of the blog b. It is *NotFoundError for any blog
+// that is not on the fediverse, and *GoneError for one that departed.
 func (d *FedDocs) BlogActor(ctx context.Context, b account.PublicID) ([]byte, error) {
 	fb, err := d.actorOf(ctx, b)
 	if err != nil {
@@ -428,10 +428,10 @@ func (d *FedDocs) Following(ctx context.Context, b account.PublicID) ([]byte, er
 // BlogPage returns the address of the page of the blog b, and true, when
 // the blog is on the fediverse; a browser that asked for its actor is
 // sent there. A blog that is not gets no page, and no error; one whose
-// actor departed is *Gone, as every address of its actor answers.
+// actor departed is *GoneError, as every address of its actor answers.
 func (d *FedDocs) BlogPage(ctx context.Context, b account.PublicID) (string, bool, error) {
 	fb, err := d.actorOf(ctx, b)
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return "", false, nil
 	}
 	if err != nil {
@@ -657,7 +657,7 @@ func postObjectMentionLinks(addrs federation.Addresses, got postObjectFound) ([]
 	return links, nil
 }
 
-// objectOf returns the object ref names, or *NotFound.
+// objectOf returns the object ref names, or *NotFoundError.
 func (d *FedDocs) objectOf(ctx context.Context, ref federation.ObjectRef) (publicObject, error) {
 	fb, err := d.blogOf(ctx, ref.Blog)
 	if err != nil {
@@ -677,7 +677,7 @@ func (d *FedDocs) objectOf(ctx context.Context, ref federation.ObjectRef) (publi
 }
 
 // Object returns the object of a post at the address ref names. It is
-// *NotFound unless the post is a published post, not a page, whose
+// *NotFoundError unless the post is a published post, not a page, whose
 // current object number is ref's, in a blog that is on the fediverse.
 func (d *FedDocs) Object(ctx context.Context, ref federation.ObjectRef) ([]byte, error) {
 	o, err := d.objectOf(ctx, ref)
@@ -692,7 +692,7 @@ func (d *FedDocs) Object(ctx context.Context, ref federation.ObjectRef) ([]byte,
 // sent there. Any other gets no page, and no error.
 func (d *FedDocs) PostPage(ctx context.Context, ref federation.ObjectRef) (string, bool, error) {
 	o, err := d.objectOf(ctx, ref)
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return "", false, nil
 	}
 	if err != nil {
@@ -703,14 +703,14 @@ func (d *FedDocs) PostPage(ctx context.Context, ref federation.ObjectRef) (strin
 
 // WebFinger answers the lookup of r: the blog named by its handle, its
 // page or its actor, and the site by its own handle or its actor. It is
-// *NotFound for any other, and for a blog that is not on the fediverse.
+// *NotFoundError for any other, and for a blog that is not on the fediverse.
 func (d *FedDocs) WebFinger(ctx context.Context, r webfinger.Resource) ([]byte, error) {
 	if err := d.Made(); err != nil {
 		return nil, err
 	}
 	addrs, err := d.addrs()
 	if err != nil {
-		return nil, &NotFound{}
+		return nil, &NotFoundError{}
 	}
 	host := d.base.Hostname()
 	var find func(*storedb.Queries) (blogRow, error)
@@ -947,7 +947,7 @@ func (d *FedDocs) postActivity(ctx context.Context, row storedb.Outbox, at time.
 		r, err := q.FederationBlogByID(ctx, p.BlogID)
 		return r, err
 	})
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return activitypub.Activity{}, ErrNothingToSend
 	}
 	if err != nil {
@@ -1046,7 +1046,7 @@ func (d *FedDocs) actorUpdate(ctx context.Context, row storedb.LocalActor, at ti
 		r, err := q.FederationBlogByID(ctx, row.BlogID.Int64)
 		return r, err
 	})
-	if _, missing := errors.AsType[*NotFound](err); missing {
+	if _, missing := errors.AsType[*NotFoundError](err); missing {
 		return activitypub.Activity{}, ErrNothingToSend
 	}
 	if err != nil {

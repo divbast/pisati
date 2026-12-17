@@ -175,18 +175,18 @@ func (s *Site) unlockCookieName(b blog.Name) string {
 }
 
 // readingFailed answers r with what err, a reading use case's outcome
-// that is not a page, says: *app.Moved, 301 to where the page is now;
-// app.ErrSignInNeeded, the visitor sent to sign in; *app.Locked, the
+// that is not a page, says: *app.MovedError, 301 to where the page is now;
+// app.ErrSignInNeeded, the visitor sent to sign in; *app.LockedError, the
 // reader sent to the blog's unlock form, which sends them back once they
 // have typed its password; app.ErrRenderBusy, 503 and the page that asks
 // them to reload, kept by no cache; and every other error as WriteError
-// answers it, *app.NotFound with the 404 page.
+// answers it, *app.NotFoundError with the 404 page.
 func (s *Site) readingFailed(w http.ResponseWriter, r *http.Request, err error) {
-	if m, ok := errors.AsType[*app.Moved](err); ok {
+	if m, ok := errors.AsType[*app.MovedError](err); ok {
 		movedTo(w, address.Path(s.mode, m.To))
 		return
 	}
-	if l, ok := errors.AsType[*app.Locked](err); ok {
+	if l, ok := errors.AsType[*app.LockedError](err); ok {
 		next, ok := parseLocalPath(r.URL.RequestURI())
 		if !ok {
 			next = localPath{path: address.Path(s.mode, address.BlogHome{Blog: l.Blog})}

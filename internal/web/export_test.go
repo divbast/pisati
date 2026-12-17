@@ -65,7 +65,7 @@ func QRSVG(l msg.Lang, content string) (func(context.Context, io.Writer) error, 
 func ParseUses(s string) (int, bool) { return parseUses(s) }
 
 // InvalidsOf is invalidsOf, for the tests.
-func InvalidsOf(err error) []*app.Invalid { return invalidsOf(err) }
+func InvalidsOf(err error) []*app.InvalidError { return invalidsOf(err) }
 
 // MarkHidden serves h, its response marked with markHidden, for the
 // tests.

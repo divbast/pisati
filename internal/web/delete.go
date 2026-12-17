@@ -41,7 +41,7 @@ func (s *Site) deletePage(w http.ResponseWriter, r *http.Request) {
 func (s *Site) showDelete(w http.ResponseWriter, r *http.Request, status int, problem string) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
-		s.WriteError(w, r, &app.Unauthenticated{})
+		s.WriteError(w, r, &app.UnauthenticatedError{})
 		return
 	}
 	v := deleteView{
@@ -71,7 +71,7 @@ func (s *Site) deletePost(w http.ResponseWriter, r *http.Request) {
 		Session: sess, Typed: strings.TrimSpace(form.Get(string(deleteNameField))),
 	})
 	l := msg.English
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == deleteNameField && inv.Reason == app.Mismatch {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Field == deleteNameField && inv.Reason == app.Mismatch {
 		s.showDelete(w, r, http.StatusOK, msg.DeleteMismatch(l))
 		return
 	}

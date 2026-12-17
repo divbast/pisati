@@ -243,8 +243,8 @@ func TestResetNeedsSecondFactor(t *testing.T) {
 		t.Errorf("cora's own passkey: %T, %v; want *app.ResetDone", ans, err)
 	}
 	if _, _, err := w.resets.PasskeyOptions(t.Context(), w.link(t, alice.ID), auth.Token{}, firefoxOnMac); !errors.As(err,
-		new(*app.NotFound)) {
-		t.Errorf("passkey options for an account asked for a code: %v, want *app.NotFound", err)
+		new(*app.NotFoundError)) {
+		t.Errorf("passkey options for an account asked for a code: %v, want *app.NotFoundError", err)
 	}
 }
 
@@ -380,7 +380,7 @@ func TestResetTokenSingleUseAndExpiry(t *testing.T) {
 	})
 }
 
-// TestResetsMailOff: with mail off a request is *app.NotFound, and no
+// TestResetsMailOff: with mail off a request is *app.NotFoundError, and no
 // link works.
 func TestResetsMailOff(t *testing.T) {
 	t.Parallel()
@@ -391,8 +391,8 @@ func TestResetsMailOff(t *testing.T) {
 	}
 	alice, key, _ := w.alice(t)
 	tok := w.link(t, alice.ID)
-	if err := off.Request(t.Context(), "alice"); !errors.As(err, new(*app.NotFound)) {
-		t.Errorf("Request with mail off: %v, want *app.NotFound", err)
+	if err := off.Request(t.Context(), "alice"); !errors.As(err, new(*app.NotFoundError)) {
+		t.Errorf("Request with mail off: %v, want *app.NotFoundError", err)
 	}
 	if _, ok, err := off.Check(t.Context(), tok); err != nil || ok {
 		t.Errorf("Check with mail off: %t, %v", ok, err)

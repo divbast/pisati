@@ -63,7 +63,7 @@ func (c inviteCreateCmd) Run(ctx context.Context, h Host) error {
 		if errors.Is(err, app.ErrSingleMode) {
 			return explain.New(err, "No invite was made: site.mode is single, so the site has one account.")
 		}
-		if inv, ok := errors.AsType[*app.Invalid](err); ok && inv.Field == app.FieldUses {
+		if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldUses {
 			return fmt.Errorf("--uses is %d, but an invite can make 1 to %d accounts. Give a number from 1 to %d", c.Uses,
 				app.MaxInviteUses, app.MaxInviteUses)
 		}

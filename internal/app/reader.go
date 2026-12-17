@@ -125,7 +125,7 @@ type readerRow = storedb.ReaderPostsRow
 // Page returns the reader's page p for who, of the posts with the tag t,
 // or of every post for the zero TagKey. It asks the read rule
 // (access.ReadSite) first: ErrSignInNeeded for a Stranger on a
-// members-only site. It is *NotFound while the reader is off, in single
+// members-only site. It is *NotFoundError while the reader is off, in single
 // mode, past page ReaderDepth, for a tag no listed post has, and for an
 // empty page past the first. Each entry is a published post, never a
 // page, of a blog access.Listed allows, and its summary and display title
@@ -158,7 +158,7 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 			return err
 		}
 		if p.Number() > ReaderDepth {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		listed, err := listedBlogsChanged(walk, q)
 		if err != nil {
@@ -182,7 +182,7 @@ func (r *Reader) Page(ctx context.Context, who access.Asker, t address.TagKey, p
 		page.Older = NoMore
 	}
 	if len(rows) == 0 && (t != (address.TagKey{}) || p.Number() > 1) {
-		return ReaderPage{}, &NotFound{}
+		return ReaderPage{}, &NotFoundError{}
 	}
 	if page.Entries, err = r.entries(ctx, limit, &page, fresh, rows); err != nil {
 		return ReaderPage{}, err
@@ -216,7 +216,7 @@ func readerPageRows(ctx context.Context, q *storedb.Queries, t address.TagKey, p
 
 // readSite returns the read rule's answer for who on a site of set: the
 // Allowed, ErrSignInNeeded for a Stranger on a members-only site, and
-// *NotFound when the reader is off or the site is in single mode, which
+// *NotFoundError when the reader is off or the site is in single mode, which
 // the rule answers first.
 func (r *Reader) readSite(set site.Settings, who access.Asker) (access.Allowed, error) {
 	var allowed access.Allowed
@@ -229,7 +229,7 @@ func (r *Reader) readSite(set site.Settings, who access.Asker) (access.Allowed, 
 		return access.Allowed{}, errors.New("access.ReadSite answered neither SignIn nor Allowed, " + bug)
 	}
 	if r.mode == site.ModeSingle || set.Reader != site.On {
-		return access.Allowed{}, &NotFound{}
+		return access.Allowed{}, &NotFoundError{}
 	}
 	return allowed, nil
 }

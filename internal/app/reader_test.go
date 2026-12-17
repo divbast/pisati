@@ -193,7 +193,7 @@ func TestReaderShowsNoWriterHTML(t *testing.T) {
 
 // TestReaderTagAcrossBlogs: a tag's reader page lists the listed posts
 // with that tag, from every listed blog, as one of them writes it; a tag
-// only a private blog's post has, and one no post has, are *NotFound.
+// only a private blog's post has, and one no post has, are *NotFoundError.
 func TestReaderTagAcrossBlogs(t *testing.T) {
 	t.Parallel()
 	w := newDiscoveryWorld(t)
@@ -217,7 +217,7 @@ func TestReaderTagAcrossBlogs(t *testing.T) {
 	}
 	for _, k := range []string{"secret", "nothing"} {
 		if _, err := w.reader.Page(t.Context(), access.Stranger{}, tagKey(t, k), address.PageNumber{}); !isNotFound(err) {
-			t.Errorf("the tag %s: %v, want *app.NotFound", k, err)
+			t.Errorf("the tag %s: %v, want *app.NotFoundError", k, err)
 		}
 	}
 }
@@ -247,7 +247,7 @@ func (w *discoveryWorld) cloneListed(t *testing.T, id int64, n int) {
 
 // TestReaderGoesBackFiftyPages: with more listed posts than fifty pages
 // hold, the reader's fiftieth page is full and says no older page
-// follows, and the fifty-first is *NotFound.
+// follows, and the fifty-first is *NotFoundError.
 func TestReaderGoesBackFiftyPages(t *testing.T) {
 	t.Parallel()
 	w := newDiscoveryWorld(t)
@@ -266,11 +266,11 @@ func TestReaderGoesBackFiftyPages(t *testing.T) {
 	}
 	if _, err := w.reader.Page(t.Context(), access.Stranger{}, address.TagKey{},
 		pageNumber(t, app.ReaderDepth+1)); !isNotFound(err) {
-		t.Errorf("page %d: %v, want *app.NotFound", app.ReaderDepth+1, err)
+		t.Errorf("page %d: %v, want *app.NotFoundError", app.ReaderDepth+1, err)
 	}
 }
 
-// TestReaderOffIsNotFound: the reader is *NotFound while it is off, and
+// TestReaderOffIsNotFound: the reader is *NotFoundError while it is off, and
 // in single mode though it is on; on a members-only site a stranger is
 // asked to sign in first, whatever the reader's switch, and a member's
 // page is kept by no shared cache and hidden.
@@ -282,7 +282,7 @@ func TestReaderOffIsNotFound(t *testing.T) {
 	ctx, first := t.Context(), address.PageNumber{}
 	for who, a := range map[string]access.Asker{"a stranger": access.Stranger{}, "ann": asMember(ann).Who} {
 		if _, err := w.reader.Page(ctx, a, address.TagKey{}, first); !isNotFound(err) {
-			t.Errorf("the reader off, for %s: %v, want *app.NotFound", who, err)
+			t.Errorf("the reader off, for %s: %v, want *app.NotFoundError", who, err)
 		}
 	}
 	w.readerOn(t)
@@ -291,7 +291,7 @@ func TestReaderOffIsNotFound(t *testing.T) {
 		t.Fatalf("NewReader: %v", err)
 	}
 	if _, err := single.Page(ctx, access.Stranger{}, address.TagKey{}, first); !isNotFound(err) {
-		t.Errorf("single mode: %v, want *app.NotFound", err)
+		t.Errorf("single mode: %v, want *app.NotFoundError", err)
 	}
 	if p := w.readerPage(t, access.Stranger{}, address.TagKey{}, 1); p.Allowed !=
 		(access.Allowed{Cache: access.CacheShared, Robots: access.RobotsIndex}) {

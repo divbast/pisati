@@ -273,13 +273,13 @@ func (b offeredBlog) named() (SubscribeBlog, error) {
 //
 // and nothing is done for a blog that does not offer subscriptions by
 // address, one at MaxSubscribers for a new address, or none. It returns
-// *NotFound with mail off.
+// *NotFoundError with mail off.
 func (s *Subscriptions) Subscribe(ctx context.Context, id account.PublicID, typed string) (SubscribeAnswer, error) {
 	if err := s.Made(); err != nil {
 		return nil, err
 	}
 	if !s.d.MailOn {
-		return nil, &NotFound{}
+		return nil, &NotFoundError{}
 	}
 	addr, ok := typedAddress(typed)
 	if !ok {
@@ -408,13 +408,13 @@ func (s *Subscriptions) nonce() ([]byte, error) {
 // and *SubscribeSent, doing nothing, for a session that is not a member's
 // and a blog that does not offer subscriptions to members, as for a blog
 // that offers nothing. At MaxSubscribers no row is added, and it returns
-// *SubscribeMemberFull. It returns *NotFound with mail off.
+// *SubscribeMemberFull. It returns *NotFoundError with mail off.
 func (s *Subscriptions) SubscribeMember(ctx context.Context, sess Session, id account.PublicID) (SubscribeAnswer, error) {
 	if err := s.Made(); err != nil {
 		return nil, err
 	}
 	if !s.d.MailOn {
-		return nil, &NotFound{}
+		return nil, &NotFoundError{}
 	}
 	m, ok := sess.Asker().(access.Member)
 	if !ok {

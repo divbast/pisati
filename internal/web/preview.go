@@ -72,7 +72,7 @@ func (s *Site) sharePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := s.posts.SharedPreview(r.Context(), tok)
-	if _, dead := errors.AsType[*app.NotFound](err); dead {
+	if _, dead := errors.AsType[*app.NotFoundError](err); dead {
 		s.deadShare(w, r)
 		return
 	}

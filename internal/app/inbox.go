@@ -309,7 +309,7 @@ func (in *Inbox) receiveSigned(ctx context.Context, rc inboxReceipt, body []byte
 // parseAnswer returns the answer to err, the Verifier's Parse's, and
 // true; or false when err is nil or the server's fault.
 func parseAnswer(err error) (InboxAnswer, bool) {
-	if _, ok := errors.AsType[*NotAdmitted](err); ok {
+	if _, ok := errors.AsType[*NotAdmittedError](err); ok {
 		return InboxForbidden{}, true
 	}
 	switch {

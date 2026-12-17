@@ -556,7 +556,7 @@ func startCheckMode(ctx context.Context, st *state, cfg config.Config) error {
 	if err == nil {
 		return nil
 	}
-	if many, ok := errors.AsType[*app.SingleHoldsMany](err); ok {
+	if many, ok := errors.AsType[*app.SingleHoldsManyError](err); ok {
 		return explain.New(err, "site.mode is single, but the database holds %s and %s. Single mode serves "+
 			"one account's one blog. Set site.mode to multi, or delete the others, then start Pisati again.",
 			explain.Count(int64(many.Accounts), "account", "accounts"), explain.Count(int64(many.Blogs), "blog", "blogs"))

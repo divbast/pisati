@@ -23,7 +23,7 @@ import (
 // at is when the credential tests run, by their clock.
 var at = time.Date(2026, time.November, 26, 14, 5, 7, 0, time.UTC)
 
-// wantInvalidOf fails the test unless err is an *app.Invalid of field and
+// wantInvalidOf fails the test unless err is an *app.InvalidError of field and
 // reason that wraps cause.
 func wantInvalidOf(t *testing.T, what string, err error, field app.Field, reason app.Reason, cause error) {
 	t.Helper()

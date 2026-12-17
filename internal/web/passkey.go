@@ -163,7 +163,7 @@ func (s *Site) optionsGone(w http.ResponseWriter, r *http.Request, err error) bo
 	case err == nil:
 		return false
 	case errors.Is(err, app.ErrFlowGone):
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 	default:
 		s.WriteError(w, r, err)
 	}
@@ -318,16 +318,16 @@ func (s *Site) enrolPasskey(w http.ResponseWriter, r *http.Request) {
 		Current: form.Get(string(app.FieldCurrentPassword)), Device: deviceCookie(r, s.throttle),
 	})
 	l := msg.English
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == app.FieldCurrentPassword {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Field == app.FieldCurrentPassword {
 		s.showEnrolWith(w, r, http.StatusOK, enrolProblems{current: msg.ConfirmWrong(l)})
 		return
 	}
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
 		s.showEnrolWith(w, r, http.StatusTooManyRequests, enrolProblems{problem: problem})
 		return
 	}
-	if inv, refused := errors.AsType[*app.Invalid](err); refused && (inv.Field == app.FieldPasskeyName ||
+	if inv, refused := errors.AsType[*app.InvalidError](err); refused && (inv.Field == app.FieldPasskeyName ||
 		inv.Field == app.FieldPasskey && inv.Reason == app.Wrong) {
 		v := passkeyView{problem: msg.PasskeyFailed(l)}
 		if inv.Field == app.FieldPasskeyName {
@@ -543,12 +543,12 @@ func (s *Site) renamePasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := account.ParsePublicID(r.PathValue("id"))
 	if !ok {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
 	err := s.passkeys.Rename(r.Context(), sess, id, form.Get(string(app.FieldPasskeyName)))
-	if inv, refused := errors.AsType[*app.Invalid](err); refused && inv.Field == app.FieldPasskeyName {
+	if inv, refused := errors.AsType[*app.InvalidError](err); refused && inv.Field == app.FieldPasskeyName {
 		s.showAccountWith(w, r, http.StatusOK, accountProblem{
 			form: renamePasskeyForm(id.String()), text: msg.InvalidReason(msg.English, inv.Reason),
 		})
@@ -574,7 +574,7 @@ func (s *Site) removePasskey(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := account.ParsePublicID(r.PathValue("id"))
 	if !ok {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
@@ -601,14 +601,14 @@ func (s *Site) passkeyRefused(w http.ResponseWriter, r *http.Request, formID str
 	}
 	l := msg.English
 	problem := accountProblem{form: formID}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok && (inv.Field == app.FieldCurrentPassword ||
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && (inv.Field == app.FieldCurrentPassword ||
 		inv.Field == app.FieldCurrentCode) {
 		problem.text = msg.ConfirmWrong(l)
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok && inv.Field == app.FieldPasskey {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldPasskey {
 		problem.text = msg.PasskeyFailed(l)
 	}
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		problem.text = heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
 		s.showAccountWith(w, r, http.StatusTooManyRequests, problem)
 		return true

@@ -228,8 +228,8 @@ func checkFailure(err error, s config.SMTP) error {
 	}
 	host, _ := s.Host.Get()
 	addr := host + ":" + strconv.Itoa(s.Port)
-	failure, isFailure := errors.AsType[*relay.Failure](err)
-	refusal, isRefusal := errors.AsType[*relay.Refusal](err)
+	failure, isFailure := errors.AsType[*relay.FailureError](err)
+	refusal, isRefusal := errors.AsType[*relay.RefusalError](err)
 	switch {
 	case errors.Is(err, relay.ErrNoSMTPUTF8):
 		return errReported
@@ -251,7 +251,7 @@ func checkFailure(err error, s config.SMTP) error {
 			codes += " " + refusal.Reply.Enhanced
 		}
 		// The relay's text, as it wrote it, with no full stop added.
-		return &asWritten{err: fmt.Errorf("the relay refused the message (%s): %s", codes, printable(refusal.Text))}
+		return &asWrittenError{err: fmt.Errorf("the relay refused the message (%s): %s", codes, printable(refusal.Text))}
 	case errors.Is(err, relay.ErrConnect) && isFailure:
 		return fmt.Errorf("could not connect to %s: %s", addr, innermost(failure.Cause))
 	}
@@ -279,7 +279,7 @@ func innermost(err error) string {
 
 // replyLine returns the relay's reply r as it wrote it: its codes, then
 // its text.
-func replyLine(r *relay.Refusal) string {
+func replyLine(r *relay.RefusalError) string {
 	line := strconv.Itoa(r.Reply.Code)
 	if r.Reply.Enhanced != "" {
 		line += " " + r.Reply.Enhanced

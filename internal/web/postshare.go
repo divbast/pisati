@@ -99,7 +99,7 @@ func (s *Site) makeShare(w http.ResponseWriter, r *http.Request) {
 	}
 	sess, _ := SessionFrom(r.Context())
 	issued, err := s.shares.Make(r.Context(), sess, id)
-	if _, conflict := errors.AsType[*app.Conflict](err); conflict && errors.Is(err, post.ErrNotDraft) {
+	if _, conflict := errors.AsType[*app.ConflictError](err); conflict && errors.Is(err, post.ErrNotDraft) {
 		s.showShare(w, r, http.StatusConflict, "")
 		return
 	}

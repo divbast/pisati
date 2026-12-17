@@ -444,7 +444,7 @@ func (s *Sessions) Renew(ctx context.Context, user auth.UserID, m auth.Method, a
 // that an ID known before never names the new session. ops gets the
 // records of the session started and of each it ended.
 //
-// An account turned off gets no session: a *Conflict. A user that is not
+// An account turned off gets no session: a *ConflictError. A user that is not
 // positive, or names no account, an m that is not one of auth's methods,
 // or is auth.MethodRecovered, which only Rotate gives a session, an agent
 // whose browser or system is not one of auth's, and a how that is none of
@@ -468,7 +468,7 @@ func (s *Sessions) renew(ctx context.Context, q *storedb.Queries, ops *opLog, us
 		return http.Cookie{}, fmt.Errorf("app.Sessions.Renew was asked to start a session of the account %d, which does "+
 			"not exist, %s", user, bug)
 	case acct.State == account.StateDisabled:
-		return http.Cookie{}, fmt.Errorf("the account %d is turned off, so no session is started for it: %w", user, &Conflict{})
+		return http.Cookie{}, fmt.Errorf("the account %d is turned off, so no session is started for it: %w", user, &ConflictError{})
 	}
 	tok, err := s.newToken()
 	if err != nil {

@@ -80,7 +80,7 @@ func (s *Site) deleteBlog(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	// The name is read before the blog goes, for the page that says so.
 	b, err := s.blogs.Get(r.Context(), sess, id)
-	if _, missing := errors.AsType[*app.NotFound](err); missing {
+	if _, missing := errors.AsType[*app.NotFoundError](err); missing {
 		// The form sent again, as a second click sends it, names a blog
 		// that is gone: it answers as the first did.
 		if name, gone, err := s.blogs.Gone(r.Context(), sess, form.Get(string(blogNameField))); err == nil && gone {
@@ -94,7 +94,7 @@ func (s *Site) deleteBlog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.blogs.Delete(r.Context(), sess, id, form.Get(string(blogNameField)))
-	if inv, wrong := errors.AsType[*app.Invalid](err); wrong && inv.Field == blogNameField && inv.Reason == app.Mismatch {
+	if inv, wrong := errors.AsType[*app.InvalidError](err); wrong && inv.Field == blogNameField && inv.Reason == app.Mismatch {
 		s.showBlogDelete(w, r, http.StatusOK, msg.DeleteBlogMismatch(l))
 		return
 	}

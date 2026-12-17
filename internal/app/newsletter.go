@@ -22,7 +22,7 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// The fields the newsletter settings name in an Invalid.
+// The fields the newsletter settings name in an InvalidError.
 const (
 	// FieldNewsletterFormat is how a blog's newsletter is written.
 	FieldNewsletterFormat Field = "newsletter-format"
@@ -150,7 +150,7 @@ func mailSettingsOf(row storedb.Blog) (mail.Settings, error) {
 	return s, nil
 }
 
-// page returns the blog id of s's account, when mail is on: *NotFound
+// page returns the blog id of s's account, when mail is on: *NotFoundError
 // for mail off, a blog of another account and none; ownedBlog's other
 // errors.
 func (n *Newsletter) page(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.Blog, error) {
@@ -158,14 +158,14 @@ func (n *Newsletter) page(ctx context.Context, q *storedb.Queries, s Session, id
 		return storedb.Blog{}, err
 	}
 	if !n.d.MailOn {
-		return storedb.Blog{}, &NotFound{}
+		return storedb.Blog{}, &NotFoundError{}
 	}
 	return ownedBlog(ctx, q, s, id)
 }
 
 // Show returns what the newsletter page of the blog id shows, as the
 // database holds it now. A pending reply-to address whose link has ended
-// shows as none. It returns *NotFound for mail off, a blog of another
+// shows as none. It returns *NotFoundError for mail off, a blog of another
 // account, and none.
 func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (NewsletterView, error) {
 	q := n.d.Store.Queries()
@@ -190,7 +190,7 @@ func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (
 		return NewsletterView{}, err
 	}
 	if !ok {
-		return NewsletterView{}, &NotFound{}
+		return NewsletterView{}, &NotFoundError{}
 	}
 	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On}
 	v.PauseReason, v.Paused = mail.Paused(mail.Gate{
@@ -269,10 +269,10 @@ type parsed struct {
 }
 
 // parseForm reads each field of in, and returns every refusal at once,
-// joined, as an *Invalid for each field.
+// joined, as an *InvalidError for each field.
 func parseForm(in NewsletterForm) (parsed, error) {
 	var errs []error
-	refuse := func(f Field, r Reason) { errs = append(errs, &Invalid{Field: f, Reason: r}) }
+	refuse := func(f Field, r Reason) { errs = append(errs, &InvalidError{Field: f, Reason: r}) }
 	p := parsed{settings: mail.Settings{On: in.On}}
 	var ok bool
 	if p.settings.Format, ok = mail.ParseFormat(in.Format); !ok {
@@ -308,9 +308,9 @@ func parseForm(in NewsletterForm) (parsed, error) {
 }
 
 // Save stores in as the newsletter settings of the blog id, for its owner
-// alone, in one write transaction. It returns *NotFound for mail off, a
+// alone, in one write transaction. It returns *NotFoundError for mail off, a
 // blog of another account and none; and, checking every field before it
-// stores any, an *Invalid for each field that is wrong, joined: of
+// stores any, an *InvalidError for each field that is wrong, joined: of
 // FieldNewsletterFormat, FieldNewsletterLength, FieldHold and FieldPostal
 // with Malformed, and of FieldReplyTo with Malformed for what is no
 // address and NotAllowed for one that is not ASCII. A blog that is not
@@ -343,7 +343,7 @@ func (n *Newsletter) Save(ctx context.Context, s Session, id account.PublicID, i
 			return fmt.Errorf("a blog's newsletter settings cannot be saved in the database: %w", err)
 		}
 		if changed != 1 {
-			return &NotFound{}
+			return &NotFoundError{}
 		}
 		// The blog's pages show the subscribe form by the switch, so a
 		// page a browser keeps changes with it.

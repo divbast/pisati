@@ -82,7 +82,7 @@ func (w *postWorld) tags(t *testing.T, id account.PublicID) []string {
 	return out
 }
 
-// wantPostInvalid fails the test unless err is, or joins, an *app.Invalid of
+// wantPostInvalid fails the test unless err is, or joins, an *app.InvalidError of
 // f with r, wrapping cause when cause is not nil.
 func wantPostInvalid(t *testing.T, what string, err error, f app.Field, r app.Reason, cause error) {
 	t.Helper()
@@ -91,7 +91,7 @@ func wantPostInvalid(t *testing.T, what string, err error, f app.Field, r app.Re
 			return
 		}
 	}
-	t.Errorf("%s: %v, want an *app.Invalid of %s that %s, wrapping %v", what, err, f, r, cause)
+	t.Errorf("%s: %v, want an *app.InvalidError of %s that %s, wrapping %v", what, err, f, r, cause)
 }
 
 // TestSlugRules: a slug comes from the title, else the text's first
@@ -238,7 +238,7 @@ func (w *postWorld) secondBlog(t *testing.T, bw blogWriter, name, zone string) b
 // there, -2 on a clash; a published post's slugs stay behind as old
 // slugs, a draft's go; its tags move; its state and dates are kept; a
 // job draws it again. A date and a move in one submit read the date in
-// the blog it was in. A move to another account's blog is *NotFound,
+// the blog it was in. A move to another account's blog is *NotFoundError,
 // and moves nothing.
 func TestMovePost(t *testing.T) {
 	t.Parallel()
@@ -298,8 +298,8 @@ func TestMovePost(t *testing.T) {
 	// Another account's blog is missing.
 	_, err = w.posts.Save(t.Context(), w.sess(t, alice), draft, 2, e2(titled("Notes", "x"), bob.blog.PublicID),
 		app.HowSave)
-	if _, ok := errors.AsType[*app.NotFound](err); !ok {
-		t.Errorf("a move to bob's blog: %v, want *app.NotFound", err)
+	if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+		t.Errorf("a move to bob's blog: %v, want *app.NotFoundError", err)
 	}
 	if r := w.row(t, draft); r.blog != after.blog || r.version != 2 {
 		t.Errorf("the refused move left the draft %+v", r)
@@ -313,7 +313,7 @@ func e2(e app.Edit, b account.PublicID) app.Edit {
 }
 
 // TestEditRefusals: each field of a save is parsed by its rule, and
-// every refusal is an *app.Invalid of its own, joined, wrapping the
+// every refusal is an *app.InvalidError of its own, joined, wrapping the
 // core's reason; a refused save writes nothing.
 func TestEditRefusals(t *testing.T) {
 	t.Parallel()
@@ -389,8 +389,8 @@ func TestEditRefusals(t *testing.T) {
 		t.Errorf("a save of no How: %v, want an error, a bug", err)
 	}
 	_, err = w.posts.Save(t.Context(), w.sess(t, alice), id, 1, text("y"), app.HowUnpublish)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, post.ErrIsDraft) {
-		t.Errorf("unpublishing a draft: %v, want *app.Conflict wrapping post.ErrIsDraft", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrIsDraft) {
+		t.Errorf("unpublishing a draft: %v, want *app.ConflictError wrapping post.ErrIsDraft", err)
 	}
 }
 

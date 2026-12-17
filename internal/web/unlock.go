@@ -46,7 +46,7 @@ type unlockView struct {
 // it, but on a members-only site, where every 404 is private.
 func (s *Site) unlockForm(w http.ResponseWriter, r *http.Request, a address.Unlock) {
 	name, err := s.read.Unlock(r.Context(), s.asking(r, a.Blog), a.Blog)
-	if m, ok := errors.AsType[*app.Moved](err); ok {
+	if m, ok := errors.AsType[*app.MovedError](err); ok {
 		redirectTo(w, address.Path(s.mode, m.To))
 		return
 	}

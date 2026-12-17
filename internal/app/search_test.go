@@ -215,7 +215,7 @@ func TestCJKQueryOfOneCharacter(t *testing.T) {
 // TestPagesOfTwentyAndTenPagesAtMost: hits come SearchPageSize to a page,
 // each page saying whether another follows, for SearchDepth hits at
 // most: the tenth page is the last, and the eleventh, as an empty page
-// past the first, is *NotFound.
+// past the first, is *NotFoundError.
 func TestPagesOfTwentyAndTenPagesAtMost(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -274,10 +274,10 @@ func wantSameError(t *testing.T, what string, got, want error) {
 		case errors.Is(err, app.ErrSignInNeeded):
 			return "sign in"
 		}
-		if _, ok := errors.AsType[*app.NotFound](err); ok {
+		if _, ok := errors.AsType[*app.NotFoundError](err); ok {
 			return "not found"
 		}
-		if l, ok := errors.AsType[*app.Locked](err); ok {
+		if l, ok := errors.AsType[*app.LockedError](err); ok {
 			return "locked " + l.Blog.String()
 		}
 		return "other: " + err.Error()
@@ -350,7 +350,7 @@ func TestSearchNeverReturnsWhatTheSearcherCannotOpen(t *testing.T) {
 
 // TestBlogSearchIsInItsFrame: a blog's search answers with the blog's
 // frame, kept by no shared cache and hidden from search engines, even
-// for a stranger on a public blog; a missing blog is *NotFound; a zero
+// for a stranger on a public blog; a missing blog is *NotFoundError; a zero
 // query reads the frame and finds nothing.
 func TestBlogSearchIsInItsFrame(t *testing.T) {
 	t.Parallel()
@@ -423,8 +423,8 @@ func TestOwnSearchCoversEveryBlogOfTheWriter(t *testing.T) {
 		t.Errorf("bob's search found %v, want his own alone", got)
 	}
 	_, err := w.search.Own(t.Context(), app.Session{}, query(t, "grebes"), address.PageNumber{})
-	if _, ok := errors.AsType[*app.Unauthenticated](err); !ok {
-		t.Errorf("Own with no session = %v, want *app.Unauthenticated", err)
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+		t.Errorf("Own with no session = %v, want *app.UnauthenticatedError", err)
 	}
 }
 
@@ -459,7 +459,7 @@ func TestOwnSearchReadsTheWorkingCopy(t *testing.T) {
 	}
 }
 
-// TestSiteSearchNeedsTheReader: site-wide search is *NotFound while the
+// TestSiteSearchNeedsTheReader: site-wide search is *NotFoundError while the
 // reader is off and in single mode; on a members-only site a stranger is
 // sent to sign in first, whatever the reader's switch; its results are
 // in no blog's frame.
@@ -697,10 +697,10 @@ func errorKind(err error) string {
 	case errors.Is(err, app.ErrSignInNeeded):
 		return "sign in"
 	}
-	if _, ok := errors.AsType[*app.NotFound](err); ok {
+	if _, ok := errors.AsType[*app.NotFoundError](err); ok {
 		return "not found"
 	}
-	if l, ok := errors.AsType[*app.Locked](err); ok {
+	if l, ok := errors.AsType[*app.LockedError](err); ok {
 		return "locked " + l.Blog.String()
 	}
 	return "other: " + err.Error()

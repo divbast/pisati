@@ -44,7 +44,7 @@ func (h *Handler) searchSite(ctx context.Context, r gopher.Request, a address.Re
 	gopher.Answer, error,
 ) {
 	if facts.set.Reader != site.On {
-		return nil, &app.NotFound{}
+		return nil, &app.NotFoundError{}
 	}
 	at := gophersite.Web{Address: a}
 	self := gophersite.Entry{Type: gopher.TypeSearch, Text: msg.GopherSearchAll(h.lang), To: at}

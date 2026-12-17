@@ -189,7 +189,7 @@ func (s *Site) showAccount(w http.ResponseWriter, r *http.Request, status int, p
 func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status int, problem accountProblem) {
 	sess, ok := SessionFrom(r.Context())
 	if !ok {
-		s.WriteError(w, r, &app.Unauthenticated{})
+		s.WriteError(w, r, &app.UnauthenticatedError{})
 		return
 	}
 	a := sess.Account()
@@ -396,12 +396,12 @@ func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, form string
 		s.showAccountWith(w, r, http.StatusOK, accountProblem{form: form, password: problems})
 		return true
 	}
-	if inv, ok := errors.AsType[*app.Invalid](err); ok &&
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok &&
 		(inv.Field == app.FieldCurrentPassword || inv.Field == app.FieldCurrentCode) {
 		s.showAccountWith(w, r, http.StatusOK, accountProblem{form: form, text: msg.ConfirmWrong(l)})
 		return true
 	}
-	if limited, held := errors.AsType[*app.RateLimited](err); held {
+	if limited, held := errors.AsType[*app.RateLimitedError](err); held {
 		problem := heldBack(w, &app.Throttled{RetryAfter: limited.RetryAfter})
 		s.showAccount(w, r, http.StatusTooManyRequests, problem)
 		return true
@@ -425,7 +425,7 @@ func (s *Site) changeRefused(w http.ResponseWriter, r *http.Request, form string
 // site's 404.
 func (s *Site) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !s.ways.Passwords.Allows() {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	form, ok := s.readForm(w, r, currentFields(app.FieldPassword, app.FieldPasswordAgain)...)
@@ -593,7 +593,7 @@ func (s *Site) saveCodes(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	err := s.manage.SaveRecoveryCodes(r.Context(), sess, flow, saved)
-	if inv, unticked := errors.AsType[*app.Invalid](err); unticked && inv.Field == app.FieldCodesSaved {
+	if inv, unticked := errors.AsType[*app.InvalidError](err); unticked && inv.Field == app.FieldCodesSaved {
 		s.showNewCodes(w, r, msg.RecoverySavedRequired(msg.English))
 		return
 	}
@@ -619,7 +619,7 @@ func (s *Site) revokeSession(w http.ResponseWriter, r *http.Request) {
 	}
 	id, ok := account.ParsePublicID(r.PathValue("id"))
 	if !ok {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())

@@ -645,9 +645,9 @@ func (c userRoleCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
-// isNotFound reports whether err is an *app.NotFound.
+// isNotFound reports whether err is an *app.NotFoundError.
 func isNotFound(err error) bool {
-	_, ok := errors.AsType[*app.NotFound](err)
+	_, ok := errors.AsType[*app.NotFoundError](err)
 	return ok
 }
 

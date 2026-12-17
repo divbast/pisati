@@ -99,16 +99,16 @@ func TestDeleteBySession(t *testing.T) {
 	w.clock.set(start.Add(auth.StepUpWindow))
 	ctx := t.Context()
 	err := w.accounts.Delete(ctx, &app.DeleteBySession{Session: loaded(t, w.sessions, stale, "stale"), Typed: "alice"})
-	if _, ok := errors.AsType[*app.StepUpRequired](err); !ok {
-		t.Errorf("a stale session: %v, want *app.StepUpRequired", err)
+	if _, ok := errors.AsType[*app.StepUpRequiredError](err); !ok {
+		t.Errorf("a stale session: %v, want *app.StepUpRequiredError", err)
 	}
 	err = w.accounts.Delete(ctx, &app.DeleteBySession{Session: loaded(t, w.sessions, enrolling, "enrolling"), Typed: "alice"})
-	if _, ok := errors.AsType[*app.Forbidden](err); !ok {
-		t.Errorf("an enrolling session: %v, want *app.Forbidden", err)
+	if _, ok := errors.AsType[*app.ForbiddenError](err); !ok {
+		t.Errorf("an enrolling session: %v, want *app.ForbiddenError", err)
 	}
 	err = w.accounts.Delete(ctx, &app.DeleteBySession{Typed: "alice"})
-	if _, ok := errors.AsType[*app.Unauthenticated](err); !ok {
-		t.Errorf("no session: %v, want *app.Unauthenticated", err)
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+		t.Errorf("no session: %v, want *app.UnauthenticatedError", err)
 	}
 	fresh := renew(t, w.sessions, a.ID).Value
 	for _, typed := range []string{"bob", "", "alic", "alice-", "ALİCE", "al ice"} {
@@ -136,13 +136,13 @@ func TestDeleteBySession(t *testing.T) {
 		t.Error("deleting alice took bob")
 	}
 	err = w.accounts.Delete(ctx, &app.DeleteBySession{Session: sess, Typed: "alice"})
-	if _, ok := errors.AsType[*app.Unauthenticated](err); !ok {
-		t.Errorf("the deleted account's session again: %v, want *app.Unauthenticated", err)
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+		t.Errorf("the deleted account's session again: %v, want *app.UnauthenticatedError", err)
 	}
 }
 
 // TestOwnerCannotDeleteItself: the owner's fresh session is refused, a
-// *Conflict wrapping account.ErrOwnerCannotDelete, whatever name it
+// *ConflictError wrapping account.ErrOwnerCannotDelete, whatever name it
 // typed, its own or another, and the account stays.
 func TestOwnerCannotDeleteItself(t *testing.T) {
 	t.Parallel()
@@ -165,7 +165,7 @@ func TestOwnerCannotDeleteItself(t *testing.T) {
 
 // TestDeleteByOperator: the operator deletes an account by its name, with
 // one record by the operator; the owner is refused, and a name no account
-// has is *app.NotFound.
+// has is *app.NotFoundError.
 func TestDeleteByOperator(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -173,7 +173,7 @@ func TestDeleteByOperator(t *testing.T) {
 	a := w.create(t, "alice", account.RoleAdmin, app.OriginCLI)
 	ctx := t.Context()
 	if err := w.accounts.Delete(ctx, &app.DeleteByOperator{Username: username(t, "nobody-here")}); !isNotFound(err) {
-		t.Errorf("no such account: %v, want *app.NotFound", err)
+		t.Errorf("no such account: %v, want *app.NotFoundError", err)
 	}
 	wantRefused(t, "the owner", w.accounts.Delete(ctx, &app.DeleteByOperator{Username: o.Username}),
 		account.ErrOwnerCannotDelete)
@@ -186,7 +186,7 @@ func TestDeleteByOperator(t *testing.T) {
 	wantNoSession(t, w.sessions, value, "the deleted account's session")
 	wantDeletedRecord(t, w.accountLogs, a, byOperator)
 	if err := w.accounts.Delete(ctx, &app.DeleteByOperator{Username: a.Username}); !isNotFound(err) {
-		t.Errorf("deleted again: %v, want *app.NotFound", err)
+		t.Errorf("deleted again: %v, want *app.NotFoundError", err)
 	}
 	for name, r := range map[string]app.DeleteRequest{
 		"nil":                     nil,

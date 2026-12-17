@@ -254,7 +254,7 @@ func TestSiteActorServed(t *testing.T) {
 // TestHiddenAnswersAsMissingInTheApp: a blog that is unlisted, private
 // or behind a password, one whose writer is off, any blog of a
 // members-only site, any blog while federation is off, and one that was
-// never there get the same *NotFound from every document and every page
+// never there get the same *NotFoundError from every document and every page
 // address of a blog.
 func TestHiddenAnswersAsMissingInTheApp(t *testing.T) {
 	t.Parallel()
@@ -328,12 +328,12 @@ func TestHiddenAnswersAsMissingInTheApp(t *testing.T) {
 					}
 					continue
 				}
-				if _, ok := errors.AsType[*app.NotFound](err); !ok {
-					t.Errorf("%s: %v, want *app.NotFound", what, err)
+				if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+					t.Errorf("%s: %v, want *app.NotFoundError", what, err)
 					continue
 				}
-				if want := (&app.NotFound{}); !reflect.DeepEqual(err, error(want)) {
-					t.Errorf("%s: %#v, want the plain *app.NotFound", what, err)
+				if want := (&app.NotFoundError{}); !reflect.DeepEqual(err, error(want)) {
+					t.Errorf("%s: %#v, want the plain *app.NotFoundError", what, err)
 				}
 			}
 			if page, ok, err := w.docs.BlogPage(ctx, target.blog.PublicID); err != nil || ok || page != "" {
@@ -348,7 +348,7 @@ func TestHiddenAnswersAsMissingInTheApp(t *testing.T) {
 	}
 }
 
-// TestDepartedIsGone: an actor that departed is *Gone from its actor and
+// TestDepartedIsGone: an actor that departed is *GoneError from its actor and
 // its collections, while federation is on; with federation off it is
 // missing like any address.
 func TestDepartedIsGone(t *testing.T) {
@@ -358,7 +358,7 @@ func TestDepartedIsGone(t *testing.T) {
 	exec(t, w.s, `INSERT INTO local_actors (public_id, made_at, departed_at) VALUES (?, 1, 2)`, gone.String())
 	ctx := t.Context()
 	if _, err := w.docs.BlogActor(ctx, gone); !isNotFound(err) {
-		t.Errorf("with federation off: %v, want *app.NotFound", err)
+		t.Errorf("with federation off: %v, want *app.NotFoundError", err)
 	}
 	w.on(t)
 	for what, call := range map[string]func() error{
@@ -368,8 +368,8 @@ func TestDepartedIsGone(t *testing.T) {
 		"following": func() error { _, err := w.docs.Following(ctx, gone); return err },
 	} {
 		err := call()
-		if _, ok := errors.AsType[*app.Gone](err); !ok {
-			t.Errorf("%s: %v, want *app.Gone", what, err)
+		if _, ok := errors.AsType[*app.GoneError](err); !ok {
+			t.Errorf("%s: %v, want *app.GoneError", what, err)
 		}
 		if _, ok := errors.AsType[app.Error](err); ok {
 			t.Errorf("%s: %v is an app.Error, which web.WriteError would answer", what, err)
@@ -400,18 +400,18 @@ func TestObjectNeedsTheCurrentNumber(t *testing.T) {
 		"another blog": {Blog: ben.blog.PublicID, Post: id, Number: ref(t, ann, id, 2).Number},
 	} {
 		if _, err := w.docs.Object(ctx, r); !isNotFound(err) {
-			t.Errorf("%s: %v, want *app.NotFound", what, err)
+			t.Errorf("%s: %v, want *app.NotFoundError", what, err)
 		}
 	}
 	draft := w.create(t, ann, titled("Draft", "Not yet."), app.HowSave)
 	w.numbered(t, draft, 1)
 	if _, err := w.docs.Object(ctx, ref(t, ann, draft, 1)); !isNotFound(err) {
-		t.Errorf("a draft: %v, want *app.NotFound", err)
+		t.Errorf("a draft: %v, want *app.NotFoundError", err)
 	}
 	pg := w.create(t, ann, app.Edit{Title: "About", Text: "About me.", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowPublish)
 	w.numbered(t, pg, 1)
 	if _, err := w.docs.Object(ctx, ref(t, ann, pg, 1)); !isNotFound(err) {
-		t.Errorf("a page: %v, want *app.NotFound", err)
+		t.Errorf("a page: %v, want *app.NotFoundError", err)
 	}
 }
 
@@ -584,7 +584,7 @@ func TestWebFingerResources(t *testing.T) {
 		"acct:ann.b@blog.example",
 	} {
 		if _, err := find(w.docs, s); !isNotFound(err) {
-			t.Errorf("%s: %v, want *app.NotFound", s, err)
+			t.Errorf("%s: %v, want *app.NotFoundError", s, err)
 		}
 	}
 	// A site in single mode has its blog at its root.
@@ -682,10 +682,10 @@ func TestNodeInfoOffWithFederation(t *testing.T) {
 	t.Parallel()
 	w := newFedDocsWorld(t)
 	if _, err := w.docs.NodeInfo(t.Context()); !isNotFound(err) {
-		t.Errorf("NodeInfo: %v, want *app.NotFound", err)
+		t.Errorf("NodeInfo: %v, want *app.NotFoundError", err)
 	}
 	if _, err := w.docs.NodeInfoDiscovery(t.Context()); !isNotFound(err) {
-		t.Errorf("NodeInfoDiscovery: %v, want *app.NotFound", err)
+		t.Errorf("NodeInfoDiscovery: %v, want *app.NotFoundError", err)
 	}
 }
 

@@ -39,8 +39,8 @@ func (h *Handler) failure(ctx context.Context, err error) gopher.Answer {
 	fail := func(c gopher.Code, m string) gopher.Answer {
 		return gopher.Failure{Code: c, Contact: h.origin.Contact, Message: m}
 	}
-	_, missing := errors.AsType[*app.NotFound](err)
-	_, locked := errors.AsType[*app.Locked](err)
+	_, missing := errors.AsType[*app.NotFoundError](err)
+	_, locked := errors.AsType[*app.LockedError](err)
 	switch {
 	case errors.Is(err, errUnknownView):
 		return fail(gopher.CodeUnavailable, msg.GopherUnknownView(h.lang))

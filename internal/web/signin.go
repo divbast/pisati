@@ -163,7 +163,7 @@ func heldBack(w http.ResponseWriter, res *app.Throttled) string {
 // sign-in off, it is the site's 404, as no page offers the form.
 func (s *Site) signInPost(w http.ResponseWriter, r *http.Request) {
 	if !s.ways.Passwords.Allows() {
-		s.WriteError(w, r, &app.NotFound{})
+		s.WriteError(w, r, &app.NotFoundError{})
 		return
 	}
 	form, ok := s.readForm(w, r, usernameField, passwordField, nextField)

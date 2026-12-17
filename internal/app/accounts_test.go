@@ -175,9 +175,9 @@ func (w *world) list(t *testing.T) ([]account.Account, error) {
 	return all, err
 }
 
-// isNotFound reports whether err is an *app.NotFound.
+// isNotFound reports whether err is an *app.NotFoundError.
 func isNotFound(err error) bool {
-	_, ok := errors.AsType[*app.NotFound](err)
+	_, ok := errors.AsType[*app.NotFoundError](err)
 	return ok
 }
 
@@ -197,13 +197,13 @@ func (w *world) enrol(t *testing.T, id auth.UserID) {
 	exec(t, w.store, `UPDATE users SET enrolled_at = ? WHERE id = ?`, ms(w.clock.now()), id)
 }
 
-// wantInvalid fails the test unless err is an *app.Invalid of field and
+// wantInvalid fails the test unless err is an *app.InvalidError of field and
 // reason.
 func wantInvalid(t *testing.T, err error, field app.Field, reason app.Reason) {
 	t.Helper()
-	inv, ok := errors.AsType[*app.Invalid](err)
+	inv, ok := errors.AsType[*app.InvalidError](err)
 	if !ok || inv.Field != field || inv.Reason != reason {
-		t.Errorf("error %v, want *app.Invalid{%s, %v}", err, field, reason)
+		t.Errorf("error %v, want *app.InvalidError{%s, %v}", err, field, reason)
 	}
 }
 
@@ -385,8 +385,8 @@ func TestCreateSecondOwnerRefused(t *testing.T) {
 	_, err := w.accounts.Create(ctx, app.ActorOperatorCLI, app.NewAccount{
 		Username: username(t, "pat"), Role: account.RoleOwner, State: account.StateActive, Origin: app.OriginCLI,
 	})
-	if _, ok := errors.AsType[*app.Conflict](err); !ok {
-		t.Errorf("a second owner: %v, want *app.Conflict", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok {
+		t.Errorf("a second owner: %v, want *app.ConflictError", err)
 	}
 	if _, ok, err := w.accounts.Find(ctx, username(t, "pat")); ok || err != nil {
 		t.Errorf("the refused owner was made (%v, %v)", ok, err)
@@ -467,8 +467,8 @@ func TestSetRole(t *testing.T) {
 
 	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, username(t, "nobody-here"), account.RoleAdmin); err == nil {
 		t.Error("SetRole of no account succeeded")
-	} else if _, ok := errors.AsType[*app.NotFound](err); !ok {
-		t.Errorf("SetRole of no account: %v, want *app.NotFound", err)
+	} else if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+		t.Errorf("SetRole of no account: %v, want *app.NotFoundError", err)
 	}
 	if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, dana.Username, 0); err == nil {
 		t.Error("SetRole to the zero Role succeeded")
@@ -542,13 +542,13 @@ func TestDisableEnable(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
 		err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, olga.Username)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrOwnerDisabled) {
-			t.Errorf("Disable of the owner: %v, want *app.Conflict and ErrOwnerDisabled", err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrOwnerDisabled) {
+			t.Errorf("Disable of the owner: %v, want *app.ConflictError and ErrOwnerDisabled", err)
 		}
 		gail := w.createIn(t, "gail", account.RoleUser, account.StatePending, app.OriginSignup)
 		err = w.accounts.Enable(t.Context(), app.ActorOperatorCLI, gail.Username)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
-			t.Errorf("Enable of a pending account: %v, want *app.Conflict and ErrAwaitingApproval", err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
+			t.Errorf("Enable of a pending account: %v, want *app.ConflictError and ErrAwaitingApproval", err)
 		}
 		if w.get(t, olga.ID).State != account.StateActive || w.get(t, gail.ID).State != account.StatePending {
 			t.Error("a refused change changed a state")
@@ -559,8 +559,8 @@ func TestDisableEnable(t *testing.T) {
 			"Disable": func() error { return w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")) },
 			"Enable":  func() error { return w.accounts.Enable(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")) },
 		} {
-			if _, ok := errors.AsType[*app.NotFound](f()); !ok {
-				t.Errorf("%s of no account: want *app.NotFound", name)
+			if _, ok := errors.AsType[*app.NotFoundError](f()); !ok {
+				t.Errorf("%s of no account: want *app.NotFoundError", name)
 			}
 		}
 	})
@@ -572,8 +572,8 @@ func TestDisableRefusesPending(t *testing.T) {
 	hank := w.createIn(t, "hank", account.RoleUser, account.StatePending, app.OriginSignup)
 	session := renew(t, w.sessions, hank.ID).Value
 	err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, hank.Username)
-	if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
-		t.Errorf("Disable of a pending account: %v, want *app.Conflict and ErrAwaitingApproval", err)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrAwaitingApproval) {
+		t.Errorf("Disable of a pending account: %v, want *app.ConflictError and ErrAwaitingApproval", err)
 	}
 	if got := w.get(t, hank.ID).State; got != account.StatePending {
 		t.Errorf("state %v, want pending: an application is approved or declined, not turned off", got)
@@ -630,23 +630,23 @@ func TestTransferOwner(t *testing.T) {
 		w.enrol(t, rita.ID)
 		for _, who := range []account.Account{quinn, rita} {
 			_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, who.Username)
-			if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, account.ErrNotActive) {
-				t.Errorf("TransferOwner to %s: %v, want *app.Conflict and ErrNotActive", who.Username, err)
+			if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, account.ErrNotActive) {
+				t.Errorf("TransferOwner to %s: %v, want *app.ConflictError and ErrNotActive", who.Username, err)
 			}
 		}
 		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, quinn.ID).Role != account.RoleUser {
 			t.Error("a refused transfer moved ownership")
 		}
 		if _, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
-			t.Error("TransferOwner to no account: want *app.NotFound")
+			t.Error("TransferOwner to no account: want *app.NotFoundError")
 		}
 	})
 
 	t.Run("an account not set up is refused", func(t *testing.T) {
 		una := w.create(t, "una", account.RoleAdmin, app.OriginSignup)
 		_, _, err := w.accounts.TransferOwner(t.Context(), app.ActorOperatorCLI, una.Username)
-		if _, ok := errors.AsType[*app.Conflict](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
-			t.Errorf("TransferOwner to an account not set up: %v, want *app.Conflict and ErrNotEnrolled", err)
+		if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrNotEnrolled) {
+			t.Errorf("TransferOwner to an account not set up: %v, want *app.ConflictError and ErrNotEnrolled", err)
 		}
 		if w.get(t, pat.ID).Role != account.RoleOwner || w.get(t, una.ID).Role != account.RoleAdmin {
 			t.Error("a refused transfer moved ownership")
@@ -952,7 +952,7 @@ func TestSignOutUser(t *testing.T) {
 	w.wantKinds(t, uma.ID, app.EventSignedOutEverywhere, app.EventSignedOutEverywhere, app.EventAccountCreated)
 
 	if _, err := w.accounts.SignOutUser(ctx, app.ActorOperatorCLI, username(t, "nobody-here")); !isNotFound(err) {
-		t.Errorf("SignOutUser of no account: %v, want *app.NotFound", err)
+		t.Errorf("SignOutUser of no account: %v, want *app.NotFoundError", err)
 	}
 	if _, err := w.accounts.SignOutUser(ctx, 0, vic.Username); err == nil {
 		t.Error("SignOutUser by no actor: no error")
@@ -1169,7 +1169,7 @@ func TestAccountsUseTheSitesWays(t *testing.T) {
 			switch {
 			case tc.refused && (!isConflict(err) || !errors.Is(err, app.ErrResetSetsUpNothing) ||
 				!errors.Is(err, app.ErrResetNeedsMethods)):
-				t.Errorf("Reset = %v, want a *Conflict wrapping ErrResetSetsUpNothing and ErrResetNeedsMethods", err)
+				t.Errorf("Reset = %v, want a *ConflictError wrapping ErrResetSetsUpNothing and ErrResetNeedsMethods", err)
 			case tc.refused && links != 0:
 				t.Errorf("a refused reset made %d links, want none", links)
 			case !tc.refused && (err != nil || links != 1):

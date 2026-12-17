@@ -33,50 +33,50 @@ func TestWriteErrorExhaustive(t *testing.T) {
 		retry    string
 		logged   bool
 	}{
-		{name: "NotFound", err: &app.NotFound{}, status: http.StatusNotFound, heading: msg.NotFoundTitle(en), body: msg.NotFoundBody(en)},
-		{name: "Forbidden", err: &app.Forbidden{}, status: http.StatusForbidden, heading: msg.ForbiddenTitle(en), body: msg.ForbiddenBody(en)},
+		{name: "NotFound", err: &app.NotFoundError{}, status: http.StatusNotFound, heading: msg.NotFoundTitle(en), body: msg.NotFoundBody(en)},
+		{name: "Forbidden", err: &app.ForbiddenError{}, status: http.StatusForbidden, heading: msg.ForbiddenTitle(en), body: msg.ForbiddenBody(en)},
 		{
 			// The page asked for comes back after the sign-in, its path
 			// alone, as a step-up's does.
-			name: "Unauthenticated", err: &app.Unauthenticated{}, target: "/drafts?page=2",
+			name: "Unauthenticated", err: &app.UnauthenticatedError{}, target: "/drafts?page=2",
 			status: http.StatusSeeOther, location: "/login?next=%2Fdrafts",
 		},
 		{
 			// A path the next rule refuses is not carried to the sign-in
 			// page: the account's page is.
-			name: "Unauthenticated from a path next refuses", err: &app.Unauthenticated{}, target: "//evil.example/x",
+			name: "Unauthenticated from a path next refuses", err: &app.UnauthenticatedError{}, target: "//evil.example/x",
 			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
 		},
 		{
 			// A path with a backslash, which a browser may read as a slash,
 			// is not carried either.
-			name: "Unauthenticated from a path with a backslash", err: &app.Unauthenticated{}, target: "/drafts%5Cx",
+			name: "Unauthenticated from a path with a backslash", err: &app.UnauthenticatedError{}, target: "/drafts%5Cx",
 			status: http.StatusSeeOther, location: "/login?next=%2Faccount",
 		},
 		{
-			name: "a type outside app that embeds a variant", err: outside{&app.NotFound{}},
+			name: "a type outside app that embeds a variant", err: outside{&app.NotFoundError{}},
 			status: http.StatusInternalServerError, heading: msg.ServerErrorTitle(en), body: msg.ServerErrorBody(en), logged: true,
 		},
 		{
-			name: "Invalid", err: &app.Invalid{Field: "slug-field-name", Reason: app.Malformed},
+			name: "Invalid", err: &app.InvalidError{Field: "slug-field-name", Reason: app.Malformed},
 			status: http.StatusBadRequest, heading: msg.InvalidTitle(en), body: msg.InvalidReason(en, app.Malformed),
 		},
 		{
-			name: "Invalid with no reason", err: &app.Invalid{Field: "slug-field-name"},
+			name: "Invalid with no reason", err: &app.InvalidError{Field: "slug-field-name"},
 			status: http.StatusBadRequest, heading: msg.InvalidTitle(en), body: msg.InvalidReason(en, 0),
 		},
 		{
 			// CSS that can't be read names the line it stops at.
-			name: "Invalid CSS with its line", err: &app.Invalid{Field: app.FieldCSS, Reason: app.Malformed, Line: 3},
+			name: "Invalid CSS with its line", err: &app.InvalidError{Field: app.FieldCSS, Reason: app.Malformed, Line: 3},
 			status: http.StatusBadRequest, heading: msg.InvalidTitle(en), body: msg.CSSUnreadable(en, 3),
 		},
-		{name: "Conflict", err: &app.Conflict{}, status: http.StatusConflict, heading: msg.ConflictTitle(en), body: msg.ConflictBody(en)},
+		{name: "Conflict", err: &app.ConflictError{}, status: http.StatusConflict, heading: msg.ConflictTitle(en), body: msg.ConflictBody(en)},
 		{
-			name: "RateLimited", err: &app.RateLimited{RetryAfter: 1500 * time.Millisecond},
+			name: "RateLimited", err: &app.RateLimitedError{RetryAfter: 1500 * time.Millisecond},
 			status: http.StatusTooManyRequests, heading: msg.TooManyTitle(en), body: msg.TooManyBody(en), retry: "2",
 		},
 		{
-			name: "a wrapped Error", err: fmt.Errorf("load the post: %w", &app.NotFound{}),
+			name: "a wrapped Error", err: fmt.Errorf("load the post: %w", &app.NotFoundError{}),
 			status: http.StatusNotFound, heading: msg.NotFoundTitle(en), body: msg.NotFoundBody(en),
 		},
 		{
@@ -234,4 +234,4 @@ func TestRefusalUnknown(t *testing.T) {
 
 // outside is an error of no package but this test's that embeds one of
 // app's variants, and so is an app.Error of no variant WriteError knows.
-type outside struct{ *app.NotFound }
+type outside struct{ *app.NotFoundError }
