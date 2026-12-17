@@ -273,12 +273,18 @@ func TestSignupApproval(t *testing.T) {
 
 	w := newSignupWorld(t)
 	w.mode(t, account.SignupApproval, account.InvitesByAdmins)
-	for note, want := range map[string]app.Reason{
-		"": app.Required, " \n\t ": app.Required, strings.Repeat("n", 501): app.TooLong, "a\x1bb": app.Malformed,
-		"caf\xe9": app.Malformed,
+	for _, c := range []struct {
+		note string
+		want app.Reason
+	}{
+		{"", app.Required},
+		{" \n\t ", app.Required},
+		{strings.Repeat("n", 501), app.TooLong},
+		{"a\x1bb", app.Malformed},
+		{"caf\xe9", app.Malformed},
 	} {
-		_, err := w.signups.Begin(t.Context(), form("pat", note, auth.Token{}))
-		wantSetupInvalid(t, "an application with the note "+note, err, app.FieldNote, want)
+		_, err := w.signups.Begin(t.Context(), form("pat", c.note, auth.Token{}))
+		wantSetupInvalid(t, "an application with the note "+c.note, err, app.FieldNote, c.want)
 	}
 	// A name and a note both wrong are both said.
 	_, err := w.signups.Begin(t.Context(), form("Bad_Name", "", auth.Token{}))

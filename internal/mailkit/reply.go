@@ -74,7 +74,7 @@ func ParseReply(code int, text string) Reply {
 // compare equal.
 func parseEnhanced(s string) (byte, [2]int, bool) {
 	parts := strings.Split(s, ".")
-	if len(parts) != 3 || len(parts[0]) != 1 || !strings.Contains("245", parts[0]) {
+	if len(parts) != 3 || len(parts[0]) != 1 || !strings.ContainsAny(parts[0], "245") {
 		return 0, [2]int{}, false
 	}
 	var nums [2]int

@@ -797,7 +797,7 @@ func sizeQuery(prelude []cssToken) bool {
 			return false
 		case tk.kind == css.IdentToken && slices.Contains(strings.Fields(sizeFeatures+" "+sizeValues), word),
 			tk.of(css.NumberToken, css.DimensionToken, css.ColonToken),
-			tk.kind == css.DelimToken && strings.Contains("<>=/", tk.text):
+			tk.kind == css.DelimToken && strings.ContainsAny(tk.text, "<>=/"):
 		default:
 			return false
 		}

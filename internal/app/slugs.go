@@ -51,7 +51,8 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 		return n != 0, nil
 	}
 	base := c.typed
-	if base != (post.Slug{}) {
+	switch {
+	case base != (post.Slug{}):
 		if base == c.current && !c.moving {
 			return base, nil
 		}
@@ -64,12 +65,12 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 		case base != c.current:
 			return post.Slug{}, &Invalid{Field: FieldSlug, Reason: Taken}
 		}
-	} else if c.wasPublic && c.current != (post.Slug{}) {
+	case c.wasPublic && c.current != (post.Slug{}):
 		if !c.moving {
 			return c.current, nil
 		}
 		base = c.current
-	} else {
+	default:
 		var ok bool
 		if base, ok = post.SlugFrom(c.title, c.summary); !ok {
 			public, ok := account.ParsePublicID(c.public)

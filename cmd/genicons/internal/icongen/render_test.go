@@ -224,6 +224,7 @@ func TestRenderIsDeterministic(t *testing.T) {
 }
 
 func TestRenderRefuses(t *testing.T) {
+	beforeMIT, _, _ := strings.Cut(licence, "The MIT License")
 	t.Parallel()
 
 	withSun := func(sun string) fstest.MapFS {
@@ -258,7 +259,7 @@ func TestRenderRefuses(t *testing.T) {
 		{name: "a licence that is not ISC", fsys: pkg(strings.Replace(licence, "ISC License", "MIT License", 1), map[string]string{"sun": svg("sun", `<path d="M1 1" />`)}), icon: "sun"},
 		{
 			name: "a derived icon without the MIT licence",
-			fsys: pkg(licence[:strings.Index(licence, "The MIT License")], map[string]string{"moon": svg("moon", `<path d="M1 1" />`)}),
+			fsys: pkg(beforeMIT, map[string]string{"moon": svg("moon", `<path d="M1 1" />`)}),
 			icon: "moon",
 		},
 		{name: "no licence", fsys: fstest.MapFS{"icons/sun.svg": {Data: []byte(svg("sun", `<path d="M1 1" />`))}}, icon: "sun"},
@@ -278,7 +279,7 @@ func TestRenderRefuses(t *testing.T) {
 			icon: "sun",
 		},
 		{name: "a list of icons spelt otherwise", fsys: withLicence(strings.Replace(licence, "airplay, moon, x", "airplay; moon; x", 1)), icon: "moon"},
-		{name: "a list with no MIT License after it", fsys: withLicence(licence[:strings.Index(licence, "The MIT License")]), icon: "sun"},
+		{name: "a list with no MIT License after it", fsys: withLicence(beforeMIT), icon: "sun"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

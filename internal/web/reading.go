@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 
@@ -374,9 +375,9 @@ func (s *Site) serveBlogPage(w http.ResponseWriter, r *http.Request, b blogPageO
 		}
 	}
 	if s.isOwner(r, f) {
-		p.meta.ownerLinks = append(b.ownerLinks, ownerLink{
+		p.meta.ownerLinks = slices.Concat(b.ownerLinks, []ownerLink{{
 			text: msg.OpenPostsList(l), href: "/blogs/" + f.Blog.Blog.PublicID.String(),
-		})
+		}})
 	}
 	if b.status != 0 && b.status != http.StatusOK {
 		s.renderPage(w, r, b.status, p, content)

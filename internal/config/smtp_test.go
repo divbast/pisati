@@ -334,12 +334,12 @@ func TestSMTPHostNeverShowsAURL(t *testing.T) {
 	t.Parallel()
 
 	for name, value := range map[string]string{
-		"scheme":        "smtp://user:secret@mail.example.org:587",
-		"port":          "user:secret@mail.example.org:587",
-		"brackets":      "[user:secret@mail.example.org]",
-		"neither":       "secret@mail.example.org",
-		"zone":          "fe80::1%secret",
-		"unclassified ": "se cret.example.org",
+		"scheme":       "smtp://user:secret@mail.example.org:587",
+		"port":         "user:secret@mail.example.org:587",
+		"brackets":     "[user:secret@mail.example.org]",
+		"neither":      "secret@mail.example.org",
+		"zone":         "fe80::1%secret",
+		"unclassified": "se cret.example.org",
 	} {
 		_, err := setup{env: relayEnv(env{"PISATI_SMTP_HOST": value})}.load(t.Context())
 		if !errors.Is(err, config.ErrInvalid) {
