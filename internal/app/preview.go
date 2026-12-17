@@ -311,7 +311,7 @@ func blogTextsFresh(row storedb.Blog, cssRole sql.NullString, role account.Role,
 		return false
 	}
 	stored := StoredBlogTexts{
-		Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
+		Description: StoredHTML{s: row.DescriptionHTML}, Signature: StoredHTML{s: row.SignatureHTML},
 		Version: version, Role: made, Stamp: Stamp{s: row.RenderStamp},
 	}
 	return FreshBlogTexts(stored, role, BlogTextsStamp(fp, render.TrustOf(role), embeds))
@@ -342,7 +342,7 @@ func workingFresh(r previewRead) bool {
 		return false
 	}
 	stored := StoredRender{
-		Body: StoredHTML{s: r.working.Html}, Version: version, Role: role, Stamp: Stamp{s: r.working.Stamp},
+		Body: StoredHTML{s: r.working.HTML}, Version: version, Role: role, Stamp: Stamp{s: r.working.Stamp},
 	}
 	return Fresh(stored, r.role, r.stamp())
 }
@@ -385,7 +385,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 		return storedb.WorkingRenderRow{}, false, err
 	}
 	drawn := storedb.WorkingRenderRow{
-		Version: r.row.Version, Stamp: stamp.String(), Html: cols.html, ExcerptHtml: cols.excerpt,
+		Version: r.row.Version, Stamp: stamp.String(), HTML: cols.html, ExcerptHTML: cols.excerpt,
 		Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths, NeedsCode: cols.code,
 		NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
 		SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
@@ -431,7 +431,7 @@ func (p *Posts) keepWorking(ctx context.Context, read func(*storedb.Queries) (st
 			return nil
 		}
 		if err := q.SetWorkingRender(ctx, storedb.SetWorkingRenderParams{
-			PostID: now.ID, Version: now.Version, Stamp: stamp.String(), Html: cols.html, ExcerptHtml: cols.excerpt,
+			PostID: now.ID, Version: now.Version, Stamp: stamp.String(), HTML: cols.html, ExcerptHTML: cols.excerpt,
 			Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths,
 			NeedsCode: cols.code, NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
 			SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
@@ -479,7 +479,7 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 	}
 	return Preview{
 		Blog: BlogPage{
-			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHtml}, Signature: StoredHTML{s: r.blogRow.SignatureHtml},
+			Blog: b, Description: StoredHTML{s: r.blogRow.DescriptionHTML}, Signature: StoredHTML{s: r.blogRow.SignatureHTML},
 			DescriptionText:   descText,
 			DescriptionStyles: r.blogRow.DescriptionNeedsStyles == 1, SignatureStyles: r.blogRow.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(r.blogRow.SignatureFrameOrigins),
@@ -490,7 +490,7 @@ func (p *Posts) previewOf(r previewRead, mode func(post.State) PreviewMode) (Pre
 			Post: was, Copy: workingCopyOf(r.row, was, held, loc), Zone: b.Settings.Zone,
 		},
 		Render: PostRender{
-			Body: StoredHTML{s: r.working.Html}, Trust: trustOfRole(r.working.RenderedRole),
+			Body: StoredHTML{s: r.working.HTML}, Trust: trustOfRole(r.working.RenderedRole),
 			DisplayTitle: r.working.DisplayTitle, Tags: tags,
 			Maths: r.working.NeedsMaths == 1, Styles: r.working.NeedsStyles == 1,
 			Frames: strings.Fields(r.working.FrameOrigins), Media: strings.Fields(r.working.MediaOrigins),

@@ -56,7 +56,7 @@ type ExportBlogsOfUserRow struct {
 	AccentHue       int64
 	Width           string
 	Scheme          string
-	VerificationUrl sql.NullString
+	VerificationURL sql.NullString
 	CreatedAt       int64
 	FeedContent     string
 	MailOn          int64
@@ -65,7 +65,7 @@ type ExportBlogsOfUserRow struct {
 	MailHoldMinutes int64
 	MailPostal      string
 	GopherOn        int64
-	Css             string
+	CSS             string
 }
 
 // ExportBlogsOfUser returns at most most of the blogs of the account
@@ -98,7 +98,7 @@ func (q *Queries) ExportBlogsOfUser(ctx context.Context, arg ExportBlogsOfUserPa
 			&i.AccentHue,
 			&i.Width,
 			&i.Scheme,
-			&i.VerificationUrl,
+			&i.VerificationURL,
 			&i.CreatedAt,
 			&i.FeedContent,
 			&i.MailOn,
@@ -107,7 +107,7 @@ func (q *Queries) ExportBlogsOfUser(ctx context.Context, arg ExportBlogsOfUserPa
 			&i.MailHoldMinutes,
 			&i.MailPostal,
 			&i.GopherOn,
-			&i.Css,
+			&i.CSS,
 		); err != nil {
 			return nil, err
 		}

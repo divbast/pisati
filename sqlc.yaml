@@ -4,7 +4,9 @@
 # sqlc generates internal/store/storedb from the queries, checked against
 # the schema the goose migrations build; it ignores their Down sections.
 # Regenerate with `go tool -modfile=tools/go.mod sqlc generate`, and commit
-# what it writes.
+# what it writes. The initialisms are the words it writes in capitals
+# in Go names, as Go's naming convention spells them (CSSRole, not
+# CssRole).
 version: "2"
 sql:
   - engine: sqlite
@@ -14,3 +16,4 @@ sql:
       go:
         package: storedb
         out: internal/store/storedb
+        initialisms: ["id", "css", "html", "url"]

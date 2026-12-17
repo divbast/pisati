@@ -286,13 +286,13 @@ func (b *Blogs) SaveSettings(ctx context.Context, s Session, id account.PublicID
 		hue := int64(set.Look.Accent.Degrees())
 		now := b.clock()
 		if _, err := q.UpdateBlogSettings(ctx, storedb.UpdateBlogSettingsParams{
-			Title: set.Title.String(), Description: set.Description.String(), DescriptionHtml: texts.description,
+			Title: set.Title.String(), Description: set.Description.String(), DescriptionHTML: texts.description,
 			Visibility: set.Visibility.String(), PasswordHash: readers, Format: set.Format.String(),
 			Lang: set.Lang.String(), Dir: set.Dir.String(), TimeZone: set.Zone.Name(), Maths: mathsColumn(set.Maths),
-			Signature: set.Signature.String(), SignatureHtml: texts.sig, DescriptionNeedsStyles: texts.descStyles,
+			Signature: set.Signature.String(), SignatureHTML: texts.sig, DescriptionNeedsStyles: texts.descStyles,
 			SignatureNeedsStyles: texts.sigStyles, SignatureFrameOrigins: texts.sigFrames,
 			SignatureMediaOrigins: texts.sigMedia, AccentHue: hue, Width: set.Look.Width.String(),
-			Scheme: set.Look.Scheme.String(), VerificationUrl: sql.NullString{String: link, Valid: link != ""},
+			Scheme: set.Look.Scheme.String(), VerificationURL: sql.NullString{String: link, Valid: link != ""},
 			RendererVersion: int64(render.CurrentVersion), RendererFingerprint: fp.String(),
 			RenderedRole: drawn.role.String(), RenderStamp: drawn.stamp.String(), FeedContent: set.Feed.String(),
 			ChangedAt: now.UnixMilli(), GopherOn: gopherColumn(set.Gopher), ID: row.ID,
@@ -376,7 +376,7 @@ func (b *Blogs) settingsSavedSpread(ctx context.Context, tx *sql.Tx, q *storedb.
 	// Its name, description and verification link are what other
 	// servers show of the blog's actor: a new one is sent to them.
 	if set.Title.String() != row.Title || set.Description.String() != row.Description ||
-		(sql.NullString{String: link, Valid: link != ""}) != row.VerificationUrl {
+		(sql.NullString{String: link, Valid: link != ""}) != row.VerificationURL {
 		if err := queueActorUpdate(ctx, tx, q, b.jobs, blog.ID(row.ID), now); err != nil {
 			return err
 		}

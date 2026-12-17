@@ -80,7 +80,7 @@ func keepRevision(ctx context.Context, q *storedb.Queries, w saveWork, role post
 	c, d := w.edit.copy, w.drawn.cols
 	if _, err := q.InsertRevision(ctx, storedb.InsertRevisionParams{
 		PostID: w.row.ID, Role: role.String(), Title: c.Title.String(), Body: c.Text.String(), Font: c.Font.String(),
-		Lang: c.Lang.String(), Dir: c.Dir.String(), SavedAt: w.now.UnixMilli(), Html: d.html, ExcerptHtml: d.excerpt,
+		Lang: c.Lang.String(), Dir: c.Dir.String(), SavedAt: w.now.UnixMilli(), HTML: d.html, ExcerptHTML: d.excerpt,
 		Summary: d.summary, DisplayTitle: d.title, Tags: d.tags, NeedsMaths: d.maths, NeedsCode: d.code,
 		NeedsStyles: d.styles, FrameOrigins: d.frames, MediaOrigins: d.media, SignatureHidden: d.signatureHidden,
 		MathsFailed: d.mathsFailed, RendererVersion: int64(render.CurrentVersion),

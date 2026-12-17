@@ -338,7 +338,7 @@ func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) er
 // revision.
 func readTestFacts(ctx context.Context, q *storedb.Queries, id int64) (newsletterFacts, bool, error) {
 	f, ok, err := readNewsletterFacts(ctx, q, id)
-	if err != nil || !ok || f.post.Html.Valid {
+	if err != nil || !ok || f.post.HTML.Valid {
 		return f, ok, err
 	}
 	rev, err := q.NewestRevision(ctx, id)
@@ -349,8 +349,8 @@ func readTestFacts(ctx context.Context, q *storedb.Queries, id int64) (newslette
 		return newsletterFacts{}, false, fmt.Errorf("a post's newest revision cannot be read from the database: %w", err)
 	}
 	f.post.Title = sql.NullString{String: rev.Title, Valid: true}
-	f.post.Html = sql.NullString{String: rev.Html, Valid: true}
-	f.post.ExcerptHtml = rev.ExcerptHtml
+	f.post.HTML = sql.NullString{String: rev.HTML, Valid: true}
+	f.post.ExcerptHTML = rev.ExcerptHTML
 	f.post.Lang = sql.NullString{String: rev.Lang, Valid: true}
 	f.post.Dir = sql.NullString{String: rev.Dir, Valid: true}
 	return f, true, nil

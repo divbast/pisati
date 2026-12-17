@@ -202,8 +202,8 @@ func streamBlog(ctx context.Context, q *storedb.Queries, b storedb.ExportBlogsOf
 	if err := putSubscribers(ctx, q, keys, b.ID, dir, put); err != nil {
 		return err
 	}
-	if b.Css != "" {
-		if err := put(exportFile{name: dir + exportCSSName, content: []byte(b.Css)}); err != nil {
+	if b.CSS != "" {
+		if err := put(exportFile{name: dir + exportCSSName, content: []byte(b.CSS)}); err != nil {
 			return err
 		}
 	}
@@ -469,7 +469,7 @@ func blogDocument(b storedb.ExportBlogsOfUserRow, fed exportFederation, news exp
 	doc := exportBlog{
 		Name: b.Name, PublicID: b.PublicID, Title: b.Title, Description: b.Description, Visibility: b.Visibility,
 		Format: b.Format, Lang: b.Lang, Dir: b.Dir, TimeZone: b.TimeZone, Maths: maths, Signature: b.Signature,
-		Accent: b.AccentHue, Width: b.Width, Scheme: b.Scheme, Verification: b.VerificationUrl.String,
+		Accent: b.AccentHue, Width: b.Width, Scheme: b.Scheme, Verification: b.VerificationURL.String,
 		Created: time.UnixMilli(b.CreatedAt).UTC(), Feed: b.FeedContent, Gopher: gopher.String(),
 		Handle: fed.handle, Followers: fed.followers, Blocked: fed.blocked, Newsletter: news,
 	}

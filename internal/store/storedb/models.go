@@ -46,7 +46,7 @@ type Blog struct {
 	Name                   string
 	Title                  string
 	Description            string
-	DescriptionHtml        string
+	DescriptionHTML        string
 	Visibility             string
 	PasswordHash           sql.NullString
 	Format                 string
@@ -55,7 +55,7 @@ type Blog struct {
 	TimeZone               string
 	Maths                  int64
 	Signature              string
-	SignatureHtml          string
+	SignatureHTML          string
 	DescriptionNeedsStyles int64
 	SignatureNeedsStyles   int64
 	SignatureFrameOrigins  string
@@ -63,7 +63,7 @@ type Blog struct {
 	AccentHue              int64
 	Width                  string
 	Scheme                 string
-	VerificationUrl        sql.NullString
+	VerificationURL        sql.NullString
 	RendererVersion        int64
 	RendererFingerprint    string
 	RenderedRole           string
@@ -88,7 +88,7 @@ type BlogBlock struct {
 	CreatedAt int64
 }
 
-type BlogCss struct {
+type BlogCSS struct {
 	BlogID        int64
 	Source        string
 	Rewritten     string
@@ -239,7 +239,7 @@ type Mailing struct {
 	DueAt       int64
 	CutoffAt    int64
 	Subject     sql.NullString
-	Html        []byte
+	HTML        []byte
 	Text        []byte
 	Placeholder sql.NullString
 	Total       int64
@@ -447,8 +447,8 @@ type Revision struct {
 	Lang                string
 	Dir                 string
 	SavedAt             int64
-	Html                string
-	ExcerptHtml         sql.NullString
+	HTML                string
+	ExcerptHTML         sql.NullString
 	Summary             string
 	DisplayTitle        string
 	Tags                string
@@ -612,8 +612,8 @@ type WorkingRender struct {
 	PostID          int64
 	Version         int64
 	Stamp           string
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string

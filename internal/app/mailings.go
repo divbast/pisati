@@ -495,7 +495,7 @@ func (f newsletterFacts) postFacts() mail.PostFacts {
 	kind, _ := post.ParseKind(f.post.Kind)
 	return mail.PostFacts{
 		Kind:   kind,
-		Public: kind == post.KindPost && f.post.State == post.StateName(post.Published{}) && f.post.Html.Valid,
+		Public: kind == post.KindPost && f.post.State == post.StateName(post.Published{}) && f.post.HTML.Valid,
 		Skip:   f.post.MailSkip == 1,
 	}
 }
@@ -516,7 +516,7 @@ type newsletterBuilder struct {
 // the database holds that is not one, and for a newsletter the text
 // cannot write.
 func (b newsletterBuilder) snapshot(f newsletterFacts) (Snapshot, error) {
-	if !f.post.Html.Valid {
+	if !f.post.HTML.Valid {
 		return Snapshot{}, unbuildablef("a newsletter's post has no public revision, %s", bug)
 	}
 	name, err := blog.ParseName(f.blog.Name)
@@ -537,7 +537,7 @@ func (b newsletterBuilder) snapshot(f newsletterFacts) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, unbuildablef("a post's address cannot be read back: %w", err)
 	}
-	body, err := mail.Content(f.post.Html.String, page)
+	body, err := mail.Content(f.post.HTML.String, page)
 	if err != nil {
 		return Snapshot{}, unbuildablef("a post's mail form cannot be made: %w", err)
 	}
@@ -548,8 +548,8 @@ func (b newsletterBuilder) snapshot(f newsletterFacts) (Snapshot, error) {
 	}
 	if f.settings.Length == mail.LengthExcerpt {
 		var stored string
-		if f.post.ExcerptHtml.Valid && strings.TrimSpace(f.post.ExcerptHtml.String) != "" {
-			if stored, err = mail.Content(f.post.ExcerptHtml.String, page); err != nil {
+		if f.post.ExcerptHTML.Valid && strings.TrimSpace(f.post.ExcerptHTML.String) != "" {
+			if stored, err = mail.Content(f.post.ExcerptHTML.String, page); err != nil {
 				return Snapshot{}, unbuildablef("a post's excerpt in mail form cannot be made: %w", err)
 			}
 		}

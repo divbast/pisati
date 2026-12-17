@@ -178,7 +178,7 @@ func (w *MailingWorker) start(ctx context.Context, tx *sql.Tx, q *storedb.Querie
 		return mailingEnd{}, err
 	}
 	n, err := q.StartMailing(ctx, storedb.StartMailingParams{
-		Subject: sql.NullString{String: snap.Subject, Valid: true}, Html: nullBytes(snap.HTML), Text: []byte(snap.Text),
+		Subject: sql.NullString{String: snap.Subject, Valid: true}, HTML: nullBytes(snap.HTML), Text: []byte(snap.Text),
 		Placeholder: sql.NullString{String: snap.Placeholder, Valid: snap.Placeholder != ""},
 		Total:       stored + siteOff, CutoffAt: newsletterCutoff(m.DueAt), ID: m.ID,
 	})

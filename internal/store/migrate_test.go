@@ -1257,7 +1257,7 @@ func TestBlogQueriesDecide(t *testing.T) {
 		ctx := t.Context()
 		for want := int64(1); want <= 3; want++ {
 			r, err := q.InsertRevision(ctx, storedb.InsertRevisionParams{
-				PostID: 1, Role: "saved", Font: "serif", Lang: "en", Dir: "auto", Html: "<p>x</p>", Tags: "[]",
+				PostID: 1, Role: "saved", Font: "serif", Lang: "en", Dir: "auto", HTML: "<p>x</p>", Tags: "[]",
 				RendererVersion: 1, RenderedRole: "user", RenderStamp: "s",
 			})
 			if err != nil || r.Number != want {

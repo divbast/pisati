@@ -233,7 +233,7 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 	if s.Look.Scheme, ok = blog.ParseScheme(row.Scheme); !ok {
 		note(errors.New("its scheme is not one"))
 	}
-	s.Verification, err = blog.ParseVerification(row.VerificationUrl.String)
+	s.Verification, err = blog.ParseVerification(row.VerificationURL.String)
 	note(err)
 	if s.Feed, ok = blog.ParseFeedContent(row.FeedContent); !ok {
 		note(errors.New("its feed content is not one"))

@@ -147,9 +147,9 @@ type readingBlogFields = struct {
 	WriterState    string
 	WriterRole     string
 	WriterUsername string
-	CssHash        sql.NullString
-	CssRemoteFonts sql.NullInt64
-	CssRole        sql.NullString
+	CSSHash        sql.NullString
+	CSSRemoteFonts sql.NullInt64
+	CSSRole        sql.NullString
 }
 
 // readingBlogRow is a blog's row as a reader's page reads it.
@@ -350,7 +350,7 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 	if f.embeds, err = loadEmbeds(ctx, q); err != nil {
 		return readerFrame{}, false, err
 	}
-	if !blogTextsFresh(rb.row.Blog, rb.row.CssRole, rb.role, f.fp, f.embeds) {
+	if !blogTextsFresh(rb.row.Blog, rb.row.CSSRole, rb.role, f.fp, f.embeds) {
 		return f, true, nil
 	}
 	if f.loc, err = r.zones(rb.row.Blog.TimeZone); err != nil {
@@ -376,11 +376,11 @@ func (r *Reading) frameIn(ctx context.Context, q *storedb.Queries, a Asking, b b
 	}
 	f.Frame = Frame{
 		Blog: BlogPage{
-			Blog: rb.blog, Description: StoredHTML{s: row.DescriptionHtml}, Signature: StoredHTML{s: row.SignatureHtml},
+			Blog: rb.blog, Description: StoredHTML{s: row.DescriptionHTML}, Signature: StoredHTML{s: row.SignatureHTML},
 			DescriptionText: descText, Handle: handle, Subscribe: subscribe,
 			DescriptionStyles: row.DescriptionNeedsStyles == 1, SignatureStyles: row.SignatureNeedsStyles == 1,
 			SignatureFrames: strings.Fields(row.SignatureFrameOrigins), SignatureMedia: strings.Fields(row.SignatureMediaOrigins),
-			CSS: rb.row.CssHash.String, RemoteFonts: rb.row.CssRemoteFonts.Int64 == 1, Menu: menu,
+			CSS: rb.row.CSSHash.String, RemoteFonts: rb.row.CSSRemoteFonts.Int64 == 1, Menu: menu,
 		},
 		Facts: rb.facts, Site: rb.site, Allowed: rb.allowed,
 		Modified: latest(r.started, rb.siteChanged, millisUTC(row.ChangedAt), changed),

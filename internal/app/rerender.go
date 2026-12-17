@@ -235,9 +235,9 @@ type blogFields = struct {
 	Signature    string
 	AccentHue    int64
 	WriterRole   string
-	CssSource    sql.NullString
-	CssRole      sql.NullString
-	CssUpdatedAt sql.NullInt64
+	CSSSource    sql.NullString
+	CSSRole      sql.NullString
+	CSSUpdatedAt sql.NullInt64
 }
 
 // blogInput is a blog whose texts are to be drawn again, with every
@@ -587,8 +587,8 @@ type blogKey struct {
 func (in blogInput) keyOf(fp render.Fingerprint, embeds render.EmbedHosts) blogKey {
 	return blogKey{
 		public: in.PublicID, name: in.Name, description: in.Description, signature: in.Signature, hue: in.AccentHue,
-		stamp: BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds), css: in.CssSource,
-		cssTrust: trustOfRole(in.CssRole.String), cssSaved: in.CssUpdatedAt,
+		stamp: BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds), css: in.CSSSource,
+		cssTrust: trustOfRole(in.CSSRole.String), cssSaved: in.CSSUpdatedAt,
 	}
 }
 
@@ -709,7 +709,7 @@ func blogFresh(ctx context.Context, q *storedb.Queries, id int64, writer string,
 	if err != nil {
 		return false, fmt.Errorf("a blog's render cannot be read from the database: %w", err)
 	}
-	if made.CssRole.Valid && trustOfRole(made.CssRole.String) != trustOfRole(writer) {
+	if made.CSSRole.Valid && trustOfRole(made.CSSRole.String) != trustOfRole(writer) {
 		return false, nil
 	}
 	return freshAs(made.RendererVersion, made.RenderedRole, made.RenderStamp, writer, current), nil
@@ -869,8 +869,8 @@ func (r *Renderer) rerenderBlog(ctx context.Context, in blogInput, embeds render
 		return renderedBlog{}, err
 	}
 	done := renderedBlog{in: in, texts: texts, fingerprint: r.fingerprint()}
-	if in.CssSource.Valid && trustOfRole(in.CssRole.String) != trust {
-		css, err := render.RewriteCSS(in.CssSource.String, trust)
+	if in.CSSSource.Valid && trustOfRole(in.CSSRole.String) != trust {
+		css, err := render.RewriteCSS(in.CSSSource.String, trust)
 		if err != nil {
 			return renderedBlog{}, fmt.Errorf("the CSS of the blog %s cannot be rewritten again: %w", id, err)
 		}
@@ -925,7 +925,7 @@ func (r *Renderer) refreshBlog(ctx context.Context, id int64, drawn func(context
 		if err := setBlogRender(ctx, q, texts, BlogTextsStamp(fp, trustOfRole(in.WriterRole), embeds), r.clock()); err != nil {
 			return err
 		}
-		if in.CssSource.Valid {
+		if in.CSSSource.Valid {
 			return nil
 		}
 		// Every blog has a CSS file, made with the blog; one that has
@@ -983,7 +983,7 @@ func (r *Renderer) blogTexts(ctx context.Context, id account.PublicID, base rend
 // blog records that it changed at now, as its pages' bytes may have.
 func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog, stamp Stamp, now time.Time) error {
 	if _, err := q.SetBlogRender(ctx, storedb.SetBlogRenderParams{
-		DescriptionHtml: b.texts.description, SignatureHtml: b.texts.sig, DescriptionNeedsStyles: b.texts.descStyles,
+		DescriptionHTML: b.texts.description, SignatureHTML: b.texts.sig, DescriptionNeedsStyles: b.texts.descStyles,
 		SignatureNeedsStyles: b.texts.sigStyles, SignatureFrameOrigins: b.texts.sigFrames,
 		SignatureMediaOrigins: b.texts.sigMedia, RendererVersion: int64(render.CurrentVersion),
 		RendererFingerprint: b.fingerprint.String(), RenderedRole: b.in.WriterRole, RenderStamp: stamp.String(),
@@ -1000,8 +1000,8 @@ func setBlogRender(ctx context.Context, q *storedb.Queries, b renderedBlog, stam
 		remote = 1
 	}
 	if err := q.SetBlogCSS(ctx, storedb.SetBlogCSSParams{
-		BlogID: b.in.ID, Source: b.in.CssSource.String, Rewritten: b.css.Text(), Hash: cssHash(file),
-		RemoteFonts: remote, RewrittenRole: b.in.WriterRole, UpdatedAt: b.in.CssUpdatedAt.Int64,
+		BlogID: b.in.ID, Source: b.in.CSSSource.String, Rewritten: b.css.Text(), Hash: cssHash(file),
+		RemoteFonts: remote, RewrittenRole: b.in.WriterRole, UpdatedAt: b.in.CSSUpdatedAt.Int64,
 	}); err != nil {
 		return fmt.Errorf("a blog's CSS rewritten again cannot be stored in the database: %w", err)
 	}
@@ -1069,7 +1069,7 @@ func setRevisionRender(ctx context.Context, q *storedb.Queries, r *Renderer, id 
 	at time.Time,
 ) error {
 	row, err := q.SetRevisionRender(ctx, storedb.SetRevisionRenderParams{
-		Html: c.html, ExcerptHtml: c.excerpt, Summary: c.summary, DisplayTitle: c.title, Tags: c.tags,
+		HTML: c.html, ExcerptHTML: c.excerpt, Summary: c.summary, DisplayTitle: c.title, Tags: c.tags,
 		NeedsMaths: c.maths, NeedsCode: c.code, NeedsStyles: c.styles, FrameOrigins: c.frames, MediaOrigins: c.media,
 		SignatureHidden: c.signatureHidden, MathsFailed: c.mathsFailed, RendererVersion: int64(render.CurrentVersion),
 		RendererFingerprint: c.fingerprint.String(), RenderedRole: c.role, RenderStamp: c.stamp.String(), RenderedAt: at.UnixMilli(), ID: id,

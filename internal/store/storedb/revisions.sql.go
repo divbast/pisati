@@ -53,8 +53,8 @@ type InsertRevisionParams struct {
 	Lang                string
 	Dir                 string
 	SavedAt             int64
-	Html                string
-	ExcerptHtml         sql.NullString
+	HTML                string
+	ExcerptHTML         sql.NullString
 	Summary             string
 	DisplayTitle        string
 	Tags                string
@@ -88,8 +88,8 @@ func (q *Queries) InsertRevision(ctx context.Context, arg InsertRevisionParams) 
 		arg.Lang,
 		arg.Dir,
 		arg.SavedAt,
-		arg.Html,
-		arg.ExcerptHtml,
+		arg.HTML,
+		arg.ExcerptHTML,
 		arg.Summary,
 		arg.DisplayTitle,
 		arg.Tags,
@@ -130,8 +130,8 @@ type NewestRevisionRow struct {
 	Lang            string
 	Dir             string
 	SavedAt         int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -162,8 +162,8 @@ func (q *Queries) NewestRevision(ctx context.Context, postID int64) (NewestRevis
 		&i.Lang,
 		&i.Dir,
 		&i.SavedAt,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,
@@ -259,8 +259,8 @@ type RevisionByNumberRow struct {
 	Lang            string
 	Dir             string
 	SavedAt         int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -291,8 +291,8 @@ func (q *Queries) RevisionByNumber(ctx context.Context, arg RevisionByNumberPara
 		&i.Lang,
 		&i.Dir,
 		&i.SavedAt,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,
@@ -333,8 +333,8 @@ type RevisionOfRoleRow struct {
 	Lang            string
 	Dir             string
 	SavedAt         int64
-	Html            string
-	ExcerptHtml     sql.NullString
+	HTML            string
+	ExcerptHTML     sql.NullString
 	Summary         string
 	DisplayTitle    string
 	Tags            string
@@ -365,8 +365,8 @@ func (q *Queries) RevisionOfRole(ctx context.Context, arg RevisionOfRoleParams) 
 		&i.Lang,
 		&i.Dir,
 		&i.SavedAt,
-		&i.Html,
-		&i.ExcerptHtml,
+		&i.HTML,
+		&i.ExcerptHTML,
 		&i.Summary,
 		&i.DisplayTitle,
 		&i.Tags,
@@ -495,8 +495,8 @@ RETURNING post_id, role
 `
 
 type SetRevisionRenderParams struct {
-	Html                string
-	ExcerptHtml         sql.NullString
+	HTML                string
+	ExcerptHTML         sql.NullString
 	Summary             string
 	DisplayTitle        string
 	Tags                string
@@ -525,8 +525,8 @@ type SetRevisionRenderRow struct {
 // is no such revision.
 func (q *Queries) SetRevisionRender(ctx context.Context, arg SetRevisionRenderParams) (SetRevisionRenderRow, error) {
 	row := q.db.QueryRowContext(ctx, setRevisionRender,
-		arg.Html,
-		arg.ExcerptHtml,
+		arg.HTML,
+		arg.ExcerptHTML,
 		arg.Summary,
 		arg.DisplayTitle,
 		arg.Tags,

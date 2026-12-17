@@ -343,7 +343,7 @@ func (r *chunkRun) after(ctx context.Context) error {
 // mailing's snapshot, and for a newsletter its blog and the blog's
 // confirmed reply-to address, for an admin message the site's name.
 func (r *chunkRun) prepare(ctx context.Context, q *storedb.Queries) error {
-	r.snap = Snapshot{Subject: r.m.Subject.String, HTML: string(r.m.Html), Text: string(r.m.Text), Placeholder: r.m.Placeholder.String}
+	r.snap = Snapshot{Subject: r.m.Subject.String, HTML: string(r.m.HTML), Text: string(r.m.Text), Placeholder: r.m.Placeholder.String}
 	if r.m.Kind == mailingKindAdmin {
 		set, err := siteSettingsIn(ctx, q)
 		r.site = set.Name.String()

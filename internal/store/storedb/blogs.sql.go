@@ -30,7 +30,7 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.Name,
 		&i.Title,
 		&i.Description,
-		&i.DescriptionHtml,
+		&i.DescriptionHTML,
 		&i.Visibility,
 		&i.PasswordHash,
 		&i.Format,
@@ -39,7 +39,7 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.TimeZone,
 		&i.Maths,
 		&i.Signature,
-		&i.SignatureHtml,
+		&i.SignatureHTML,
 		&i.DescriptionNeedsStyles,
 		&i.SignatureNeedsStyles,
 		&i.SignatureFrameOrigins,
@@ -47,7 +47,7 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.AccentHue,
 		&i.Width,
 		&i.Scheme,
-		&i.VerificationUrl,
+		&i.VerificationURL,
 		&i.RendererVersion,
 		&i.RendererFingerprint,
 		&i.RenderedRole,
@@ -258,7 +258,7 @@ type InsertBlogParams struct {
 	Name                string
 	Title               string
 	Description         string
-	DescriptionHtml     string
+	DescriptionHTML     string
 	Visibility          string
 	PasswordHash        sql.NullString
 	Format              string
@@ -267,11 +267,11 @@ type InsertBlogParams struct {
 	TimeZone            string
 	Maths               int64
 	Signature           string
-	SignatureHtml       string
+	SignatureHTML       string
 	AccentHue           int64
 	Width               string
 	Scheme              string
-	VerificationUrl     sql.NullString
+	VerificationURL     sql.NullString
 	RendererVersion     int64
 	RendererFingerprint string
 	RenderedRole        string
@@ -287,7 +287,7 @@ func (q *Queries) InsertBlog(ctx context.Context, arg InsertBlogParams) (int64, 
 		arg.Name,
 		arg.Title,
 		arg.Description,
-		arg.DescriptionHtml,
+		arg.DescriptionHTML,
 		arg.Visibility,
 		arg.PasswordHash,
 		arg.Format,
@@ -296,11 +296,11 @@ func (q *Queries) InsertBlog(ctx context.Context, arg InsertBlogParams) (int64, 
 		arg.TimeZone,
 		arg.Maths,
 		arg.Signature,
-		arg.SignatureHtml,
+		arg.SignatureHTML,
 		arg.AccentHue,
 		arg.Width,
 		arg.Scheme,
-		arg.VerificationUrl,
+		arg.VerificationURL,
 		arg.RendererVersion,
 		arg.RendererFingerprint,
 		arg.RenderedRole,
@@ -383,7 +383,7 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.Name,
 		&i.Title,
 		&i.Description,
-		&i.DescriptionHtml,
+		&i.DescriptionHTML,
 		&i.Visibility,
 		&i.PasswordHash,
 		&i.Format,
@@ -392,7 +392,7 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.TimeZone,
 		&i.Maths,
 		&i.Signature,
-		&i.SignatureHtml,
+		&i.SignatureHTML,
 		&i.DescriptionNeedsStyles,
 		&i.SignatureNeedsStyles,
 		&i.SignatureFrameOrigins,
@@ -400,7 +400,7 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.AccentHue,
 		&i.Width,
 		&i.Scheme,
-		&i.VerificationUrl,
+		&i.VerificationURL,
 		&i.RendererVersion,
 		&i.RendererFingerprint,
 		&i.RenderedRole,
@@ -497,8 +497,8 @@ WHERE id = ?12
 `
 
 type SetBlogRenderParams struct {
-	DescriptionHtml        string
-	SignatureHtml          string
+	DescriptionHTML        string
+	SignatureHTML          string
 	DescriptionNeedsStyles int64
 	SignatureNeedsStyles   int64
 	SignatureFrameOrigins  string
@@ -516,8 +516,8 @@ type SetBlogRenderParams struct {
 // such blog.
 func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setBlogRender,
-		arg.DescriptionHtml,
-		arg.SignatureHtml,
+		arg.DescriptionHTML,
+		arg.SignatureHTML,
 		arg.DescriptionNeedsStyles,
 		arg.SignatureNeedsStyles,
 		arg.SignatureFrameOrigins,
@@ -602,7 +602,7 @@ WHERE id = ?28
 type UpdateBlogSettingsParams struct {
 	Title                  string
 	Description            string
-	DescriptionHtml        string
+	DescriptionHTML        string
 	Visibility             string
 	PasswordHash           sql.NullString
 	Format                 string
@@ -611,7 +611,7 @@ type UpdateBlogSettingsParams struct {
 	TimeZone               string
 	Maths                  int64
 	Signature              string
-	SignatureHtml          string
+	SignatureHTML          string
 	DescriptionNeedsStyles int64
 	SignatureNeedsStyles   int64
 	SignatureFrameOrigins  string
@@ -619,7 +619,7 @@ type UpdateBlogSettingsParams struct {
 	AccentHue              int64
 	Width                  string
 	Scheme                 string
-	VerificationUrl        sql.NullString
+	VerificationURL        sql.NullString
 	RendererVersion        int64
 	RendererFingerprint    string
 	RenderedRole           string
@@ -637,7 +637,7 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 	result, err := q.db.ExecContext(ctx, updateBlogSettings,
 		arg.Title,
 		arg.Description,
-		arg.DescriptionHtml,
+		arg.DescriptionHTML,
 		arg.Visibility,
 		arg.PasswordHash,
 		arg.Format,
@@ -646,7 +646,7 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 		arg.TimeZone,
 		arg.Maths,
 		arg.Signature,
-		arg.SignatureHtml,
+		arg.SignatureHTML,
 		arg.DescriptionNeedsStyles,
 		arg.SignatureNeedsStyles,
 		arg.SignatureFrameOrigins,
@@ -654,7 +654,7 @@ func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettings
 		arg.AccentHue,
 		arg.Width,
 		arg.Scheme,
-		arg.VerificationUrl,
+		arg.VerificationURL,
 		arg.RendererVersion,
 		arg.RendererFingerprint,
 		arg.RenderedRole,
