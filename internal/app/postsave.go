@@ -38,6 +38,17 @@ type parsedEdit struct {
 // copy alone, as it writes nothing else.
 func (e Edit) parse(loc *time.Location, h How) (parsedEdit, error) {
 	var p parsedEdit
+	errs := e.parseCopy(&p)
+	if h == HowAutosave {
+		return p, errors.Join(errs...)
+	}
+	errs = append(errs, e.parsePlace(loc, &p)...)
+	return p, errors.Join(errs...)
+}
+
+// parseCopy parses the copy of e into p, and returns each refusal as
+// parse does.
+func (e Edit) parseCopy(p *parsedEdit) []error {
 	var errs []error
 	refuse := func(f Field, r Reason, cause error) {
 		errs = append(errs, fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause))
@@ -64,9 +75,17 @@ func (e Edit) parse(loc *time.Location, h How) (parsedEdit, error) {
 	if e.Font.String() == "" || e.Dir.String() == "" || e.Kind.String() == "" {
 		errs = append(errs, fmt.Errorf("app.Posts was given a font, direction or kind that is none, %s", bug))
 	}
-	if h == HowAutosave {
-		return p, errors.Join(errs...)
+	return errs
+}
+
+// parsePlace parses the slug, date, kind, menu place and blog of e into
+// p, its date read in loc, and returns each refusal as parse does.
+func (e Edit) parsePlace(loc *time.Location, p *parsedEdit) []error {
+	var errs []error
+	refuse := func(f Field, r Reason, cause error) {
+		errs = append(errs, fmt.Errorf("%w: %w", &Invalid{Field: f, Reason: r}, cause))
 	}
+	var err error
 	if strings.TrimSpace(e.Slug) != "" {
 		if p.slug, err = post.ParseSlug(e.Slug); err != nil {
 			reason := NotAllowed
@@ -94,7 +113,7 @@ func (e Edit) parse(loc *time.Location, h How) (parsedEdit, error) {
 		}
 	}
 	p.blog = e.Blog
-	return p, errors.Join(errs...)
+	return errs
 }
 
 // renders reports whether a save done as h keeps a revision, and so
@@ -176,16 +195,7 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 	if _, err := writerOf(s); err != nil {
 		return account.PublicID{}, nil, err
 	}
-	var form storedb.Blog
-	var pl placed
-	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		var err error
-		if form, err = ownedBlog(ctx, q, s, blogID); err != nil {
-			return err
-		}
-		pl, err = place(ctx, q, s, form, e.Blog, h)
-		return err
-	})
+	form, pl, err := p.createPlaced(ctx, s, blogID, e, h)
 	if err != nil {
 		return account.PublicID{}, nil, err
 	}
@@ -216,33 +226,13 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 		if err != nil {
 			return err
 		}
-		if key != (CreateKey{}) {
-			found, err := q.PostByCreateKey(ctx, storedb.PostByCreateKeyParams{BlogID: inTx.target.ID, CreateKey: key[:]})
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-			case err != nil:
-				return fmt.Errorf("a post cannot be found by its key in the database: %w", err)
-			default:
-				first, ok := account.ParsePublicID(found)
-				if !ok {
-					return errors.New("a post's public ID in the database is not one")
-				}
-				row, err := ownedPost(ctx, q, s, first)
-				if err != nil {
-					return err
-				}
-				id = first
-				res, err = p.notSaved(ctx, q, row, pe, h)
-				return err
-			}
-		}
-		var createKey []byte
-		if key != (CreateKey{}) {
-			createKey = key[:]
+		if first, again, found, err := p.createSentAgain(ctx, q, s, inTx.target.ID, key, pe, h); err != nil || found {
+			id, res = first, again
+			return err
 		}
 		if _, err := q.InsertPost(ctx, storedb.InsertPostParams{
 			PublicID: public.String(), BlogID: inTx.target.ID, Kind: post.KindPost.String(),
-			State: post.StateName(post.Draft{}), CreateKey: createKey, Title: pe.copy.Title.String(),
+			State: post.StateName(post.Draft{}), CreateKey: createKeyColumn(key), Title: pe.copy.Title.String(),
 			Body: pe.copy.Text.String(), Font: pe.copy.Font.String(), Lang: pe.copy.Lang.String(),
 			Dir: pe.copy.Dir.String(), Version: 1, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
 		}); err != nil {
@@ -262,6 +252,62 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 		return account.PublicID{}, nil, err
 	}
 	return id, res, nil
+}
+
+// createPlaced reads, in one read transaction, the blog blogID of the
+// account of s, which the form of a new post is on, and where the post is
+// to be, for Create.
+func (p *Posts) createPlaced(ctx context.Context, s Session, blogID account.PublicID, e Edit, h How,
+) (storedb.Blog, placed, error) {
+	var form storedb.Blog
+	var pl placed
+	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		if form, err = ownedBlog(ctx, q, s, blogID); err != nil {
+			return err
+		}
+		pl, err = place(ctx, q, s, form, e.Blog, h)
+		return err
+	})
+	return form, pl, err
+}
+
+// createSentAgain finds, through q, the post the account of s made in the
+// blog blogID under key, the zero CreateKey for none, and answers the
+// form pe, saved as h, as sent again: the post's public ID, the result,
+// and true; or false when no post was made under key.
+func (p *Posts) createSentAgain(ctx context.Context, q *storedb.Queries, s Session, blogID int64, key CreateKey,
+	pe parsedEdit, h How,
+) (account.PublicID, SaveResult, bool, error) {
+	if key == (CreateKey{}) {
+		return account.PublicID{}, nil, false, nil
+	}
+	found, err := q.PostByCreateKey(ctx, storedb.PostByCreateKeyParams{BlogID: blogID, CreateKey: key[:]})
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return account.PublicID{}, nil, false, nil
+	case err != nil:
+		return account.PublicID{}, nil, false, fmt.Errorf("a post cannot be found by its key in the database: %w", err)
+	}
+	first, ok := account.ParsePublicID(found)
+	if !ok {
+		return account.PublicID{}, nil, false, errors.New("a post's public ID in the database is not one")
+	}
+	row, err := ownedPost(ctx, q, s, first)
+	if err != nil {
+		return account.PublicID{}, nil, false, err
+	}
+	res, err := p.notSaved(ctx, q, row, pe, h)
+	return first, res, true, err
+}
+
+// createKeyColumn returns key as the database holds it: NULL for the zero
+// CreateKey.
+func createKeyColumn(key CreateKey) []byte {
+	if key == (CreateKey{}) {
+		return nil
+	}
+	return key[:]
 }
 
 // Save saves e as the working copy of the post id of the account of s, on
@@ -317,23 +363,7 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 	if _, err := writerOf(s); err != nil {
 		return nil, err
 	}
-	var row storedb.OwnedPostRow
-	var pl placed
-	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		var err error
-		if row, err = ownedPost(ctx, q, s, id); err != nil {
-			return err
-		}
-		current, err := blogOfPost(ctx, q, row)
-		if err != nil {
-			return err
-		}
-		if pl, err = place(ctx, q, s, current, e.Blog, h); err != nil {
-			return err
-		}
-		pl.links, err = linksOf(ctx, q, row.ID)
-		return err
-	})
+	row, pl, err := p.saveRead(ctx, s, id, e, h)
 	if err != nil {
 		return nil, err
 	}
@@ -341,13 +371,11 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 	if err != nil {
 		return nil, err
 	}
-	// A save keeps a revision, drawn here, or, unpublishing a post never
-	// public with no slug typed, makes its slug from its drawn summary.
-	need := h.renders() || (h == HowUnpublish && pe.slug == (post.Slug{}) && !row.FirstPublicAt.Valid)
+	need := saveDraws(h, pe, row)
 	var drawn drawnRevision
 	// A save on a version that is not the post's is stale, or the same
 	// submit sent twice: it keeps nothing, so nothing is drawn.
-	if v, ok := versionOf(row.Version); ok && v == base && need {
+	if saveOnCurrent(row, base) && need {
 		if drawn, err = p.drawFor(ctx, id, pe, pl); err != nil {
 			return nil, err
 		}
@@ -356,15 +384,7 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 	now := p.clock()
 	var res SaveResult
 	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
-		row, err := ownedPost(ctx, q, s, id)
-		if err != nil {
-			return err
-		}
-		current, err := blogOfPost(ctx, q, row)
-		if err != nil {
-			return err
-		}
-		inTx, err := place(ctx, q, s, current, e.Blog, h)
+		row, inTx, err := savePlaced(ctx, q, s, id, e, h)
 		if err != nil {
 			return err
 		}
@@ -374,16 +394,9 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 			res, err = p.notSaved(ctx, q, row, pe, h)
 			return err
 		}
-		// No post is at version 0, so a base above any the column holds
-		// writes nothing, as any other stale base.
-		col, _ := versionColumn(base)
-		n, err := q.SaveWorkingCopy(ctx, storedb.SaveWorkingCopyParams{
-			Title: pe.copy.Title.String(), Body: pe.copy.Text.String(), Font: pe.copy.Font.String(),
-			Lang: pe.copy.Lang.String(), Dir: pe.copy.Dir.String(), UpdatedAt: now.UnixMilli(), ID: row.ID,
-			Version: col,
-		})
+		n, err := saveWorkingCopy(ctx, q, row.ID, base, pe.copy, now)
 		if err != nil {
-			return fmt.Errorf("a post's working copy cannot be saved in the database: %w", err)
+			return err
 		}
 		if n == 0 {
 			res, err = p.notSaved(ctx, q, row, pe, h)
@@ -398,6 +411,76 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 		return nil, err
 	}
 	return res, nil
+}
+
+// saveWorkingCopy writes, through q, c as the working copy of the post
+// id, at now, when it is at the version base, and returns how many rows
+// it wrote: 0 for a stale base. No post is at version 0, so a base above
+// any the column holds writes nothing, as any other stale base.
+func saveWorkingCopy(ctx context.Context, q *storedb.Queries, id int64, base post.Version, c post.Copy, now time.Time,
+) (int64, error) {
+	col, _ := versionColumn(base)
+	n, err := q.SaveWorkingCopy(ctx, storedb.SaveWorkingCopyParams{
+		Title: c.Title.String(), Body: c.Text.String(), Font: c.Font.String(),
+		Lang: c.Lang.String(), Dir: c.Dir.String(), UpdatedAt: now.UnixMilli(), ID: id,
+		Version: col,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("a post's working copy cannot be saved in the database: %w", err)
+	}
+	return n, nil
+}
+
+// saveRead reads, in one read transaction, the post id of the account of
+// s, where it is to be when saved as h with the form e, and the links of
+// its mentions found, for Save.
+func (p *Posts) saveRead(ctx context.Context, s Session, id account.PublicID, e Edit, h How,
+) (storedb.OwnedPostRow, placed, error) {
+	var row storedb.OwnedPostRow
+	var pl placed
+	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		var err error
+		if row, pl, err = savePlaced(ctx, q, s, id, e, h); err != nil {
+			return err
+		}
+		pl.links, err = linksOf(ctx, q, row.ID)
+		return err
+	})
+	return row, pl, err
+}
+
+// savePlaced reads, through q, the post id of the account of s, and
+// where it is to be when saved as h with the form e.
+func savePlaced(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID, e Edit, h How,
+) (storedb.OwnedPostRow, placed, error) {
+	row, err := ownedPost(ctx, q, s, id)
+	if err != nil {
+		return storedb.OwnedPostRow{}, placed{}, err
+	}
+	current, err := blogOfPost(ctx, q, row)
+	if err != nil {
+		return storedb.OwnedPostRow{}, placed{}, err
+	}
+	pl, err := place(ctx, q, s, current, e.Blog, h)
+	if err != nil {
+		return storedb.OwnedPostRow{}, placed{}, err
+	}
+	return row, pl, nil
+}
+
+// saveDraws reports whether a save as h of the form pe, of the post row,
+// draws before its transaction: a save keeps a revision, drawn then, or,
+// unpublishing a post never public with no slug typed, makes its slug
+// from its drawn summary.
+func saveDraws(h How, pe parsedEdit, row storedb.OwnedPostRow) bool {
+	return h.renders() || (h == HowUnpublish && pe.slug == (post.Slug{}) && !row.FirstPublicAt.Valid)
+}
+
+// saveOnCurrent reports whether base, the version a save was based on, is
+// the version of the post row.
+func saveOnCurrent(row storedb.OwnedPostRow, base post.Version) bool {
+	v, ok := versionOf(row.Version)
+	return ok && v == base
 }
 
 // versionOf returns the version column n as a post.Version, and false
@@ -487,11 +570,8 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 	if err != nil {
 		return nil, err
 	}
-	moving := w.moving()
-	if w.created || (w.how != HowAutosave && (moving || (w.edit.kind == post.KindPage && was.Kind != post.KindPage))) {
-		if err := canAdd(ctx, q, w, was); err != nil {
-			return nil, err
-		}
+	if err := decideCanAdd(ctx, q, w, was); err != nil {
+		return nil, err
 	}
 	if w.how == HowAutosave && !w.created {
 		return &Saved{Version: w.version, At: w.now, State: was.State}, nil
@@ -509,7 +589,7 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 	p1.Date = w.edit.date
 	_, wasPublic := was.FirstPublic.Time()
 	slug, err := chooseSlug(ctx, q, slugChoice{
-		post: w.row.ID, public: w.row.PublicID, blog: w.placed.target.ID, current: was.Slug, moving: moving,
+		post: w.row.ID, public: w.row.PublicID, blog: w.placed.target.ID, current: was.Slug, moving: w.moving(),
 		wasPublic: wasPublic, typed: w.edit.slug, title: w.edit.copy.Title, summary: w.drawn.cols.summary,
 	})
 	if err != nil {
@@ -519,36 +599,8 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 	// is kept, whatever the save does to the post after.
 	p1, effects := post.Rename(p1, slug)
 	var decided []post.Effect
-	switch w.how {
-	case HowSave:
-		if _, scheduled := p1.State.(post.Scheduled); scheduled && p1.Kind == post.KindPage {
-			return nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, post.ErrPageScheduled)
-		}
-		same, err := sameAsNewest(ctx, q, w.row.ID, w.edit.copy)
-		if err != nil {
-			return nil, err
-		}
-		if !same {
-			decided = []post.Effect{post.KeepRevision{As: post.RoleSaved}}
-		}
-		// A scheduled post saved with another future date publishes then.
-		var moved []post.Effect
-		p1, moved = post.Reschedule(p1, now)
-		decided = append(decided, moved...)
-	case HowPublish:
-		p1, decided, err = post.Publish(p1, now)
-		if errors.Is(err, post.ErrPageScheduled) {
-			return nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, err)
-		}
-	case HowUnpublish:
-		p1, decided, err = post.Unpublish(p1)
-		if errors.Is(err, post.ErrIsDraft) {
-			return nil, fmt.Errorf("%w: %w", &Conflict{}, err)
-		}
-	case HowAutosave:
-	}
-	if err != nil {
-		return nil, fmt.Errorf("the core refused a post's change for a reason app does not know, %s: %w", bug, err)
+	if p1, decided, err = decideHow(ctx, q, w, p1); err != nil {
+		return nil, err
 	}
 	effects = append(effects, decided...)
 	kept, err := p.carryOut(ctx, tx, q, w, effects)
@@ -562,41 +614,121 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 		return nil, err
 	}
 	if kept {
-		if err := prune(ctx, q, w.row.ID); err != nil {
-			return nil, err
-		}
-		if err := requeueIfChanged(ctx, tx, q, p.jobs, w); err != nil {
+		if err := p.decideKeptRevision(ctx, tx, q, w); err != nil {
 			return nil, err
 		}
 	}
 	if err := storeState(ctx, q, w.row.ID, w.placed.target.ID, p1, now); err != nil {
 		return nil, err
 	}
+	if err := p.decideForReaders(ctx, tx, q, w, was, p1, effects); err != nil {
+		return nil, err
+	}
+	if err := p.decideSends(ctx, tx, q, w, before, wasPublic); err != nil {
+		return nil, err
+	}
+	return &Saved{Version: w.version, At: now, State: p1.State}, nil
+}
+
+// decideCanAdd returns canAdd's refusal when w adds its post, which was
+// was, to a blog as its kind: when the post is made, or, for any save but
+// an autosave, moved, or made a page.
+func decideCanAdd(ctx context.Context, q *storedb.Queries, w saveWork, was post.Post) error {
+	if w.created || (w.how != HowAutosave && (w.moving() || (w.edit.kind == post.KindPage && was.Kind != post.KindPage))) {
+		return canAdd(ctx, q, w, was)
+	}
+	return nil
+}
+
+// decideHow returns the core's decision on p1, w's post renamed, for the
+// way w saves it, and the effects it decided; each refusal the core gives
+// as the *Invalid or *Conflict the save answers with.
+func decideHow(ctx context.Context, q *storedb.Queries, w saveWork, p1 post.Post) (post.Post, []post.Effect, error) {
+	var decided []post.Effect
+	var err error
+	switch w.how {
+	case HowSave:
+		if _, scheduled := p1.State.(post.Scheduled); scheduled && p1.Kind == post.KindPage {
+			return post.Post{}, nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, post.ErrPageScheduled)
+		}
+		same, err := sameAsNewest(ctx, q, w.row.ID, w.edit.copy)
+		if err != nil {
+			return post.Post{}, nil, err
+		}
+		if !same {
+			decided = []post.Effect{post.KeepRevision{As: post.RoleSaved}}
+		}
+		// A scheduled post saved with another future date publishes then.
+		var moved []post.Effect
+		p1, moved = post.Reschedule(p1, w.now)
+		decided = append(decided, moved...)
+	case HowPublish:
+		p1, decided, err = post.Publish(p1, w.now)
+		if errors.Is(err, post.ErrPageScheduled) {
+			return post.Post{}, nil, fmt.Errorf("%w: %w", &Invalid{Field: FieldDate, Reason: NotAllowed}, err)
+		}
+	case HowUnpublish:
+		p1, decided, err = post.Unpublish(p1)
+		if errors.Is(err, post.ErrIsDraft) {
+			return post.Post{}, nil, fmt.Errorf("%w: %w", &Conflict{}, err)
+		}
+	case HowAutosave:
+	}
+	if err != nil {
+		return post.Post{}, nil, fmt.Errorf("the core refused a post's change for a reason app does not know, %s: %w", bug, err)
+	}
+	return p1, decided, nil
+}
+
+// decideKeptRevision prunes, through q, the revisions of w's post once
+// one was kept, and queues it drawn again, in tx, when the inputs of the
+// one kept changed while it was drawn.
+func (p *Posts) decideKeptRevision(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork) error {
+	if err := prune(ctx, q, w.row.ID); err != nil {
+		return err
+	}
+	return requeueIfChanged(ctx, tx, q, p.jobs, w)
+}
+
+// decideForReaders records, through q, in tx, what w, which made its
+// post was into p1, with effects, changes for readers: the time its blogs
+// changed, when readers see the change of a post published before or
+// after; its public search document, for a publish, an update, an
+// unpublish and a move, in this same transaction; and, for a move, the
+// job that draws it again.
+func (p *Posts) decideForReaders(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork, was, p1 post.Post,
+	effects []post.Effect,
+) error {
+	moving := w.moving()
 	_, wasPublished := was.State.(post.Published)
 	if _, published := p1.State.(post.Published); (published || wasPublished) && w.readersSee(was, p1, effects) {
-		if err := blogsChanged(ctx, q, now, w.row.BlogID, w.placed.target.ID); err != nil {
-			return nil, err
+		if err := blogsChanged(ctx, q, w.now, w.row.BlogID, w.placed.target.ID); err != nil {
+			return err
 		}
 	}
-	// A publish, an update, an unpublish and a move change what readers
-	// search, in this same transaction.
 	if _, published := p1.State.(post.Published); published || wasPublished || moving {
 		if err := indexPublic(ctx, q, p.renderer, w.row.ID); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if moving {
 		if err := queueRerender(ctx, tx, p.jobs, RerenderArgs{Scope: RerenderPost, ID: w.row.ID}); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if err := p.send.federatePost(ctx, tx, q, post.ID(w.row.ID), before, now); err != nil {
-		return nil, err
+	return nil
+}
+
+// decideSends queues, through q, in tx, what w's save sends: its post's
+// activities to other servers, from its federation state before, and its
+// newsletter, by whether it had been public before, wasPublic.
+func (p *Posts) decideSends(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork, before postFed,
+	wasPublic bool,
+) error {
+	if err := p.send.federatePost(ctx, tx, q, post.ID(w.row.ID), before, w.now); err != nil {
+		return err
 	}
-	if err := p.send.queueNewsletter(ctx, tx, q, post.ID(w.row.ID), wasPublic, now); err != nil {
-		return nil, err
-	}
-	return &Saved{Version: w.version, At: now, State: p1.State}, nil
+	return p.send.queueNewsletter(ctx, tx, q, post.ID(w.row.ID), wasPublic, w.now)
 }
 
 // readersSee reports whether w, which made its post was into now, with
