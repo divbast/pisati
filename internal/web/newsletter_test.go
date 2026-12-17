@@ -168,8 +168,8 @@ func TestNewsletterPageRefusals(t *testing.T) {
 }
 
 // TestNewsletterPausedLines: the page says, in the approved words, why a
-// blog that is on offers nothing, a suspended one's among them, and what it does when it is only
-// paused: the subscribers it keeps, counted.
+// blog that is on offers nothing, a suspended one's among them, and what
+// it does when it is only paused: the subscribers it keeps, counted.
 func TestNewsletterPausedLines(t *testing.T) {
 	t.Parallel()
 	l := msg.English

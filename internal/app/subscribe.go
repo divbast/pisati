@@ -486,7 +486,8 @@ func (s *Subscriptions) memberIn(ctx context.Context, q *storedb.Queries, user a
 
 // confirmable returns what the link whose token is token confirms, with
 // its subscriber's ID, if it still may be at now: the token is one, its
-// subscriber waits and its link has not ended; else false.
+// subscriber waits, its link has not ended and its blog is not
+// suspended; else false.
 func (s *Subscriptions) confirmable(ctx context.Context, q *storedb.Queries, token string, now time.Time) (SubscriptionView, int64, bool, error) {
 	t, ok := auth.ParseToken(token)
 	if !ok {
@@ -518,6 +519,10 @@ func (s *Subscriptions) confirmable(ctx context.Context, q *storedb.Queries, tok
 		return SubscriptionView{}, 0, false, nil
 	case err != nil:
 		return SubscriptionView{}, 0, false, fmt.Errorf("a blog cannot be read from the database: %w", err)
+	}
+	// A suspended blog's link answers as one whose blog is gone.
+	if standing, err := standingIn(b.Standing); err != nil || !standing.Reaches() {
+		return SubscriptionView{}, 0, false, err
 	}
 	plain, err := s.d.Keyring.Open(sub.Address, SubscriberAddressField().Assoc(sub.ID))
 	if err != nil {

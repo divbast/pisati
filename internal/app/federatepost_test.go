@@ -689,8 +689,8 @@ func TestHiddenBlogDeletionLeavesOnlyTheAddress(t *testing.T) {
 // TestModeChangeAnnouncesActors: serve queues the announcement once the
 // mode differs from the one the actors were announced under, while
 // federation is on; it queues each followed blog's actor Update that is
-// on the fediverse, and then records the mode, so that the next start
-// queues none.
+// on the fediverse, none for an unlisted or a suspended blog, and then
+// records the mode, so that the next start queues none.
 func TestModeChangeAnnouncesActors(t *testing.T) {
 	t.Parallel()
 	w := newSendWorld(t)
@@ -699,6 +699,9 @@ func TestModeChangeAnnouncesActors(t *testing.T) {
 	carl := w.blogOf(t, "carl", "blog")
 	w.followedBy(t, carl.blog.ID, "remote.example", "dan")
 	w.settle(t, carl, func(f *app.SettingsForm) { f.Visibility = "unlisted" })
+	dee := w.blogOf(t, "dee", "blog")
+	w.followedBy(t, dee.blog.ID, "remote.example", "eve")
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(dee.blog.ID))
 	exec(t, w.s, `DELETE FROM outbox`)
 	exec(t, w.s, `UPDATE site_settings SET federated_mode = 'single'`)
 	queued := &queuedJobs{}

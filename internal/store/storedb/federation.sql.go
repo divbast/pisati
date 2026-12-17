@@ -12,7 +12,7 @@ import (
 
 const announcedBlogs = `-- name: AnnouncedBlogs :many
 SELECT b.id FROM blogs AS b JOIN users AS u ON u.id = b.user_id
-WHERE b.id > ?1 AND b.visibility = 'public' AND u.state = 'active'
+WHERE b.id > ?1 AND b.visibility = 'public' AND b.standing <> 'suspended' AND u.state = 'active'
     AND EXISTS (SELECT 1 FROM followers AS f WHERE f.blog_id = b.id)
 ORDER BY b.id LIMIT ?2
 `
@@ -23,9 +23,9 @@ type AnnouncedBlogsParams struct {
 }
 
 // AnnouncedBlogs returns, after the blog after, in order, at most limit of
-// the blogs that are public, written by an active account, and followed
-// by at least one account: those whose actors a change of the site's mode
-// tells their followers of.
+// the blogs that are public, not suspended, written by an active account,
+// and followed by at least one account: those whose actors a change of the
+// site's mode tells their followers of.
 func (q *Queries) AnnouncedBlogs(ctx context.Context, arg AnnouncedBlogsParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, announcedBlogs, arg.After, arg.Max)
 	if err != nil {
@@ -132,12 +132,12 @@ FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE p.state = 'published' AND p.kind = 'post' AND p.first_public_at >= ?1
-    AND b.visibility = 'public' AND u.state = 'active'
+    AND b.visibility = 'public' AND b.standing <> 'suspended' AND u.state = 'active'
 `
 
 // CountPostingAccountsSince returns how many active accounts wrote a post
-// that went public at or after since, in a public blog: the accounts
-// NodeInfo shows as active in a month or half a year.
+// that went public at or after since, in a public blog not suspended: the
+// accounts NodeInfo shows as active in a month or half a year.
 func (q *Queries) CountPostingAccountsSince(ctx context.Context, since sql.NullInt64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countPostingAccountsSince, since)
 	var count int64
@@ -150,12 +150,13 @@ SELECT count(*)
 FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 JOIN users AS u ON u.id = b.user_id
-WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND u.state = 'active'
+WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND b.standing <> 'suspended'
+    AND u.state = 'active'
 `
 
 // CountPublicPosts returns how many published posts, not pages, public
-// blogs of active accounts hold together: the count NodeInfo shows with
-// its usage on.
+// blogs of active accounts that are not suspended hold together: the
+// count NodeInfo shows with its usage on.
 func (q *Queries) CountPublicPosts(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countPublicPosts)
 	var count int64

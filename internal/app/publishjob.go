@@ -111,6 +111,7 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 	}
 	var verdict post.DueVerdict
 	var public account.PublicID
+	var held string
 	err := w.store.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 		row, err := q.DuePost(ctx, int64(id))
 		if errors.Is(err, sql.ErrNoRows) {
@@ -126,7 +127,7 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 		}
 		public = p.PublicID
 		now := w.clock()
-		verdict = post.Due(p, writer, standing, now)
+		verdict, held = post.Due(p, writer, standing, now), heldReason(writer, standing)
 		if verdict != post.DueNow {
 			return nil
 		}
@@ -150,11 +151,23 @@ func (w *PublishWorker) Work(ctx context.Context, j *river.Job[PublishArgs]) err
 	case post.DueNow:
 		w.log.InfoContext(ctx, "a scheduled post was published", "post", public.String())
 	case post.DueHeld:
-		w.log.InfoContext(ctx, "a scheduled post was held, as its writer's account is not active or its blog is suspended",
-			"post", public.String())
+		w.log.InfoContext(ctx, "a scheduled post was held", "post", public.String(), "reason", held)
 	case post.DueLater, post.DueNothing:
 	}
 	return nil
+}
+
+// heldReason names, for the log, why a post due now is held when its
+// writer's account is in the state writer and its blog has the standing
+// standing: writer-off, then suspended; "" when neither holds it.
+func heldReason(writer account.State, standing blog.Standing) string {
+	switch {
+	case writer != account.StateActive:
+		return "writer-off"
+	case !standing.Reaches():
+		return "suspended"
+	}
+	return ""
 }
 
 // duePostOf returns row as the post it is, its writer's account's state

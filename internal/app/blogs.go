@@ -720,13 +720,13 @@ func blogDeletedTombstones(ctx context.Context, q *storedb.Queries, user auth.Us
 // CSSFile returns the CSS file whose name is hash, the lower-case hex
 // SHA-256 of its bytes, and true; or false when no blog's file has that
 // name, or every blog whose file has it is suspended, as a suspended
-// blog's file answers as missing. Two blogs whose files are the same bytes
-// share the name. A file
-// rewritten for more trust than its blog's owner has now, as after a
-// demotion, is found first among those that share the name, and rewritten
-// for the owner's trust, and stored, before anything is served: the name
-// is then served only when a blog's file of that name is its owner's, and
-// is otherwise no longer a file, as the bytes no longer fit it.
+// blog's file answers as missing. Two blogs whose files are the same
+// bytes share the name. A file rewritten for more trust than its blog's
+// owner has now, as after a demotion, is found first among those that
+// share the name, and rewritten for the owner's trust, and stored, before
+// anything is served: the name is then served only when a blog's file of
+// that name is its owner's, and is otherwise no longer a file, as the
+// bytes no longer fit it.
 func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) {
 	if err := b.Made(); err != nil {
 		return "", false, err
@@ -736,10 +736,6 @@ func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) 
 	}
 	row, found, err := cssFileRow(ctx, b.store.Queries(), hash)
 	if err != nil || !found {
-		return "", false, err
-	}
-	standing, err := standingIn(row.Standing)
-	if err != nil || !standing.Reaches() {
 		return "", false, err
 	}
 	if trustOfRole(row.RewrittenRole) > trustOfRole(row.OwnerRole) {
@@ -762,7 +758,8 @@ func (b *Blogs) CSSFile(ctx context.Context, hash string) (string, bool, error) 
 
 // cssFileRow returns, through q, the row of a blog's CSS file named hash,
 // one rewritten for more trust than its owner has first, and false when
-// there is none.
+// there is none, or when every blog whose file it is is suspended: the
+// query gives a suspended blog's row last.
 func cssFileRow(ctx context.Context, q *storedb.Queries, hash string) (storedb.CSSFileRow, bool, error) {
 	row, err := q.CSSFile(ctx, hash)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -770,6 +767,10 @@ func cssFileRow(ctx context.Context, q *storedb.Queries, hash string) (storedb.C
 	}
 	if err != nil {
 		return storedb.CSSFileRow{}, false, fmt.Errorf("a CSS file cannot be read from the database: %w", err)
+	}
+	standing, err := standingIn(row.Standing)
+	if err != nil || !standing.Reaches() {
+		return storedb.CSSFileRow{}, false, err
 	}
 	return row, true, nil
 }

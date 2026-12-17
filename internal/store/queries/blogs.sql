@@ -160,7 +160,7 @@ FROM blog_css AS c
 JOIN blogs AS b ON b.id = c.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE c.hash = ?
-ORDER BY b.standing = 'suspended',(c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
+ORDER BY b.standing = 'suspended', (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
 LIMIT 1;
 
 -- The licence closes this file rather than opening it: sqlc copies the

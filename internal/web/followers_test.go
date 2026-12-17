@@ -356,8 +356,8 @@ func TestHiddenBlogShowsWhy(t *testing.T) {
 }
 
 // TestSettingsAndListLinkToFollowers: the blog's settings say its fediverse
-// address, or why it has none, a suspension first, and link to the followers page; the blogs
-// list links to it with the count.
+// address, or why it has none, a suspension first, and link to the
+// followers page; the blogs list links to it with the count.
 func TestSettingsAndListLinkToFollowers(t *testing.T) {
 	t.Parallel()
 

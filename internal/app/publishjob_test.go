@@ -28,7 +28,7 @@ import (
 // The publish worker's records, as the operator's log holds them.
 const (
 	publishedMsg = "a scheduled post was published"
-	heldMsg      = "a scheduled post was held, as its writer's account is not active or its blog is suspended"
+	heldMsg      = "a scheduled post was held"
 )
 
 // pubEnv is a post world inside a synctest bubble whose posts queue
@@ -357,8 +357,8 @@ func publishJobHeldWhileDisabled(t *testing.T, e *pubEnv, _ account.PublicID) {
 		t.Errorf("a held post's revisions are %v, want one scheduled", got)
 	}
 	held := logRecords(t, e.logs, heldMsg)
-	if len(held) != 1 || held[0]["post"] != id.String() {
-		t.Errorf("logged the hold %v, want once, naming the post", held)
+	if len(held) != 1 || held[0]["post"] != id.String() || held[0]["reason"] != "writer-off" {
+		t.Errorf("logged the hold %v, want once, naming the post and writer-off", held)
 	}
 	if err := e.w.accounts.Enable(t.Context(), app.ActorOperatorCLI, e.alice.acct.Username); err != nil {
 		t.Fatalf("Enable: %v", err)
@@ -392,8 +392,9 @@ func publishJobHeldWhileSuspended(t *testing.T, e *pubEnv, _ account.PublicID) {
 	e.until(due - time.Minute)
 	exec(t, e.w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(e.alice.blog.ID))
 	e.around(t, due, nil, func() { e.wantState(t, "at t", id, "scheduled") })
-	if held := logRecords(t, e.logs, heldMsg); len(held) != 1 || held[0]["post"] != id.String() {
-		t.Errorf("logged the hold %v, want once, naming the post", held)
+	if held := logRecords(t, e.logs, heldMsg); len(held) != 1 || held[0]["post"] != id.String() ||
+		held[0]["reason"] != "suspended" {
+		t.Errorf("logged the hold %v, want once, naming the post and suspended", held)
 	}
 	exec(t, e.w.s, `UPDATE blogs SET standing = 'normal' WHERE id = ?`, int64(e.alice.blog.ID))
 	e.around(t, due+2*time.Minute, nil, func() { e.wantState(t, "after the lift", id, "scheduled") })
