@@ -163,8 +163,9 @@ type open struct {
 type phase uint8
 
 const (
-	// waiting is a connection whose request is not read yet.
-	waiting phase = iota
+	// The zero phase, which has no name, is a connection whose request is
+	// not read yet.
+	_ phase = iota
 	// serving is a connection whose request is read, and not yet
 	// answered.
 	serving

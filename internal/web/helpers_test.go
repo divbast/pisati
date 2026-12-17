@@ -651,13 +651,6 @@ var testEngine = sync.OnceValues(func() (*maths.Engine, error) {
 	return maths.NewEngine(o)
 })
 
-// newRenderer returns a Renderer of s, with the package's engine, on a
-// site in multi mode.
-func newRenderer(t testing.TB, s *store.Store, log *slog.Logger) *app.Renderer {
-	t.Helper()
-	return newRendererIn(t, s, log, sitecfg.ModeMulti)
-}
-
 // newRendererIn returns a Renderer of s, with the package's engine, on a
 // site in mode m.
 func newRendererIn(t testing.TB, s *store.Store, log *slog.Logger, m sitecfg.Mode) *app.Renderer {

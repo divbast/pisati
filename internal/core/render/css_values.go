@@ -105,8 +105,9 @@ func familyOf(value []cssToken) familyName {
 type declSite uint8
 
 const (
-	// siteStyle is a style rule, or an at-rule other than @font-face.
-	siteStyle declSite = iota
+	// The zero declSite, which has no name, is a style rule, or an
+	// at-rule other than @font-face.
+	_ declSite = iota
 	// siteFontFace is @font-face, whose src loads a font.
 	siteFontFace
 )

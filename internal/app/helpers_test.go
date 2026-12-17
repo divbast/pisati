@@ -39,9 +39,6 @@ const (
 	localBase = "http://localhost:8080"
 )
 
-// urlAlphabet is base64url's alphabet, each character at its value.
-const urlAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-
 // newStore returns a store at Pisati's schema, a copy of the package's
 // template, in a new state directory of its own, and that directory. The
 // store is closed when the test ends.

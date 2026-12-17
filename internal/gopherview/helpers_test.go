@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -467,9 +466,4 @@ func selector(sel, ask string) string {
 		return sel
 	}
 	return sel + "\t" + ask
-}
-
-// lines returns b's lines, CRLF taken off.
-func lines(b []byte) []string {
-	return strings.Split(strings.TrimSuffix(string(b), "\r\n"), "\r\n")
 }

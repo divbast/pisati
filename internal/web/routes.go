@@ -961,17 +961,6 @@ func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, tit
 	s.renderPage(w, r, status, p, content)
 }
 
-// renderSettingPassword answers as render does, for a page that sets a
-// password, which loads the script that says how strong the password
-// typed is beside the page's own.
-func (s *Site) renderSettingPassword(w http.ResponseWriter, r *http.Request, status int, title string,
-	content templ.Component,
-) {
-	p := s.page(r, title)
-	p.password = assetOf(s.assets.PasswordTag)
-	s.renderPage(w, r, status, p, content)
-}
-
 // renderPage answers with status and the page content shows, inside the
 // layout p names and describes, with the notices of an account page, as withNotices
 // gives them: a failure to read them is answered as serverError does. It renders the page whole before it writes
@@ -1057,13 +1046,14 @@ func assetOf(tagOf func() (AssetTag, bool)) asset {
 }
 
 // pageLayout is the layout a page is drawn in. The zero pageLayout is
-// siteLayout.
+// layout.
 type pageLayout uint8
 
 // The layouts.
 const (
-	// siteLayout is layout, with the site's script.
-	siteLayout pageLayout = iota
+	// The zero pageLayout, which has no name, is layout, with the site's
+	// script.
+	_ pageLayout = iota
 	// scriptFree is readingLayout, which loads no script.
 	scriptFree
 )

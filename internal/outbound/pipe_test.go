@@ -52,24 +52,6 @@ func (*pipeListener) Addr() net.Addr {
 	return pipeAddr{}
 }
 
-// dial returns the client's end of a new connection, once the server has
-// accepted it. The connection is closed when the test ends.
-func (l *pipeListener) dial(t *testing.T) net.Conn {
-	t.Helper()
-	client, server := net.Pipe()
-	select {
-	case l.conns <- server:
-	case <-l.closed:
-		t.Fatal("dial: the listener is closed")
-	}
-	t.Cleanup(func() {
-		if err := client.Close(); err != nil {
-			t.Errorf("closing the client's end: %v", err)
-		}
-	})
-	return client
-}
-
 // pipeAddr is a pipeListener's address.
 type pipeAddr struct{}
 
