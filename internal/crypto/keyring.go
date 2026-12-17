@@ -238,24 +238,8 @@ func OpenKeyring(ctx context.Context, s *store.Store, m MainKey, sealed ...Field
 	err := s.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
 		encrypted, err := q.GetKeyset(ctx)
 		if errors.Is(err, sql.ErrNoRows) {
-			if err := keysLost(ctx, tx, s.Path(), fields); err != nil {
-				return err
-			}
-			h, _, err := addPrimary(keyset.NewManager())
-			if err != nil {
-				return err
-			}
-			row, err := writeKeyset(m, h)
-			if err != nil {
-				return err
-			}
-			if err := q.InsertKeyset(ctx, row); err != nil {
-				return err
-			}
-			if ks, err = newKeys(h); err != nil {
-				return explain.New(err, "Pisati cannot use the data keys it made, %s", bug)
-			}
-			return nil
+			ks, err = newKeyset(ctx, tx, q, s.Path(), m, fields)
+			return err
 		}
 		if err != nil {
 			return err
@@ -267,6 +251,31 @@ func OpenKeyring(ctx context.Context, s *store.Store, m MainKey, sealed ...Field
 		return nil, explain.Wrap(err, "Pisati cannot load the data keys from the database")
 	}
 	return &Keyring{store: s, mainKey: m, keys: ks}, nil
+}
+
+// newKeyset makes a keyset of one key, its primary, encrypted by m, and
+// writes it through q, in the database at path that tx runs in, which
+// holds no keyset, once keysLost finds none of fields holds a value.
+func newKeyset(ctx context.Context, tx *sql.Tx, q *storedb.Queries, path string, m MainKey, fields []registered) (keys, error) {
+	if err := keysLost(ctx, tx, path, fields); err != nil {
+		return keys{}, err
+	}
+	h, _, err := addPrimary(keyset.NewManager())
+	if err != nil {
+		return keys{}, err
+	}
+	row, err := writeKeyset(m, h)
+	if err != nil {
+		return keys{}, err
+	}
+	if err := q.InsertKeyset(ctx, row); err != nil {
+		return keys{}, err
+	}
+	ks, err := newKeys(h)
+	if err != nil {
+		return keys{}, explain.New(err, "Pisati cannot use the data keys it made, %s", bug)
+	}
+	return ks, nil
 }
 
 // keysLost returns an error wrapping ErrKeysetDamaged, naming the

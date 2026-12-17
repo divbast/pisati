@@ -429,6 +429,46 @@ func (i *Invites) mayMake(ctx context.Context, by InviteMaker, spec InviteSpec) 
 	return m, now, nil
 }
 
+// mayInviteIn returns nil when the account id, as q reads it at now, is
+// active, its role may make invites, and it has fewer than
+// InvitesPerAccount that still work, and the error that says why not
+// otherwise.
+func mayInviteIn(ctx context.Context, q *storedb.Queries, id int64, now time.Time) error {
+	set, err := settingsIn(ctx, q)
+	if err != nil {
+		return err
+	}
+	// The role and the state as they are now, which the operator may
+	// have changed since the session was read: an account turned off
+	// in between has had its invites withdrawn, and makes none.
+	standing, err := q.UserStanding(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &Unauthenticated{}
+	}
+	if err != nil {
+		return fmt.Errorf("the account's role cannot be read from the database: %w", err)
+	}
+	role, err := account.ParseRole(standing.Role)
+	if err != nil {
+		return fmt.Errorf("an account in the database cannot be read: %w", err)
+	}
+	state, err := account.ParseState(standing.State)
+	if err != nil {
+		return fmt.Errorf("an account in the database cannot be read: %w", err)
+	}
+	if state != account.StateActive || !account.CanInvite(role, set) {
+		return &Forbidden{}
+	}
+	live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: sql.NullInt64{Int64: id, Valid: true}, Now: now.UnixMilli()})
+	if err != nil {
+		return fmt.Errorf("the account's invites cannot be counted in the database: %w", err)
+	}
+	if live >= InvitesPerAccount {
+		return fmt.Errorf("%w: %w", &Conflict{}, ErrInvitesFull)
+	}
+	return nil
+}
+
 // makeIn makes the invite spec describes, by m, at now, through q, the
 // transaction Make runs, and holds in ops the operator's record of an
 // account's invite: once the account, as q reads it, is active, its role
@@ -438,37 +478,8 @@ func (i *Invites) makeIn(ctx context.Context, q *storedb.Queries, ops *opLog, m 
 	Invite, auth.Token, error,
 ) {
 	if m.id.Valid {
-		set, err := settingsIn(ctx, q)
-		if err != nil {
+		if err := mayInviteIn(ctx, q, m.id.Int64, now); err != nil {
 			return Invite{}, auth.Token{}, err
-		}
-		// The role and the state as they are now, which the operator may
-		// have changed since the session was read: an account turned off
-		// in between has had its invites withdrawn, and makes none.
-		standing, err := q.UserStanding(ctx, m.id.Int64)
-		if errors.Is(err, sql.ErrNoRows) {
-			return Invite{}, auth.Token{}, &Unauthenticated{}
-		}
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("the account's role cannot be read from the database: %w", err)
-		}
-		role, err := account.ParseRole(standing.Role)
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
-		}
-		state, err := account.ParseState(standing.State)
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("an account in the database cannot be read: %w", err)
-		}
-		if state != account.StateActive || !account.CanInvite(role, set) {
-			return Invite{}, auth.Token{}, &Forbidden{}
-		}
-		live, err := q.LiveInvitesOf(ctx, storedb.LiveInvitesOfParams{MakerID: m.id, Now: now.UnixMilli()})
-		if err != nil {
-			return Invite{}, auth.Token{}, fmt.Errorf("the account's invites cannot be counted in the database: %w", err)
-		}
-		if live >= InvitesPerAccount {
-			return Invite{}, auth.Token{}, fmt.Errorf("%w: %w", &Conflict{}, ErrInvitesFull)
 		}
 	}
 	made, tok, err := i.insert(ctx, q, m, spec, now, now.Add(spec.Expiry.Lifetime()))

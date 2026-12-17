@@ -873,27 +873,34 @@ func readable(t *testing.T, raw []byte) (string, string) {
 	}
 	var text, html string
 	if media == "multipart/alternative" {
-		mr := multipart.NewReader(m.Body, params["boundary"])
-		for {
-			p, err := mr.NextRawPart()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			body := decodedPart(t, p.Header.Get("Content-Transfer-Encoding"), p)
-			if strings.HasPrefix(p.Header.Get("Content-Type"), "text/html") {
-				html = body
-			} else {
-				text = body
-			}
-		}
+		text, html = alternativeParts(t, m.Body, params["boundary"])
 	} else {
 		text = decodedPart(t, m.Header.Get("Content-Transfer-Encoding"), m.Body)
 	}
 	fmt.Fprintf(&b, "HTML part: %t\n\n%s", html != "", text)
 	return b.String(), text
+}
+
+// alternativeParts returns the plain text and the HTML parts of r, a
+// multipart/alternative body with boundary, decoded.
+func alternativeParts(t *testing.T, r io.Reader, boundary string) (text, html string) {
+	t.Helper()
+	mr := multipart.NewReader(r, boundary)
+	for {
+		p, err := mr.NextRawPart()
+		if errors.Is(err, io.EOF) {
+			return text, html
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := decodedPart(t, p.Header.Get("Content-Transfer-Encoding"), p)
+		if strings.HasPrefix(p.Header.Get("Content-Type"), "text/html") {
+			html = body
+		} else {
+			text = body
+		}
+	}
 }
 
 // decodedPart returns r, a part in encoding, decoded.

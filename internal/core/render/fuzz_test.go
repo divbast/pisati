@@ -68,6 +68,34 @@ func serialise(t *testing.T, nodes []*xhtml.Node) string {
 	return b.String()
 }
 
+// checkSafeElement fails t when the element n of h is a script element,
+// or holds an event handler or a URL a browser would run.
+func checkSafeElement(t *testing.T, n *xhtml.Node, h string) {
+	t.Helper()
+	if slices.Contains([]string{"script", "style", "svg", "form", "base", "meta", "object", "embed"}, n.Data) {
+		t.Fatalf("%s element in %q", n.Data, h)
+	}
+	for _, a := range n.Attr {
+		if k := strings.ToLower(a.Key); strings.HasPrefix(k, "on") || k == "srcdoc" || k == "srcset" {
+			t.Fatalf("attribute %s in %q", a.Key, h)
+		}
+		if !slices.Contains(urlAttributes, strings.ToLower(a.Key)) {
+			continue
+		}
+		v := strings.Map(func(r rune) rune {
+			if r <= ' ' {
+				return -1
+			}
+			return r
+		}, strings.ToLower(a.Val))
+		for _, scheme := range []string{"javascript:", "data:", "vbscript:"} {
+			if strings.HasPrefix(v, scheme) {
+				t.Fatalf("%s=%q in %q", a.Key, a.Val, h)
+			}
+		}
+	}
+}
+
 // checkSafe fails t when h, parsed as a post's body, holds a script
 // element, an event handler or a URL a browser would run.
 func checkSafe(t *testing.T, h string) {
@@ -75,28 +103,7 @@ func checkSafe(t *testing.T, h string) {
 	var walk func(*xhtml.Node)
 	walk = func(n *xhtml.Node) {
 		if n.Type == xhtml.ElementNode {
-			if slices.Contains([]string{"script", "style", "svg", "form", "base", "meta", "object", "embed"}, n.Data) {
-				t.Fatalf("%s element in %q", n.Data, h)
-			}
-			for _, a := range n.Attr {
-				if k := strings.ToLower(a.Key); strings.HasPrefix(k, "on") || k == "srcdoc" || k == "srcset" {
-					t.Fatalf("attribute %s in %q", a.Key, h)
-				}
-				if !slices.Contains(urlAttributes, strings.ToLower(a.Key)) {
-					continue
-				}
-				v := strings.Map(func(r rune) rune {
-					if r <= ' ' {
-						return -1
-					}
-					return r
-				}, strings.ToLower(a.Val))
-				for _, scheme := range []string{"javascript:", "data:", "vbscript:"} {
-					if strings.HasPrefix(v, scheme) {
-						t.Fatalf("%s=%q in %q", a.Key, a.Val, h)
-					}
-				}
-			}
+			checkSafeElement(t, n, h)
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
 			walk(c)

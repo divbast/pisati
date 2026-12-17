@@ -446,28 +446,13 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 	_ *crypto.Keyring, err error,
 ) {
 	dir, src := cfg.Storage.StateDir, cfg.Keys.MainKey
-	if _, generated := src.(config.Generated); generated {
-		if _, err := os.Lstat(generatedKeyPath(dir)); errors.Is(err, fs.ErrNotExist) {
-			// A database that holds data keys already was opened with a main
-			// key from somewhere else, as pisati serve's from a file or a
-			// credential this command was not given: a new one would open
-			// nothing.
-			held, err := crypto.HasKeyset(ctx, db)
-			if err != nil {
-				return auth.LogKey{}, nil, err
-			}
-			if held {
-				return auth.LogKey{}, nil, explain.New(nil, "%s", noMainKeyLine)
-			}
-			lock, err := lockState(ctx, dir)
-			if err != nil {
-				return auth.LogKey{}, nil, err
-			}
-			defer func() {
-				err = errors.Join(err, lock.Release())
-			}()
-		}
+	lock, err := lockForNewMainKey(ctx, db, dir, src)
+	if err != nil {
+		return auth.LogKey{}, nil, err
 	}
+	defer func() {
+		err = errors.Join(err, lock.Release())
+	}()
 	key, origin, err := loadMainKey(ctx, src, creds, dir, log)
 	if err != nil {
 		return auth.LogKey{}, nil, err
@@ -481,6 +466,30 @@ func accountsLogKey(ctx context.Context, h Host, db *store.Store, cfg config.Con
 		return auth.LogKey{}, nil, err
 	}
 	return logKey, keyring, nil
+}
+
+// lockForNewMainKey returns the state directory's lock when Pisati is to
+// generate the main key from src and it is not in dir yet, and the zero
+// Lock, which releases nothing, otherwise.
+func lockForNewMainKey(ctx context.Context, db *store.Store, dir config.StateDir, src config.SecretSource) (store.Lock, error) {
+	if _, generated := src.(config.Generated); !generated {
+		return store.Lock{}, nil
+	}
+	if _, err := os.Lstat(generatedKeyPath(dir)); !errors.Is(err, fs.ErrNotExist) {
+		return store.Lock{}, nil
+	}
+	// A database that holds data keys already was opened with a main
+	// key from somewhere else, as pisati serve's from a file or a
+	// credential this command was not given: a new one would open
+	// nothing.
+	held, err := crypto.HasKeyset(ctx, db)
+	if err != nil {
+		return store.Lock{}, err
+	}
+	if held {
+		return store.Lock{}, explain.New(nil, "%s", noMainKeyLine)
+	}
+	return lockState(ctx, dir)
 }
 
 // noMainKeyLine refuses an account command that has no main key for a

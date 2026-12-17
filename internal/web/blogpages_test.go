@@ -749,20 +749,26 @@ func TestPublicPageMeta(t *testing.T) {
 				t.Errorf("%s: og:description %q", c.target, got)
 			}
 		} else {
-			// A blog's description is Markdown; its card and meta hold its
-			// plain text.
-			const plain = "Notes on rain and storms #weather"
-			if got, _ := metaContent(doc, "og:description"); got != plain {
-				t.Errorf("%s: og:description %q, want %q", c.target, got, plain)
-			}
-			var named string
-			for _, m := range byAttr(doc, "meta", "name", "description") {
-				named, _ = attr(m, "content")
-			}
-			if named != plain {
-				t.Errorf("%s: the meta description %q, want %q", c.target, named, plain)
-			}
+			checkBlogDescription(t, doc, c.target)
 		}
+	}
+}
+
+// checkBlogDescription fails t unless the card and the meta description
+// of the blog's page doc at target hold its description's plain text: a
+// blog's description is Markdown.
+func checkBlogDescription(t *testing.T, doc *html.Node, target string) {
+	t.Helper()
+	const plain = "Notes on rain and storms #weather"
+	if got, _ := metaContent(doc, "og:description"); got != plain {
+		t.Errorf("%s: og:description %q, want %q", target, got, plain)
+	}
+	var named string
+	for _, m := range byAttr(doc, "meta", "name", "description") {
+		named, _ = attr(m, "content")
+	}
+	if named != plain {
+		t.Errorf("%s: the meta description %q, want %q", target, named, plain)
 	}
 }
 

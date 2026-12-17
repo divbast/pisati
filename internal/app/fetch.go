@@ -328,6 +328,24 @@ const (
 	keyFromHeld
 )
 
+// heldKey returns the key kid as Pisati holds it, when it holds it fresh
+// and it still passes; a held key that no longer passes is fetched again.
+func (f *Fetcher) heldKey(ctx context.Context, kid activitypub.IRI) (keyFound, bool, error) {
+	row, ok, err := remoteByKeyID(ctx, f.store.Queries(), kid.String())
+	if err != nil || !ok || !row.fresh(f.clock()) {
+		return keyFound{}, false, err
+	}
+	pub, err := (activitypub.PublicKey{PEM: row.PublicKey}).RSA(minRemoteKeyBits, maxRemoteKeyBits)
+	if err == nil {
+		a, err := row.actor()
+		if err != nil {
+			return keyFound{}, false, err
+		}
+		return keyFound{actor: a, pub: pub, from: keyFromHeld}, true, nil
+	}
+	return keyFound{}, false, nil
+}
+
 // key is Key, telling also where it found the key, so that a signature
 // that fails with a held key can fetch it once more, and one that fails
 // with a key just fetched does not fetch it twice.
@@ -346,19 +364,8 @@ func (f *Fetcher) key(ctx context.Context, keyID string, use KeyFetch) (keyFound
 		return keyFound{}, err
 	}
 	if use == KeyHeld {
-		row, ok, err := remoteByKeyID(ctx, f.store.Queries(), kid.String())
-		if err != nil {
-			return keyFound{}, err
-		}
-		if ok && row.fresh(f.clock()) {
-			// A held key that no longer passes is fetched again below.
-			if pub, err := (activitypub.PublicKey{PEM: row.PublicKey}).RSA(minRemoteKeyBits, maxRemoteKeyBits); err == nil {
-				a, err := row.actor()
-				if err != nil {
-					return keyFound{}, err
-				}
-				return keyFound{actor: a, pub: pub, from: keyFromHeld}, nil
-			}
+		if found, ok, err := f.heldKey(ctx, kid); err != nil || ok {
+			return found, err
 		}
 	}
 	doc, err := f.ownerOf(ctx, g, kid)

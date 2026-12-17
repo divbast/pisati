@@ -488,35 +488,43 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 	return started
 }
 
+// newMaillessAddresses makes p's addresses' use cases on st, with mail
+// off.
+func (p *pisati) newMaillessAddresses(t testing.TB, st *store.Store) {
+	t.Helper()
+	var err error
+	if p.addresses, err = app.NewAddresses(app.AddressesDeps{Store: st}); err != nil {
+		t.Fatalf("NewAddresses: %v", err)
+	}
+	if p.resets, err = app.NewResets(app.ResetsDeps{Store: st}); err != nil {
+		t.Fatalf("NewResets: %v", err)
+	}
+	if p.news, err = app.NewNewsletter(app.NewsletterDeps{Store: st}); err != nil {
+		t.Fatalf("NewNewsletter: %v", err)
+	}
+	if p.postEmail, err = app.NewPostEmail(app.PostEmailDeps{Store: st}); err != nil {
+		t.Fatalf("NewPostEmail: %v", err)
+	}
+	if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{Store: st}); err != nil {
+		t.Fatalf("NewReplyTo: %v", err)
+	}
+	if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{Store: st}); err != nil {
+		t.Fatalf("NewSubscriptions: %v", err)
+	}
+	if p.owner, err = app.NewSubscribers(app.SubscribersDeps{Store: st}); err != nil {
+		t.Fatalf("NewSubscribers: %v", err)
+	}
+	if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{Store: st}); err != nil {
+		t.Fatalf("NewUnsubscribe: %v", err)
+	}
+}
+
 // newAddresses makes p's addresses' use case, sending mail as o says.
 func (p *pisati) newAddresses(t testing.TB, o options, securityLog *app.SecurityLog, log *slog.Logger) {
 	t.Helper()
 	var err error
 	if !o.mail {
-		if p.addresses, err = app.NewAddresses(app.AddressesDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewAddresses: %v", err)
-		}
-		if p.resets, err = app.NewResets(app.ResetsDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewResets: %v", err)
-		}
-		if p.news, err = app.NewNewsletter(app.NewsletterDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewNewsletter: %v", err)
-		}
-		if p.postEmail, err = app.NewPostEmail(app.PostEmailDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewPostEmail: %v", err)
-		}
-		if p.replyTo, err = app.NewReplyTo(app.ReplyToDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewReplyTo: %v", err)
-		}
-		if p.subs, err = app.NewSubscriptions(app.SubscriptionsDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewSubscriptions: %v", err)
-		}
-		if p.owner, err = app.NewSubscribers(app.SubscribersDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewSubscribers: %v", err)
-		}
-		if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{Store: o.store}); err != nil {
-			t.Fatalf("NewUnsubscribe: %v", err)
-		}
+		p.newMaillessAddresses(t, o.store)
 		return
 	}
 	if p.mailKeys, err = app.LoadMailKeys(t.Context(), o.store, p.keys, rand.Reader); err != nil {

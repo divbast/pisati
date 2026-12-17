@@ -137,28 +137,7 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 				return
 			}
 			if sess.RotateDue() {
-				rotated, err := sessions.Rotate(ctx, sess, sess.Method(), app.StepUpKept)
-				if errors.Is(err, app.ErrSessionGone) {
-					// The ID names no session any more; its cookie is the
-					// other request's answer's to set.
-					next.ServeHTTP(w, r)
-					return
-				}
-				if err != nil {
-					if sessionAnswerFailed(w, err) {
-						log.ErrorContext(ctx, rotateFailed, "error", err)
-					}
-					return
-				}
-				http.SetCookie(w, &rotated)
-				// Our own cookie's value: it always parses.
-				t, _ = auth.ParseToken(rotated.Value)
-				if sess, ok, err = sessions.Load(ctx, t); err != nil {
-					loadErr(err)
-					return
-				}
-				if !ok {
-					next.ServeHTTP(w, r)
+				if sess, ok = rotateSession(w, r, next, sessions, sess, log); !ok {
 					return
 				}
 			}
@@ -166,6 +145,44 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, sessionKey{}, sess)))
 		})
 	}
+}
+
+// rotateSession gives sess its new ID, as SessionMiddleware says, and
+// sets its cookie on w. It returns the session under its new ID and true
+// when the request goes on with it. Otherwise it has served r through
+// next with no session, or answered it, and returns false.
+func rotateSession(w http.ResponseWriter, r *http.Request, next http.Handler, sessions *app.Sessions, sess app.Session,
+	log *slog.Logger,
+) (app.Session, bool) {
+	ctx := r.Context()
+	rotated, err := sessions.Rotate(ctx, sess, sess.Method(), app.StepUpKept)
+	if errors.Is(err, app.ErrSessionGone) {
+		// The ID names no session any more; its cookie is the other
+		// request's answer's to set.
+		next.ServeHTTP(w, r)
+		return app.Session{}, false
+	}
+	if err != nil {
+		if sessionAnswerFailed(w, err) {
+			log.ErrorContext(ctx, rotateFailed, "error", err)
+		}
+		return app.Session{}, false
+	}
+	http.SetCookie(w, &rotated)
+	// Our own cookie's value: it always parses.
+	t, _ := auth.ParseToken(rotated.Value)
+	sess, ok, err := sessions.Load(ctx, t)
+	if err != nil {
+		if sessionAnswerFailed(w, err) {
+			log.ErrorContext(ctx, loadFailed, "error", err)
+		}
+		return app.Session{}, false
+	}
+	if !ok {
+		next.ServeHTTP(w, r)
+		return app.Session{}, false
+	}
+	return sess, true
 }
 
 // sessionMiddlewareCookie returns the name of the session cookie of
