@@ -135,7 +135,7 @@ func (s *span) read(raw []byte, i int) step {
 	case c == '$':
 		// The first unescaped "$" ends inline maths, or, after a space
 		// or before a digit, leaves its opener as text.
-		if next := byteAt(raw, i+1); s.spaceBefore || '0' <= next && next <= '9' {
+		if following := byteAt(raw, i+1); s.spaceBefore || '0' <= following && following <= '9' {
 			return refused
 		}
 		return closed

@@ -260,80 +260,67 @@ func allowedElement(name string) bool {
 // allowedAttr reports whether the allow-list admits a, not a class, on
 // the element named el.
 func allowedAttr(el string, a attr) bool {
-	on, known := attrElements(a.name)
-	if !known || (on != nil && !slices.Contains(on, el)) {
+	rule, known := attrRules()[a.name]
+	if !known || (rule.on != nil && !slices.Contains(rule.on, el)) {
 		return false
 	}
-	return allowedAttrValue(a.name, a.value)
+	return rule.value(a.value)
 }
 
-// attrElements returns the elements the attribute name may be on, nil
-// for any element, and false for an attribute the allow-list does not
-// hold.
-func attrElements(name string) ([]string, bool) {
-	switch name {
-	case "dir", "displaystyle", "mathbackground", "mathcolor", "mathsize", "mathvariant", "scriptlevel":
-		return nil, true
-	case "display":
-		return []string{"math"}, true
-	case "fence", "largeop", "movablelimits", "separator", "stretchy", "symmetric", "form", "maxsize", "minsize",
-		"rspace":
-		return []string{"mo"}, true
-	case "lspace":
-		return []string{"mo", "mspace", "mpadded"}, true
-	case "accent":
-		return []string{"mo", "mover", "munder", "munderover"}, true
-	case "accentunder":
-		return []string{"mover", "munder", "munderover"}, true
-	case "linethickness":
-		return []string{"mfrac"}, true
-	case "width", "height", "depth", "voffset":
-		return []string{"mspace", "mpadded"}, true
-	case "columnspan", "rowspan":
-		return []string{"mtd"}, true
-	case "notation":
-		return []string{"menclose"}, true
-	default:
-		return nil, false
+// attrRule is what the allow-list admits of one attribute: the elements
+// it may be on, nil for any element, and the values it may take.
+type attrRule struct {
+	on    []string
+	value func(string) bool
+}
+
+// attrRules returns the allow-list's attributes, but class, each with its
+// rule. An attribute it does not hold is refused.
+func attrRules() map[string]attrRule {
+	anyOf := func(options ...string) func(string) bool {
+		return func(v string) bool { return slices.Contains(options, v) }
+	}
+	matching := func(form *regexp.Regexp) func(string) bool { return form.MatchString }
+	sized := func(form *regexp.Regexp) func(string) bool {
+		return func(v string) bool { return allowedSize(v, form) }
+	}
+	colour := func(v string) bool { return hexColour.MatchString(v) || namedColour.MatchString(v) }
+	length := matching(lengthValue)
+	mo := []string{"mo"}
+	box := []string{"mspace", "mpadded"}
+	under := []string{"mover", "munder", "munderover"}
+	return map[string]attrRule{
+		"dir":            {nil, anyOf("ltr", "rtl")},
+		"displaystyle":   {nil, isBoolean},
+		"mathbackground": {nil, colour},
+		"mathcolor":      {nil, colour},
+		"mathsize":       {nil, sized(sizeValue)},
+		"mathvariant":    {nil, anyOf("normal")},
+		"scriptlevel":    {nil, matching(levelValue)},
+		"display":        {[]string{"math"}, anyOf("block", "inline")},
+		"fence":          {mo, isBoolean},
+		"largeop":        {mo, isBoolean},
+		"movablelimits":  {mo, isBoolean},
+		"separator":      {mo, isBoolean},
+		"stretchy":       {mo, isBoolean},
+		"symmetric":      {mo, isBoolean},
+		"form":           {mo, anyOf("prefix", "infix", "postfix")},
+		"maxsize":        {mo, length},
+		"minsize":        {mo, length},
+		"rspace":         {mo, length},
+		"lspace":         {[]string{"mo", "mspace", "mpadded"}, length},
+		"accent":         {append([]string{"mo"}, under...), isBoolean},
+		"accentunder":    {under, isBoolean},
+		"linethickness":  {[]string{"mfrac"}, length},
+		"width":          {box, length},
+		"height":         {box, length},
+		"depth":          {box, length},
+		"voffset":        {box, sized(offsetValue)},
+		"columnspan":     {[]string{"mtd"}, matching(spanValue)},
+		"rowspan":        {[]string{"mtd"}, matching(spanValue)},
+		"notation":       {[]string{"menclose"}, allowedNotation},
 	}
 }
-
-// allowedAttrValue reports whether v is a value the allow-list admits
-// for the attribute name, which attrElements knows.
-func allowedAttrValue(name, v string) bool {
-	switch name {
-	case "dir":
-		return oneOf(v, "ltr", "rtl")
-	case "displaystyle", "fence", "largeop", "movablelimits", "separator", "stretchy", "symmetric", "accent",
-		"accentunder":
-		return isBoolean(v)
-	case "mathbackground", "mathcolor":
-		return hexColour.MatchString(v) || namedColour.MatchString(v)
-	case "mathsize":
-		return allowedSize(v, sizeValue)
-	case "mathvariant":
-		return v == "normal"
-	case "scriptlevel":
-		return levelValue.MatchString(v)
-	case "display":
-		return oneOf(v, "block", "inline")
-	case "form":
-		return oneOf(v, "prefix", "infix", "postfix")
-	case "maxsize", "minsize", "rspace", "lspace", "linethickness", "width", "height", "depth":
-		return lengthValue.MatchString(v)
-	case "voffset":
-		return allowedSize(v, offsetValue)
-	case "columnspan", "rowspan":
-		return spanValue.MatchString(v)
-	case "notation":
-		return allowedNotation(v)
-	default:
-		return false
-	}
-}
-
-// oneOf reports whether v is one of options.
-func oneOf(v string, options ...string) bool { return slices.Contains(options, v) }
 
 // allowedSize reports whether v, a voffset or a mathsize, matches form
 // and is at most Temml's default size caps either way: 20 em, 200 pt,
