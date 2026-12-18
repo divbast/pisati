@@ -95,10 +95,11 @@ var (
 	// ErrHold is a hold outside 0 to MaxHoldMinutes minutes.
 	ErrHold = errors.New("mail: a hold is a whole number of minutes from 0 to 1440")
 	// ErrPostal is a postal address over MaxPostalChars characters or
-	// MaxPostalLines lines, or holding a control character other than a
-	// line feed, or not UTF-8.
+	// MaxPostalLines lines, holding a control character other than a line
+	// feed or a format character other than the zero width non-joiner and
+	// joiner, or not UTF-8.
 	ErrPostal = errors.New("mail: a postal address is at most 300 characters on at most 5 lines, " +
-		"with no control character but a line feed")
+		"with no control character but a line feed and no format character but the zero width non-joiner and joiner")
 )
 
 // Hold is how long a newsletter waits after its post first goes public,
@@ -135,8 +136,10 @@ func (h Hold) Duration() time.Duration {
 
 // Postal is the postal address a blog shows at the end of each
 // newsletter: at most MaxPostalChars characters on at most MaxPostalLines
-// lines, with no control character but a line feed. The zero Postal is
-// none.
+// lines, with no control character but a line feed, and no format
+// character, such as a bidirectional override, that would make it read
+// otherwise than it holds, but the zero width non-joiner and joiner, which
+// Persian and Indic scripts need. The zero Postal is none.
 type Postal struct {
 	text string
 }
@@ -144,14 +147,15 @@ type Postal struct {
 // ParsePostal returns s as a Postal, "" giving the zero Postal, or the
 // zero Postal and ErrPostal when s is not UTF-8, is over MaxPostalChars
 // characters or MaxPostalLines lines, or holds a control character other
-// than a line feed (a carriage return and a tab included).
+// than a line feed (a carriage return and a tab included) or a format
+// character other than the zero width non-joiner and joiner.
 func ParsePostal(s string) (Postal, error) {
 	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > MaxPostalChars ||
 		strings.Count(s, "\n")+1 > MaxPostalLines {
 		return Postal{}, ErrPostal
 	}
 	for _, r := range s {
-		if r != '\n' && unicode.IsControl(r) {
+		if r != '\n' && unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
 			return Postal{}, ErrPostal
 		}
 	}

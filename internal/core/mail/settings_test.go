@@ -44,6 +44,7 @@ func TestParseHoldAndPostal(t *testing.T) {
 		strings.Repeat("é", 300), // characters, not bytes
 		"1\n2\n3\n4\n5",
 		"Ünter den Linden 1\n10117 Berlin\nGermany",
+		"خیابان می\u200cگذرد ۱\nتهران", // the zero width non-joiner Persian needs
 	}
 	for _, s := range kept {
 		p, err := mail.ParsePostal(s)
@@ -65,6 +66,9 @@ func TestParseHoldAndPostal(t *testing.T) {
 		"a\x00b",
 		"a\x7fb",
 		"a\u0085b",
+		"a\u202eb", // a right-to-left override
+		"a\u2066b", // a left-to-right isolate
+		"a\u200bb", // a zero width space
 		"\xff",
 	}
 	for _, s := range refused {
