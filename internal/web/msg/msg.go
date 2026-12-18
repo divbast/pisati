@@ -2933,3 +2933,121 @@ func AdminDoneDeclined(l Lang) string { return l.text().adminDoneDeclined() }
 
 // AdminDoneWithdrawn says the invite was withdrawn.
 func AdminDoneWithdrawn(l Lang) string { return l.text().adminDoneWithdrawn() }
+
+// AdminHideText says what hiding a blog does.
+func AdminHideText(l Lang) string { return l.text().adminHideText() }
+
+// AdminSuspendText says what suspending a blog does.
+func AdminSuspendText(l Lang) string { return l.text().adminSuspendText() }
+
+// AdminLift is the button that makes a blog normal again.
+func AdminLift(l Lang) string { return l.text().adminLift() }
+
+// AdminReasonLabel labels the field of the reason a writer is shown.
+func AdminReasonLabel(l Lang) string { return l.text().adminReasonLabel() }
+
+// AdminHideButton is the button that hides a blog.
+func AdminHideButton(l Lang) string { return l.text().adminHideButton() }
+
+// AdminSuspendButton is the button that suspends a blog.
+func AdminSuspendButton(l Lang) string { return l.text().adminSuspendButton() }
+
+// AdminReportSays heads a report's comment, naming the server that sent it, host.
+func AdminReportSays(l Lang, host string) string { return l.text().adminReportSays(host) }
+
+// AdminReportNoReason says the server host sent a report with no comment.
+func AdminReportNoReason(l Lang, host string) string { return l.text().adminReportNoReason(host) }
+
+// AdminReportPosts heads the posts a report names.
+func AdminReportPosts(l Lang) string { return l.text().adminReportPosts() }
+
+// AdminReportUnreadable stands for a post a report names that an admin may not read.
+func AdminReportUnreadable(l Lang) string { return l.text().adminReportUnreadable() }
+
+// AdminBlockButton is the button that goes to the page that blocks the server host.
+func AdminBlockButton(l Lang, host string) string { return l.text().adminBlockButton(host) }
+
+// AdminReportClose is the button that closes a report.
+func AdminReportClose(l Lang) string { return l.text().adminReportClose() }
+
+// AdminReportReopen is the button that opens a closed report again.
+func AdminReportReopen(l Lang) string { return l.text().adminReportReopen() }
+
+// AdminNoReports says no report is open.
+func AdminNoReports(l Lang) string { return l.text().adminNoReports() }
+
+// AdminSearchNav is the panel's link to its search, and that page's name and heading.
+func AdminSearchNav(l Lang) string { return l.text().adminSearchNav() }
+
+// AdminSearchHintAccounts says what a search of accounts takes.
+func AdminSearchHintAccounts(l Lang) string { return l.text().adminSearchHintAccounts() }
+
+// AdminSearchHintBlogs says what a search of blogs takes.
+func AdminSearchHintBlogs(l Lang) string { return l.text().adminSearchHintBlogs() }
+
+// AdminSearchHintPosts says what a search of posts takes.
+func AdminSearchHintPosts(l Lang) string { return l.text().adminSearchHintPosts() }
+
+// AdminNothingMatches says a search found nothing.
+func AdminNothingMatches(l Lang) string { return l.text().adminNothingMatches() }
+
+// AdminReportsTitle is the reports page's name and heading.
+func AdminReportsTitle(l Lang) string { return l.text().adminReportsTitle() }
+
+// AdminReportsClosedLink is the link to the closed reports.
+func AdminReportsClosedLink(l Lang) string { return l.text().adminReportsClosedLink() }
+
+// AdminReportsOpenLink is the link to the open reports.
+func AdminReportsOpenLink(l Lang) string { return l.text().adminReportsOpenLink() }
+
+// AdminNoClosedReports says no report is closed.
+func AdminNoClosedReports(l Lang) string { return l.text().adminNoClosedReports() }
+
+// AdminReportLine says in a list that the server host reported the blog blog.
+func AdminReportLine(l Lang, host, blog string) string { return l.text().adminReportLine(host, blog) }
+
+// AdminBlogLabel names a blog, as a column or a line's label.
+func AdminBlogLabel(l Lang) string { return l.text().adminBlogLabel() }
+
+// AdminArrivedLabel names when a report arrived.
+func AdminArrivedLabel(l Lang) string { return l.text().adminArrivedLabel() }
+
+// AdminStandingLabel names a blog's standing.
+func AdminStandingLabel(l Lang) string { return l.text().adminStandingLabel() }
+
+// AdminWriterLabel names the account that writes a blog.
+func AdminWriterLabel(l Lang) string { return l.text().adminWriterLabel() }
+
+// AdminNoBlogs says the site has no blog.
+func AdminNoBlogs(l Lang) string { return l.text().adminNoBlogs() }
+
+// AdminNoPublished says a blog has no published post.
+func AdminNoPublished(l Lang) string { return l.text().adminNoPublished() }
+
+// AdminBackToBlog is the link from a post back to its blog, name.
+func AdminBackToBlog(l Lang, name string) string { return l.text().adminBackToBlog(name) }
+
+// AdminSearchTextLabel labels the box of the panel's search.
+func AdminSearchTextLabel(l Lang) string { return l.text().adminSearchTextLabel() }
+
+// AdminSearchKindLegend is the legend of the choice of what to search.
+func AdminSearchKindLegend(l Lang) string { return l.text().adminSearchKindLegend() }
+
+// AdminDoneStanding says the blog's standing was changed.
+func AdminDoneStanding(l Lang) string { return l.text().adminDoneStanding() }
+
+// AdminDoneReportClosed says the report was closed.
+func AdminDoneReportClosed(l Lang) string { return l.text().adminDoneReportClosed() }
+
+// AdminDoneReportReopened says the report was opened again.
+func AdminDoneReportReopened(l Lang) string { return l.text().adminDoneReportReopened() }
+
+// AdminNavReports is the panel's link to the reports, with how many are
+// open, n, when any are.
+func AdminNavReports(l Lang, n int) string { return l.text().adminNavReports(n) }
+
+// AdminStateOpen says a report is open.
+func AdminStateOpen(l Lang) string { return l.text().adminStateOpen() }
+
+// AdminStateClosed says a report is closed.
+func AdminStateClosed(l Lang) string { return l.text().adminStateClosed() }

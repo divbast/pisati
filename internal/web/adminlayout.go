@@ -21,15 +21,22 @@ type adminNavItem struct {
 }
 
 // adminNav returns the panel's nav, as o counts what waits, with here,
-// the path of the page shown, marked: the overview, then, on a
-// multi-user site, the sign-ups, the accounts and the invites.
+// the path of the page shown, marked: the overview, the sign-ups on a
+// multi-user site, the reports, then, on a multi-user site, the accounts,
+// the blogs, the invites and the search.
 func (s *Site) adminNav(l msg.Lang, o app.Overview, here string) []adminNavItem {
+	multi := s.mode == site.ModeMulti
 	items := []adminNavItem{{text: msg.AdminOverview(l), href: adminPath}}
-	if s.mode == site.ModeMulti {
+	if multi {
+		items = append(items, adminNavItem{text: msg.AdminNavSignups(l, o.Signups), href: adminSignupsPath})
+	}
+	items = append(items, adminNavItem{text: msg.AdminNavReports(l, o.OpenReports), href: adminReportsPath})
+	if multi {
 		items = append(items,
-			adminNavItem{text: msg.AdminNavSignups(l, o.Signups), href: adminSignupsPath},
 			adminNavItem{text: msg.AdminAccounts(l), href: adminAccountsPath},
+			adminNavItem{text: msg.AdminBlogsHeading(l), href: adminBlogsPath},
 			adminNavItem{text: msg.InvitesTitle(l), href: adminInvitesPath},
+			adminNavItem{text: msg.AdminSearchNav(l), href: adminSearchPath},
 		)
 	}
 	for i := range items {
@@ -56,6 +63,15 @@ func (s *Site) adminOverview(w http.ResponseWriter, r *http.Request) (app.Overvi
 func (s *Site) renderAdmin(w http.ResponseWriter, r *http.Request, title, here string, o app.Overview,
 	content templ.Component,
 ) {
+	s.renderAdminWith(w, r, http.StatusOK, s.page(r, title), here, o, content)
+}
+
+// renderAdminWith answers with status and the panel's page p, drawn as
+// renderAdmin draws it: for a page that links more stylesheets than
+// Pisati's own, or is answered with another status.
+func (s *Site) renderAdminWith(w http.ResponseWriter, r *http.Request, status int, p page, here string,
+	o app.Overview, content templ.Component,
+) {
 	l := msg.English
-	s.render(w, r, http.StatusOK, title, adminShell(l, s.adminNav(l, o, here), doneLine(l, r), content))
+	s.renderPage(w, r, status, p, adminShell(l, s.adminNav(l, o, here), doneLine(l, r), content))
 }

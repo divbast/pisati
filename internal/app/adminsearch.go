@@ -30,10 +30,11 @@ const (
 	BlogsFound = 50
 )
 
-// AdminSearchDeps is what NewAdminSearch builds AdminSearch from, each
-// required: Panel, which lets an admin in and reads the panel's rows;
-// Search, whose pages of results and snippets the search of posts
-// shares; and Keys, which look an address up.
+// AdminSearchDeps is what NewAdminSearch builds AdminSearch from: Panel,
+// which lets an admin in and reads the panel's rows; and Search, whose
+// pages of results and snippets the search of posts shares, each
+// required; and Keys, which look an address up, the zero MailKeys for a
+// site that sends no mail, which has no address to find.
 type AdminSearchDeps struct {
 	Panel  *Panel
 	Search *Search
@@ -59,7 +60,6 @@ func NewAdminSearch(d AdminSearchDeps) (*AdminSearch, error) {
 	if err := missingDeps("app.NewAdminSearch", "AdminSearchDeps",
 		depNeed{"Panel", "a panel that NewPanel returned", d.Panel.Made() != nil},
 		depNeed{"Search", "a search that NewSearch returned", d.Search.Made() != nil},
-		depNeed{"Keys", "the mail keys", d.Keys.lookup == nil},
 	); err != nil {
 		return nil, err
 	}
@@ -123,6 +123,9 @@ func (a *AdminSearch) Accounts(ctx context.Context, s Session, text string) ([]A
 // byAddress returns the account whose confirmed address is text, as a
 // slice of none or one; an address that cannot be one finds none.
 func (a *AdminSearch) byAddress(ctx context.Context, q *storedb.Queries, text string) ([]storedb.SearchAccountsByNameRow, error) {
+	if a.keys.lookup == nil {
+		return nil, nil
+	}
 	addr, err := mailkit.ParseAddress(text)
 	if err != nil {
 		return nil, nil //nolint:nilerr // text that is no address names no account

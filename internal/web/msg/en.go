@@ -2021,3 +2021,57 @@ func (english) adminDoneOwnership() string {
 func (english) adminDoneApproved() string  { return "The sign-up was approved." }
 func (english) adminDoneDeclined() string  { return "The sign-up was declined." }
 func (english) adminDoneWithdrawn() string { return "The invite was withdrawn." }
+
+func (english) adminHideText() string {
+	return "Hide from the reader, site-wide search, Gopher's list and search engines. Its address, feeds and followers keep working."
+}
+
+func (english) adminSuspendText() string {
+	return "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."
+}
+func (english) adminLift() string                      { return "Make normal again" }
+func (english) adminReasonLabel() string               { return "Reason for the writer (optional)" }
+func (english) adminHideButton() string                { return "Hide the blog" }
+func (english) adminSuspendButton() string             { return "Suspend the blog" }
+func (english) adminReportSays(host string) string     { return host + " says:" }
+func (english) adminReportNoReason(host string) string { return host + " gave no reason." }
+func (english) adminReportPosts() string               { return "Posts it names:" }
+func (english) adminReportUnreadable() string          { return "a post you can't read" }
+func (english) adminBlockButton(host string) string    { return "Block " + host }
+func (english) adminReportClose() string               { return "Close" }
+func (english) adminReportReopen() string              { return "Open again" }
+func (english) adminNoReports() string                 { return "There are no open reports." }
+func (english) adminSearchNav() string                 { return "Search" }
+func (english) adminSearchHintAccounts() string {
+	return "Part of a username, or a whole email address"
+}
+func (english) adminSearchHintBlogs() string             { return "Part of a blog's name or title" }
+func (english) adminSearchHintPosts() string             { return "Words from published posts" }
+func (english) adminNothingMatches() string              { return "Nothing matches." }
+func (english) adminReportsTitle() string                { return "Reports" }
+func (english) adminReportsClosedLink() string           { return "Closed reports" }
+func (english) adminReportsOpenLink() string             { return "Open reports" }
+func (english) adminNoClosedReports() string             { return "There are no closed reports." }
+func (english) adminReportLine(host, blog string) string { return host + " reported the blog " + blog }
+func (english) adminBlogLabel() string                   { return "Blog" }
+func (english) adminArrivedLabel() string                { return "Arrived" }
+func (english) adminStandingLabel() string               { return "Standing" }
+func (english) adminWriterLabel() string                 { return "Writer" }
+func (english) adminNoBlogs() string                     { return "There are no blogs." }
+func (english) adminNoPublished() string                 { return "No post is published." }
+func (english) adminBackToBlog(name string) string       { return "Back to the blog " + name }
+func (english) adminSearchTextLabel() string             { return "Search for" }
+func (english) adminSearchKindLegend() string            { return "Search among" }
+func (english) adminDoneStanding() string                { return "The blog's standing was changed." }
+func (english) adminDoneReportClosed() string            { return "The report was closed." }
+func (english) adminDoneReportReopened() string          { return "The report was opened again." }
+
+func (english) adminNavReports(n int) string {
+	if n == 0 {
+		return "Reports"
+	}
+	return "Reports (" + grouped(n) + ")"
+}
+
+func (english) adminStateOpen() string   { return "Open" }
+func (english) adminStateClosed() string { return "Closed" }

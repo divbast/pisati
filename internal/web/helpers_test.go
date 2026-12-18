@@ -101,8 +101,11 @@ type pisati struct {
 	// panel reads the admin panel, and moderation allows new blogs again.
 	panel      *app.Panel
 	moderation *app.Moderation
-	blogs      *app.Blogs
-	followers  *app.FollowerControls
+	// adminReports and adminSearch are the panel's reports and search.
+	adminReports *app.Reports
+	adminSearch  *app.AdminSearch
+	blogs        *app.Blogs
+	followers    *app.FollowerControls
 	// followForm is the Follow form's use case, made by newFederation.
 	followForm *app.FollowForm
 	shares     *app.Shares
@@ -311,6 +314,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewFollowerControls: %v", err)
 	}
 	p.newAddresses(t, o, securityLog, log)
+	p.newAdminSearch(t)
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -323,7 +327,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion,
+		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion, AdminReports: p.adminReports, AdminSearch: p.adminSearch,
 		Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 		Gopher: o.gopher,
 	}
@@ -537,6 +541,17 @@ func (p *pisati) newMaillessAddresses(t testing.TB, st *store.Store) {
 	}
 	if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{Store: st}); err != nil {
 		t.Fatalf("NewUnsubscribe: %v", err)
+	}
+}
+
+// newAdminSearch makes p's admin search, which finds an account by a whole
+// address under the mail keys while options turned mail on, as serve makes
+// it, and by none otherwise.
+func (p *pisati) newAdminSearch(t testing.TB) {
+	t.Helper()
+	var err error
+	if p.adminSearch, err = app.NewAdminSearch(app.AdminSearchDeps{Panel: p.panel, Search: p.search, Keys: p.mailKeys}); err != nil {
+		t.Fatalf("NewAdminSearch: %v", err)
 	}
 }
 

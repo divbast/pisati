@@ -119,9 +119,13 @@ type Deps struct {
 	Panel      *app.Panel
 	Moderation *app.Moderation
 	Version    string
-	Addresses  *app.Addresses
-	Resets     *app.Resets
-	Newsletter *app.Newsletter
+	// AdminReports reads and closes the reports other servers sent, and
+	// AdminSearch searches accounts, blogs and posts, both for the panel.
+	AdminReports *app.Reports
+	AdminSearch  *app.AdminSearch
+	Addresses    *app.Addresses
+	Resets       *app.Resets
+	Newsletter   *app.Newsletter
 	// PostEmail shows a post's email page to its writer.
 	PostEmail  *app.PostEmail
 	ReplyTo    *app.ReplyTo

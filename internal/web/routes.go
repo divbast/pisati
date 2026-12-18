@@ -325,6 +325,10 @@ type Site struct {
 	panel      *app.Panel
 	moderation *app.Moderation
 	version    string
+	// adminReports reads and closes the reports other servers sent, and
+	// adminSearch searches for the panel.
+	adminReports *app.Reports
+	adminSearch  *app.AdminSearch
 	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
 	feeds    *app.Feeds
 	sitemaps *app.Sitemaps
@@ -357,7 +361,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -522,6 +526,8 @@ func newSiteMissingUseCases(d Deps) []error {
 		{"SitePages", "SitePages that app.NewSitePages made", d.SitePages.Made()},
 		{"Panel", "a Panel that app.NewPanel made", d.Panel.Made()},
 		{"Moderation", "Moderation that app.NewModeration made", d.Moderation.Made()},
+		{"AdminReports", "Reports that app.NewReports made", d.AdminReports.Made()},
+		{"AdminSearch", "an AdminSearch that app.NewAdminSearch made", d.AdminSearch.Made()},
 	})...)
 }
 

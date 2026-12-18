@@ -44,6 +44,26 @@ const (
 	// the one whose public ID is {id}.
 	adminInvitesPath     = "/admin/invites"
 	adminWithdrawPattern = "/admin/invites/{id}/withdraw"
+	// adminBlogsPath lists the blogs; adminBlogPattern is the page of the
+	// blog named {name}, adminStandingPattern the form that changes its
+	// standing, and adminPostPattern the page of its published post
+	// whose public ID is {id}.
+	adminBlogsPath       = "/admin/blogs"
+	adminBlogPattern     = "/admin/blogs/{name}"
+	adminStandingPattern = adminBlogPattern + "/standing"
+	adminPostPattern     = adminBlogPattern + "/{id}"
+	// adminReportsPath lists the reports; adminReportPattern is the page
+	// of the report whose public ID is {id}, and the patterns after it
+	// close it and open it again.
+	adminReportsPath         = "/admin/reports"
+	adminReportPattern       = "/admin/reports/{id}"
+	adminReportClosePattern  = adminReportPattern + "/close"
+	adminReportReopenPattern = adminReportPattern + "/reopen"
+	// adminSearchPath is the panel's search, whose form posts to it.
+	adminSearchPath = "/admin/search"
+	// adminBlockPath is the page that confirms the block of a server,
+	// which a report's page links to by the server's name.
+	adminBlockPath = "/admin/federation/block"
 )
 
 // missingPath is a path no route takes, which a request the admin check
@@ -69,6 +89,10 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	page(adminPath, s.adminOverviewPage)
 	page(adminOwnershipPath, s.adminOwnershipPage)
 	form(adminOwnershipPath, s.adminMoveOwnership)
+	page(adminReportsPath, s.adminReportsPage)
+	page(adminReportPattern, s.adminReportPage)
+	form(adminReportClosePattern, s.adminReportChange(s.adminReports.Close, doneReportClosed))
+	form(adminReportReopenPattern, s.adminReportChange(s.adminReports.Reopen, doneReportReopened))
 	if s.mode != site.ModeMulti {
 		return
 	}
@@ -90,6 +114,14 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	form(adminDeletePattern, s.adminDelete)
 	page(adminInvitesPath, s.adminInvitesPage)
 	form(adminWithdrawPattern, s.adminWithdraw)
+	page(adminBlogsPath, s.adminBlogsPage)
+	page(adminBlogPattern, s.adminBlogPage)
+	form(adminStandingPattern, s.adminStanding)
+	// The page of a post shows what its writer wrote, which may hold
+	// frames and media, so it is not cross-origin isolated.
+	s.Route(mux, "GET "+adminPostPattern, &Admin{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.adminPostPage)))
+	page(adminSearchPath, s.adminSearchPage)
+	form(adminSearchPath, s.adminSearchResults)
 }
 
 // admittedKey marks a request's context once admitted has let it in, so
@@ -188,6 +220,11 @@ const (
 	doneApproved  adminDone = "approved"
 	doneDeclined  adminDone = "declined"
 	doneWithdrawn adminDone = "withdrawn"
+	doneStanding  adminDone = "standing"
+	// doneReportClosed and doneReportReopened are a report closed and
+	// opened again.
+	doneReportClosed   adminDone = "report-closed"
+	doneReportReopened adminDone = "report-reopened"
 )
 
 // doneQuery is the query's key of the change a page says was made.
@@ -217,6 +254,12 @@ func doneLine(l msg.Lang, r *http.Request) string {
 		return msg.AdminDoneDeclined(l)
 	case doneWithdrawn:
 		return msg.AdminDoneWithdrawn(l)
+	case doneStanding:
+		return msg.AdminDoneStanding(l)
+	case doneReportClosed:
+		return msg.AdminDoneReportClosed(l)
+	case doneReportReopened:
+		return msg.AdminDoneReportReopened(l)
 	}
 	return ""
 }

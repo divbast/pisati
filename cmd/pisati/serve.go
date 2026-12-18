@@ -870,6 +870,12 @@ func startMailUses(ctx context.Context, h Host, st *state, b serveBase, log *slo
 	uc.addresses, uc.resets, uc.news, uc.postEmail = mailUC.addresses, mailUC.resets, mailUC.news, mailUC.postEmail
 	uc.replyTo, uc.subs, uc.owner, uc.unsub = mailUC.replyTo, mailUC.subs, mailUC.owner, mailUC.unsub
 	uc.adminDigest, err = app.NewAdminDigest(app.AdminDigestDeps{Store: st.db, Clock: h.Clock, Mail: b.mailQueue})
+	if err != nil {
+		return err
+	}
+	// The admins' search finds an account by a whole address under the
+	// mail keys, which a site that sends no mail does not have.
+	uc.adminSearch, err = app.NewAdminSearch(app.AdminSearchDeps{Panel: uc.panel, Search: uc.search, Keys: mailUC.keys})
 	return err
 }
 
@@ -1097,6 +1103,7 @@ type accountUseCases struct {
 	sitePages   *app.SitePages
 	panel       *app.Panel
 	moderation  *app.Moderation
+	adminSearch *app.AdminSearch
 	securityLog *app.SecurityLog
 	flows       *app.Flows
 	credentials *app.Credentials
@@ -1237,7 +1244,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version,
+		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
 		Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
 		Gopher: gopherOrigin(cfg.Gopher),
 	})

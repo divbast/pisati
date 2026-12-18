@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// adminBlogsContent is a page of the blogs list: each blog in a table, its
+// name linked to its page, with its title, visibility, standing and how
+// many posts are published, or a line when there are none; then the link
+// to the next page, when there is one.
+templ adminBlogsContent(l msg.Lang, v adminBlogsView) {
+	<h1>{ msg.AdminBlogsHeading(l) }</h1>
+	if len(v.blogs) == 0 {
+		<p>{ msg.AdminNoBlogs(l) }</p>
+	} else {
+		@blogRows(l, v.blogs)
+	}
+	if v.next != "" {
+		<p><a href={ templ.SafeURL(v.next) }>{ msg.NextPage(l) }</a></p>
+	}
+}
+
+// blogRows is a table of blogs: the name linked to the blog's page, its
+// title, visibility, standing and published posts. A private blog's title
+// is left out, as it is not read.
+templ blogRows(l msg.Lang, rows []app.AdminBlogRow) {
+	<table>
+		<thead>
+			<tr>
+				<th scope="col">{ msg.AdminBlogLabel(l) }</th>
+				<th scope="col">{ msg.BlogTitleLabel(l) }</th>
+				<th scope="col">{ msg.VisibilityLabel(l) }</th>
+				<th scope="col">{ msg.AdminStandingLabel(l) }</th>
+				<th scope="col">{ msg.PostsLink(l) }</th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, b := range rows {
+				<tr>
+					<td><a href={ templ.SafeURL(adminBlogPath(b.Name)) }>{ b.Name.String() }</a></td>
+					<td>{ b.Title }</td>
+					<td>{ msg.VisibilityName(l, b.Visibility) }</td>
+					<td>{ msg.StandingName(l, b.Standing) }</td>
+					<td>
+						if b.Visibility == blog.VisibilityPrivate {
+							{ msg.AdminPrivateCounts(l, b.Published+b.Scheduled, b.Drafts) }
+						} else {
+							{ msg.BlogPostCount(l, b.Published) }
+						}
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// adminBlogContent is a blog's page in the panel: its name, title, writer
+// linked to their page, visibility and standing, with the reason its
+// writer was shown; of what an admin may not read, counts alone; the
+// standing form, when the admin may change the standing; and, unless the
+// blog is private, its published posts, newest first, each linked to its
+// page in the panel, with the link to the next page, when there is one.
+templ adminBlogContent(l msg.Lang, v adminBlogView) {
+	<h1>{ v.b.Row.Name.String() }</h1>
+	<dl>
+		if v.b.Row.Title != "" {
+			<dt>{ msg.BlogTitleLabel(l) }</dt>
+			<dd>{ v.b.Row.Title }</dd>
+		}
+		<dt>{ msg.AdminWriterLabel(l) }</dt>
+		<dd><a href={ templ.SafeURL(adminAccountPath(v.b.Owner)) }>{ v.b.Owner.String() }</a></dd>
+		<dt>{ msg.VisibilityLabel(l) }</dt>
+		<dd>{ msg.VisibilityName(l, v.b.Row.Visibility) }</dd>
+		<dt>{ msg.AdminStandingLabel(l) }</dt>
+		<dd>{ msg.StandingName(l, v.b.Row.Standing) }</dd>
+	</dl>
+	if v.b.Reason != "" {
+		<p>{ msg.StandingReason(l, v.b.Reason) }</p>
+	}
+	if v.b.Row.Visibility == blog.VisibilityPrivate {
+		<p>{ msg.AdminPrivateCounts(l, v.b.Row.Published+v.b.Row.Scheduled, v.b.Row.Drafts) }</p>
+	} else if line := msg.AdminHiddenCounts(l, v.b.Row.Drafts, v.b.Row.Scheduled); line != "" {
+		<p>{ line }</p>
+	}
+	@standingForm(l, adminBlogPath(v.b.Row.Name)+"/standing", v.offered, v.typed, v.problem, v.report)
+	if v.b.Row.Visibility != blog.VisibilityPrivate {
+		<section aria-labelledby="posts-heading">
+			<h2 id="posts-heading">{ msg.PublishedHeading(l) }</h2>
+			if len(v.b.Posts) == 0 {
+				<p>{ msg.AdminNoPublished(l) }</p>
+			} else {
+				<ul class="admin-list">
+					for _, p := range v.b.Posts {
+						<li><a href={ templ.SafeURL(adminPostPath(v.b.Row.Name, p.ID)) }>{ p.Title }</a></li>
+					}
+				</ul>
+			}
+			if v.next != "" {
+				<p><a href={ templ.SafeURL(v.next) }>{ msg.NextPage(l) }</a></p>
+			}
+		</section>
+	}
+}
+
+// standingForm is the form that changes a blog's standing, posted to
+// action: the reason for the writer, holding typed and saying problem
+// when it is not "", and a button for each of the standings offered, the
+// two that act on the blog each described by what they do; report, when
+// it is not "", names the report the browser comes back to. Nothing when
+// no standing is offered.
+templ standingForm(l msg.Lang, action string, offered []blog.Standing, typed, problem, report string) {
+	if len(offered) > 0 {
+		<form method="post" action={ templ.SafeURL(action) }>
+			if report != "" {
+				<input type="hidden" name={ string(reportField) } value={ report }/>
+			}
+			@textInput(fieldView{
+				id: string(reasonField), label: msg.AdminReasonLabel(l), value: typed, problem: problem,
+			}, templ.Attributes{"type": "text", "autocomplete": "off"})
+			for _, st := range offered {
+				switch st {
+					case blog.StandingHidden:
+						<p id="hide-text">{ msg.AdminHideText(l) }</p>
+						<button type="submit" name={ string(standingField) } value={ st.String() } aria-describedby="hide-text">{ msg.AdminHideButton(l) }</button>
+					case blog.StandingSuspended:
+						<p id="suspend-text">{ msg.AdminSuspendText(l) }</p>
+						<button type="submit" name={ string(standingField) } value={ st.String() } aria-describedby="suspend-text">{ msg.AdminSuspendButton(l) }</button>
+					case blog.StandingNormal:
+						<button type="submit" name={ string(standingField) } value={ st.String() }>{ msg.AdminLift(l) }</button>
+				}
+			}
+		</form>
+	}
+}
