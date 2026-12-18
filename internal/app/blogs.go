@@ -575,51 +575,64 @@ func (b *Blogs) Get(ctx context.Context, c Caller, id account.PublicID) (BlogVie
 		if err != nil {
 			return err
 		}
-		if v.Blog, err = blogOf(row, b.zones); err != nil {
+		view, err := b.blogViews(ctx, q, acct)
+		if err != nil {
 			return err
+		}
+		v, err = view(row)
+		return err
+	})
+	if err != nil {
+		return BlogView{}, err
+	}
+	return v, nil
+}
+
+// blogViews returns, through q, what reads a blog of acct's, from its
+// row, as Get shows it: acct's role and the site's settings are read once,
+// for every blog it reads.
+func (b *Blogs) blogViews(ctx context.Context, q *storedb.Queries, acct account.Account,
+) (func(storedb.Blog) (BlogView, error), error) {
+	role, err := roleOf(ctx, q, acct.ID)
+	if err != nil {
+		return nil, err
+	}
+	set, own, err := fediverseSettings(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return func(row storedb.Blog) (BlogView, error) {
+		v := BlogView{PasswordSet: row.PasswordHash.Valid, CSSTrust: render.TrustOf(role)}
+		var err error
+		if v.Blog, err = blogOf(row, b.zones); err != nil {
+			return BlogView{}, err
 		}
 		css, err := q.BlogCSS(ctx, row.ID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 		case err != nil:
-			return fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
+			return BlogView{}, fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
 		default:
 			v.CSS = css.Source
 		}
 		n, err := q.CountPostsOfBlog(ctx, row.ID)
 		if err != nil {
-			return fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
+			return BlogView{}, fmt.Errorf("a blog's posts cannot be counted in the database: %w", err)
 		}
 		v.Posts, v.Pages = int(n.Posts), int(n.Pages)
-		v.PasswordSet = row.PasswordHash.Valid
-		role, err := roleOf(ctx, q, acct.ID)
-		if err != nil {
-			return err
-		}
-		v.CSSTrust = render.TrustOf(role)
 		followers, err := q.CountFollowersOfBlog(ctx, row.ID)
 		if err != nil {
-			return fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
+			return BlogView{}, fmt.Errorf("a blog's followers cannot be counted in the database: %w", err)
 		}
 		v.Followers = int(followers)
-		set, own, err := fediverseSettings(ctx, q)
-		if err != nil {
-			return err
+		if v.Standing, err = standingIn(row.Standing); err != nil {
+			return BlogView{}, err
 		}
-		standing, err := standingIn(row.Standing)
-		if err != nil {
-			return err
-		}
-		v.Standing = standing
-		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, standing, acct.State)
-		v.Gopher = gopherReachOf(own, v.Blog, standing, acct.State)
-		return nil
-	})
-	if err != nil {
-		return BlogView{}, err
-	}
-	v.AccountBlog = errors.Is(blog.CanDelete(v.Blog, acct.Username), blog.ErrAccountBlog)
-	return v, nil
+		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, v.Standing, acct.State)
+		v.Gopher = gopherReachOf(own, v.Blog, v.Standing, acct.State)
+		v.AccountBlog = errors.Is(blog.CanDelete(v.Blog, acct.Username), blog.ErrAccountBlog)
+		return v, nil
+	}, nil
 }
 
 // Delete deletes the blog id of the account of s, at once, once typed,

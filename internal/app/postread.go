@@ -31,37 +31,55 @@ func (p *Posts) Get(ctx context.Context, c Caller, id account.PublicID) (PostVie
 		if err != nil {
 			return err
 		}
-		was, held, err := postOf(row)
+		view, err := p.postViews(ctx, q, row.BlogID, now)
 		if err != nil {
 			return err
 		}
-		loc, err := p.zones(row.BlogTimeZone)
-		if err != nil {
-			return fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w", row.BlogTimeZone, err)
-		}
-		if v.Zone, err = blog.NewTimeZone(row.BlogTimeZone, loc); err != nil {
-			return fmt.Errorf("a blog's time zone in the database: %w", err)
-		}
-		if v.Changed, err = changed(ctx, q, row.ID, was.State, held); err != nil {
-			return err
-		}
-		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
-		date, dated := was.Date.Time()
-		v.Future = dated && date.After(now)
-		if v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version); err != nil {
-			return err
-		}
-		emailed, err := p.emailLinks(ctx, q, storedb.Blog{ID: row.BlogID})
-		if err != nil {
-			return err
-		}
-		v.Email = emailed(listRow{PublicID: row.PublicID, Kind: row.Kind})
-		return nil
+		v, err = view(row)
+		return err
 	})
 	if err != nil {
 		return PostView{}, err
 	}
 	return v, nil
+}
+
+// postViews returns, through q, what reads a post of the blog whose row
+// ID is blogID, from its row, as Get shows it at now: what says whether
+// the pad links to a post's email page is read once, for every post it
+// reads.
+func (p *Posts) postViews(ctx context.Context, q *storedb.Queries, blogID int64, now time.Time,
+) (func(storedb.OwnedPostRow) (PostView, error), error) {
+	emailed, err := p.emailLinks(ctx, q, storedb.Blog{ID: blogID})
+	if err != nil {
+		return nil, err
+	}
+	return func(row storedb.OwnedPostRow) (PostView, error) {
+		var v PostView
+		was, held, err := postOf(row)
+		if err != nil {
+			return PostView{}, err
+		}
+		loc, err := p.zones(row.BlogTimeZone)
+		if err != nil {
+			return PostView{}, fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w",
+				row.BlogTimeZone, err)
+		}
+		if v.Zone, err = blog.NewTimeZone(row.BlogTimeZone, loc); err != nil {
+			return PostView{}, fmt.Errorf("a blog's time zone in the database: %w", err)
+		}
+		if v.Changed, err = changed(ctx, q, row.ID, was.State, held); err != nil {
+			return PostView{}, err
+		}
+		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
+		date, dated := was.Date.Time()
+		v.Future = dated && date.After(now)
+		if v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version); err != nil {
+			return PostView{}, err
+		}
+		v.Email = emailed(listRow{PublicID: row.PublicID, Kind: row.Kind})
+		return v, nil
+	}, nil
 }
 
 // drawnOf returns, through q, how many maths expressions the render of

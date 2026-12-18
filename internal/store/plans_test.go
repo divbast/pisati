@@ -243,6 +243,26 @@ func TestPanelPagesNeverSort(t *testing.T) {
 	}
 }
 
+// TestAPIListsReadByKey: a page of the API's list of an account's blogs,
+// and of a blog's posts, reads its rows from the page's cursor in the
+// order of an index keyed by the owner, so that no page sorts or reads
+// every row of the owner's.
+func TestAPIListsReadByKey(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	queries := queriesIn(t, "apilists.sql")
+	for name, want := range map[string]string{
+		"BlogsPage": "SEARCH blogs USING INDEX blogs_by_user (user_id=? AND rowid>?)",
+		"PostsPage": "SEARCH p USING INDEX posts_by_blog_id (blog_id=? AND id<?)",
+	} {
+		plan := planOf(t, s, name, queries[name])
+		if !slices.Contains(plan, want) ||
+			slices.ContainsFunc(plan, func(step string) bool { return strings.Contains(step, "TEMP B-TREE") }) {
+			t.Errorf("%s's plan is %q, want %q and no sort", name, plan, want)
+		}
+	}
+}
+
 // TestBlogOrderNeverSorts: a blog's home, archive and a novel's
 // neighbours walk its posts in the blog's order, by posts_by_blog_order,
 // so that a page reads its own rows and sorts none, however many posts the
