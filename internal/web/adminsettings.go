@@ -136,7 +136,7 @@ func settingRefusals(l msg.Lang, err error) (adminSettingsView, bool) {
 			return
 		}
 		if refused, ok := errors.AsType[*app.SettingRefusedError](e); ok {
-			v.rows = append(v.rows, settingRow{key: app.SiteKey{Name: refused.Name}, problem: refused.Error()})
+			v.rows = append(v.rows, settingRow{key: app.SiteKey{Name: refused.Name}, problem: msg.AdminSettingRefused(l, refused.Name, refused.Value)})
 		}
 	}
 	walk(err)

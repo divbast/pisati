@@ -107,8 +107,9 @@ func TestSettingsRefusalsKeepValues(t *testing.T) {
 	if got := valueOf(t, doc, "invites"); got != "everyone" {
 		t.Errorf("invites holds %q, want what was typed", got)
 	}
-	if !strings.Contains(text(doc), "is not a value of signup-mode") {
-		t.Errorf("the page does not say what signup-mode refuses:\n%s", text(doc))
+	want := "\u201cbogus\u201d is not a value of signup-mode."
+	if !strings.Contains(text(doc), want) {
+		t.Errorf("the page does not say %q:\n%s", want, text(doc))
 	}
 	if got := p.settingsOf(); got["invites"] != before["invites"] || got["signup-mode"] != before["signup-mode"] {
 		t.Errorf("a refused form saved: invites %q, signup-mode %q", got["invites"], got["signup-mode"])

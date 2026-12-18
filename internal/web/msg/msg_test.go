@@ -1040,6 +1040,13 @@ func TestBlogPageTextsApproved(t *testing.T) {
 	}
 	at := time.Date(2026, 11, 26, 3, 5, 0, 0, time.UTC)
 	for name, c := range map[string]struct{ got, want string }{
+		"BlogHiddenNote":         {msg.BlogHiddenNote(en), "An admin of the site has hidden this blog from the site's lists and search engines. Its address, feeds and followers keep working."},
+		"BlogSuspendedNote":      {msg.BlogSuspendedNote(en), "An admin of the site has suspended this blog. Nobody else can see it, and it sends nothing. You can still read, export and delete its posts, or delete the blog."},
+		"BlogLiftedNote":         {msg.BlogLiftedNote(en, time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)), "An admin of the site made this blog normal again on 14 December."},
+		"StandingReason":         {msg.StandingReason(en, "Spam links"), "Reason: Spam links"},
+		"NewBlogRefused":         {msg.NewBlogRefused(en), "You can't make a new blog while one of your blogs is suspended, or after one was deleted while suspended. An admin of the site can allow it again."},
+		"EditingRefused":         {msg.EditingRefused(en), "This blog is suspended, so it can't be changed."},
+		"EmailDigestSwitch":      {msg.EmailDigestSwitch(en), "Send me a daily email when sign-ups or reports are waiting"},
 		"BlogsLink":              {msg.BlogsLink(en), "Your blogs"},
 		"BlogsTitle":             {msg.BlogsTitle(en), "Your blogs"},
 		"BlogPostCount(1)":       {msg.BlogPostCount(en, 1), "1 post"},
@@ -1949,6 +1956,22 @@ func TestAdminTextsApproved(t *testing.T) {
 	en := msg.English
 	since := time.Date(2026, time.December, 14, 9, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct{ got, want string }{
+		"AdminStaleForm":             {msg.AdminStaleForm(en), "It's been more than 10 minutes since you confirmed it's you. Your text is kept below. Confirm it's you, then send it again."},
+		"AdminStaleLink":             {msg.AdminStaleLink(en), "Confirm it's you (opens a new tab)"},
+		"AdminNavFederation":         {msg.AdminNavFederation(en), "Federation"},
+		"AdminNavSettings":           {msg.AdminNavSettings(en), "Settings"},
+		"AdminNavMessages":           {msg.AdminNavMessages(en), "Messages"},
+		"AdminNavHistory":            {msg.AdminNavHistory(en), "History"},
+		"AdminNavPages":              {msg.AdminNavPages(en), "Site pages"},
+		"AdminPreviewButton":         {msg.AdminPreviewButton(en), "Preview"},
+		"AdminSendToEvery":           {msg.AdminSendToEvery(en), "Send to every account"},
+		"AdminSendTo":                {msg.AdminSendTo(en, "uma"), "Send to uma"},
+		"AdminPageAbout":             {msg.AdminPageAbout(en), "About"},
+		"AdminPagePrivacy":           {msg.AdminPagePrivacy(en), "Privacy"},
+		"AdminPageHint":              {msg.AdminPageHint(en, "/about"), "Shown at /about. Leave empty to have no page."},
+		"AdminPageConflict":          {msg.AdminPageConflict(en), "Someone else saved this page while you were editing. Their text and yours are both below."},
+		"AdminBlockConfirm(14)":      {msg.AdminBlockConfirm(en, "example.social", 14), "Blocking example.social removes its 14 followers from every blog here. Block it?"},
+		"AdminBlockConfirm(1)":       {msg.AdminBlockConfirm(en, "example.social", 1), "Blocking example.social removes its 1 follower from every blog here. Block it?"},
 		"AdminLink":                  {msg.AdminLink(en), "Admin"},
 		"AdminOverview":              {msg.AdminOverview(en), "Overview"},
 		"AdminNavSignups(2)":         {msg.AdminNavSignups(en, 2), "Sign-ups (2)"},

@@ -95,7 +95,7 @@ func TestSuspendedEditorHasNoSave(t *testing.T) {
 	t.Parallel()
 
 	l := msg.English
-	p := newPisati(t, options{})
+	p := newPisati(t, options{mail: true})
 	uma := p.writer("uma", account.RoleUser)
 	id := p.newPost(uma, app.Edit{Title: "Notes", Text: "First words.", Lang: "en"}, app.HowSave)
 	write, edit, settings := blogPath(uma.blog.PublicID, "/write"), postPath(id)+"/edit", blogPath(uma.blog.PublicID, "/settings")
@@ -105,7 +105,7 @@ func TestSuspendedEditorHasNoSave(t *testing.T) {
 		t.Fatalf("a normal blog's pad has %d buttons, want its save, preview and publish ones", len(all(doc, "button")))
 	}
 	p.setStanding(uma, blog.StandingSuspended, "")
-	for _, target := range []string{write, edit, settings} {
+	for _, target := range []string{write, edit, settings, blogPath(uma.blog.PublicID, "/newsletter")} {
 		_, doc = p.page(target, http.StatusOK, uma.cookie)
 		if !strings.Contains(text(doc), msg.EditingRefused(l)) {
 			t.Errorf("%s does not say %q", target, msg.EditingRefused(l))
@@ -161,11 +161,11 @@ func TestVisibilityLabels(t *testing.T) {
 			t.Errorf("%s is labelled %q, want %q", id, got, want)
 		}
 	}
-	for _, fragment := range []string{
-		"anyone with the link, and the site's admins,", "anyone with the password, and the site's admins,",
-	} {
-		if !strings.Contains(strings.ToLower(text(doc)), fragment) {
-			t.Errorf("the settings do not say %q", fragment)
+	// The approved fragment, in the case it has inside the sentence.
+	const admins = ", and the site's admins, can read it."
+	for _, id := range []string{"visibility-unlisted", "visibility-password"} {
+		if got := text(one(t, labelsFor(doc, id), "the label of "+id)); !strings.Contains(got, admins) {
+			t.Errorf("%s is labelled %q, which lacks %q", id, got, admins)
 		}
 	}
 }

@@ -57,6 +57,9 @@ type NewsletterView struct {
 	Count                   int
 	PauseReason             mail.PauseReason
 	Paused, MembersOnly     bool
+	// Suspended is whether an admin suspended the blog, whose settings then
+	// cannot be changed.
+	Suspended bool
 }
 
 // NewsletterDeps is what NewNewsletter builds Newsletter from. MailOn is
@@ -196,7 +199,7 @@ func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (
 	if err != nil {
 		return NewsletterView{}, err
 	}
-	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On}
+	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On, Suspended: standing == blog.StandingSuspended}
 	v.PauseReason, v.Paused = mail.Paused(mail.Gate{
 		Relay: true, Site: own.Subscriptions, MembersOnly: v.MembersOnly, Blog: settings, Visibility: vis, Writer: owner.state,
 		Standing: standing,

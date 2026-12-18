@@ -2248,8 +2248,9 @@ func (english) adminHistoryWho(e app.Entry) string {
 
 // adminHistoryPhrases returns what each kind of change says its admin did,
 // before what it did it to.
-func adminHistoryPhrases() map[admin.Kind]string {
-	return map[admin.Kind]string{
+func adminHistoryPhrase(k admin.Kind) string {
+	// An array indexed by kind, which holds no allocation to build.
+	phrases := [...]string{
 		admin.KindAccountCreated:    "created the account",
 		admin.KindAccountReset:      "reset the sign-in of the account",
 		admin.KindEveryoneSignedOut: "signed everyone out",
@@ -2274,6 +2275,10 @@ func adminHistoryPhrases() map[admin.Kind]string {
 		admin.KindServerDisallowed:  "took the server off the allowed servers",
 		admin.KindPageSaved:         "saved the page",
 	}
+	if k > 0 && int(k) < len(phrases) && phrases[k] != "" {
+		return phrases[k]
+	}
+	return "changed"
 }
 
 func (english) adminHistoryDid(e app.Entry) string {
@@ -2289,10 +2294,7 @@ func (english) adminHistoryDid(e app.Entry) string {
 	case e.Kind == admin.KindMessageSent:
 		return "sent a message"
 	}
-	if did, ok := adminHistoryPhrases()[e.Kind]; ok {
-		return did
-	}
-	return "changed"
+	return adminHistoryPhrase(e.Kind)
 }
 
 func (english) adminHistoryTarget(e app.Entry) string {
@@ -2319,4 +2321,12 @@ func (english) adminHistoryDetail(e app.Entry) string {
 		detail += `: "` + why + `"`
 	}
 	return detail
+}
+
+func (english) adminSettingRefused(name, value string) string {
+	const shown = 40
+	if r := []rune(value); len(r) > shown {
+		value = string(r[:shown]) + "\u2026"
+	}
+	return "\u201c" + value + "\u201d is not a value of " + name + "."
 }

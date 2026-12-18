@@ -290,20 +290,42 @@ const doneQuery = "done"
 // doneLine returns the line r's page shows for the change its query
 // names: "" for none, and for a name that is no change's.
 func doneLine(l msg.Lang, r *http.Request) string {
-	lines := map[adminDone]func(msg.Lang) string{
-		doneRole: msg.AdminDoneRole, doneOff: msg.AdminDoneOff, doneOn: msg.AdminDoneOn,
-		doneSignedOut: msg.AdminDoneSignedOut, doneBlogs: msg.AdminDoneBlogs, doneDeleted: msg.AdminDoneDeleted,
-		doneOwnership: msg.AdminDoneOwnership, doneApproved: msg.AdminDoneApproved, doneDeclined: msg.AdminDoneDeclined,
-		doneWithdrawn: msg.AdminDoneWithdrawn, doneStanding: msg.AdminDoneStanding,
-		doneReportClosed: msg.AdminDoneReportClosed, doneReportReopened: msg.AdminDoneReportReopened,
-		doneSettings: msg.AdminSettingsSaved, doneEmbedAdded: msg.AdminDoneEmbedAdded,
-		doneEmbedRemoved: msg.AdminDoneEmbedRemoved, doneEmbedSame: msg.AdminDoneEmbedSame,
-		doneBlocked: msg.AdminDoneBlocked, doneUnblocked: msg.AdminDoneUnblocked, doneAllowed: msg.AdminDoneAllowed,
-		doneDisallowed: msg.AdminDoneDisallowed, doneMessage: msg.AdminDoneMessage,
-		doneMessageNobody: msg.AdminMessageNobody, donePage: msg.AdminDonePage,
+	// A list of pairs, which holds no allocation to build, searched one by
+	// one: a request names one change.
+	lines := [...]struct {
+		done adminDone
+		line func(msg.Lang) string
+	}{
+		{doneRole, msg.AdminDoneRole},
+		{doneOff, msg.AdminDoneOff},
+		{doneOn, msg.AdminDoneOn},
+		{doneSignedOut, msg.AdminDoneSignedOut},
+		{doneBlogs, msg.AdminDoneBlogs},
+		{doneDeleted, msg.AdminDoneDeleted},
+		{doneOwnership, msg.AdminDoneOwnership},
+		{doneApproved, msg.AdminDoneApproved},
+		{doneDeclined, msg.AdminDoneDeclined},
+		{doneWithdrawn, msg.AdminDoneWithdrawn},
+		{doneStanding, msg.AdminDoneStanding},
+		{doneReportClosed, msg.AdminDoneReportClosed},
+		{doneReportReopened, msg.AdminDoneReportReopened},
+		{doneSettings, msg.AdminSettingsSaved},
+		{doneEmbedAdded, msg.AdminDoneEmbedAdded},
+		{doneEmbedRemoved, msg.AdminDoneEmbedRemoved},
+		{doneEmbedSame, msg.AdminDoneEmbedSame},
+		{doneBlocked, msg.AdminDoneBlocked},
+		{doneUnblocked, msg.AdminDoneUnblocked},
+		{doneAllowed, msg.AdminDoneAllowed},
+		{doneDisallowed, msg.AdminDoneDisallowed},
+		{doneMessage, msg.AdminDoneMessage},
+		{doneMessageNobody, msg.AdminMessageNobody},
+		{donePage, msg.AdminDonePage},
 	}
-	if line, ok := lines[adminDone(r.URL.Query().Get(doneQuery))]; ok {
-		return line(l)
+	done := adminDone(r.URL.Query().Get(doneQuery))
+	for _, c := range lines {
+		if c.done == done {
+			return c.line(l)
+		}
 	}
 	return ""
 }

@@ -3320,3 +3320,9 @@ func AdminHistoryTarget(l Lang, e app.Entry) string { return l.text().adminHisto
 // setting, a role or a page, then the reason, when it has one; "" for
 // neither.
 func AdminHistoryDetail(l Lang, e app.Entry) string { return l.text().adminHistoryDetail(e) }
+
+// AdminSettingRefused says the setting name refuses value, which the settings
+// page shows beside it; what it takes is said by AdminSettingHint.
+func AdminSettingRefused(l Lang, name, value string) string {
+	return l.text().adminSettingRefused(name, value)
+}
