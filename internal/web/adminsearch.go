@@ -11,6 +11,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/search"
+	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -30,6 +31,7 @@ const searchKindField app.Field = "kind"
 // posts, the pages next to the one shown, by number, 0 for none.
 type adminSearchView struct {
 	kind                string
+	kinds               []string
 	typed               string
 	outcome             searchOutcome
 	accounts            []app.AccountRow
@@ -43,7 +45,7 @@ type adminSearchView struct {
 // query is the form with no search made.
 func (s *Site) adminSearchPage(w http.ResponseWriter, r *http.Request) {
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.showSearch(w, r, http.StatusOK, adminSearchView{kind: kindAccounts})
+	s.showSearch(w, r, http.StatusOK, adminSearchView{})
 }
 
 // showSearch answers with status and the search page v describes.
@@ -51,6 +53,13 @@ func (s *Site) showSearch(w http.ResponseWriter, r *http.Request, status int, v 
 	o, ok := s.adminOverview(w, r)
 	if !ok {
 		return
+	}
+	v.kinds = []string{kindPosts}
+	if s.mode == site.ModeMulti {
+		v.kinds = []string{kindAccounts, kindBlogs, kindPosts}
+	}
+	if v.kind == "" {
+		v.kind = v.kinds[0]
 	}
 	l := msg.English
 	pg := s.page(r, msg.AdminSearchNav(l))
@@ -68,6 +77,11 @@ func (s *Site) adminSearchResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := adminSearchView{kind: form.Get(string(searchKindField)), typed: form.Get(queryField)}
+	if strings.TrimSpace(v.typed) == "" {
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.showSearch(w, r, http.StatusOK, adminSearchView{kind: v.kind})
+		return
+	}
 	page, pageOK := address.ParsePageNumber(form.Get(pageField))
 	if !pageOK && form.Has(pageField) {
 		s.WriteError(w, r, &app.InvalidError{Field: app.Field(pageField), Reason: app.Malformed})
@@ -97,8 +111,6 @@ func (s *Site) adminSearchResults(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.adminFailed(w, r, err)
 		return
-	case strings.TrimSpace(v.typed) == "":
-		v.outcome = searchPrompt
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.showSearch(w, r, status, v)

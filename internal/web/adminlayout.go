@@ -23,7 +23,7 @@ type adminNavItem struct {
 // adminNav returns the panel's nav, as o counts what waits, with here,
 // the path of the page shown, marked: the overview, the sign-ups on a
 // multi-user site, the reports, then, on a multi-user site, the accounts,
-// the blogs, the invites and the search.
+// the blogs and the invites, and the search.
 func (s *Site) adminNav(l msg.Lang, o app.Overview, here string) []adminNavItem {
 	multi := s.mode == site.ModeMulti
 	items := []adminNavItem{{text: msg.AdminOverview(l), href: adminPath}}
@@ -36,9 +36,9 @@ func (s *Site) adminNav(l msg.Lang, o app.Overview, here string) []adminNavItem 
 			adminNavItem{text: msg.AdminAccounts(l), href: adminAccountsPath},
 			adminNavItem{text: msg.AdminBlogsHeading(l), href: adminBlogsPath},
 			adminNavItem{text: msg.InvitesTitle(l), href: adminInvitesPath},
-			adminNavItem{text: msg.AdminSearchNav(l), href: adminSearchPath},
 		)
 	}
+	items = append(items, adminNavItem{text: msg.AdminSearchNav(l), href: adminSearchPath})
 	for i := range items {
 		items[i].current = items[i].href == here
 	}

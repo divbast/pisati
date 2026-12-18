@@ -116,7 +116,9 @@ func TestAdminPostPage(t *testing.T) {
 		f.Visibility = "password"
 		f.Password = phraseFor(locked)
 	})
-	id := p.publish(locked, "hello", app.Edit{Title: "Hello", Text: "Rain on the *roof*."})
+	id := p.publish(locked, "hello", app.Edit{
+		Title: "Hello", Text: "Rain on the *roof*.\n\n" + `<iframe src="https://player.vimeo.com/video/1"></iframe>` + "\n",
+	})
 	draft := p.newPost(locked, app.Edit{Title: "Secret", Text: "Not yet.", Lang: "en"}, app.HowSave)
 	hidden := p.writer("pia", account.RoleUser)
 	p.setBlog(hidden, "Pia", func(f *app.SettingsForm) { f.Visibility = "private" })
@@ -126,6 +128,9 @@ func TestAdminPostPage(t *testing.T) {
 	wantCache(t, w, noStore, "a post in the panel")
 	if got := w.Header().Get("Cross-Origin-Embedder-Policy"); got != plainPage {
 		t.Errorf("Cross-Origin-Embedder-Policy %q, want none: the page shows a post", got)
+	}
+	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-src https://player.vimeo.com") {
+		t.Errorf("the page's policy %q does not allow the post's frame origin", csp)
 	}
 	if !strings.Contains(text(doc), "Rain on the roof.") || !strings.Contains(text(doc), "Hello") {
 		t.Errorf("the page does not show the post:\n%s", text(doc))
@@ -142,17 +147,35 @@ func TestAdminPostPage(t *testing.T) {
 }
 
 // TestSingleUserHasNoBlogPages: a single-user site's panel has no list of
-// blogs, no blog page and no search, which answer as missing pages do; its
-// reports have their page.
+// blogs and no blog page, which answer as missing pages do; its reports
+// have their page; its search stays, for posts alone: a search of accounts
+// or blogs, sent by hand, is not found.
 func TestSingleUserHasNoBlogPages(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{mode: sitecfg.ModeSingle})
 	c := p.signIn(p.account("sol", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
-	for _, target := range []string{"/admin/blogs", "/admin/blogs/sol", "/admin/search"} {
+	for _, target := range []string{"/admin/blogs", "/admin/blogs/sol"} {
 		if w := p.do(request{target: target, cookies: []*http.Cookie{c}}); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", target, w.Code)
 		}
 	}
 	p.page("/admin/reports", http.StatusOK, c)
+	_, doc := p.page("/admin/search", http.StatusOK, c)
+	if len(byAttr(doc, "a", "href", "/admin/search")) == 0 {
+		t.Error("the nav does not link to the search")
+	}
+	if got := len(byAttr(doc, "input", "type", "radio")); got != 1 || len(byAttr(doc, "input", "value", "posts")) != 1 {
+		t.Errorf("the search offers %d choices, want posts alone", got)
+	}
+	for _, kind := range []string{"accounts", "blogs"} {
+		w := p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {kind}, "q": {"sol"}}, c)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("a search of %s = %d, want 404", kind, w.Code)
+		}
+	}
+	w := p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {"posts"}, "q": {"sol"}}, c)
+	if w.Code != http.StatusOK {
+		t.Errorf("a search of posts = %d, want 200", w.Code)
+	}
 }

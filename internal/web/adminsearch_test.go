@@ -71,6 +71,12 @@ func TestSearchNeverInAddress(t *testing.T) {
 		}
 	}
 
+	// Blank text is no search: the form alone, with no answer to it.
+	w = p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {"blogs"}, "q": {"  "}}, olive)
+	if w.Code != http.StatusOK || strings.Contains(text(parse(t, w)), "Nothing matches.") {
+		t.Errorf("blank text = %d, want the form alone", w.Code)
+	}
+
 	// A site that sends no mail has no address to find: a whole address
 	// finds nothing, and is no error.
 	w = p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {"accounts"}, "q": {"wanda@example.test"}}, olive)

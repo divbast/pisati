@@ -22,8 +22,7 @@ import (
 // The queries of the reports list: the state it shows, closed or, with
 // none, open; and the report it starts after.
 const (
-	closedQuery  = "closed"
-	reportsAfter = "after"
+	closedQuery = "closed"
 )
 
 // adminReportPath returns the path of the panel's page of the report id.
@@ -45,15 +44,15 @@ type reportsView struct {
 // its page. A report to start after that is none is 400.
 func (s *Site) adminReportsPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	state, closed := app.ReportOpen, q.Get(closedQuery) != ""
+	state, closed := app.ReportOpen, q.Get(closedQuery) == "1"
 	if closed {
 		state = app.ReportClosed
 	}
 	var after int64
-	if v := q.Get(reportsAfter); v != "" {
+	if v := q.Get(afterQuery); v != "" {
 		var err error
 		if after, err = strconv.ParseInt(v, 10, 64); err != nil || after < 1 {
-			s.WriteError(w, r, &app.InvalidError{Field: app.Field(reportsAfter), Reason: app.Malformed})
+			s.WriteError(w, r, &app.InvalidError{Field: app.Field(afterQuery), Reason: app.Malformed})
 			return
 		}
 	}
@@ -69,7 +68,7 @@ func (s *Site) adminReportsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := reportsView{closed: closed, reports: page.Reports}
 	if page.Next != 0 {
-		next := url.Values{reportsAfter: {strconv.FormatInt(page.Next, 10)}}
+		next := url.Values{afterQuery: {strconv.FormatInt(page.Next, 10)}}
 		if closed {
 			next.Set(closedQuery, "1")
 		}

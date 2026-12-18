@@ -89,6 +89,8 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	page(adminPath, s.adminOverviewPage)
 	page(adminOwnershipPath, s.adminOwnershipPage)
 	form(adminOwnershipPath, s.adminMoveOwnership)
+	page(adminSearchPath, s.adminSearchPage)
+	form(adminSearchPath, s.adminSearchResults)
 	page(adminReportsPath, s.adminReportsPage)
 	page(adminReportPattern, s.adminReportPage)
 	form(adminReportClosePattern, s.adminReportChange(s.adminReports.Close, doneReportClosed))
@@ -120,8 +122,6 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	// The page of a post shows what its writer wrote, which may hold
 	// frames and media, so it is not cross-origin isolated.
 	s.Route(mux, "GET "+adminPostPattern, &Admin{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.adminPostPage)))
-	page(adminSearchPath, s.adminSearchPage)
-	form(adminSearchPath, s.adminSearchResults)
 }
 
 // admittedKey marks a request's context once admitted has let it in, so

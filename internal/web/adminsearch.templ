@@ -28,9 +28,16 @@ templ adminSearchContent(l msg.Lang, v adminSearchView) {
 		/>
 		<fieldset>
 			<legend>{ msg.AdminSearchKindLegend(l) }</legend>
-			@searchKind(kindAccounts, msg.AdminAccounts(l), msg.AdminSearchHintAccounts(l), v.kind)
-			@searchKind(kindBlogs, msg.AdminBlogsHeading(l), msg.AdminSearchHintBlogs(l), v.kind)
-			@searchKind(kindPosts, msg.PostsLink(l), msg.AdminSearchHintPosts(l), v.kind)
+			for _, k := range v.kinds {
+				switch k {
+					case kindAccounts:
+						@searchKind(k, msg.AdminAccounts(l), msg.AdminSearchHintAccounts(l), v.kind)
+					case kindBlogs:
+						@searchKind(k, msg.AdminBlogsHeading(l), msg.AdminSearchHintBlogs(l), v.kind)
+					default:
+						@searchKind(k, msg.PostsLink(l), msg.AdminSearchHintPosts(l), v.kind)
+				}
+			}
 		</fieldset>
 		<button type="submit">{ msg.SearchButton(l) }</button>
 	</form>
@@ -71,7 +78,7 @@ templ searchKind(value, label, hint, chosen string) {
 			name={ string(searchKindField) }
 			value={ value }
 			aria-describedby={ "admin-search-" + value + "-hint" }
-			checked?={ value == chosen || (chosen == "" && value == kindAccounts) }
+			checked?={ value == chosen }
 		/>
 		<label for={ "admin-search-" + value }>{ label }</label>
 		<span id={ "admin-search-" + value + "-hint" }>{ hint }</span>
