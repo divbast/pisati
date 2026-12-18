@@ -158,6 +158,10 @@ var scansAllowed = map[string][]string{
 		"SCAN a USING INDEX users_applications", "SCAN users USING COVERING INDEX users_by_invite",
 		"SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
+	// The daily email to the admins counts the waiting applications, and
+	// those that arrived since the last one, from the partial index that
+	// holds only the applications: at most once a day for each admin.
+	"DigestWaiting": {"SCAN a USING INDEX users_applications", "SCAN n USING INDEX users_applications"},
 	// An admin's search by part of a username or of a blog's name or title
 	// reads each name once, in the order of its index: an admin's search,
 	// rare, bounded by its limit.

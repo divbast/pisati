@@ -20,7 +20,7 @@ var (
 		mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging,
 		mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding,
-		mail.KindAdminMessage,
+		mail.KindAdminMessage, mail.KindAdminDigest,
 	}
 	blogKinds = []mail.Kind{mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter}
 )

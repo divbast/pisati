@@ -62,7 +62,8 @@ func mailLife(k mail.Kind) time.Duration {
 		return ReplyToLinkLife
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindAddressChanging, mail.KindAddressRemoved, mail.KindAddressTaken,
-		mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
+		mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage,
+		mail.KindAdminDigest:
 	}
 	return AccountMailLife
 }
@@ -93,6 +94,8 @@ type MailOptions struct {
 //   - an address-reported message names the admin it goes to (User) and
 //     the change reported (Change), which must outlive it: deleting the
 //     change deletes the message;
+//   - an admin digest names the admin it goes to (User), with Detail the
+//     two counts it tells of, as AdminDigest spells them;
 //   - a subscription's confirmation names the subscriber (Subscriber);
 //   - a reply-to confirmation names the blog (Blog);
 //   - a blog's standing changed names its writer (User) and the blog
@@ -306,7 +309,7 @@ type recipient struct {
 func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	switch refs.kind {
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
-		mail.KindAdminReset, mail.KindReset, mail.KindAddressTaken, mail.KindAddressReported:
+		mail.KindAdminReset, mail.KindReset, mail.KindAddressTaken, mail.KindAddressReported, mail.KindAdminDigest:
 		return accountRecipient(ctx, q, refs)
 	case mail.KindAddressConfirm, mail.KindAddressChanging, mail.KindAddressRemoved:
 		return changeRecipient(ctx, q, refs)

@@ -90,6 +90,20 @@ func begin(ctx context.Context, q *storedb.Queries, by Changer, now time.Time, a
 // has not stepped up within auth.StepUpWindow of now, as Session.Fresh
 // says, is a *StepUpRequiredError.
 func panelAdmin(ctx context.Context, q *storedb.Queries, s Session, now time.Time) (auth.UserID, account.Role, error) {
+	user, role, err := adminSession(ctx, q, s)
+	if err != nil {
+		return 0, 0, err
+	}
+	if !s.Fresh(now) {
+		return 0, 0, &StepUpRequiredError{}
+	}
+	return user, role, nil
+}
+
+// adminSession is panelAdmin without its last check: it returns the
+// account of s and its role when s may use the admin panel, whether or
+// not it has stepped up lately, else a *NotFoundError.
+func adminSession(ctx context.Context, q *storedb.Queries, s Session) (auth.UserID, account.Role, error) {
 	user, ok := s.User()
 	if !ok {
 		return 0, 0, &NotFoundError{}
@@ -121,9 +135,6 @@ func panelAdmin(ctx context.Context, q *storedb.Queries, s Session, now time.Tim
 	held := account.Account{Role: role, State: state}
 	if !role.Privileged() || held.Scope(s.Method()) != account.ScopeFull {
 		return 0, 0, &NotFoundError{}
-	}
-	if !s.Fresh(now) {
-		return 0, 0, &StepUpRequiredError{}
 	}
 	return user, role, nil
 }

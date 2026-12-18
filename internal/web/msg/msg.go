@@ -2113,6 +2113,20 @@ func MailAddressReportedBody(l Lang, username string) string {
 	return l.text().mailAddressReportedBody(username)
 }
 
+// MailAdminDigestSubject is the subject of the daily message that tells an
+// owner or admin of the site named site that signups sign-ups and reports
+// reports are waiting, each in the plural form its count takes in l.
+func MailAdminDigestSubject(l Lang, site string, signups, reports int) string {
+	return l.text().mailAdminDigestSubject(site, signups, l.form(signups), reports, l.form(reports))
+}
+
+// MailAdminDigestBody is the text of that message: the two counts, then
+// the link to the panel of the site at base, then the line that says
+// where to turn the message off.
+func MailAdminDigestBody(l Lang, signups, reports int, base string) string {
+	return l.text().mailAdminDigestBody(signups, l.form(signups), reports, l.form(reports), base)
+}
+
 // BlogHiddenNote tells a writer, on their blogs page, that an admin of
 // the site hid the blog from the site's lists and search engines.
 func BlogHiddenNote(l Lang) string { return l.text().blogHiddenNote() }

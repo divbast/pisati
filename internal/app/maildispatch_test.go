@@ -765,6 +765,9 @@ var everyKind = []kindCase{
 			w.clock().UnixMilli(), blog)
 		return app.OutboxMessage{Kind: mail.KindBlogStanding, User: ana, Blog: blog, Detail: "hidden"}
 	}},
+	{kind: mail.KindAdminDigest, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
+		return app.OutboxMessage{Kind: mail.KindAdminDigest, User: anaOf(t, w), Detail: "2,1"}
+	}},
 	{kind: mail.KindSubscribeConfirm, token: `SELECT confirm_token FROM subscribers`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		blog := w.blog(t, anaOf(t, w), mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")

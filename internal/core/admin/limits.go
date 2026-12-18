@@ -26,4 +26,7 @@ const (
 	// HistoryKept is how long an entry of the panel's history is kept
 	// before it is erased.
 	HistoryKept = 365 * 24 * time.Hour
+	// DigestEvery is the least time between two of the daily emails that
+	// tell an owner or an admin what waits for them.
+	DigestEvery = 24 * time.Hour
 )

@@ -105,6 +105,9 @@ type AccountMail struct {
 	Blog     string
 	Standing blog.Standing
 	Reason   string
+	// Signups and Reports are how many sign-ups and reports an admin
+	// digest tells are waiting.
+	Signups, Reports int
 }
 
 // BlogMail are the values a blog's confirmation names.
@@ -653,6 +656,9 @@ func (w *DispatchWorker) accountDetail(ctx context.Context, q *storedb.Queries, 
 		return builder{}, err
 	case mail.KindBlogStanding:
 		return builder{}, standingOf(to.blog, v)
+	case mail.KindAdminDigest:
+		v.Signups, v.Reports, err = digestCountsOf(row.Detail)
+		return builder{}, err
 	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
 		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
 	}
@@ -842,7 +848,7 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging, mail.KindAddressRemoved,
 		mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter,
-		mail.KindAdminMessage:
+		mail.KindAdminMessage, mail.KindAdminDigest:
 		return builder{}, unbuildablef("a message of kind %s is not a blog's confirmation, %s", k, bug)
 	}
 	if b.parts, err = w.d.Text.Blog(k, f, v); err != nil {

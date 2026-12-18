@@ -1362,6 +1362,32 @@ func (english) mailAddressReportedBody(username string) string {
 		"To look at the account, run: pisati user show " + username
 }
 
+func (english) mailAdminDigestSubject(site string, signups int, sf plural.Form, reports int, rf plural.Form) string {
+	return "Waiting on " + site + ": " + signupsCount(signups, sf) + ", " + reportsCount(reports, rf)
+}
+
+func (english) mailAdminDigestBody(signups int, sf plural.Form, reports int, rf plural.Form, base string) string {
+	return signupsCount(signups, sf) + " and " + reportsCount(reports, rf) + " are waiting.\n\n" + base + "/admin\n\n" +
+		"You can turn this email off on your email page."
+}
+
+// signupsCount is a count of sign-ups, as "1 sign-up" or "2 sign-ups", by
+// the plural form f of the count n, as accountsWord picks its word.
+func signupsCount(n int, f plural.Form) string {
+	if f == plural.One {
+		return strconv.Itoa(n) + " sign-up"
+	}
+	return strconv.Itoa(n) + " sign-ups"
+}
+
+// reportsCount is a count of reports, as signupsCount spells sign-ups.
+func reportsCount(n int, f plural.Form) string {
+	if f == plural.One {
+		return strconv.Itoa(n) + " report"
+	}
+	return strconv.Itoa(n) + " reports"
+}
+
 func (english) blogHiddenNote() string {
 	return "An admin of the site has hidden this blog from the site's lists and search engines. Its address, " +
 		"feeds and followers keep working."

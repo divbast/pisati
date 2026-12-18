@@ -1,0 +1,16 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Waiting on Pisati: 2 sign-ups, 1 report
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+2 sign-ups and 1 report are waiting.
+
+https://blog.example/admin
+
+You can turn this email off on your email page.
+
+-- 
+Pisati
+https://blog.example

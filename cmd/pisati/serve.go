@@ -859,7 +859,8 @@ func startMailUses(ctx context.Context, h Host, st *state, b serveBase, log *slo
 	}
 	uc.addresses, uc.resets, uc.news, uc.postEmail = mailUC.addresses, mailUC.resets, mailUC.news, mailUC.postEmail
 	uc.replyTo, uc.subs, uc.owner, uc.unsub = mailUC.replyTo, mailUC.subs, mailUC.owner, mailUC.unsub
-	return nil
+	uc.adminDigest, err = app.NewAdminDigest(app.AdminDigestDeps{Store: st.db, Clock: h.Clock, Mail: b.mailQueue})
+	return err
 }
 
 // startFederation makes, in order, into uc, the federation's use cases,
@@ -900,6 +901,10 @@ func startFederation(h Host, cfg config.Config, st *state, b serveBase, log *slo
 func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, uc accountUseCases,
 	log *slog.Logger,
 ) ([]app.Sweep, error) {
+	history, err := app.NewAdminHistory(app.AdminHistoryDeps{Store: st.db, Clock: h.Clock, Logger: log})
+	if err != nil {
+		return nil, err
+	}
 	sweeps := []app.Sweep{
 		{What: "expired sessions", Run: uc.sessions.Sweep},
 		{What: "ended sessions' IDs past their cookies' life", Run: uc.sessions.SweepEnded},
@@ -918,6 +923,9 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
 		{What: "remote accounts unused for 30 days", Run: uc.fed.SweepUnusedAccounts},
 		{What: "keys of departed blogs with nothing left to send", Run: uc.fed.SweepDepartedKeys},
+		{What: "admin emails for waiting sign-ups and reports", Run: uc.adminDigest.Send},
+		{What: "closed reports past 90 days", Run: uc.reports.Sweep},
+		{What: "admin history past its retention", Run: history.Sweep},
 	}
 	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
 		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Log: log,
@@ -1111,7 +1119,10 @@ type accountUseCases struct {
 	subs      *app.Subscriptions
 	owner     *app.Subscribers
 	unsub     *app.Unsubscribe
-	mail      bool
+	// adminDigest emails the owner and the admins once a day while
+	// sign-ups or reports wait, and keeps each one's switch for it.
+	adminDigest *app.AdminDigest
+	mail        bool
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
 	started time.Time

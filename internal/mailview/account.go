@@ -38,6 +38,9 @@ type AccountValues struct {
 	Blog     string
 	Standing blog.Standing
 	Reason   string
+	// Signups and Reports are how many sign-ups and reports an admin
+	// digest tells are waiting.
+	Signups, Reports int
 }
 
 // Account returns the account message of kind k, in l, from v: plain
@@ -102,6 +105,9 @@ func accountText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string
 		return msg.MailBlogStandingSubject(l, v.Blog, v.Standing),
 			msg.MailBlogStandingBody(l, v.Standing, v.Reason, v.At, v.Base),
 			need(k, v.Blog != "", v.Standing.String() != "", at)
+	case mail.KindAdminDigest:
+		return msg.MailAdminDigestSubject(l, v.Site, v.Signups, v.Reports),
+			msg.MailAdminDigestBody(l, v.Signups, v.Reports, v.Base), need(k, v.Signups+v.Reports > 0)
 	case mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
 		mail.KindAdminMessage:
 	}

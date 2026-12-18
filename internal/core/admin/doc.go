@@ -11,5 +11,5 @@
 // writer, from NewReason. Kind names each kind of entry in the panel's
 // history, as the database holds it. The limits the panel keeps to are
 // constants: MaxReason, MaxComment, MaxReportPosts,
-// MaxOpenReportsPerServer, ClosedReportsKept and HistoryKept.
+// MaxOpenReportsPerServer, ClosedReportsKept, HistoryKept and DigestEvery.
 package admin
