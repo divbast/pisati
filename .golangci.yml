@@ -542,6 +542,17 @@ linters:
             - github.com/divbast/pisati/internal/gopher/gopherserver$
             - github.com/divbast/pisati/internal/gopher/gophertest$
             - go.uber.org/goleak
+        # The generated server, internal/api/apigen, is used by internal/api
+        # alone. ogen's packages are imported by the generated code only,
+        # which the shell rule below keeps from every other file by leaving
+        # them out of its list.
+        apigen-users:
+          files:
+            - $all
+            - "!**/internal/api/**"
+          deny:
+            - pkg: github.com/divbast/pisati/internal/api/apigen
+              desc: only internal/api uses the generated server
         shell:
           list-mode: strict
           files:

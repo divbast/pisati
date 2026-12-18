@@ -59,6 +59,27 @@
       }
     },
     {
+      "description": "ogen's runtime, which go.mod requires, and its generator, which tools/go.mod runs, move in one PR: the generated server is written for the runtime of the same version, so a bump of either alone leaves the two apart. The PR runs the new generator once on api/openapi.yaml and commits the files it writes under internal/api/apigen. These tasks replace the root module's cmd/modsync task, so they run cmd/modsync too, and commit test/acceptance's go.mod and go.sum. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["go.mod", "tools/go.mod"],
+      "matchDepNames": ["github.com/ogen-go/ogen"],
+      "groupName": "ogen",
+      "constraints": { "golang": "1.27.5" },
+      "postUpgradeTasks": {
+        "commands": [
+          "go tool -modfile=tools/go.mod ogen -config api/ogen.yml -clean -package apigen -target internal/api/apigen api/openapi.yaml",
+          "go run ./cmd/modsync"
+        ],
+        "fileFilters": [
+          "internal/api/apigen/**",
+          "test/acceptance/go.mod",
+          "test/acceptance/go.sum"
+        ],
+        "executionMode": "branch",
+        "installTools": { "golang": {} }
+      }
+    },
+    {
       "description": "cmd/genchroma writes web/css/code.css, the colours of highlighted code, from the github and github-dark styles of chroma, which go.mod requires. A bump runs the new chroma's genchroma and commits the stylesheet it writes, so the colours are committed in step with the styles the module holds; when a new style's colour falls under the contrast web/ts/code-contrast.test.ts asks for, just lint fails, and the PR with it. These tasks replace the root module's cmd/modsync task, so they run cmd/modsync too, and commit test/acceptance's go.mod and go.sum. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
       "matchManagers": ["gomod"],
       "matchFileNames": ["go.mod"],
