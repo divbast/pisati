@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 8
+const newestVersion store.SchemaVersion = 9
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -346,6 +346,13 @@ func TestMigrateFreshThenNoop(t *testing.T) {
 		"admin_history_blog_gone":      "trigger",
 		"site_pages":                   "strict table",
 		"site_pages_by_editor":         "index",
+		// Stage 7b's: the API's tokens.
+		"api_tokens":              "strict table",
+		"api_tokens_by_user":      "index",
+		"api_tokens_by_expiry":    "index",
+		"api_tokens_by_end":       "index",
+		"api_token_blogs":         "strict table",
+		"api_token_blogs_by_blog": "index",
 	}
 	if got := tables(t, s); !maps.Equal(got, want) {
 		t.Errorf("schema = %v, want %v", got, want)

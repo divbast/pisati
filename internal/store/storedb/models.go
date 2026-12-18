@@ -56,6 +56,30 @@ type AdminMessage struct {
 	CreatedAt int64
 }
 
+type ApiToken struct {
+	ID              int64
+	PublicID        string
+	UserID          int64
+	Name            string
+	Digest          []byte
+	MayRead         int64
+	MayCreate       int64
+	MayUpdate       int64
+	MayDelete       int64
+	AllBlogs        int64
+	CreatedAt       int64
+	ExpiresAt       int64
+	LastUsedAt      sql.NullInt64
+	EndedAt         sql.NullInt64
+	EndedWhy        sql.NullString
+	RefusedLoggedAt sql.NullInt64
+}
+
+type ApiTokenBlog struct {
+	TokenID int64
+	BlogID  int64
+}
+
 type Blog struct {
 	ID                     int64
 	PublicID               string
@@ -617,6 +641,7 @@ type SiteSetting struct {
 	NodeinfoUsage     int64
 	FederatedMode     string
 	Subscriptions     int64
+	Api               int64
 }
 
 type Subscriber struct {

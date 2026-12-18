@@ -310,6 +310,11 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		SELECT ?, id, 'far.example', 'A report.', ? FROM blogs WHERE public_id = ?`, report, now, blog)
 	p.exec(`INSERT INTO fed_report_posts (report_id, post_id)
 		SELECT r.id, p.id FROM fed_reports AS r, posts AS p WHERE r.public_id = ? AND p.public_id = ?`, report, post)
+	p.exec(`INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete,
+		all_blogs, created_at, expires_at) VALUES (?, ?, 'a token', ?, 1, 0, 0, 0, 0, ?, ?)`,
+		public(), a.ID, hash("token"), now, later)
+	p.exec(`INSERT INTO api_token_blogs (token_id, blog_id) SELECT t.id, b.id FROM api_tokens AS t, blogs AS b
+		WHERE t.user_id = ? AND b.public_id = ?`, a.ID, blog)
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)

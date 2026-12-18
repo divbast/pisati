@@ -812,6 +812,15 @@ var stage7aStores = map[string]string{
 	"mail_outbox":      "the account mail waiting to be sent, made again with the panel's kinds, which is in flight",
 }
 
+// stage7bStores are the tables the API's migration made or made again,
+// with the same duty as stage3Stores.
+var stage7bStores = map[string]string{
+	"api_tokens":      "an account's personal tokens, which the export is to list by name, scopes, blogs and dates, and never by digest",
+	"api_token_blogs": "the blogs a token is limited to, which the export is to list with the token",
+	"security_events": "the security log, made again with the tokens' kinds, which the export holds as it did",
+	"mail_outbox":     "the account mail waiting to be sent, made again with the tokens' kind, which is in flight",
+}
+
 // TestExportHoldsEverythingStage3Stores: the export's blogs carry their
 // feed content; nothing else stage 3 stores is the writer's, so that the
 // export holds no unlock, no search document and none of the site's own
@@ -832,8 +841,8 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	// Every table is named, or a later migration made one. Stage 6's
 	// made none: it added the Gopher switch to blogs, which blog.json
 	// holds.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 8 {
-		t.Fatalf("the schema is at version %d, and this test knows the admin panel's, 8: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 9 {
+		t.Fatalf("the schema is at version %d, and this test knows the API's, 9: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
@@ -849,6 +858,11 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	for name := range stage5Stores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage5Stores names %s, which is no table", name)
+		}
+	}
+	for name := range stage7bStores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage7bStores names %s, which is no table", name)
 		}
 	}
 	for name := range stage7aStores {
