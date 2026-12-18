@@ -391,36 +391,19 @@ func (p *Panel) Account(ctx context.Context, s Session, u account.Username) (Acc
 	return v, nil
 }
 
-// addressOf returns the address of user, opened, and whether it is
-// confirmed: its confirmed address, else the one a change that has not
-// ended waits to move to, else "".
+// addressOf returns the address of user that the account's page shows,
+// opened, and whether it is confirmed, as shownAddress picks it; "" for
+// none.
 func (p *Panel) addressOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (string, bool, error) {
-	cur, err := q.AccountAddress(ctx, int64(user))
-	switch {
-	case err == nil:
-		addr, err := openAddress(p.keys, cur.Address, AccountAddressField().Assoc(int64(user)))
-		if err != nil {
-			return "", false, err
-		}
-		return addr.String(), true, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return "", false, fmt.Errorf("an account's address cannot be read from the database: %w", err)
+	sealed, assoc, confirmed, ok, err := shownAddress(ctx, q, user, p.clock())
+	if err != nil || !ok {
+		return "", false, err
 	}
-	ch, err := q.PendingAddressChange(ctx, int64(user))
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("an account's pending address change cannot be read from the database: %w", err)
-	}
-	if p.clock().UnixMilli() >= ch.ConfirmBy {
-		return "", false, nil
-	}
-	addr, err := openAddress(p.keys, ch.NewAddress, NewAddressField().Assoc(ch.ID))
+	addr, err := openAddress(p.keys, sealed, assoc)
 	if err != nil {
 		return "", false, err
 	}
-	return addr.String(), false, nil
+	return addr.String(), confirmed, nil
 }
 
 // waysOf returns the ways an account with m can sign in, in the order of

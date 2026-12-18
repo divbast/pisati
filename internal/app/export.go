@@ -326,24 +326,9 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 // open them with is needed only when there is one.
 func (a *Accounts) gatherEmail(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time,
 ) (exportEmail, bool, error) {
-	var sealed, assoc []byte
-	confirmed := true
-	switch row, err := q.AccountAddress(ctx, int64(user)); {
-	case err == nil:
-		sealed, assoc = row.Address, AccountAddressField().Assoc(int64(user))
-	case errors.Is(err, sql.ErrNoRows):
-		change, err := q.PendingAddressChange(ctx, int64(user))
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return exportEmail{}, false, nil
-		case err != nil:
-			return exportEmail{}, false, fmt.Errorf("the account's address change cannot be read from the database: %w", err)
-		case change.Kind == "remove" || now.UnixMilli() >= change.ConfirmBy:
-			return exportEmail{}, false, nil
-		}
-		sealed, assoc, confirmed = change.NewAddress, NewAddressField().Assoc(change.ID), false
-	default:
-		return exportEmail{}, false, fmt.Errorf("the account's address cannot be read from the database: %w", err)
+	sealed, assoc, confirmed, ok, err := shownAddress(ctx, q, user, now)
+	if err != nil || !ok {
+		return exportEmail{}, false, err
 	}
 	address, err := openForExport(a.keys, sealed, assoc)
 	if err != nil {

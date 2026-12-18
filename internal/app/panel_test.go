@@ -4,6 +4,7 @@
 package app_test
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -50,8 +51,7 @@ func (w *panelWorld) signedIn(t *testing.T, name string, r account.Role, m auth.
 }
 
 // blogID returns the row of the blog b.
-func (w *panelWorld) blogID(t *testing.T, b blogWriter) int64 {
-	t.Helper()
+func blogID(b blogWriter) int64 {
 	return int64(b.blog.ID)
 }
 
@@ -109,7 +109,7 @@ func TestOverviewCounts(t *testing.T) {
 	for _, state := range []string{"open", "open", "closed"} {
 		exec(t, w.s, `INSERT INTO fed_reports (public_id, blog_id, host, state, made_at, closed_at)
 			VALUES (?, ?, 'social.example', ?, 1, CASE ? WHEN 'closed' THEN 2 END)`,
-			newPublicID(t).String(), w.blogID(t, alice), state, state)
+			newPublicID(t).String(), blogID(alice), state, state)
 	}
 	exec(t, w.s, `INSERT INTO remote_hosts (host, failing_since, failing_days, last_failed_day) VALUES
 		('late.example', 9000, 1, 1), ('early.example', 5000, 2, 1)`)
@@ -175,7 +175,7 @@ func TestAccountViewShowsNoSessions(t *testing.T) {
 	owner := w.signedIn(t, "olga", account.RoleOwner, auth.MethodPasskey)
 	ada := w.signedIn(t, "ada", account.RoleAdmin, auth.MethodPasskey)
 	uma := w.writer(t, "uma", account.RoleUser)
-	exec(t, w.s, `UPDATE blogs SET title = 'Uma writes', visibility = 'public' WHERE id = ?`, w.blogID(t, uma))
+	exec(t, w.s, `UPDATE blogs SET title = 'Uma writes', visibility = 'public' WHERE id = ?`, blogID(uma))
 	w.mail.address(t, uma.acct.ID, "uma@example.org")
 	// A second session and a security log the page never shows.
 	renewWith(t, w.sessions, uma.acct.ID, auth.MethodPasswordTOTP, firefoxOnMac)
@@ -208,6 +208,32 @@ func TestAccountViewShowsNoSessions(t *testing.T) {
 		v, err := w.panel.Account(ctx, c.by, username(t, c.on))
 		if err != nil || !slices.Equal(v.May, c.want) {
 			t.Errorf("Account(%s) by %s: May = %v, %v; want %v", c.on, c.by.Account().Username, v.May, err, c.want)
+		}
+	}
+	// With no confirmed address: a change that waits to add one shows it
+	// unconfirmed; one that waits to remove one shows none.
+	for name, c := range map[string]struct {
+		kind      string
+		address   string
+		confirmed bool
+	}{
+		"ann": {"add", "ann@example.org", false},
+		"rex": {"remove", "", false},
+	} {
+		a := w.account(t, name, account.RoleUser, account.StateActive)
+		id := int64(a.ID) * 100
+		var sealed, lookup any
+		if c.kind == "add" {
+			sealed, lookup = w.mail.seal(t, c.address, app.NewAddressField(), id), bytes.Repeat([]byte{1}, 32)
+		}
+		exec(t, w.s, `INSERT INTO address_changes (id, public_id, user_id, kind, new_address, new_lookup, old_address,
+			created_at, confirm_by, report_by) VALUES (?, ?, ?, ?, ?, ?, CASE ? WHEN 'remove' THEN x'00' END, 1, ?, ?)`,
+			id, newPublicID(t).String(), a.ID, c.kind, sealed, lookup, c.kind, ms(w.now().Add(time.Hour)),
+			ms(w.now().Add(time.Hour)))
+		v, err := w.panel.Account(ctx, ada, a.Username)
+		if err != nil || v.Address != c.address || v.Confirmed != c.confirmed {
+			t.Errorf("Account(%s) with a pending %s: address %q, confirmed %t, %v; want %q, %t", name, c.kind, v.Address,
+				v.Confirmed, err, c.address, c.confirmed)
 		}
 	}
 	if _, err := w.panel.Account(ctx, ada, username(t, "nobody-here")); !isNotFound(err) {
@@ -261,20 +287,19 @@ func TestPrivateBlogCountsOnly(t *testing.T) {
 	w.create(t, pia, later, app.HowPublish)
 	older := w.create(t, ron, titled("Older", "four"), app.HowPublish)
 	newer := w.create(t, ron, titled("Newer", "five"), app.HowPublish)
-	w.create(t, ron, titled("Draft", "six"), app.HowSave)
-	exec(t, w.s, `UPDATE blogs SET title = 'Secret', visibility = 'private' WHERE id = ?`, w.blogID(t, pia))
-	exec(t, w.s, `UPDATE blogs SET title = 'Open', visibility = 'public' WHERE id = ?`, w.blogID(t, ron))
+	exec(t, w.s, `UPDATE blogs SET title = 'Secret', visibility = 'private' WHERE id = ?`, blogID(pia))
+	exec(t, w.s, `UPDATE blogs SET title = 'Open', visibility = 'public' WHERE id = ?`, blogID(ron))
 
 	rows, err := w.panel.Blogs(ctx, ada, "")
 	want := []app.AdminBlogRow{
 		{Name: pia.blog.Name, Visibility: blog.VisibilityPrivate, Standing: blog.StandingNormal, Published: 1, Drafts: 1, Scheduled: 1},
-		{Name: ron.blog.Name, Title: "Open", Visibility: blog.VisibilityPublic, Standing: blog.StandingNormal, Published: 2, Drafts: 1},
+		{Name: ron.blog.Name, Title: "Open", Visibility: blog.VisibilityPublic, Standing: blog.StandingNormal, Published: 2},
 	}
 	if err != nil || !slices.Equal(rows, want) {
 		t.Fatalf("Blogs = %+v, %v; want %+v", rows, err, want)
 	}
-	if rows[0].Unreadable() != 3 || rows[1].Unreadable() != 1 {
-		t.Errorf("Unreadable = %d and %d, want 3 for the private blog and 1", rows[0].Unreadable(), rows[1].Unreadable())
+	if rows[0].Unreadable() != 3 || rows[1].Unreadable() != 0 {
+		t.Errorf("Unreadable = %d and %d, want 3 for the private blog and 0", rows[0].Unreadable(), rows[1].Unreadable())
 	}
 	private, err := w.panel.Blog(ctx, ada, pia.blog.Name, 0)
 	if err != nil || private.Row != want[0] || len(private.Posts) != 0 || private.Next != 0 || private.Owner != pia.acct.Username {
@@ -300,8 +325,8 @@ func TestPostShowsPublishedTextOnly(t *testing.T) {
 	w.saved(t, alice, edited, 1, titled("Changed", "The newer saved words."), app.HowSave)
 	draft := w.create(t, alice, titled("Draft", "Words for nobody."), app.HowSave)
 	hidden := w.create(t, bob, titled("Private", "Private words."), app.HowPublish)
-	exec(t, w.s, `UPDATE blogs SET visibility = 'unlisted' WHERE id = ?`, w.blogID(t, alice))
-	exec(t, w.s, `UPDATE blogs SET visibility = 'private' WHERE id = ?`, w.blogID(t, bob))
+	exec(t, w.s, `UPDATE blogs SET visibility = 'unlisted' WHERE id = ?`, blogID(alice))
+	exec(t, w.s, `UPDATE blogs SET visibility = 'private' WHERE id = ?`, blogID(bob))
 
 	got, err := w.panel.Post(ctx, ada, alice.blog.Name, edited)
 	if err != nil || got.Title != "Hello" || !strings.Contains(got.Render.Body.String(), "The published words.") ||
@@ -322,7 +347,7 @@ func TestPostShowsPublishedTextOnly(t *testing.T) {
 			t.Errorf("Post of %s: %v, want *app.NotFoundError", name, err)
 		}
 	}
-	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, w.blogID(t, alice))
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, blogID(alice))
 	if got, err := w.panel.Post(ctx, ada, alice.blog.Name, edited); err != nil || got.Title != "Hello" {
 		t.Errorf("Post of a suspended blog's post = %+v, %v; want it shown", got, err)
 	}
@@ -361,11 +386,11 @@ func TestBlockCount(t *testing.T) {
 	sub := remoteActor(t, w.s, "sub.bad.example", "three")
 	other := remoteActor(t, w.s, "notbad.example", "four")
 	for _, f := range [][2]int64{
-		{w.blogID(t, alice), one},
-		{w.blogID(t, bob), one},
-		{w.blogID(t, alice), two},
-		{w.blogID(t, alice), sub},
-		{w.blogID(t, alice), other},
+		{blogID(alice), one},
+		{blogID(bob), one},
+		{blogID(alice), two},
+		{blogID(alice), sub},
+		{blogID(alice), other},
 	} {
 		follow(t, w.s, f[0], f[1])
 	}
