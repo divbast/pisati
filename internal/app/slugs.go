@@ -17,8 +17,8 @@ import (
 // slugChoice is what a post's slug is chosen from: the post's ID and
 // public ID, the blog it is to be in, its current slug (none for a new
 // post), whether it moves there, whether it has ever been public, the
-// slug the writer typed (none: make one), and its title and its drawn
-// summary, to make one from.
+// slug the writer typed (none: make one), and the base, its title and
+// its drawn summary, to make one from.
 type slugChoice struct {
 	post      int64
 	public    string
@@ -27,6 +27,7 @@ type slugChoice struct {
 	moving    bool
 	wasPublic bool
 	typed     post.Slug
+	base      post.Slug
 	title     post.Title
 	summary   string
 }
@@ -37,9 +38,9 @@ type slugChoice struct {
 // moving post's current slug, which gets -2 and on in its new blog. With
 // none typed, a post that has ever been public keeps its slug, readers'
 // links to it, with -2 and on only when it moves to a blog where another
-// post has it; any other post's slug is made from one source: its title,
-// else its drawn summary's first words, else its public ID, -2 and on
-// when taken. A slug whose
+// post has it; any other post's slug is made from one source: c's base,
+// else its title, else its drawn summary's first words, else its public
+// ID, -2 and on when taken. A slug whose
 // post.MaxSlugTries forms are all taken is an *InvalidError of FieldSlug with
 // Taken, wrapping post.ErrSlugsExhausted.
 func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slug, error) {
@@ -71,13 +72,9 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 		}
 		base = c.current
 	default:
-		var ok bool
-		if base, ok = post.SlugFrom(c.title, c.summary); !ok {
-			public, ok := account.ParsePublicID(c.public)
-			if !ok {
-				return post.Slug{}, errors.New("a post's public ID in the database is not one")
-			}
-			base = post.FallbackSlug(public)
+		var err error
+		if base, err = c.source(); err != nil {
+			return post.Slug{}, err
 		}
 	}
 	s, err := post.UniqueSlug(base, taken)
@@ -88,6 +85,23 @@ func chooseSlug(ctx context.Context, q *storedb.Queries, c slugChoice) (post.Slu
 		return post.Slug{}, err
 	}
 	return s, nil
+}
+
+// source returns what the slug of c's post is made from when none is
+// typed and it keeps none: c's base, else its title's slug, else the
+// first words of its drawn summary, else its public ID's.
+func (c slugChoice) source() (post.Slug, error) {
+	if c.base != (post.Slug{}) {
+		return c.base, nil
+	}
+	if s, ok := post.SlugFrom(c.title, c.summary); ok {
+		return s, nil
+	}
+	public, ok := account.ParsePublicID(c.public)
+	if !ok {
+		return post.Slug{}, errors.New("a post's public ID in the database is not one")
+	}
+	return post.FallbackSlug(public), nil
 }
 
 // slugWrite is a post's slug changing: the post, by its row's ID and its

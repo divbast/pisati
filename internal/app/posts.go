@@ -39,8 +39,11 @@ const (
 // Edit is a post as a writer saves it: the title, text, slug, language
 // and menu place as typed, each parsed here by its rule; the date as
 // given; and the font, direction, kind and blog as chosen. Slug "" makes
-// one from the title, and Lang "" puts the post in the language of the
-// blog it is in. Date is post.NoDate for none; a post.WallTime, read
+// one from SlugBase, else from the title, and Lang "" puts the post in
+// the language of the blog it is in. SlugBase, which an import gives as
+// the slug of a file's name, is cleaned as a slug, and gets -2 and on
+// when another post in the blog has it, or the blog's own pages use it,
+// as a slug made from the title does; "" is none. Date is post.NoDate for none; a post.WallTime, read
 // in the time zone of the blog the post is in when it is saved, as
 // FormDate reads a form's; or a post.At. A nil Date is a bug. Menu is
 // read for a page alone. Blog is the blog the post is in; the zero
@@ -48,6 +51,7 @@ const (
 // moves it there.
 type Edit struct {
 	Title, Text, Slug, Lang, Menu string
+	SlugBase                      string
 	Date                          post.DateGiven
 	Font                          render.Font
 	Dir                           render.Dir

@@ -27,10 +27,13 @@ import (
 type parsedEdit struct {
 	copy post.Copy
 	slug post.Slug
-	date post.WriterDate
-	kind post.Kind
-	menu post.MenuPlace
-	blog account.PublicID
+	// slugBase is what a slug is made from when none is typed, before the
+	// title: none for no Edit.SlugBase.
+	slugBase post.Slug
+	date     post.WriterDate
+	kind     post.Kind
+	menu     post.MenuPlace
+	blog     account.PublicID
 }
 
 // parse parses e for a save done as h, its date read in loc, the zone of
@@ -95,6 +98,11 @@ func (e Edit) parsePlace(loc *time.Location, p *parsedEdit) []error {
 			}
 			refuse(FieldSlug, reason, err)
 		}
+	} else {
+		// A base is never refused: UniqueSlug moves it off a route of the
+		// blog's, and one with no letters or digits is none. As a slug has
+		// no space, SlugFrom reads all of it as the first of its words.
+		p.slugBase, _ = post.SlugFrom(post.Title{}, e.SlugBase)
 	}
 	switch d := e.Date.(type) {
 	case post.NoDate:
@@ -616,7 +624,8 @@ func (p *Posts) decide(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w sa
 	_, wasPublic := was.FirstPublic.Time()
 	slug, err := chooseSlug(ctx, q, slugChoice{
 		post: w.row.ID, public: w.row.PublicID, blog: w.placed.target.ID, current: was.Slug, moving: w.moving(),
-		wasPublic: wasPublic, typed: w.edit.slug, title: w.edit.copy.Title, summary: w.drawn.cols.summary,
+		wasPublic: wasPublic, typed: w.edit.slug, base: w.edit.slugBase, title: w.edit.copy.Title,
+		summary: w.drawn.cols.summary,
 	})
 	if err != nil {
 		return nil, err

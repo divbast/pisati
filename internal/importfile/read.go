@@ -28,11 +28,13 @@ const (
 // Kind, Font and Dir, which are among the values the editor offers, and
 // Date. A Kind, Font or Dir the front matter does not name is the zero
 // value, the default; a Slug it does not name is the file name's,
-// cleaned, which is "" when the name holds nothing a slug keeps. Date is
+// cleaned, which is "" when the name holds nothing a slug keeps, and
+// SlugGiven tells the two apart: true for the front matter's. Date is
 // post.NoDate or a post.At, never nil.
 type Draft struct {
 	Kind                    post.Kind
 	Title, Text, Slug, Lang string
+	SlugGiven               bool
 	Date                    post.DateGiven
 	Font                    render.Font
 	Dir                     render.Dir

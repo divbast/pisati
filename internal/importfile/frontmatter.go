@@ -164,7 +164,7 @@ func (r *reading) key(k string, n *yaml.Node) error {
 	case "slug":
 		var slug string
 		if slug, err = textValue(key, n); slug != "" {
-			r.d.Slug = slug
+			r.d.Slug, r.d.SlugGiven = slug, true
 		}
 	case "lang":
 		r.d.Lang, err = textValue(key, n)

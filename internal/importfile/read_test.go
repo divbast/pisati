@@ -77,13 +77,14 @@ func TestExportFormRoundTrip(t *testing.T) {
 		t.Errorf("notes = %#v; want none", notes)
 	}
 	want := importfile.Draft{
-		Kind:  post.KindPage,
-		Title: "Tom & Jerry: a \"quoted\" title \u0085 \u2028",
-		Text:  "A body that names #go and #yaml already.\n\nA second paragraph.\n",
-		Slug:  "tom-and-jerry",
-		Lang:  "fa",
-		Font:  render.FontMono,
-		Dir:   render.DirRTL,
+		Kind:      post.KindPage,
+		Title:     "Tom & Jerry: a \"quoted\" title \u0085 \u2028",
+		Text:      "A body that names #go and #yaml already.\n\nA second paragraph.\n",
+		Slug:      "tom-and-jerry",
+		SlugGiven: true,
+		Lang:      "fa",
+		Font:      render.FontMono,
+		Dir:       render.DirRTL,
 	}
 	got := d
 	got.Date = nil
