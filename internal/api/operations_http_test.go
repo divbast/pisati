@@ -14,6 +14,7 @@ import (
 	apidoc "github.com/divbast/pisati/api"
 	"github.com/divbast/pisati/internal/api/apigen"
 	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // The documented examples of the two operations that take a body.
@@ -26,6 +27,7 @@ const (
 // example, answers what the document says, which the generated types
 // decode strictly.
 func TestEveryOperationHappyPath(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -104,6 +106,7 @@ func TestEveryOperationHappyPath(t *testing.T) {
 // differs from the readers'; publish makes it live; publish with a future
 // date schedules it; unpublish makes it a draft.
 func TestSaveActions(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -144,6 +147,7 @@ func TestSaveActions(t *testing.T) {
 // TestStaleSaveCarriesTheVersion: a save on a version the post has moved
 // past is 409, with the post's current version.
 func TestStaleSaveCarriesTheVersion(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -166,6 +170,7 @@ func TestStaleSaveCarriesTheVersion(t *testing.T) {
 // key, the first call makes a post (201) and the second answers it as it
 // is (200), whatever its body says.
 func TestIdempotencyKey(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -207,6 +212,7 @@ func TestIdempotencyKey(t *testing.T) {
 // that is not UTC, in a create and in a save, keeps its instant to the
 // second, and reads back in UTC.
 func TestDateRoundTrip(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -244,6 +250,7 @@ func TestDateRoundTrip(t *testing.T) {
 // TestUnknownFieldRefused: a body with a field the document does not
 // name is 400, and changes nothing; a blog in a save among them.
 func TestUnknownFieldRefused(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -273,6 +280,7 @@ func TestUnknownFieldRefused(t *testing.T) {
 // TestBodyTooLarge: a body over 1 MiB is 413, whether its
 // Content-Length says so or it comes in chunks.
 func TestBodyTooLarge(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -294,6 +302,7 @@ func TestBodyTooLarge(t *testing.T) {
 // TestOpenAPIServedWithoutToken: the document is served as it is
 // embedded, with no token; with the API off, it is the missing page.
 func TestOpenAPIServedWithoutToken(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	rec := w.do(request{method: http.MethodGet, target: "/api/v1/openapi.yaml"})

@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // bearerShapes are the shapes of an Authorization header, built around
@@ -42,6 +43,7 @@ func bearerShapes(tok string) map[string]http.Header {
 // token; every other shape gets the same answer, byte for byte, as no
 // header at all.
 func TestBearerShapes(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -63,6 +65,7 @@ func TestBearerShapes(t *testing.T) {
 // FuzzBearer: an Authorization header that is not the one well-formed
 // header of a token gets the same answer, byte for byte, as none.
 func FuzzBearer(f *testing.F) {
+	testtier.Slow(f)
 	w := newWorld(f)
 	alice := w.writer("alice")
 	tok := w.token(alice, "read")
@@ -90,6 +93,7 @@ func FuzzBearer(f *testing.F) {
 // Retry-After, while another token is not slowed; the 26th call from one
 // address with no usable token is 429.
 func TestLimits(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	still := func() time.Time { return worldStart }
 	w := newWorldLimited(t, httpx.APITokenLimiterOptions(), httpx.APIBadTokenLimiterOptions(), still)
@@ -125,6 +129,7 @@ func TestLimits(t *testing.T) {
 // TestRouteNameInTelemetry: a call is recorded by its operation's route
 // under the API's prefix, and a path no operation takes as the prefix's.
 func TestRouteNameInTelemetry(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	p, err := telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", slog.New(slog.DiscardHandler))

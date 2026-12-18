@@ -44,13 +44,11 @@ type fields struct {
 }
 
 // edit returns f as the Edit of a use case: no date for a null or absent
-// one, the instant to the second for one given; the default language,
-// font and direction for none; no place in the menu for none or 0.
+// one, the instant to the second for one given; the blog's language for
+// none, which the use case finds; the default font and direction for
+// none; no place in the menu for none or 0.
 func (f fields) edit() (app.Edit, error) {
 	e := app.Edit{Title: f.title, Text: f.text, Slug: f.slug.Or(""), Lang: f.lang.Or(""), Date: post.NoDate{}}
-	if e.Lang == "" {
-		e.Lang = render.DefaultLang().String()
-	}
 	if at, ok := f.date.Get(); ok {
 		e.Date = post.NewAt(at)
 	}

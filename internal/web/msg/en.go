@@ -2496,6 +2496,10 @@ func (english) problemForbidden() string {
 	return "This token may not do that"
 }
 
+func (english) problemCrossSite() string {
+	return "Requests from other sites are refused"
+}
+
 func (english) problemNotFound() string {
 	return "Not found"
 }

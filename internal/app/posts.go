@@ -39,7 +39,8 @@ const (
 // Edit is a post as a writer saves it: the title, text, slug, language
 // and menu place as typed, each parsed here by its rule; the date as
 // given; and the font, direction, kind and blog as chosen. Slug "" makes
-// one from the title. Date is post.NoDate for none; a post.WallTime, read
+// one from the title, and Lang "" puts the post in the language of the
+// blog it is in. Date is post.NoDate for none; a post.WallTime, read
 // in the time zone of the blog the post is in when it is saved, as
 // FormDate reads a form's; or a post.At. A nil Date is a bug. Menu is
 // read for a page alone. Blog is the blog the post is in; the zero

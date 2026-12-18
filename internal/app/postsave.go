@@ -218,7 +218,7 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 	if err != nil {
 		return Created{}, err
 	}
-	pe, err := p.parseIn(form.TimeZone, e, h)
+	pe, err := p.parseIn(form.TimeZone, pl.target.Lang, e, h)
 	if err != nil {
 		return Created{}, err
 	}
@@ -388,7 +388,7 @@ func (p *Posts) Save(ctx context.Context, c Caller, id account.PublicID, base po
 	if err != nil {
 		return nil, err
 	}
-	pe, err := p.parseIn(row.BlogTimeZone, e, h)
+	pe, err := p.parseIn(row.BlogTimeZone, pl.target.Lang, e, h)
 	if err != nil {
 		return nil, err
 	}
@@ -530,8 +530,13 @@ func (p *Posts) hookBeforeWrite() {
 	}
 }
 
-// parseIn parses e for h, its date read in the zone named zone.
-func (p *Posts) parseIn(zone string, e Edit, h How) (parsedEdit, error) {
+// parseIn parses e for h, its date read in the zone named zone, and its
+// language, when it names none, the language blogLang of the blog the
+// post is to be in.
+func (p *Posts) parseIn(zone, blogLang string, e Edit, h How) (parsedEdit, error) {
+	if e.Lang == "" {
+		e.Lang = blogLang
+	}
 	loc, err := p.zones(zone)
 	if err != nil {
 		return parsedEdit{}, fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w", zone, err)

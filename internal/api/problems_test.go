@@ -12,6 +12,7 @@ import (
 	"github.com/divbast/pisati/internal/api"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestProblemForEveryCase: each row of the design's table of errors, and
@@ -19,6 +20,7 @@ import (
 // answered as a problem with its status and title, the API's headers and
 // no CORS header.
 func TestProblemForEveryCase(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -150,7 +152,26 @@ func TestProblemForEveryCase(t *testing.T) {
 		t.Errorf("405: Allow %q, want GET", got)
 	}
 
-	// A blog at its limits, and a suspended one.
+	// A handler that panics.
+	h, err := api.NewPanicking(w.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProblem(t, "a panic", serveTo(t, h, request{method: http.MethodGet, target: "/api/v1/token", token: all}),
+		500, "Something went wrong on the server")
+}
+
+// TestProblemForBlogLimits: a post or page past its blog's limit, and a
+// change to a suspended blog, are each a 409 with its own title.
+func TestProblemForBlogLimits(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newWorld(t)
+	alice := w.writer("alice")
+	all := w.token(alice, every...)
+	posts := "/api/v1/blogs/" + alice.blog.PublicID.String() + "/posts"
+	p := w.create(alice, all, createExample)
+	postAt := "/api/v1/posts/" + string(p.ID)
 	blogRow := "(SELECT id FROM blogs WHERE public_id = '" + alice.blog.PublicID.String() + "')"
 	insert := func(kind string, n int) {
 		t.Helper()
@@ -176,17 +197,8 @@ func TestProblemForEveryCase(t *testing.T) {
 	w.exec(`UPDATE blogs SET standing = 'suspended' WHERE public_id = ?`, alice.blog.PublicID.String())
 	wantProblem(t, "a suspended blog", w.do(request{
 		method: http.MethodPut, target: postAt, token: all,
-		body: `{"version": 2, "kind": "post", "title": "T", "text": "v3", "action": "save"}`,
-	}), 409,
-		"This blog is suspended, so it can't be changed")
-
-	// A handler that panics.
-	h, err := api.NewPanicking(w.deps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantProblem(t, "a panic", serveTo(t, h, request{method: http.MethodGet, target: "/api/v1/token", token: all}),
-		500, "Something went wrong on the server")
+		body: `{"version": 1, "kind": "post", "title": "T", "text": "v3", "action": "save"}`,
+	}), 409, "This blog is suspended, so it can't be changed")
 }
 
 // stubSite is the site's refuser in these tests: it answers each refusal
@@ -203,6 +215,7 @@ func (stubSite) Refuse(w http.ResponseWriter, _ *http.Request, why httpx.Refusal
 // a cookie, though the call brings one; and each refusal the outer chain
 // makes under the API is a problem, while the site's are its own.
 func TestNoCookieEverSet(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newWorld(t)
 	alice := w.writer("alice")
@@ -230,7 +243,7 @@ func TestNoCookieEverSet(t *testing.T) {
 
 	refuse := api.Refusals(stubSite{})
 	for why, title := range map[httpx.Refusal]string{
-		httpx.RefusedCrossOrigin: "This token may not do that",
+		httpx.RefusedCrossOrigin: "Requests from other sites are refused",
 		httpx.RefusedTooLarge:    "The request is too large",
 		httpx.RefusedTooMany:     "Too many requests",
 	} {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // Refusals returns the httpx.Refuser of the site's outer chain: under
@@ -26,6 +27,10 @@ type Refuser struct {
 func (f Refuser) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal) {
 	if !Under(r) {
 		f.site.Refuse(w, r, why)
+		return
+	}
+	if why == httpx.RefusedCrossOrigin {
+		writeProblem(&apiWriter{ResponseWriter: w}, problem(why.Status(), msg.ProblemCrossSite(lang)))
 		return
 	}
 	writeProblem(&apiWriter{ResponseWriter: w}, titled(why.Status()))

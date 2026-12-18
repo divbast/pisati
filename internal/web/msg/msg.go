@@ -1471,8 +1471,12 @@ func ProblemInvalid(l Lang) string { return l.text().problemInvalid() }
 func ProblemUnauthenticated(l Lang) string { return l.text().problemUnauthenticated() }
 
 // ProblemForbidden is the title of a call whose token lacks the scope it
-// needs, and of a call from another site: 403.
+// needs: 403.
 func ProblemForbidden(l Lang) string { return l.text().problemForbidden() }
+
+// ProblemCrossSite is the title of a call another site's page made, which
+// the site refuses before the API sees it: 403.
+func ProblemCrossSite(l Lang) string { return l.text().problemCrossSite() }
 
 // ProblemNotFound is the title of a call for nothing the token reaches:
 // 404.
