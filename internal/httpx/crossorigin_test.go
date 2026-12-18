@@ -153,15 +153,15 @@ func TestCrossOriginRefusalIsNotStored(t *testing.T) {
 	}
 }
 
-// TestCrossOriginLetsServersPost: a POST that serverPost names, which
+// TestCrossOriginLetsServersPost: a POST that headerless names, which
 // another server sends with neither Sec-Fetch-Site nor Origin, passes; a
 // browser's cross-site one to the same path, any other method with
-// neither header, and a POST serverPost does not name, are refused as
+// neither header, and a POST headerless does not name, are refused as
 // before.
 func TestCrossOriginLetsServersPost(t *testing.T) {
 	t.Parallel()
 
-	inbox := func(r *http.Request) bool { return r.URL.Path == "/inbox" }
+	inbox := func(r *http.Request) bool { return r.Method == http.MethodPost && r.URL.Path == "/inbox" }
 	for _, tt := range []struct {
 		name, method, path string
 		header             map[string]string
@@ -206,5 +206,41 @@ func TestCrossOriginLetsServersPost(t *testing.T) {
 				t.Errorf("%s %s with %v = %d, reached %t; want %d", tt.method, tt.path, tt.header, rec.Code, served, tt.want)
 			}
 		})
+	}
+}
+
+// TestCrossOriginHeaderlessMethods: a PUT or a DELETE with neither
+// Sec-Fetch-Site nor Origin passes where headerless holds, as a program
+// sends one to the API, and is refused where it does not; with another
+// origin's Origin it is refused in both.
+func TestCrossOriginHeaderlessMethods(t *testing.T) {
+	t.Parallel()
+
+	api := func(r *http.Request) bool { return r.URL.Path == "/api/v1/x" }
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		for _, tt := range []struct {
+			path, origin string
+			want         int
+		}{
+			{path: "/api/v1/x", want: http.StatusOK},
+			{path: "/account", want: http.StatusForbidden},
+			{path: "/api/v1/x", origin: "https://evil.example", want: http.StatusForbidden},
+			{path: "/account", origin: "https://evil.example", want: http.StatusForbidden},
+		} {
+			served := false
+			h := httpx.CrossOrigin(baseURL(t, "https://blog.example"), refuser{}, api)(
+				http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served = true }))
+			req := httptest.NewRequestWithContext(t.Context(), method, tt.path, http.NoBody)
+			req.Host = "blog.example"
+			if tt.origin != "" {
+				req.Header.Set("Origin", tt.origin)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tt.want || served != (tt.want == http.StatusOK) {
+				t.Errorf("%s %s, Origin %q = %d, reached %t; want %d", method, tt.path, tt.origin, rec.Code, served,
+					tt.want)
+			}
+		}
 	}
 }
