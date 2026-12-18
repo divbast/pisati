@@ -103,8 +103,8 @@ func TestSitePageRendersAsUserPost(t *testing.T) {
 }
 
 // TestSitePageEmptyIsMissing: a page exists while it has text. Saving no
-// text deletes it, saving none for a page with none changes nothing, and
-// each change leaves one entry.
+// text keeps its version, so a stale save is refused; saving none for a
+// page with none changes nothing, and each change leaves one entry.
 func TestSitePageEmptyIsMissing(t *testing.T) {
 	t.Parallel()
 	w := newPagesWorld(t, site.ModeMulti)
@@ -129,10 +129,20 @@ func TestSitePageEmptyIsMissing(t *testing.T) {
 	if _, ok, err := w.pages.Public(ctx, app.PagePrivacy); err != nil || ok {
 		t.Errorf("Public after the page was emptied = %t, %v; want none", ok, err)
 	}
-	if got, err := w.pages.Edit(ctx, ada.Session, app.PagePrivacy); err != nil || got != (app.SitePageText{}) {
-		t.Errorf("Edit after the page was emptied = %+v, %v; want none", got, err)
+	if got, err := w.pages.Edit(ctx, ada.Session, app.PagePrivacy); err != nil || got != (app.SitePageText{Version: 2}) {
+		t.Errorf("Edit after the page was emptied = %+v, %v; want no text at version 2", got, err)
 	}
-	if want := []string{"privacy:>1", "privacy:1>"}; !slices.Equal(w.pageEntries(t), want) {
+	if about, privacy, err := w.pages.Linked(ctx); err != nil || about || privacy {
+		t.Errorf("Linked after the page was emptied = %t, %t, %v; want none", about, privacy, err)
+	}
+	// A save based on the version before the page was emptied is stale.
+	if err := w.pages.Save(ctx, ada, app.PagePrivacy, "Late", 1); !isConflict(err) {
+		t.Errorf("Save on the version before the page was emptied = %v, want *ConflictError", err)
+	}
+	if err := w.pages.Save(ctx, ada, app.PagePrivacy, "Again", 2); err != nil {
+		t.Errorf("Save on the version of the emptied page: %v", err)
+	}
+	if want := []string{"privacy:>1", "privacy:1>2", "privacy:2>3"}; !slices.Equal(w.pageEntries(t), want) {
 		t.Errorf("the history holds %v, want %v", w.pageEntries(t), want)
 	}
 }

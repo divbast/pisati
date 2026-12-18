@@ -10,20 +10,6 @@ import (
 	"database/sql"
 )
 
-const deleteSitePage = `-- name: DeleteSitePage :execrows
-DELETE FROM site_pages WHERE which = ?
-`
-
-// DeleteSitePage removes the page which, and returns how many rows it
-// removed: 1, or 0 when there was none.
-func (q *Queries) DeleteSitePage(ctx context.Context, which string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSitePage, which)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const saveSitePage = `-- name: SaveSitePage :exec
 INSERT INTO site_pages (
     which, markdown, version, stamp, html, excerpt_html, summary, display_title, tags, needs_maths, needs_code,
@@ -176,8 +162,8 @@ type SitePageRow struct {
 	UpdatedAt       int64
 }
 
-// SitePage returns the page which, About or Privacy: its Markdown and
-// version, and its render with what it was made by, and when it was
+// SitePage returns the page which, About or Privacy: its Markdown, empty
+// for an emptied page, and version, and its render with what it was made by, and when it was
 // saved. No row for a page that does not exist.
 func (q *Queries) SitePage(ctx context.Context, which string) (SitePageRow, error) {
 	row := q.db.QueryRowContext(ctx, sitePage, which)
@@ -198,10 +184,11 @@ func (q *Queries) SitePage(ctx context.Context, which string) (SitePageRow, erro
 }
 
 const sitePageExists = `-- name: SitePageExists :one
-SELECT EXISTS (SELECT 1 FROM site_pages WHERE which = ?)
+SELECT EXISTS (SELECT 1 FROM site_pages WHERE which = ? AND markdown <> '')
 `
 
-// SitePageExists says whether the page which exists, 1, or not, 0.
+// SitePageExists says whether the page which has text: an emptied page
+// keeps its row, for its version, and has none.
 func (q *Queries) SitePageExists(ctx context.Context, which string) (bool, error) {
 	row := q.db.QueryRowContext(ctx, sitePageExists, which)
 	var exists bool

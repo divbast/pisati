@@ -102,7 +102,7 @@ type SitePagesDeps struct {
 // SitePages keeps the site's About and Privacy pages: the Markdown an
 // admin writes in the panel and its render, which is a user's post's:
 // the same renderer, the safe set of HTML, and frames and media from the
-// embed hosts alone. A page exists while it has text, and only on a site
+// embed hosts alone. A page exists while it has text (an emptied page keeps its version), and only on a site
 // with many accounts. Its methods are safe for concurrent use. The zero
 // SitePages has no database: its methods return an error.
 type SitePages struct {
@@ -200,9 +200,10 @@ func (p *SitePages) Edit(ctx context.Context, s Session, which SitePage) (SitePa
 // admin.ActSettings on the site, when the page is at version basedOn: 0
 // for a page that does not exist. It leaves one entry in the history,
 // whose old and new values are the versions, "" for a page that did not
-// exist and for one deleted. A text with no characters but white space
-// deletes the page; a text the page holds already, or none for a page that
-// does not exist, changes nothing, and leaves no entry.
+// exist. A text with no characters but white space empties the page: it
+// keeps its row, with no text, at the next version, so that a save based
+// on an older one is still stale. A text the page holds already, or none
+// for a page with none, changes nothing, and leaves no entry.
 //
 // A page at another version is a *SitePageStaleError, which is a
 // *ConflictError and holds the page as it is. A text of more than
@@ -225,7 +226,7 @@ func (p *SitePages) Save(ctx context.Context, by Changer, which SitePage, text s
 		if p.mode == site.ModeSingle {
 			return &NotFoundError{}
 		}
-		kept, found, err := textOf(ctx, q, which)
+		kept, _, err := textOf(ctx, q, which)
 		if err != nil {
 			return err
 		}
@@ -236,36 +237,36 @@ func (p *SitePages) Save(ctx context.Context, by Changer, which SitePage, text s
 		if err != nil {
 			return err
 		}
-		entry := Entry{Kind: admin.KindPageSaved, Target: EntryTarget{Kind: TargetPage, Name: which.String()}, Old: versionName(kept.Version)}
-		switch {
-		case parsed == "" && !found, parsed == kept.Markdown:
+		// Text with nothing in it empties the page, which keeps its row and
+		// takes the next version, so that a save based on an older one is
+		// still stale: the page is missing, but never at a version it had.
+		if parsed == kept.Markdown {
 			return nil
-		case parsed == "":
-			if _, err := q.DeleteSitePage(ctx, which.String()); err != nil {
-				return fmt.Errorf("a site page cannot be deleted from the database: %w", err)
-			}
-		default:
-			if entry.New, err = p.write(ctx, q, who, which, parsed, kept.Version+1); err != nil {
-				return err
-			}
+		}
+		next := kept.Version + 1
+		if err := p.write(ctx, q, who, which, parsed, next); err != nil {
+			return err
+		}
+		entry := Entry{
+			Kind: admin.KindPageSaved, Target: EntryTarget{Kind: TargetPage, Name: which.String()},
+			Old: versionName(kept.Version), New: versionName(next),
 		}
 		return p.history.record(ctx, q, ops, who, entry)
 	})
 }
 
 // write draws text as the page which, through q, and stores it at
-// version, saved by who; it returns the version as an entry of the
-// history holds it.
+// version, saved by who.
 func (p *SitePages) write(ctx context.Context, q *storedb.Queries, who changeBy, which SitePage, text string,
 	version int64,
-) (string, error) {
+) error {
 	embeds, err := loadEmbeds(ctx, q)
 	if err != nil {
-		return "", err
+		return err
 	}
 	cols, err := p.draw(ctx, text, embeds)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := q.SaveSitePage(ctx, storedb.SaveSitePageParams{
 		Which: which.String(), Markdown: text, Version: version, Stamp: cols.stamp.String(), HTML: cols.html,
@@ -275,9 +276,9 @@ func (p *SitePages) write(ctx context.Context, q *storedb.Queries, who changeBy,
 		RendererVersion: int64(render.CurrentVersion), RenderedRole: cols.role, UpdatedAt: who.at.UnixMilli(),
 		UpdatedBy: sql.NullInt64{Int64: int64(who.user), Valid: who.user > 0},
 	}); err != nil {
-		return "", fmt.Errorf("a site page cannot be saved in the database: %w", err)
+		return fmt.Errorf("a site page cannot be saved in the database: %w", err)
 	}
-	return versionName(version), nil
+	return nil
 }
 
 // versionName returns v as an entry of the history holds it: "" for 0.
@@ -338,7 +339,7 @@ func (p *SitePages) redrawIn(ctx context.Context, q *storedb.Queries, embeds ren
 		if err != nil {
 			return err
 		}
-		if !found {
+		if !found || kept.Markdown == "" {
 			continue
 		}
 		cols, err := p.draw(ctx, kept.Markdown, embeds)
@@ -391,6 +392,9 @@ func (p *SitePages) Public(ctx context.Context, which SitePage) (RenderedPage, b
 	}
 	if err != nil {
 		return RenderedPage{}, false, fmt.Errorf("a site page cannot be read from the database: %w", err)
+	}
+	if row.Markdown == "" {
+		return RenderedPage{}, false, nil
 	}
 	out := RenderedPage{Updated: time.UnixMilli(row.UpdatedAt).UTC()}
 	if freshAs(row.RendererVersion, row.RenderedRole, row.Stamp, account.RoleUser.String(), p.stamp(embeds)) {

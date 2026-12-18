@@ -1,6 +1,6 @@
 -- name: SitePage :one
--- SitePage returns the page which, About or Privacy: its Markdown and
--- version, and its render with what it was made by, and when it was
+-- SitePage returns the page which, About or Privacy: its Markdown, empty
+-- for an emptied page, and version, and its render with what it was made by, and when it was
 -- saved. No row for a page that does not exist.
 SELECT markdown, version, stamp, html, frame_origins, media_origins, needs_styles, renderer_version, rendered_role,
     updated_at
@@ -8,8 +8,9 @@ FROM site_pages
 WHERE which = ?;
 
 -- name: SitePageExists :one
--- SitePageExists says whether the page which exists, 1, or not, 0.
-SELECT EXISTS (SELECT 1 FROM site_pages WHERE which = ?);
+-- SitePageExists says whether the page which has text: an emptied page
+-- keeps its row, for its version, and has none.
+SELECT EXISTS (SELECT 1 FROM site_pages WHERE which = ? AND markdown <> '');
 
 -- name: SaveSitePage :exec
 -- SaveSitePage writes the page which as it is saved at version, with its
@@ -47,11 +48,6 @@ SET stamp = sqlc.arg(stamp), html = sqlc.arg(html), excerpt_html = sqlc.arg(exce
     maths_failed = sqlc.arg(maths_failed), renderer_version = sqlc.arg(renderer_version),
     rendered_role = sqlc.arg(rendered_role)
 WHERE which = sqlc.arg(which);
-
--- name: DeleteSitePage :execrows
--- DeleteSitePage removes the page which, and returns how many rows it
--- removed: 1, or 0 when there was none.
-DELETE FROM site_pages WHERE which = ?;
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
