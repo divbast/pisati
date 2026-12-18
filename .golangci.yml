@@ -649,6 +649,7 @@ linters:
             - "!**/internal/activitypub/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
+            - "!**/internal/app/callers_test.go"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -674,6 +675,21 @@ linters:
             - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
             - github.com/emersion/go-smtp$ # the in-process relay's server, which the relay's tests script
             - github.com/emersion/go-sasl$ # the relay's sign-in mechanisms, PLAIN among them
+        # internal/app/callers_test.go reads package app's own source with
+        # go/types, to hold the use cases a token can call to their list.
+        # $gostd leaves out the go/ packages, so this rule allows the ones
+        # it needs, in that file alone, in place of the tests rule.
+        app-callers-tests:
+          list-mode: strict
+          files:
+            - "**/internal/app/callers_test.go"
+          allow:
+            - $gostd
+            - go/ast
+            - go/build
+            - go/parser
+            - go/token
+            - go/types
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them

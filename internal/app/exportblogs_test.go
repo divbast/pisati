@@ -319,8 +319,8 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	about := titled("About", "About me")
 	about.Kind, about.Menu = post.KindPage, "1"
 	page := w.create(t, alice, about, app.HowPublish)
-	inNotes, res, err := w.posts.Create(t.Context(), w.sess(t, alice), notes.PublicID, newKey(t),
-		titled("In notes", "A note"), app.HowSave)
+	inNotes, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), notes.PublicID, newKey(t),
+		titled("In notes", "A note"), app.HowSave))
 	if err != nil {
 		t.Fatalf("Create in notes: %v", err)
 	}

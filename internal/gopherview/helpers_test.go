@@ -296,7 +296,8 @@ func (w *world) publishIn(wr writer, b blog.Blog, e app.Edit) account.PublicID {
 	if _, err := rand.Read(key[:]); err != nil {
 		w.t.Fatal(err)
 	}
-	id, res, err := w.posts.Create(w.t.Context(), w.session(wr), b.PublicID, key, e, app.HowPublish)
+	made, err := w.posts.Create(w.t.Context(), w.session(wr), b.PublicID, key, e, app.HowPublish)
+	id, res := made.ID, made.Result
 	if err != nil {
 		w.t.Fatalf("Create: %v", err)
 	}

@@ -250,7 +250,7 @@ func TestMovePost(t *testing.T) {
 	}
 	second := w.secondBlog(t, alice, "second", "Pacific/Auckland")
 	there := e2(titled("Hello", "Already #here"), second.PublicID)
-	if _, _, err := w.posts.Create(t.Context(), w.sess(t, alice), second.PublicID, newKey(t), there,
+	if _, err := w.posts.Create(t.Context(), w.sess(t, alice), second.PublicID, newKey(t), there,
 		app.HowPublish); err != nil {
 		t.Fatalf("Create in the second blog: %v", err)
 	}

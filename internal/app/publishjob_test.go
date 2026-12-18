@@ -183,7 +183,7 @@ func (e *pubEnv) schedule(t *testing.T, blog account.PublicID, body string) acco
 	t.Helper()
 	ed := text(body)
 	ed.Date = formDate(e.local(t, blog, due))
-	id, res, err := e.posts.Create(t.Context(), e.w.sess(t, e.alice), blog, newKey(t), ed, app.HowPublish)
+	id, res, err := created(e.posts.Create(t.Context(), e.w.sess(t, e.alice), blog, newKey(t), ed, app.HowPublish))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -546,8 +546,8 @@ func TestPublishJobDecides(t *testing.T) {
 		{name: "public before, unpublished, then scheduled keeps its first public time", run: func(t *testing.T,
 			e *pubEnv, _ account.PublicID,
 		) {
-			id, _, err := e.posts.Create(t.Context(), e.w.sess(t, e.alice), e.alice.blog.PublicID, newKey(t),
-				text("Once"), app.HowPublish)
+			id, _, err := created(e.posts.Create(t.Context(), e.w.sess(t, e.alice), e.alice.blog.PublicID, newKey(t),
+				text("Once"), app.HowPublish))
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}

@@ -77,7 +77,8 @@ func (p *pisati) newPost(bw blogWriter, e app.Edit, h app.How) account.PublicID 
 	if _, err := rand.Read(key[:]); err != nil {
 		p.t.Fatal(err)
 	}
-	id, res, err := p.posts.Create(p.t.Context(), p.session(bw.cookie), bw.blog.PublicID, key, e, h)
+	made, err := p.posts.Create(p.t.Context(), p.session(bw.cookie), bw.blog.PublicID, key, e, h)
+	id, res := made.ID, made.Result
 	if err != nil {
 		p.t.Fatalf("Create: %v", err)
 	}

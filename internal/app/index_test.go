@@ -331,8 +331,8 @@ func TestManyAutosavesQueueOneJob(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 	c := newPostJobs(t, w.s, w.renderer)
 	posts := w.newPosts(t, c)
-	id, _, err := posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("Start"),
-		app.HowAutosave)
+	id, _, err := created(posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("Start"),
+		app.HowAutosave))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -429,8 +429,8 @@ func TestJobArgumentsHoldOnlyAnID(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 	c := newPostJobs(t, w.s, w.renderer)
 	posts := w.newPosts(t, c)
-	id, _, err := posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t),
-		titled("Secret title", "Secret text"), app.HowSave)
+	id, _, err := created(posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t),
+		titled("Secret title", "Secret text"), app.HowSave))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}

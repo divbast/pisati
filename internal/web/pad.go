@@ -530,7 +530,9 @@ func (s *Site) createPost(w http.ResponseWriter, r *http.Request) {
 	var res app.SaveResult
 	err := pf.refused
 	if err == nil {
-		id, res, err = s.posts.Create(r.Context(), sess, blogID, key, pf.edit, pf.act.how())
+		var made app.Created
+		made, err = s.posts.Create(r.Context(), sess, blogID, key, pf.edit, pf.act.how())
+		id, res = made.ID, made.Result
 	}
 	if _, stale := res.(*app.Stale); err == nil && stale {
 		// The key made its post at version 1, with this page's first copy.

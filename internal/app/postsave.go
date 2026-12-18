@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -142,17 +143,20 @@ type placed struct {
 
 // place reads, through q, where a post of the blog current is to be when
 // the form names blog, the zero PublicID or current's for none: current,
-// or another blog of the account of s, found through ownedBlog. An
-// autosave never moves a post. It reads the writer's role and the embed
-// hosts too. Either blog suspended is a *ConflictError wrapping
+// or another blog of the account of c, found through ownedBlogAs for act.
+// An autosave never moves a post. It reads the writer's role and the
+// embed hosts too. Either blog suspended is a *ConflictError wrapping
 // ErrBlogSuspended.
-func place(ctx context.Context, q *storedb.Queries, s Session, current storedb.Blog, blog account.PublicID,
-	h How,
+func place(ctx context.Context, q *storedb.Queries, c Caller, act apitoken.Action, current storedb.Blog,
+	blog account.PublicID, h How,
 ) (placed, error) {
+	acct, err := writerAs(c, act)
+	if err != nil {
+		return placed{}, err
+	}
 	pl := placed{target: current}
 	if h != HowAutosave && blog != (account.PublicID{}) && blog.String() != current.PublicID {
-		var err error
-		if pl.target, err = ownedBlog(ctx, q, s, blog); err != nil {
+		if pl.target, err = ownedBlogAs(ctx, q, c, act, blog); err != nil {
 			return placed{}, err
 		}
 	}
@@ -164,8 +168,7 @@ func place(ctx context.Context, q *storedb.Queries, s Session, current storedb.B
 	if err := writable(pl.target.Standing); err != nil {
 		return placed{}, err
 	}
-	var err error
-	if pl.role, err = roleOf(ctx, q, s.Account().ID); err != nil {
+	if pl.role, err = roleOf(ctx, q, acct.ID); err != nil {
 		return placed{}, err
 	}
 	if pl.embeds, err = loadEmbeds(ctx, q); err != nil {
@@ -183,7 +186,7 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 	return b, nil
 }
 
-// Create makes a post in the blog blogID of the account of s, or in the
+// Create makes a post in the blog blogID of the account of c, or in the
 // blog e names, another of the account's, from e, saved as h: its copy,
 // its settings and, as Save does for h, the core's decision. Its date is
 // read in the zone of blogID, the blog the form was sent from. Its slug
@@ -193,56 +196,56 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 // one post: a create with the same key again in the same blog answers
 // that post's public ID and what a Save of it on version 0 answers, so
 // the same form sent twice is *Saved, changing nothing, and another copy
-// under the key is *Stale. A new post is at version 1. It returns
-// ownedBlog's errors; Save's refusals; and a *ConflictError wrapping
-// post.ErrPostLimit or post.ErrPageLimit for a blog with as many posts or
-// pages as it may have.
-func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, key CreateKey, e Edit, h How) (
-	account.PublicID, SaveResult, error,
+// under the key is *Stale; either is Again. A new post is at version 1.
+// It returns ownedBlogAs's errors for apitoken.ActCreate; a
+// *ForbiddenError for a TokenCaller's autosave or move; Save's refusals;
+// and a *ConflictError wrapping post.ErrPostLimit or post.ErrPageLimit
+// for a blog with as many posts or pages as it may have.
+func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, key CreateKey, e Edit, h How) (
+	Created, error,
 ) {
 	if err := p.Made(); err != nil {
-		return account.PublicID{}, nil, err
+		return Created{}, err
 	}
 	if h.String() == "" {
-		return account.PublicID{}, nil, fmt.Errorf("app.Posts.Create was given the way to save %d, which is none, %s",
-			h, bug)
+		return Created{}, fmt.Errorf("app.Posts.Create was given the way to save %d, which is none, %s", h, bug)
 	}
-	if _, err := writerOf(s); err != nil {
-		return account.PublicID{}, nil, err
-	}
-	form, pl, err := p.createPlaced(ctx, s, blogID, e, h)
+	acct, err := saverAs(c, apitoken.ActCreate, e, h)
 	if err != nil {
-		return account.PublicID{}, nil, err
+		return Created{}, err
+	}
+	form, pl, err := p.createPlaced(ctx, c, blogID, e, h)
+	if err != nil {
+		return Created{}, err
 	}
 	pe, err := p.parseIn(form.TimeZone, e, h)
 	if err != nil {
-		return account.PublicID{}, nil, err
+		return Created{}, err
 	}
 	public, err := drawPostID(p.rnd)
 	if err != nil {
-		return account.PublicID{}, nil, err
+		return Created{}, err
 	}
 	// A new post makes its slug, from its drawn summary when it has no
 	// title, whatever the save does: so it is always drawn.
 	drawn, err := p.drawFor(ctx, public, pe, pl)
 	if err != nil {
-		return account.PublicID{}, nil, err
+		return Created{}, err
 	}
 	p.hookBeforeWrite()
 	now := p.clock()
-	id := public
-	var res SaveResult
+	out := Created{ID: public}
 	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
-		form, err := ownedBlog(ctx, q, s, blogID)
+		form, err := ownedBlogAs(ctx, q, c, apitoken.ActCreate, blogID)
 		if err != nil {
 			return err
 		}
-		inTx, err := place(ctx, q, s, form, e.Blog, h)
+		inTx, err := place(ctx, q, c, apitoken.ActCreate, form, e.Blog, h)
 		if err != nil {
 			return err
 		}
-		if first, again, found, err := p.createSentAgain(ctx, q, s, inTx.target.ID, key, pe, h); err != nil || found {
-			id, res = first, again
+		if first, again, found, err := p.createSentAgain(ctx, q, c, inTx.target.ID, key, pe, h); err != nil || found {
+			out = Created{ID: first, Result: again, Again: found}
 			return err
 		}
 		if _, err := q.InsertPost(ctx, storedb.InsertPostParams{
@@ -253,45 +256,45 @@ func (p *Posts) Create(ctx context.Context, s Session, blogID account.PublicID, 
 		}); err != nil {
 			return fmt.Errorf("a new post cannot be stored in the database: %w", err)
 		}
-		row, err := ownedPost(ctx, q, s, public)
+		row, err := ownedPostAs(ctx, q, c, apitoken.ActCreate, public)
 		if err != nil {
 			return err
 		}
-		res, err = p.apply(ctx, tx, q, saveWork{
-			acct: s.Account(), row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: 1,
+		out.Result, err = p.apply(ctx, tx, q, saveWork{
+			acct: acct, row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: 1,
 			created: true,
 		})
 		return err
 	})
 	if err != nil {
-		return account.PublicID{}, nil, err
+		return Created{}, err
 	}
-	return id, res, nil
+	return out, nil
 }
 
 // createPlaced reads, in one read transaction, the blog blogID of the
-// account of s, which the form of a new post is on, and where the post is
+// account of c, which the form of a new post is on, and where the post is
 // to be, for Create.
-func (p *Posts) createPlaced(ctx context.Context, s Session, blogID account.PublicID, e Edit, h How,
+func (p *Posts) createPlaced(ctx context.Context, c Caller, blogID account.PublicID, e Edit, h How,
 ) (storedb.Blog, placed, error) {
 	var form storedb.Blog
 	var pl placed
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		if form, err = ownedBlog(ctx, q, s, blogID); err != nil {
+		if form, err = ownedBlogAs(ctx, q, c, apitoken.ActCreate, blogID); err != nil {
 			return err
 		}
-		pl, err = place(ctx, q, s, form, e.Blog, h)
+		pl, err = place(ctx, q, c, apitoken.ActCreate, form, e.Blog, h)
 		return err
 	})
 	return form, pl, err
 }
 
-// createSentAgain finds, through q, the post the account of s made in the
+// createSentAgain finds, through q, the post the account of c made in the
 // blog blogID under key, the zero CreateKey for none, and answers the
 // form pe, saved as h, as sent again: the post's public ID, the result,
 // and true; or false when no post was made under key.
-func (p *Posts) createSentAgain(ctx context.Context, q *storedb.Queries, s Session, blogID int64, key CreateKey,
+func (p *Posts) createSentAgain(ctx context.Context, q *storedb.Queries, c Caller, blogID int64, key CreateKey,
 	pe parsedEdit, h How,
 ) (account.PublicID, SaveResult, bool, error) {
 	if key == (CreateKey{}) {
@@ -308,7 +311,7 @@ func (p *Posts) createSentAgain(ctx context.Context, q *storedb.Queries, s Sessi
 	if !ok {
 		return account.PublicID{}, nil, false, errors.New("a post's public ID in the database is not one")
 	}
-	row, err := ownedPost(ctx, q, s, first)
+	row, err := ownedPostAs(ctx, q, c, apitoken.ActCreate, first)
 	if err != nil {
 		return account.PublicID{}, nil, false, err
 	}
@@ -325,7 +328,7 @@ func createKeyColumn(key CreateKey) []byte {
 	return key[:]
 }
 
-// Save saves e as the working copy of the post id of the account of s, on
+// Save saves e as the working copy of the post id of the account of c, on
 // the version base it was based on, as h says, in one write transaction.
 // A base that is not the post's version is *Stale with the server's copy,
 // unless e and h are what the server holds already, the same submit sent
@@ -364,21 +367,24 @@ func createKeyColumn(key CreateKey) []byte {
 //     and for one whose post.MaxSlugTries forms all are
 //     (post.ErrSlugsExhausted).
 //
-// It also returns ownedPost's errors, and ownedBlog's for a move; a
+// It also returns ownedPostAs's errors for apitoken.ActUpdate, and
+// ownedBlogAs's for a move; a *ForbiddenError for a TokenCaller's
+// autosave or move; a
 // *ConflictError wrapping post.ErrIsDraft for a draft unpublished; and one
 // wrapping post.ErrPostLimit or post.ErrPageLimit for a move or a kind
 // that would take the blog past its limit.
-func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base post.Version, e Edit, h How) (SaveResult, error) {
+func (p *Posts) Save(ctx context.Context, c Caller, id account.PublicID, base post.Version, e Edit, h How) (SaveResult, error) {
 	if err := p.Made(); err != nil {
 		return nil, err
 	}
 	if h.String() == "" {
 		return nil, fmt.Errorf("app.Posts.Save was given the way to save %d, which is none, %s", h, bug)
 	}
-	if _, err := writerOf(s); err != nil {
+	acct, err := saverAs(c, apitoken.ActUpdate, e, h)
+	if err != nil {
 		return nil, err
 	}
-	row, pl, err := p.saveRead(ctx, s, id, e, h)
+	row, pl, err := p.saveRead(ctx, c, id, e, h)
 	if err != nil {
 		return nil, err
 	}
@@ -399,7 +405,7 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 	now := p.clock()
 	var res SaveResult
 	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
-		row, inTx, err := savePlaced(ctx, q, s, id, e, h)
+		row, inTx, err := savePlaced(ctx, q, c, id, e, h)
 		if err != nil {
 			return err
 		}
@@ -418,7 +424,7 @@ func (p *Posts) Save(ctx context.Context, s Session, id account.PublicID, base p
 			return err
 		}
 		res, err = p.apply(ctx, tx, q, saveWork{
-			acct: s.Account(), row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: base + 1,
+			acct: acct, row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: base + 1,
 		})
 		return err
 	})
@@ -447,15 +453,15 @@ func saveWorkingCopy(ctx context.Context, q *storedb.Queries, id int64, base pos
 }
 
 // saveRead reads, in one read transaction, the post id of the account of
-// s, where it is to be when saved as h with the form e, and the links of
+// c, where it is to be when saved as h with the form e, and the links of
 // its mentions found, for Save.
-func (p *Posts) saveRead(ctx context.Context, s Session, id account.PublicID, e Edit, h How,
+func (p *Posts) saveRead(ctx context.Context, c Caller, id account.PublicID, e Edit, h How,
 ) (storedb.OwnedPostRow, placed, error) {
 	var row storedb.OwnedPostRow
 	var pl placed
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		if row, pl, err = savePlaced(ctx, q, s, id, e, h); err != nil {
+		if row, pl, err = savePlaced(ctx, q, c, id, e, h); err != nil {
 			return err
 		}
 		pl.links, err = linksOf(ctx, q, row.ID)
@@ -464,11 +470,11 @@ func (p *Posts) saveRead(ctx context.Context, s Session, id account.PublicID, e 
 	return row, pl, err
 }
 
-// savePlaced reads, through q, the post id of the account of s, and
+// savePlaced reads, through q, the post id of the account of c, and
 // where it is to be when saved as h with the form e.
-func savePlaced(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID, e Edit, h How,
+func savePlaced(ctx context.Context, q *storedb.Queries, c Caller, id account.PublicID, e Edit, h How,
 ) (storedb.OwnedPostRow, placed, error) {
-	row, err := ownedPost(ctx, q, s, id)
+	row, err := ownedPostAs(ctx, q, c, apitoken.ActUpdate, id)
 	if err != nil {
 		return storedb.OwnedPostRow{}, placed{}, err
 	}
@@ -476,7 +482,7 @@ func savePlaced(ctx context.Context, q *storedb.Queries, s Session, id account.P
 	if err != nil {
 		return storedb.OwnedPostRow{}, placed{}, err
 	}
-	pl, err := place(ctx, q, s, current, e.Blog, h)
+	pl, err := place(ctx, q, c, apitoken.ActUpdate, current, e.Blog, h)
 	if err != nil {
 		return storedb.OwnedPostRow{}, placed{}, err
 	}

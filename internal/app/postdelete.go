@@ -9,11 +9,12 @@ import (
 	"fmt"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// Delete deletes the post id of the account of s, at once, in one write
+// Delete deletes the post id of the account of c, at once, in one write
 // transaction: the post, and with it, by the database's cascades, its
 // revisions, its working render, its slugs, its tags, its share link, its
 // search documents and the likes and boosts of it; a published one
@@ -24,13 +25,13 @@ import (
 // are there; its Create and Update that wait go. The accounts of other
 // servers that only the post named, by a like, a boost or a mention, go
 // with it.
-// It returns ownedPost's errors.
-func (p *Posts) Delete(ctx context.Context, s Session, id account.PublicID) error {
+// It returns ownedPostAs's errors for apitoken.ActDelete.
+func (p *Posts) Delete(ctx context.Context, c Caller, id account.PublicID) error {
 	if err := p.Made(); err != nil {
 		return err
 	}
 	return inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
-		row, err := ownedPost(ctx, q, s, id)
+		row, err := ownedPostAs(ctx, q, c, apitoken.ActDelete, id)
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -108,6 +109,25 @@ func (h How) String() string {
 // so that the same form sent twice makes one post. The zero CreateKey is
 // none: each create without one makes a post of its own.
 type CreateKey [16]byte
+
+// CreateKeyOf returns the CreateKey of a key a program sends with a new
+// post through the API: the first 16 bytes of the SHA-256 of "api", a
+// zero byte and clientKey. The prefix keeps it apart from any key a pad
+// page draws.
+func CreateKeyOf(clientKey string) CreateKey {
+	sum := sha256.Sum256([]byte("api\x00" + clientKey))
+	return CreateKey(sum[:16])
+}
+
+// Created is what Posts.Create answers: the post's public ID; what a save
+// of it answers; and Again, true when a post had been made under the key
+// in the blog before, whatever Result holds, so that the post was not
+// made by this call.
+type Created struct {
+	ID     account.PublicID
+	Result SaveResult
+	Again  bool
+}
 
 // PublishArgs are the arguments of the job that publishes a scheduled
 // post at its time: the post's ID alone, never its text or title. A

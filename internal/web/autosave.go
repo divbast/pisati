@@ -112,7 +112,8 @@ func (s *Site) autosaveNew(w http.ResponseWriter, r *http.Request) {
 		base = post.Version(n)
 	}
 	sess, _ := SessionFrom(r.Context())
-	id, res, err := s.posts.Create(r.Context(), sess, blogID, key, e, app.HowAutosave)
+	made, err := s.posts.Create(r.Context(), sess, blogID, key, e, app.HowAutosave)
+	id, res := made.ID, made.Result
 	if _, stale := res.(*app.Stale); err == nil && stale {
 		res, err = s.posts.Save(r.Context(), sess, id, base, e, app.HowAutosave)
 	}

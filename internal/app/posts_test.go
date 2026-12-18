@@ -91,11 +91,17 @@ func newKey(t testing.TB) app.CreateKey {
 	return k
 }
 
+// created returns what c holds, as Create's tests read it: the post's
+// ID and its result, with err.
+func created(c app.Created, err error) (account.PublicID, app.SaveResult, error) {
+	return c.ID, c.Result, err
+}
+
 // create makes a post in bw's first blog from e, saved as h, and returns
 // its public ID, failing the test unless it is saved at version 1.
 func (w *postWorld) create(t *testing.T, bw blogWriter, e app.Edit, h app.How) account.PublicID {
 	t.Helper()
-	id, res, err := w.posts.Create(t.Context(), w.sess(t, bw), bw.blog.PublicID, newKey(t), e, h)
+	id, res, err := created(w.posts.Create(t.Context(), w.sess(t, bw), bw.blog.PublicID, newKey(t), e, h))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -244,12 +250,12 @@ func TestCreateIsIdempotent(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 	key := newKey(t)
 	e := titled("First", "Some text")
-	first, res, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave)
+	first, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave))
 	if err != nil {
 		t.Fatalf("the first Create: %v", err)
 	}
 	wantSaved(t, "the first Create", res, 1)
-	again, res, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave)
+	again, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave))
 	if err != nil {
 		t.Fatalf("the second Create: %v", err)
 	}
@@ -263,8 +269,8 @@ func TestCreateIsIdempotent(t *testing.T) {
 	if got := w.roles(t, first); !slices.Equal(got, []string{"saved"}) {
 		t.Errorf("the revisions are %v, want one saved", got)
 	}
-	other, res, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key,
-		titled("First", "Other text"), app.HowSave)
+	other, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key,
+		titled("First", "Other text"), app.HowSave))
 	if err != nil {
 		t.Fatalf("a Create with other text under the key: %v", err)
 	}

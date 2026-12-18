@@ -232,7 +232,7 @@ func TestQueuedInThePublishTransaction(t *testing.T) {
 	t.Parallel()
 	jobsQueued := &queuedJobs{}
 	w := newMailPostWorld(t, failingMailing{jobsQueued})
-	_, _, err := w.posts.Create(t.Context(), w.sess(t, w.alice), w.alice.blog.PublicID, newKey(t), titled("T", "Body"), app.HowPublish)
+	_, err := w.posts.Create(t.Context(), w.sess(t, w.alice), w.alice.blog.PublicID, newKey(t), titled("T", "Body"), app.HowPublish)
 	if err == nil {
 		t.Fatal("Create published, though the newsletter's job could not be queued")
 	}

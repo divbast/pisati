@@ -16,6 +16,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/access"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
@@ -127,57 +128,24 @@ func (b *Blogs) Made() error {
 	return nil
 }
 
-// writerOf returns the account of s, which writes: *UnauthenticatedError for
-// the zero Session, and *ForbiddenError for a session that may do less than
-// its account's role allows, as one that may only enrol.
+// writerOf returns the account of s, which writes: writerAs for a
+// session, which does not look at the action.
 func writerOf(s Session) (account.Account, error) {
-	if _, ok := s.User(); !ok {
-		return account.Account{}, &UnauthenticatedError{}
-	}
-	if s.Scope() != account.ScopeFull {
-		return account.Account{}, &ForbiddenError{}
-	}
-	return s.Account(), nil
+	return writerAs(s, apitoken.ActRead)
 }
 
 // ownedBlog returns the row of the blog whose public ID is id when the
-// account of s owns it, through q: the one place a blog's ownership is
-// checked, which every method that names a blog goes through. It returns
-// writerOf's errors, and *NotFoundError for a blog of another account,
-// whatever the caller's role, and for no blog at all, alike. blogOf reads
-// the row as a blog.Blog.
+// account of s owns it, through q: ownedBlogAs for a session, which does
+// not look at the action.
 func ownedBlog(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.Blog, error) {
-	acct, err := writerOf(s)
-	if err != nil {
-		return storedb.Blog{}, err
-	}
-	row, err := q.OwnedBlog(ctx, storedb.OwnedBlogParams{PublicID: id.String(), UserID: int64(acct.ID)})
-	if errors.Is(err, sql.ErrNoRows) {
-		return storedb.Blog{}, &NotFoundError{}
-	}
-	if err != nil {
-		return storedb.Blog{}, fmt.Errorf("a blog cannot be read from the database: %w", err)
-	}
-	return row, nil
+	return ownedBlogAs(ctx, q, s, apitoken.ActRead, id)
 }
 
 // ownedPost returns the post whose public ID is id, with its blog, when
-// the account of s owns its blog, through q, by ownedBlog's rule: the
-// blog's owner is the account. It returns writerOf's errors, and
-// *NotFoundError for a post of another account's blog and for no post alike.
+// the account of s owns its blog, through q: ownedPostAs for a session,
+// which does not look at the action.
 func ownedPost(ctx context.Context, q *storedb.Queries, s Session, id account.PublicID) (storedb.OwnedPostRow, error) {
-	acct, err := writerOf(s)
-	if err != nil {
-		return storedb.OwnedPostRow{}, err
-	}
-	row, err := q.OwnedPost(ctx, storedb.OwnedPostParams{PublicID: id.String(), UserID: int64(acct.ID)})
-	if errors.Is(err, sql.ErrNoRows) {
-		return storedb.OwnedPostRow{}, &NotFoundError{}
-	}
-	if err != nil {
-		return storedb.OwnedPostRow{}, fmt.Errorf("a post cannot be read from the database: %w", err)
-	}
-	return row, nil
+	return ownedPostAs(ctx, q, s, apitoken.ActRead, id)
 }
 
 // blogOf returns row as a blog.Blog, its time zone loaded with zones. A
@@ -591,19 +559,19 @@ func gopherReachOf(own site.Settings, b blog.Blog, standing blog.Standing, write
 	return GopherClosed
 }
 
-// Get returns the blog id of the account of s, as its settings page shows
-// it. It returns ownedBlog's errors.
-func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogView, error) {
+// Get returns the blog id of the account of c, as its settings page shows
+// it. It returns ownedBlogAs's errors for apitoken.ActRead.
+func (b *Blogs) Get(ctx context.Context, c Caller, id account.PublicID) (BlogView, error) {
 	if err := b.Made(); err != nil {
 		return BlogView{}, err
 	}
-	acct, err := writerOf(s)
+	acct, err := writerAs(c, apitoken.ActRead)
 	if err != nil {
 		return BlogView{}, err
 	}
 	var v BlogView
 	err = b.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, err := ownedBlog(ctx, q, s, id)
+		row, err := ownedBlogAs(ctx, q, c, apitoken.ActRead, id)
 		if err != nil {
 			return err
 		}

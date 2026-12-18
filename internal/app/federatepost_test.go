@@ -336,7 +336,7 @@ func TestNothingIsSentForAHiddenBlog(t *testing.T) {
 			}
 			save(earlier, 1, titled("Before", "Changed."), app.HowPublish)
 			save(earlier, 2, titled("Before", "Changed."), app.HowUnpublish)
-			_, _, err := w.posts.Create(t.Context(), sess, w.ann.blog.PublicID, newKey(t), titled("New", "New."), app.HowPublish)
+			_, err := w.posts.Create(t.Context(), sess, w.ann.blog.PublicID, newKey(t), titled("New", "New."), app.HowPublish)
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}

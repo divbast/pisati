@@ -12,21 +12,22 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/address"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// Get returns the post id of the account of s, as the pad shows it. It
-// returns ownedPost's errors.
-func (p *Posts) Get(ctx context.Context, s Session, id account.PublicID) (PostView, error) {
+// Get returns the post id of the account of c, as the pad shows it. It
+// returns ownedPostAs's errors for apitoken.ActRead.
+func (p *Posts) Get(ctx context.Context, c Caller, id account.PublicID) (PostView, error) {
 	if err := p.Made(); err != nil {
 		return PostView{}, err
 	}
 	now := p.clock()
 	var v PostView
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, err := ownedPost(ctx, q, s, id)
+		row, err := ownedPostAs(ctx, q, c, apitoken.ActRead, id)
 		if err != nil {
 			return err
 		}
