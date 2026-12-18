@@ -108,6 +108,13 @@ var siteRoutes = []route{
 		method: http.MethodPost, target: "/account/invites/abc/revoke", pattern: "/account/invites/{id}/revoke",
 		isolated: true, limit: httpx.FormLimit,
 	},
+	{method: http.MethodGet, target: "/account/tokens", pattern: "/account/tokens", isolated: true},
+	{method: http.MethodGet, target: "/account/tokens/new", pattern: "/account/tokens/new", isolated: true},
+	{method: http.MethodPost, target: "/account/tokens", pattern: "/account/tokens", isolated: true, limit: httpx.FormLimit},
+	{
+		method: http.MethodPost, target: "/account/tokens/abc/revoke", pattern: "/account/tokens/{id}/revoke",
+		isolated: true, limit: httpx.FormLimit,
+	},
 	{method: http.MethodPost, target: "/logout", pattern: "/logout", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/oidc/start", pattern: "/oidc/start", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/oidc/callback", pattern: "/oidc/callback", isolated: true},
@@ -360,7 +367,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites", "Reading", "Started", "Addresses",
+		"Signups", "Invites", "Tokens", "Reading", "Started", "Addresses",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})

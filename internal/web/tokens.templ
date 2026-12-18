@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// tokensContent is the list of the account's tokens: its heading and what
+// a token is; while the site's API is off, the line that says so, and
+// otherwise the link to the form that makes one; then the tokens, the
+// live ones first, each with a button that revokes it, described by its
+// name, then those that ended, until the sweep removes them. Every form
+// is a plain one, which works without script.
+templ tokensContent(l msg.Lang, v tokensView) {
+	<h1>{ msg.TokensTitle(l) }</h1>
+	<p>{ msg.TokensIntro(l) }</p>
+	if v.apiOff {
+		<p>{ msg.TokenAPIOff(l) }</p>
+	} else {
+		<p><a href={ templ.SafeURL(accountTokenNewPath) }>{ msg.NewTokenTitle(l) }</a></p>
+	}
+	if len(v.live) == 0 && len(v.ended) == 0 {
+		<p>{ msg.TokensNone(l) }</p>
+	} else {
+		<ul class="tokens">
+			for _, t := range v.live {
+				@tokenItem(l, t)
+			}
+			for _, t := range v.ended {
+				@tokenItem(l, t)
+			}
+		</ul>
+	}
+}
+
+// tokenItem is one token of the list: its name, what it may do, which
+// blogs it reaches, when it was made and last used, when it ends or how
+// it ended, and, while it works, the form that revokes it.
+templ tokenItem(l msg.Lang, t tokenRow) {
+	<li>
+		<p id={ "token-" + t.id }><strong>{ t.name }</strong></p>
+		<p>{ t.scopes }</p>
+		<p>{ t.reach }</p>
+		<p>{ t.made }</p>
+		<p>{ t.used }</p>
+		<p>{ t.end }</p>
+		if t.live {
+			<form method="post" action={ templ.SafeURL(tokenRevokePath(t.id)) }>
+				<button type="submit" aria-describedby={ "token-" + t.id }>{ msg.RevokeButton(l) }</button>
+			</form>
+		}
+	</li>
+}
+
+// newTokenContent is the form that makes a token, as f holds it: its
+// name; what it may do, each scope with what it allows; all the account's
+// blogs, now and later, or only those ticked; and how long it lasts. What
+// was wrong with the form is said above it, or beside the field it
+// concerns, which is marked invalid.
+templ newTokenContent(l msg.Lang, f tokenForm) {
+	<h1>{ msg.NewTokenTitle(l) }</h1>
+	if f.problem != "" {
+		<p role="alert">{ f.problem }</p>
+	}
+	<form method="post" action={ templ.SafeURL(accountTokensPath) }>
+		<div>
+			<label for="token-name">{ msg.NameLabel(l) }</label>
+			@fieldProblem("token-name-error", f.problemOf(tokenNameField))
+			<input
+				id="token-name"
+				name={ string(tokenNameField) }
+				type="text"
+				maxlength={ strconv.Itoa(apitoken.MaxNameChars) }
+				autocomplete="off"
+				required
+				value={ f.name }
+				if f.problemOf(tokenNameField) != "" {
+					aria-invalid="true"
+					aria-describedby="token-name-error"
+				}
+			/>
+		</div>
+		<fieldset
+			if f.problemOf(tokenScopesField) != "" {
+				aria-describedby="token-scopes-error"
+			}
+		>
+			<legend>{ msg.TokenMayLegend(l) }</legend>
+			@fieldProblem("token-scopes-error", f.problemOf(tokenScopesField))
+			for _, sc := range tokenScopes() {
+				<div>
+					<input
+						id={ "token-scope-" + sc.String() }
+						name={ string(tokenScopesField) }
+						type="checkbox"
+						value={ sc.String() }
+						checked?={ slices.Contains(f.scopes, sc) }
+						aria-describedby={ "token-scope-" + sc.String() + "-hint" }
+					/>
+					<label for={ "token-scope-" + sc.String() }>{ msg.TokenScope(sc) }</label>
+					<p id={ "token-scope-" + sc.String() + "-hint" }>{ msg.TokenScopeHint(l, sc) }</p>
+				</div>
+			}
+		</fieldset>
+		<fieldset
+			if f.problemOf(tokenBlogsField) != "" {
+				aria-describedby="token-blogs-error"
+			}
+		>
+			<legend>{ msg.TokenBlogsLegend(l) }</legend>
+			@fieldProblem("token-blogs-error", f.problemOf(tokenBlogsField))
+			<div>
+				<input id="token-reach-all" name={ string(tokenReachField) } type="radio" value={ reachAll } checked?={ f.all }/>
+				<label for="token-reach-all">{ msg.TokenAllMyBlogs(l) }</label>
+			</div>
+			<div>
+				<input id="token-reach-only" name={ string(tokenReachField) } type="radio" value={ reachOnly } checked?={ !f.all }/>
+				<label for="token-reach-only">{ msg.TokenOnlyThese(l) }</label>
+			</div>
+			for _, b := range f.blogs {
+				<div>
+					<input
+						id={ "token-blog-" + b.id }
+						name={ string(tokenBlogsField) }
+						type="checkbox"
+						value={ b.id }
+						checked?={ b.ticked }
+					/>
+					<label for={ "token-blog-" + b.id }>{ b.name }</label>
+				</div>
+			}
+		</fieldset>
+		<fieldset>
+			<legend>{ msg.TokenLifeLegend(l) }</legend>
+			for _, life := range tokenLives() {
+				<div>
+					<input
+						id={ "token-life-" + life.String() }
+						name={ string(tokenLifeField) }
+						type="radio"
+						value={ life.String() }
+						checked?={ life == f.life }
+					/>
+					<label for={ "token-life-" + life.String() }>{ msg.TokenLife(l, life) }</label>
+				</div>
+			}
+		</fieldset>
+		<button type="submit">{ msg.MakeTokenButton(l) }</button>
+	</form>
+}
+
+// tokenShownContent is the page that shows a new token, this once: its
+// heading, the token in a field to copy it from, labelled as shown once,
+// the day it ends, and the link back to the list.
+templ tokenShownContent(l msg.Lang, v tokenShown) {
+	<h1>{ msg.TokenShownTitle(l) }</h1>
+	<div>
+		<label for="new-token">{ msg.TokenShownOnce(l) }</label>
+		<input id="new-token" type="text" readonly value={ v.token } autocomplete="off" spellcheck="false"/>
+	</div>
+	<p>{ msg.TokenEndsOn(l, v.ends) }</p>
+	<p><a href={ templ.SafeURL(accountTokensPath) }>{ msg.BackToTokens(l) }</a></p>
+}

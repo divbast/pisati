@@ -99,17 +99,20 @@ type Deps struct {
 	Signups     *app.Signups
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
-	Blogs       *app.Blogs
-	Followers   *app.FollowerControls
-	FollowForm  *app.FollowForm
-	Posts       *app.Posts
-	Shares      *app.Shares
-	Reading     *app.Reading
-	Reader      *app.Reader
-	Feeds       *app.Feeds
-	Sitemaps    *app.Sitemaps
-	Unlocks     *app.Unlocks
-	Search      *app.Search
+	// Tokens makes, lists and revokes the account's personal tokens, on
+	// the token pages.
+	Tokens     *app.Tokens
+	Blogs      *app.Blogs
+	Followers  *app.FollowerControls
+	FollowForm *app.FollowForm
+	Posts      *app.Posts
+	Shares     *app.Shares
+	Reading    *app.Reading
+	Reader     *app.Reader
+	Feeds      *app.Feeds
+	Sitemaps   *app.Sitemaps
+	Unlocks    *app.Unlocks
+	Search     *app.Search
 	// SitePages reads the site's About and Privacy pages, which the
 	// footer of the site's own pages links to and /about and /privacy show.
 	SitePages *app.SitePages

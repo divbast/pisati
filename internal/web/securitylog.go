@@ -12,7 +12,8 @@ import (
 
 // logLine is one entry of the security log as the page lists it, each
 // part in the catalogue's words: what happened, when, from which browser
-// and system, "" for the operator's, which have none, and who did it.
+// and system, "" for the operator's, which have none, and who did it, "" for
+// a token used after it ended, which names neither.
 type logLine struct {
 	text, when, agent, by string
 }
@@ -30,6 +31,12 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 		line := logLine{text: text, when: msg.DateTime(l, e.At)}
 		switch e.Actor {
 		case app.ActorAccount:
+			// A token used after it ended was most likely used by someone
+			// else holding an old copy, from no browser of the account's:
+			// its entry names neither.
+			if e.Kind == app.EventTokenRefused {
+				break
+			}
 			// The account's own events always name the browser and system,
 			// as unknown ones when the User-Agent told of neither.
 			line.agent, line.by = msg.SessionAgent(l, e.Agent), msg.ByYou(l)

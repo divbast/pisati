@@ -1465,25 +1465,37 @@ func (e english) mailBlogStandingBody(s blog.Standing, reason string, at time.Ti
 
 func (english) mailTokenMadeSubject(site string) string { return "A new token was made on " + site }
 
-func (english) mailTokenMadeBody(t app.TokenInfo, base string) string {
-	scopes := make([]string, 0, 4)
-	for _, sc := range t.Scopes.List() {
-		scopes = append(scopes, tokenScope(sc))
-	}
+func (e english) mailTokenMadeBody(t app.TokenInfo, base string) string {
 	reach := "all your blogs"
 	if !t.AllBlogs {
-		names := make([]string, 0, len(t.Blogs))
-		for _, b := range t.Blogs {
-			names = append(names, b.Name.String())
-		}
-		reach = strings.Join(names, ", ")
-		if len(names) == 0 {
-			reach = "no blogs: its blogs were deleted"
-		}
+		reach = e.tokenBlogNames(t.Blogs)
 	}
-	return "A token named \"" + t.Name.String() + "\" was made on your account. It may: " + strings.Join(scopes, ", ") +
-		". It reaches: " + reach + ". It ends on " + t.Ends.UTC().Format("2 January 2006") + ".\n\n" +
+	return "A token named \"" + t.Name.String() + "\" was made on your account. It may: " + e.tokenScopes(t.Scopes) +
+		". It reaches: " + reach + ". It ends on " + e.adminDate(t.Ends) + ".\n\n" +
 		"If this wasn't you, revoke it and change your password:\n" + base + "/account/tokens"
+}
+
+// tokenScopes names what a token may do, as the token pages and the mail
+// list it: read, create.
+func (english) tokenScopes(s apitoken.Scopes) string {
+	names := make([]string, 0, 4)
+	for _, sc := range s.List() {
+		names = append(names, tokenScope(sc))
+	}
+	return strings.Join(names, ", ")
+}
+
+// tokenBlogNames names the blogs a token limited to some reaches, or says
+// that none of them is left.
+func (english) tokenBlogNames(blogs []app.TokenBlog) string {
+	if len(blogs) == 0 {
+		return "no blogs: its blogs were deleted"
+	}
+	names := make([]string, 0, len(blogs))
+	for _, b := range blogs {
+		names = append(names, b.Name.String())
+	}
+	return strings.Join(names, ", ")
 }
 
 // tokenScope names the scope sc as the token pages do.
@@ -1572,6 +1584,78 @@ func (english) eventTokensEnded() string {
 
 func (english) eventTokenRefused(name string) string {
 	return "The token \"" + name + "\" was used after it ended"
+}
+
+func (english) tokensTitle() string { return "Tokens" }
+func (english) tokensIntro() string {
+	return "A token lets a program read your blogs and write your posts through the API. It can't change your " +
+		"account, and it never signs anyone in."
+}
+func (english) tokensNone() string               { return "You have no tokens." }
+func (english) tokenAllBlogs() string            { return "all blogs" }
+func (english) tokenMade(date string) string     { return "made " + date }
+func (english) tokenLastUsed(date string) string { return "last used " + date }
+func (english) tokenNeverUsed() string           { return "never used" }
+func (english) tokenEnds(date string) string     { return "ends " + date }
+func (english) tokenRevoked(date string) string  { return "revoked " + date }
+func (english) tokenExpired(date string) string  { return "ended " + date }
+func (english) revokeButton() string             { return "Revoke" }
+func (english) newTokenTitle() string            { return "New token" }
+func (english) tokenMayLegend() string           { return "May" }
+func (english) tokenBlogsLegend() string         { return "Blogs" }
+func (english) tokenAllMyBlogs() string          { return "all my blogs, now and later" }
+func (english) tokenOnlyThese() string           { return "only these:" }
+func (english) tokenLifeLegend() string          { return "Ends in" }
+func (english) makeTokenButton() string          { return "Make token" }
+func (english) tokenShownTitle() string          { return "Your new token" }
+func (english) tokenShownOnce() string           { return "Copy it now. It won't be shown again." }
+func (english) backToTokens() string             { return "Back to tokens" }
+func (english) tokenNoScope() string             { return "Tick at least one thing the token may do." }
+
+func (english) tokenNoBlog() string               { return "Choose at least one blog, or all blogs." }
+func (e english) tokenEndsOn(at time.Time) string { return "Ends on " + e.adminDate(at) + "." }
+func (english) tokenEndedByReset(date string) string {
+	return "ended " + date + ", when the account was recovered or reset"
+}
+
+func (english) tokenBadName(most int) string {
+	return "Give the token a name of up to " + strconv.Itoa(most) + " characters."
+}
+
+func (english) tokenTooMany(n int) string {
+	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before making another."
+}
+
+func (english) tokenAPIOff() string {
+	return "The API is turned off on this site, so new tokens can't be made. You can still revoke the ones below."
+}
+
+// tokenScopeHint says what a token with the scope sc may do.
+func (english) tokenScopeHint(sc apitoken.Scope) string {
+	switch sc {
+	case apitoken.ScopeRead:
+		return "list and read blogs, posts, pages and drafts"
+	case apitoken.ScopeCreate:
+		return "make new posts and pages, published or not"
+	case apitoken.ScopeUpdate:
+		return "change, publish and unpublish posts and pages"
+	case apitoken.ScopeDelete:
+		return "delete posts and pages"
+	}
+	return ""
+}
+
+// tokenLife names the life l as the form offers it.
+func (english) tokenLife(l apitoken.Life) string {
+	switch l {
+	case apitoken.Life30Days:
+		return "30 days"
+	case apitoken.Life90Days:
+		return "90 days"
+	case apitoken.Life1Year:
+		return "1 year"
+	}
+	return ""
 }
 
 func (english) emailHeading() string { return "Email" }

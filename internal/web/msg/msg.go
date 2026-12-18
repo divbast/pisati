@@ -24,6 +24,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
@@ -2388,6 +2389,121 @@ func EventTokensEnded(l Lang) string { return l.text().eventTokensEnded() }
 // EventTokenRefused tells of the personal token named name used after it
 // ended.
 func EventTokenRefused(l Lang, name string) string { return l.text().eventTokenRefused(name) }
+
+// TokensTitle is the token pages' name and heading, and the account
+// page's link to them.
+func TokensTitle(l Lang) string { return l.text().tokensTitle() }
+
+// TokensIntro says what a token may do, and what it may not.
+func TokensIntro(l Lang) string { return l.text().tokensIntro() }
+
+// TokensNone says the account has no tokens.
+func TokensNone(l Lang) string { return l.text().tokensNone() }
+
+// TokenScopes names what a token with s may do, in their order: read,
+// create.
+func TokenScopes(l Lang, s apitoken.Scopes) string { return l.text().tokenScopes(s) }
+
+// TokenAllBlogs says a token reaches every blog of its account.
+func TokenAllBlogs(l Lang) string { return l.text().tokenAllBlogs() }
+
+// TokenBlogNames names the blogs a token limited to some reaches, or says
+// that its blogs were deleted, for none.
+func TokenBlogNames(l Lang, blogs []app.TokenBlog) string { return l.text().tokenBlogNames(blogs) }
+
+// TokenMade says when a token was made, at, as DateTime shows it.
+func TokenMade(l Lang, at time.Time) string { return l.text().tokenMade(DateTime(l, at)) }
+
+// TokenLastUsed says when a token was last used, at, as DateTime shows
+// it.
+func TokenLastUsed(l Lang, at time.Time) string { return l.text().tokenLastUsed(DateTime(l, at)) }
+
+// TokenNeverUsed says a token was never used.
+func TokenNeverUsed(l Lang) string { return l.text().tokenNeverUsed() }
+
+// TokenEnds says when a live token ends, at, as DateTime shows it.
+func TokenEnds(l Lang, at time.Time) string { return l.text().tokenEnds(DateTime(l, at)) }
+
+// TokenRevoked says when a token was revoked, at, as DateTime shows it.
+func TokenRevoked(l Lang, at time.Time) string { return l.text().tokenRevoked(DateTime(l, at)) }
+
+// TokenEndedByReset says when a recovery or reset of the account ended a
+// token, at, as DateTime shows it.
+func TokenEndedByReset(l Lang, at time.Time) string {
+	return l.text().tokenEndedByReset(DateTime(l, at))
+}
+
+// TokenExpired says when a token reached its end, at, as DateTime shows
+// it.
+func TokenExpired(l Lang, at time.Time) string { return l.text().tokenExpired(DateTime(l, at)) }
+
+// RevokeButton labels the button that revokes a token.
+func RevokeButton(l Lang) string { return l.text().revokeButton() }
+
+// NewTokenTitle heads the form that makes a token, and the link to it.
+func NewTokenTitle(l Lang) string { return l.text().newTokenTitle() }
+
+// TokenMayLegend names the group of what a new token may do.
+func TokenMayLegend(l Lang) string { return l.text().tokenMayLegend() }
+
+// TokenScope names the scope sc, as the form offers it; "" for a value
+// no constant names.
+func TokenScope(sc apitoken.Scope) string { return tokenScope(sc) }
+
+// TokenScopeHint says what a token with the scope sc may do; "" for a
+// value no constant names.
+func TokenScopeHint(l Lang, sc apitoken.Scope) string { return l.text().tokenScopeHint(sc) }
+
+// TokenBlogsLegend names the group of which blogs a new token reaches.
+func TokenBlogsLegend(l Lang) string { return l.text().tokenBlogsLegend() }
+
+// TokenAllMyBlogs offers a new token every blog of the account, now and
+// later.
+func TokenAllMyBlogs(l Lang) string { return l.text().tokenAllMyBlogs() }
+
+// TokenOnlyThese offers a new token only the blogs ticked.
+func TokenOnlyThese(l Lang) string { return l.text().tokenOnlyThese() }
+
+// TokenLifeLegend names the group of how long a new token lasts.
+func TokenLifeLegend(l Lang) string { return l.text().tokenLifeLegend() }
+
+// TokenLife names the life lf as the form offers it; "" for a value no
+// constant names.
+func TokenLife(l Lang, lf apitoken.Life) string { return l.text().tokenLife(lf) }
+
+// MakeTokenButton labels the button that makes a token.
+func MakeTokenButton(l Lang) string { return l.text().makeTokenButton() }
+
+// TokenShownTitle heads the page that shows a new token, once.
+func TokenShownTitle(l Lang) string { return l.text().tokenShownTitle() }
+
+// TokenShownOnce labels the field that holds a new token: it is shown
+// this once.
+func TokenShownOnce(l Lang) string { return l.text().tokenShownOnce() }
+
+// TokenEndsOn says the day a new token ends, at, as AdminDate shows it.
+func TokenEndsOn(l Lang, at time.Time) string { return l.text().tokenEndsOn(at) }
+
+// BackToTokens links back to the list of tokens.
+func BackToTokens(l Lang) string { return l.text().backToTokens() }
+
+// TokenNoScope refuses a new token with nothing ticked that it may do.
+func TokenNoScope(l Lang) string { return l.text().tokenNoScope() }
+
+// TokenNoBlog refuses a new token that reaches no blog.
+func TokenNoBlog(l Lang) string { return l.text().tokenNoBlog() }
+
+// TokenBadName refuses a new token's name that is not one of up to most
+// characters.
+func TokenBadName(l Lang, most int) string { return l.text().tokenBadName(most) }
+
+// TokenTooMany refuses a new token to an account that has n, as many as
+// it may.
+func TokenTooMany(l Lang, n int) string { return l.text().tokenTooMany(n) }
+
+// TokenAPIOff says no new token can be made while the site's API is off,
+// and that the tokens listed can still be revoked.
+func TokenAPIOff(l Lang) string { return l.text().tokenAPIOff() }
 
 // EmailHeading heads the account's email page, and its link.
 func EmailHeading(l Lang) string { return l.text().emailHeading() }

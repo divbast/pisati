@@ -13,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -2130,6 +2131,97 @@ func TestEveryHistoryKindSaysWhatWasDone(t *testing.T) {
 		did := msg.AdminHistoryDid(msg.English, app.Entry{Kind: k})
 		if did == "" || (did == "changed") != (k == admin.KindSettingChanged) {
 			t.Errorf("the change %s says %q it was done", k, did)
+		}
+	}
+}
+
+// TestTokenTextsApproved: the token pages' texts, and the mail that tells
+// of a new token, are the approved ones, word for word.
+func TestTokenTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2027, 3, 18, 9, 30, 0, 0, time.UTC)
+	readCreate, err := apitoken.NewScopes(apitoken.ScopeCreate, apitoken.ScopeRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := apitoken.NewName("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := blog.ParseName("notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	travel, err := blog.ParseName("travel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	some := []app.TokenBlog{{Name: notes}, {Name: travel}}
+	all := app.TokenInfo{Name: name, Scopes: readCreate, AllBlogs: true, Ends: at}
+	none := app.TokenInfo{Name: name, Scopes: readCreate, Ends: at}
+	const tail = "\n\nIf this wasn't you, revoke it and change your password:\nhttps://blog.example/account/tokens"
+	for name, c := range map[string]struct{ got, want string }{
+		"TokensTitle": {msg.TokensTitle(en), "Tokens"},
+		"TokensIntro": {msg.TokensIntro(en), "A token lets a program read your blogs and write your posts through " +
+			"the API. It can't change your account, and it never signs anyone in."},
+		"TokensNone":         {msg.TokensNone(en), "You have no tokens."},
+		"TokenScopes":        {msg.TokenScopes(en, readCreate), "read, create"},
+		"TokenAllBlogs":      {msg.TokenAllBlogs(en), "all blogs"},
+		"TokenBlogNames":     {msg.TokenBlogNames(en, some), "notes, travel"},
+		"TokenBlogNames(0)":  {msg.TokenBlogNames(en, nil), "no blogs: its blogs were deleted"},
+		"TokenMade":          {msg.TokenMade(en, at), "made 18 March 2027, 09:30 UTC"},
+		"TokenLastUsed":      {msg.TokenLastUsed(en, at), "last used 18 March 2027, 09:30 UTC"},
+		"TokenNeverUsed":     {msg.TokenNeverUsed(en), "never used"},
+		"TokenEnds":          {msg.TokenEnds(en, at), "ends 18 March 2027, 09:30 UTC"},
+		"TokenRevoked":       {msg.TokenRevoked(en, at), "revoked 18 March 2027, 09:30 UTC"},
+		"TokenEndedByReset":  {msg.TokenEndedByReset(en, at), "ended 18 March 2027, 09:30 UTC, when the account was recovered or reset"},
+		"TokenExpired":       {msg.TokenExpired(en, at), "ended 18 March 2027, 09:30 UTC"},
+		"RevokeButton":       {msg.RevokeButton(en), "Revoke"},
+		"NewTokenTitle":      {msg.NewTokenTitle(en), "New token"},
+		"TokenMayLegend":     {msg.TokenMayLegend(en), "May"},
+		"TokenScope(read)":   {msg.TokenScope(apitoken.ScopeRead), "read"},
+		"TokenScope(create)": {msg.TokenScope(apitoken.ScopeCreate), "create"},
+		"TokenScope(update)": {msg.TokenScope(apitoken.ScopeUpdate), "update"},
+		"TokenScope(delete)": {msg.TokenScope(apitoken.ScopeDelete), "delete"},
+		"TokenScopeHint(read)": {
+			msg.TokenScopeHint(en, apitoken.ScopeRead), "list and read blogs, posts, pages and drafts",
+		},
+		"TokenScopeHint(create)": {
+			msg.TokenScopeHint(en, apitoken.ScopeCreate), "make new posts and pages, published or not",
+		},
+		"TokenScopeHint(update)": {
+			msg.TokenScopeHint(en, apitoken.ScopeUpdate), "change, publish and unpublish posts and pages",
+		},
+		"TokenScopeHint(delete)": {msg.TokenScopeHint(en, apitoken.ScopeDelete), "delete posts and pages"},
+		"TokenBlogsLegend":       {msg.TokenBlogsLegend(en), "Blogs"},
+		"TokenAllMyBlogs":        {msg.TokenAllMyBlogs(en), "all my blogs, now and later"},
+		"TokenOnlyThese":         {msg.TokenOnlyThese(en), "only these:"},
+		"TokenLifeLegend":        {msg.TokenLifeLegend(en), "Ends in"},
+		"TokenLife(30)":          {msg.TokenLife(en, apitoken.Life30Days), "30 days"},
+		"TokenLife(90)":          {msg.TokenLife(en, apitoken.Life90Days), "90 days"},
+		"TokenLife(365)":         {msg.TokenLife(en, apitoken.Life1Year), "1 year"},
+		"MakeTokenButton":        {msg.MakeTokenButton(en), "Make token"},
+		"TokenShownTitle":        {msg.TokenShownTitle(en), "Your new token"},
+		"TokenShownOnce":         {msg.TokenShownOnce(en), "Copy it now. It won't be shown again."},
+		"TokenEndsOn":            {msg.TokenEndsOn(en, at), "Ends on 18 March 2027."},
+		"BackToTokens":           {msg.BackToTokens(en), "Back to tokens"},
+		"TokenNoScope":           {msg.TokenNoScope(en), "Tick at least one thing the token may do."},
+		"TokenNoBlog":            {msg.TokenNoBlog(en), "Choose at least one blog, or all blogs."},
+		"TokenBadName":           {msg.TokenBadName(en, apitoken.MaxNameChars), "Give the token a name of up to 60 characters."},
+		"TokenTooMany":           {msg.TokenTooMany(en, apitoken.MaxLive), "You have 25 tokens. Revoke one before making another."},
+		"TokenAPIOff": {msg.TokenAPIOff(en), "The API is turned off on this site, so new tokens can't be made. " +
+			"You can still revoke the ones below."},
+		"MailTokenMadeSubject": {msg.MailTokenMadeSubject(en, "Notes"), "A new token was made on Notes"},
+		"MailTokenMadeBody(all)": {msg.MailTokenMadeBody(en, all, "https://blog.example"), `A token named "laptop" was ` +
+			"made on your account. It may: read, create. It reaches: all your blogs. It ends on 18 March 2027." + tail},
+		"MailTokenMadeBody(none)": {msg.MailTokenMadeBody(en, none, "https://blog.example"), `A token named "laptop" ` +
+			"was made on your account. It may: read, create. It reaches: no blogs: its blogs were deleted. It ends on " +
+			"18 March 2027." + tail},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
 		}
 	}
 }

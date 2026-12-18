@@ -497,6 +497,18 @@ func tokenBlogsOf(rows []storedb.TokenBlogsRow) ([]TokenBlog, error) {
 	return out, nil
 }
 
+// Fresh returns nil when s may make or revoke a token now: a full session
+// that signed in within auth.StepUpWindow. It returns the errors Make
+// returns for any other session, so that the page with the form that
+// makes a token sends a session that is not fresh to confirm it is its
+// user first, as the form's answer would.
+func (t *Tokens) Fresh(s Session) error {
+	if err := t.Made(); err != nil {
+		return err
+	}
+	return sensitive(s, t.clock())
+}
+
 // Revoke ends the token id of the account of s, which needs the session
 // Make needs, with its errors, in one write transaction that records
 // token-revoked in the account's security log. A token of another
