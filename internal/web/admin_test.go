@@ -70,7 +70,7 @@ func (p *pisati) stateOf(name string) (account.Role, account.State, bool) {
 // each wildcard given a value a request could hold.
 func filled(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
-	return method, strings.NewReplacer("{username}", "bob", "{name}", "bob", "{id}", "aaaaaaaaaaaaaaaaaaaaaaaaaa").Replace(path)
+	return method, strings.NewReplacer("{username}", "bob", "{name}", "bob", "{id}", "aaaaaaaaaaaaaaaaaaaaaaaaaa", "{page}", "about").Replace(path)
 }
 
 // TestNotAdminAnswersAsMissing: every route of the panel, as the router

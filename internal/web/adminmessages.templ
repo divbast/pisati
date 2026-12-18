@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// adminMessagesContent is the messages page: its heading; for a site that
+// sends no mail, that it can send none; else, when the admin's
+// confirmation lapsed, the line that says their text is kept and the link
+// to confirm it in a new tab; the preview of what was typed, with the form
+// that sends it; and the form that writes a message, to every account or
+// to one, the Preview button its only one.
+templ adminMessagesContent(l msg.Lang, v adminMessagesView) {
+	<h1>{ msg.AdminNavMessages(l) }</h1>
+	if !v.mail {
+		<p>{ msg.AdminMessagesOff(l) }</p>
+	} else {
+		if v.stale {
+			<p role="alert">{ msg.AdminStaleForm(l) }</p>
+			<p><a href={ templ.SafeURL(staleLink(adminMessagesPath)) } target="_blank" rel="noopener">{ msg.AdminStaleLink(l) }</a></p>
+		}
+		if v.preview && !v.stale {
+			<section aria-labelledby="message-preview-heading">
+				<h2 id="message-preview-heading">{ msg.AdminMessagePreview(l) }</h2>
+				<p><strong>{ v.subject }</strong></p>
+				<pre class="message-preview">{ v.body }</pre>
+				<form method="post" action={ templ.SafeURL(adminSendPath) }>
+					@messageHidden(v)
+					<button type="submit">
+						if v.to == toOne {
+							{ msg.AdminSendTo(l, v.username) }
+						} else {
+							{ msg.AdminSendToEvery(l) }
+						}
+					</button>
+				</form>
+			</section>
+		}
+		<form method="post" action={ templ.SafeURL(adminPreviewPath) }>
+			@radioGroup(string(toField), msg.AdminMessageToLegend(l), v.to, []choice{
+				{toEvery, msg.AdminMessageEvery(l)},
+				{toOne, msg.AdminMessageOne(l)},
+			})
+			@textInput(fieldView{
+				id: string(usernameField), label: msg.AdminMessageUsername(l), value: v.username, problem: v.usernameProblem,
+			}, templ.Attributes{"type": "text", "autocapitalize": "none", "spellcheck": "false"})
+			@textInput(fieldView{
+				id: string(subjectField), label: msg.AdminMessageSubject(l), value: v.subject, problem: v.subjectProblem,
+			}, templ.Attributes{"type": "text"})
+			@textArea(fieldView{
+				id: string(bodyField), label: msg.AdminMessageBody(l), value: v.body, problem: v.bodyProblem,
+			}, 12)
+			<button type="submit">{ msg.AdminPreviewButton(l) }</button>
+		</form>
+	}
+}
+
+// messageHidden holds a message's fields, as hidden fields of a form.
+templ messageHidden(v adminMessagesView) {
+	<input type="hidden" name={ string(toField) } value={ v.to }/>
+	<input type="hidden" name={ string(usernameField) } value={ v.username }/>
+	<input type="hidden" name={ string(subjectField) } value={ v.subject }/>
+	<input type="hidden" name={ string(bodyField) } value={ v.body }/>
+}

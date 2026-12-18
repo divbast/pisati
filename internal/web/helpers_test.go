@@ -104,6 +104,11 @@ type pisati struct {
 	// adminReports and adminSearch are the panel's reports and search.
 	adminReports *app.Reports
 	adminSearch  *app.AdminSearch
+	// adminMail, adminHistory and adminDigest are the panel's messages, its
+	// history and the daily email's switch.
+	adminMail    *app.AdminMail
+	adminHistory *app.AdminHistory
+	adminDigest  *app.AdminDigest
 	blogs        *app.Blogs
 	followers    *app.FollowerControls
 	// followForm is the Follow form's use case, made by newFederation.
@@ -315,6 +320,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}
 	p.newAddresses(t, o, securityLog, log)
 	p.newAdminSearch(t)
+	p.newAdminUses(t, o, log)
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -328,6 +334,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion, AdminReports: p.adminReports, AdminSearch: p.adminSearch,
+		AdminMail: p.adminMail, AdminHistory: p.adminHistory, AdminDigest: p.adminDigest, Jobs: queuedJobs{},
 		Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 		Gopher: o.gopher,
 	}
@@ -552,6 +559,30 @@ func (p *pisati) newAdminSearch(t testing.TB) {
 	var err error
 	if p.adminSearch, err = app.NewAdminSearch(app.AdminSearchDeps{Panel: p.panel, Search: p.search, Keys: p.mailKeys}); err != nil {
 		t.Fatalf("NewAdminSearch: %v", err)
+	}
+}
+
+// newAdminUses makes p's messages, history and daily email, which queue
+// mail only while options turned mail on.
+func (p *pisati) newAdminUses(t testing.TB, o options, log *slog.Logger) {
+	t.Helper()
+	var err error
+	if p.adminMail, err = app.NewAdminMail(app.AdminMailDeps{
+		On: o.mail, Store: o.store, Jobs: queuedJobs{}, Clock: o.clock, Rand: rand.Reader, Log: log,
+	}); err != nil {
+		t.Fatalf("NewAdminMail: %v", err)
+	}
+	if p.adminHistory, err = app.NewAdminHistory(app.AdminHistoryDeps{Store: o.store, Clock: o.clock, Logger: log}); err != nil {
+		t.Fatalf("NewAdminHistory: %v", err)
+	}
+	var queue app.MailQueue
+	if o.mail {
+		if queue, err = app.NewMailQueue(app.MailQueueDeps{On: true, Store: o.store, Clock: o.clock, Log: log}); err != nil {
+			t.Fatalf("NewMailQueue: %v", err)
+		}
+	}
+	if p.adminDigest, err = app.NewAdminDigest(app.AdminDigestDeps{Store: o.store, Clock: o.clock, Mail: queue}); err != nil {
+		t.Fatalf("NewAdminDigest: %v", err)
 	}
 }
 

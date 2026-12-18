@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// adminPageContent is the editor of a site page: the links between the
+// site's pages, the heading naming this one; when the admin's confirmation
+// lapsed, the line that says their text is kept and the link to confirm it
+// in a new tab; when someone else saved the page first, the line that says
+// so and their text, read only; then the form with the admin's text, the
+// version it is based on, and the button that saves it.
+templ adminPageContent(l msg.Lang, v adminPageView) {
+	<h1>{ pageName(l, v.which) }</h1>
+	<p>
+		<a href={ templ.SafeURL(adminPagePath(app.PageAbout)) }>{ msg.AdminPageAbout(l) }</a>
+		<a href={ templ.SafeURL(adminPagePath(app.PagePrivacy)) }>{ msg.AdminPagePrivacy(l) }</a>
+	</p>
+	if v.stale {
+		<p role="alert">{ msg.AdminStaleForm(l) }</p>
+		<p><a href={ templ.SafeURL(staleLink(adminPagePath(v.which))) } target="_blank" rel="noopener">{ msg.AdminStaleLink(l) }</a></p>
+	}
+	if v.clash {
+		<p role="alert">{ msg.AdminPageConflict(l) }</p>
+		<div>
+			<label for="their-text">{ msg.AdminPageTheirs(l) }</label>
+			<textarea id="their-text" rows="12" readonly>{ "\n" + v.theirs }</textarea>
+		</div>
+	}
+	<form method="post" action={ templ.SafeURL(adminPagePath(v.which)) }>
+		<input type="hidden" name={ string(versionField) } value={ strconv.FormatInt(v.version, 10) }/>
+		@textArea(fieldView{
+			id: string(app.FieldText), label: yoursLabel(l, v), value: v.text, problem: v.problem,
+			hints: []hint{{"page-hint", msg.AdminPageHint(l, "/" + v.which.String())}},
+		}, 16)
+		<button type="submit">{ msg.SaveButton(l) }</button>
+	</form>
+}

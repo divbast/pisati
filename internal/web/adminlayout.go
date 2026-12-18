@@ -4,7 +4,9 @@
 package web
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 
 	"github.com/a-h/templ"
 
@@ -23,7 +25,8 @@ type adminNavItem struct {
 // adminNav returns the panel's nav, as o counts what waits, with here,
 // the path of the page shown, marked: the overview, the sign-ups on a
 // multi-user site, the reports, then, on a multi-user site, the accounts,
-// the blogs and the invites, and the search.
+// the blogs and the invites, the search, the federation, the settings, the
+// messages, the history and, on a multi-user site, the site's pages.
 func (s *Site) adminNav(l msg.Lang, o app.Overview, here string) []adminNavItem {
 	multi := s.mode == site.ModeMulti
 	items := []adminNavItem{{text: msg.AdminOverview(l), href: adminPath}}
@@ -38,7 +41,16 @@ func (s *Site) adminNav(l msg.Lang, o app.Overview, here string) []adminNavItem 
 			adminNavItem{text: msg.InvitesTitle(l), href: adminInvitesPath},
 		)
 	}
-	items = append(items, adminNavItem{text: msg.AdminSearchNav(l), href: adminSearchPath})
+	items = append(items,
+		adminNavItem{text: msg.AdminSearchNav(l), href: adminSearchPath},
+		adminNavItem{text: msg.AdminNavFederation(l), href: adminFederationPath},
+		adminNavItem{text: msg.AdminNavSettings(l), href: adminSettingsPath},
+		adminNavItem{text: msg.AdminNavMessages(l), href: adminMessagesPath},
+		adminNavItem{text: msg.AdminNavHistory(l), href: adminHistoryPath},
+	)
+	if multi {
+		items = append(items, adminNavItem{text: msg.AdminNavPages(l), href: adminPagesPath})
+	}
 	for i := range items {
 		items[i].current = items[i].href == here
 	}
@@ -55,6 +67,31 @@ func (s *Site) adminOverview(w http.ResponseWriter, r *http.Request) (app.Overvi
 		return app.Overview{}, false
 	}
 	return o, true
+}
+
+// adminOverviewKeeping returns what the panel's overview counts, as
+// adminOverview does, but for a session that has not confirmed it is its
+// user in the last 10 minutes, for which it returns the zero Overview and
+// stale true: for the pages of long text, which keep what was typed and
+// say so, in place of sending the browser to confirm it. It returns ok
+// false once it has answered with the use case's other refusals.
+func (s *Site) adminOverviewKeeping(w http.ResponseWriter, r *http.Request) (o app.Overview, stale, ok bool) {
+	sess, _ := SessionFrom(r.Context())
+	o, err := s.panel.Overview(r.Context(), sess)
+	if _, lapsed := errors.AsType[*app.StepUpRequiredError](err); lapsed {
+		return app.Overview{}, true, true
+	}
+	if err != nil {
+		s.adminFailed(w, r, err)
+		return app.Overview{}, false, false
+	}
+	return o, false, true
+}
+
+// staleLink returns the address, from path, of the confirm page that comes
+// back to path, a page of the panel.
+func staleLink(path string) string {
+	return confirmPath + "?" + url.Values{string(nextField): {path}}.Encode()
 }
 
 // renderAdmin answers 200 with a page of the panel, titled title: the

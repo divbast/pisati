@@ -12,6 +12,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -2002,6 +2003,19 @@ func TestAdminTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestEveryHistoryKindSaysWhatWasDone: each kind of change the history
+// keeps has a phrase of its own for what its admin did, and only a
+// setting's is the general "changed".
+func TestEveryHistoryKindSaysWhatWasDone(t *testing.T) {
+	t.Parallel()
+	for k := admin.Kind(1); k.String() != ""; k++ {
+		did := msg.AdminHistoryDid(msg.English, app.Entry{Kind: k})
+		if did == "" || (did == "changed") != (k == admin.KindSettingChanged) {
+			t.Errorf("the change %s says %q it was done", k, did)
 		}
 	}
 }

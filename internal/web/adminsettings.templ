@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// adminSettingsContent is the settings page: its heading; a line, as an
+// alert, for each rule the last form broke; the form of the site's
+// settings, each a labelled field holding its value, described by what it
+// takes and needs, with what was wrong with it first; the button that
+// saves them all; then the embed hosts, each with the button that removes
+// it, and the form that adds one.
+templ adminSettingsContent(l msg.Lang, v adminSettingsView) {
+	<h1>{ msg.AdminNavSettings(l) }</h1>
+	for _, rule := range v.rules {
+		<p role="alert">{ rule }</p>
+	}
+	<form method="post" action={ templ.SafeURL(adminSettingsPath) }>
+		for _, row := range v.rows {
+			@textInput(fieldView{
+				id: row.key.Name, label: row.key.Name, value: row.value, problem: row.problem,
+				hints: []hint{{row.key.Name + "-hint", msg.AdminSettingHint(l, row.key.Values, row.key.Help)}},
+			}, templ.Attributes{"type": "text", "autocapitalize": "none", "spellcheck": "false"})
+		}
+		<button type="submit">{ msg.SaveSettingsButton(l) }</button>
+	</form>
+	<section aria-labelledby="embed-hosts-heading">
+		<h2 id="embed-hosts-heading">{ msg.AdminEmbedHosts(l) }</h2>
+		if len(v.hosts) == 0 {
+			<p>{ msg.AdminEmbedNone(l) }</p>
+		} else {
+			<ul class="admin-list">
+				for _, h := range v.hosts {
+					<li>
+						{ h }
+						<form method="post" action={ templ.SafeURL(adminEmbedRemovePath) }>
+							<input type="hidden" name={ string(hostField) } value={ h }/>
+							<button type="submit">{ msg.AdminEmbedRemove(l, h) }</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		<form method="post" action={ templ.SafeURL(adminEmbedAddPath) }>
+			@textInput(fieldView{
+				id: string(hostField), label: msg.AdminEmbedLabel(l), value: v.typedHost, problem: v.hostProblem,
+				hints: []hint{{"embed-host-hint", msg.AdminEmbedHint(l)}},
+			}, templ.Attributes{"type": "text", "required": true, "autocapitalize": "none", "spellcheck": "false"})
+			<button type="submit">{ msg.AdminEmbedAdd(l) }</button>
+		</form>
+	</section>
+}

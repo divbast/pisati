@@ -329,6 +329,13 @@ type Site struct {
 	// adminSearch searches for the panel.
 	adminReports *app.Reports
 	adminSearch  *app.AdminSearch
+	// adminMail queues the panel's messages, adminHistory reads its
+	// history, adminDigest holds the daily email's switch, and jobs queues
+	// the job that follows a change of the embed hosts.
+	adminMail    *app.AdminMail
+	adminHistory *app.AdminHistory
+	adminDigest  *app.AdminDigest
+	jobs         app.Jobs
 	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
 	feeds    *app.Feeds
 	sitemaps *app.Sitemaps
@@ -361,7 +368,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -493,6 +500,9 @@ func newSiteMissingUseCases(d Deps) []error {
 	if d.Log == nil {
 		errs = append(errs, siteDepMissing("Log", "the logger"))
 	}
+	if d.Jobs == nil {
+		errs = append(errs, siteDepMissing("Jobs", "the queue of jobs, which a change of the embed hosts adds to"))
+	}
 	return append(errs, newSiteUnmade([]siteMadeDep{
 		{"SignIns", "the counter of sign-in attempts that telemetry.Providers.SignIns returns", d.SignIns.Made()},
 		{"Sessions", "Sessions that app.NewSessions made", d.Sessions.Made()},
@@ -528,6 +538,8 @@ func newSiteMissingUseCases(d Deps) []error {
 		{"Moderation", "Moderation that app.NewModeration made", d.Moderation.Made()},
 		{"AdminReports", "Reports that app.NewReports made", d.AdminReports.Made()},
 		{"AdminSearch", "an AdminSearch that app.NewAdminSearch made", d.AdminSearch.Made()},
+		{"AdminHistory", "an AdminHistory that app.NewAdminHistory made", d.AdminHistory.Made()},
+		{"AdminDigest", "an AdminDigest that app.NewAdminDigest made", d.AdminDigest.Made()},
 	})...)
 }
 
@@ -557,6 +569,7 @@ func newSiteMissingMailUses(d Deps) []error {
 		{"Subscriptions", "Subscriptions that app.NewSubscriptions made", d.Subscriptions.Made(), d.Subscriptions.MailOn},
 		{"Subscribers", "Subscribers that app.NewSubscribers made", d.Subscribers.Made(), d.Subscribers.MailOn},
 		{"Unsubscribe", "Unsubscribe that app.NewUnsubscribe made", d.Unsubscribe.Made(), d.Unsubscribe.MailOn},
+		{"AdminMail", "AdminMail that app.NewAdminMail made", d.AdminMail.Made(), d.AdminMail.MailOn},
 	} {
 		if c.made != nil {
 			errs = append(errs, siteDepMissing(c.field, c.what))

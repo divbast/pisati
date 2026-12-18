@@ -672,6 +672,11 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 	if uc.moderation, err = app.NewModeration(app.ModerationDeps{Accounts: uc.accounts, Mail: b.mailQueue}); err != nil {
 		return err
 	}
+	// The admin panel's history page, and the sweep that deletes what it
+	// has kept long enough.
+	if uc.adminHistory, err = app.NewAdminHistory(app.AdminHistoryDeps{Store: st.db, Clock: h.Clock, Logger: log}); err != nil {
+		return err
+	}
 	// The site's pages, drawn again by any change to the embed hosts the
 	// settings make.
 	uc.sitePages, err = app.NewSitePages(app.SitePagesDeps{
@@ -873,6 +878,15 @@ func startMailUses(ctx context.Context, h Host, st *state, b serveBase, log *slo
 	if err != nil {
 		return err
 	}
+	// The admin panel's messages: sent when the site sends mail, and
+	// refused otherwise.
+	uc.jobs = b.queue
+	uc.adminMail, err = app.NewAdminMail(app.AdminMailDeps{
+		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return err
+	}
 	// The admins' search finds an account by a whole address under the
 	// mail keys, which a site that sends no mail does not have.
 	uc.adminSearch, err = app.NewAdminSearch(app.AdminSearchDeps{Panel: uc.panel, Search: uc.search, Keys: mailUC.keys})
@@ -917,10 +931,6 @@ func startFederation(h Host, cfg config.Config, st *state, b serveBase, log *slo
 func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, uc accountUseCases,
 	log *slog.Logger,
 ) ([]app.Sweep, error) {
-	history, err := app.NewAdminHistory(app.AdminHistoryDeps{Store: st.db, Clock: h.Clock, Logger: log})
-	if err != nil {
-		return nil, err
-	}
 	sweeps := []app.Sweep{
 		{What: "expired sessions", Run: uc.sessions.Sweep},
 		{What: "ended sessions' IDs past their cookies' life", Run: uc.sessions.SweepEnded},
@@ -941,7 +951,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "keys of departed blogs with nothing left to send", Run: uc.fed.SweepDepartedKeys},
 		{What: "admin emails for waiting sign-ups and reports", Run: uc.adminDigest.Send},
 		{What: "closed reports past 90 days", Run: uc.reports.Sweep},
-		{What: "admin history past its retention", Run: history.Sweep},
+		{What: "admin history past its retention", Run: uc.adminHistory.Sweep},
 	}
 	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
 		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Log: log,
@@ -1104,6 +1114,12 @@ type accountUseCases struct {
 	panel       *app.Panel
 	moderation  *app.Moderation
 	adminSearch *app.AdminSearch
+	// adminMail queues the panel's messages, and adminHistory reads its
+	// history and sweeps it.
+	adminMail    *app.AdminMail
+	adminHistory *app.AdminHistory
+	// jobs queues the jobs a change of the embed hosts needs.
+	jobs        app.Jobs
 	securityLog *app.SecurityLog
 	flows       *app.Flows
 	credentials *app.Credentials
@@ -1245,6 +1261,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
+		AdminMail: uc.adminMail, AdminHistory: uc.adminHistory, AdminDigest: uc.adminDigest, Jobs: uc.jobs,
 		Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
 		Gopher: gopherOrigin(cfg.Gopher),
 	})

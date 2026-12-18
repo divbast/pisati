@@ -3051,3 +3051,272 @@ func AdminStateOpen(l Lang) string { return l.text().adminStateOpen() }
 
 // AdminStateClosed says a report is closed.
 func AdminStateClosed(l Lang) string { return l.text().adminStateClosed() }
+
+// EditingRefused is what a writer is told when they change a suspended blog, and what the editor and the settings of one say in place of their save buttons.
+func EditingRefused(l Lang) string { return l.text().editingRefused() }
+
+// NewBlogRefused is what a writer is told when they make a new blog while an admin's block on new blogs holds.
+func NewBlogRefused(l Lang) string { return l.text().newBlogRefused() }
+
+// EmailDigestSwitch is the label of an owner's or admin's switch for the daily email, on their email page.
+func EmailDigestSwitch(l Lang) string { return l.text().emailDigestSwitch() }
+
+// EmailDigestSaved says the daily email's switch was saved.
+func EmailDigestSaved(l Lang) string { return l.text().emailDigestSaved() }
+
+// AdminStaleForm is what a form of long text says when it was sent too long after the admin confirmed it was them.
+func AdminStaleForm(l Lang) string { return l.text().adminStaleForm() }
+
+// AdminStaleLink is the link, opened in a new tab, that confirms it is the admin.
+func AdminStaleLink(l Lang) string { return l.text().adminStaleLink() }
+
+// AdminNavFederation is the panel's link to the federation page.
+func AdminNavFederation(l Lang) string { return l.text().adminNavFederation() }
+
+// AdminNavSettings is the panel's link to the settings page.
+func AdminNavSettings(l Lang) string { return l.text().adminNavSettings() }
+
+// AdminNavMessages is the panel's link to the messages page.
+func AdminNavMessages(l Lang) string { return l.text().adminNavMessages() }
+
+// AdminNavHistory is the panel's link to the history.
+func AdminNavHistory(l Lang) string { return l.text().adminNavHistory() }
+
+// AdminNavPages is the panel's link to the site's pages.
+func AdminNavPages(l Lang) string { return l.text().adminNavPages() }
+
+// AdminPreviewButton is the button that shows a message as it will go.
+func AdminPreviewButton(l Lang) string { return l.text().adminPreviewButton() }
+
+// AdminSendToEvery is the button that sends a message to every account.
+func AdminSendToEvery(l Lang) string { return l.text().adminSendToEvery() }
+
+// AdminPageAbout names the About page.
+func AdminPageAbout(l Lang) string { return l.text().adminPageAbout() }
+
+// AdminPagePrivacy names the Privacy page.
+func AdminPagePrivacy(l Lang) string { return l.text().adminPagePrivacy() }
+
+// AdminPageConflict is what a page's form says when another admin saved it first.
+func AdminPageConflict(l Lang) string { return l.text().adminPageConflict() }
+
+// AdminSettingsSaved says the settings form was saved.
+func AdminSettingsSaved(l Lang) string { return l.text().adminSettingsSaved() }
+
+// AdminEmbedHosts is the heading of the list of hosts posts may embed from.
+func AdminEmbedHosts(l Lang) string { return l.text().adminEmbedHosts() }
+
+// AdminEmbedLabel is the label of the field of a host to add.
+func AdminEmbedLabel(l Lang) string { return l.text().adminEmbedLabel() }
+
+// AdminEmbedHint is the hint of that field.
+func AdminEmbedHint(l Lang) string { return l.text().adminEmbedHint() }
+
+// AdminEmbedAdd is the button that adds the host.
+func AdminEmbedAdd(l Lang) string { return l.text().adminEmbedAdd() }
+
+// AdminEmbedNone says the list is empty.
+func AdminEmbedNone(l Lang) string { return l.text().adminEmbedNone() }
+
+// AdminDoneEmbedAdded says a host was added.
+func AdminDoneEmbedAdded(l Lang) string { return l.text().adminDoneEmbedAdded() }
+
+// AdminDoneEmbedRemoved says a host was removed.
+func AdminDoneEmbedRemoved(l Lang) string { return l.text().adminDoneEmbedRemoved() }
+
+// AdminDoneEmbedSame says a change of the list changed nothing.
+func AdminDoneEmbedSame(l Lang) string { return l.text().adminDoneEmbedSame() }
+
+// AdminEmbedFull says the list is full.
+func AdminEmbedFull(l Lang) string { return l.text().adminEmbedFull() }
+
+// AdminRuleSingleMode is the settings page's line for the reader or Chorus turned on in single mode.
+func AdminRuleSingleMode(l Lang) string { return l.text().adminRuleSingleMode() }
+
+// AdminRuleChorusNeedsReader is its line for Chorus on with the reader off.
+func AdminRuleChorusNeedsReader(l Lang) string { return l.text().adminRuleChorusNeedsReader() }
+
+// AdminRuleMembersOnly is its line for members-only turned on with federation on.
+func AdminRuleMembersOnly(l Lang) string { return l.text().adminRuleMembersOnly() }
+
+// AdminRuleFederation is its line for federation turned on with members-only on.
+func AdminRuleFederation(l Lang) string { return l.text().adminRuleFederation() }
+
+// AdminRuleAddress is its line for federation turned on at an address that cannot federate.
+func AdminRuleAddress(l Lang) string { return l.text().adminRuleAddress() }
+
+// AdminFedOn says federation is on.
+func AdminFedOn(l Lang) string { return l.text().adminFedOn() }
+
+// AdminFedOff says federation is off.
+func AdminFedOff(l Lang) string { return l.text().adminFedOff() }
+
+// AdminFedBlogsLabel labels how many blogs are on the fediverse.
+func AdminFedBlogsLabel(l Lang) string { return l.text().adminFedBlogsLabel() }
+
+// AdminFedFollowersLabel labels how many followers the blogs have.
+func AdminFedFollowersLabel(l Lang) string { return l.text().adminFedFollowersLabel() }
+
+// AdminFedServersLabel labels how many servers the followers are on.
+func AdminFedServersLabel(l Lang) string { return l.text().adminFedServersLabel() }
+
+// AdminFedFailing is the heading of the failing servers.
+func AdminFedFailing(l Lang) string { return l.text().adminFedFailing() }
+
+// AdminFedBlocked is the heading of the blocked servers.
+func AdminFedBlocked(l Lang) string { return l.text().adminFedBlocked() }
+
+// AdminFedAllowed is the heading of the allowed servers.
+func AdminFedAllowed(l Lang) string { return l.text().adminFedAllowed() }
+
+// AdminFedNoneBlocked says no server is blocked.
+func AdminFedNoneBlocked(l Lang) string { return l.text().adminFedNoneBlocked() }
+
+// AdminFedNoneAllowed says no server is allowed.
+func AdminFedNoneAllowed(l Lang) string { return l.text().adminFedNoneAllowed() }
+
+// AdminFedServerLabel is the label of the field of a server's name.
+func AdminFedServerLabel(l Lang) string { return l.text().adminFedServerLabel() }
+
+// AdminFedServerHint is the hint of that field.
+func AdminFedServerHint(l Lang) string { return l.text().adminFedServerHint() }
+
+// AdminFedBlockLegend is the legend of the form that starts a block.
+func AdminFedBlockLegend(l Lang) string { return l.text().adminFedBlockLegend() }
+
+// AdminFedAllowLegend is the legend of the form that allows a server.
+func AdminFedAllowLegend(l Lang) string { return l.text().adminFedAllowLegend() }
+
+// AdminFedContinue is the button that goes on to confirm a block.
+func AdminFedContinue(l Lang) string { return l.text().adminFedContinue() }
+
+// AdminFedAllow is the button that allows a server.
+func AdminFedAllow(l Lang) string { return l.text().adminFedAllow() }
+
+// AdminFedFull says the lists are full.
+func AdminFedFull(l Lang) string { return l.text().adminFedFull() }
+
+// AdminDoneBlocked says a server was blocked.
+func AdminDoneBlocked(l Lang) string { return l.text().adminDoneBlocked() }
+
+// AdminDoneUnblocked says a block was lifted.
+func AdminDoneUnblocked(l Lang) string { return l.text().adminDoneUnblocked() }
+
+// AdminDoneAllowed says a server was allowed.
+func AdminDoneAllowed(l Lang) string { return l.text().adminDoneAllowed() }
+
+// AdminDoneDisallowed says a server was taken off the allowed servers.
+func AdminDoneDisallowed(l Lang) string { return l.text().adminDoneDisallowed() }
+
+// AdminMessagesOff says the messages page has no form because the site sends no email.
+func AdminMessagesOff(l Lang) string { return l.text().adminMessagesOff() }
+
+// AdminMessageToLegend is the legend of the choice of who gets a message.
+func AdminMessageToLegend(l Lang) string { return l.text().adminMessageToLegend() }
+
+// AdminMessageEvery is the choice of every account.
+func AdminMessageEvery(l Lang) string { return l.text().adminMessageEvery() }
+
+// AdminMessageOne is the choice of one account.
+func AdminMessageOne(l Lang) string { return l.text().adminMessageOne() }
+
+// AdminMessageUsername is the label of the field of the one account's username.
+func AdminMessageUsername(l Lang) string { return l.text().adminMessageUsername() }
+
+// AdminMessageSubject is the label of the subject.
+func AdminMessageSubject(l Lang) string { return l.text().adminMessageSubject() }
+
+// AdminMessageBody is the label of the message's text.
+func AdminMessageBody(l Lang) string { return l.text().adminMessageBody() }
+
+// AdminMessagePreview heads the preview of a message.
+func AdminMessagePreview(l Lang) string { return l.text().adminMessagePreview() }
+
+// AdminMessageNoRecipient says the one account named cannot get the message.
+func AdminMessageNoRecipient(l Lang) string { return l.text().adminMessageNoRecipient() }
+
+// AdminMessageNobody says no account could get the message.
+func AdminMessageNobody(l Lang) string { return l.text().adminMessageNobody() }
+
+// AdminMessageNeedsOne says the one account's username is missing.
+func AdminMessageNeedsOne(l Lang) string { return l.text().adminMessageNeedsOne() }
+
+// AdminDoneMessage says a message was queued.
+func AdminDoneMessage(l Lang) string { return l.text().adminDoneMessage() }
+
+// AdminHistoryNone says the history is empty.
+func AdminHistoryNone(l Lang) string { return l.text().adminHistoryNone() }
+
+// AdminPageTheirs labels the text another admin saved.
+func AdminPageTheirs(l Lang) string { return l.text().adminPageTheirs() }
+
+// AdminPageYours labels the text the admin typed.
+func AdminPageYours(l Lang) string { return l.text().adminPageYours() }
+
+// AdminDonePage says a page was saved.
+func AdminDonePage(l Lang) string { return l.text().adminDonePage() }
+
+// AdminBlockConfirm asks to confirm the block of the server host, saying
+// how many followers it removes, followers, from every blog.
+func AdminBlockConfirm(l Lang, host string, followers int) string {
+	return l.text().adminBlockConfirm(host, followers, l.form(followers))
+}
+
+// AdminSendTo is the button that sends a message to the one account
+// username.
+func AdminSendTo(l Lang, username string) string { return l.text().adminSendTo(username) }
+
+// AdminPageHint says where the page at path is shown, and that an empty
+// page is not there.
+func AdminPageHint(l Lang, path string) string { return l.text().adminPageHint(path) }
+
+// AdminSettingHint says what the setting of the settings page takes, as
+// values completes "Give", and what it needs, help, "" for nothing.
+func AdminSettingHint(l Lang, values, help string) string {
+	return l.text().adminSettingHint(values, help)
+}
+
+// AdminFedFailingSince names a server that has not accepted deliveries
+// since the day of since.
+func AdminFedFailingSince(l Lang, host string, since time.Time) string {
+	return l.text().adminFedFailingSince(host, since)
+}
+
+// AdminFedUnblock is the button that lifts the block on the server host.
+func AdminFedUnblock(l Lang, host string) string { return l.text().adminFedUnblock(host) }
+
+// AdminFedDisallow is the button that takes the server host off the
+// allowed servers.
+func AdminFedDisallow(l Lang, host string) string { return l.text().adminFedDisallow(host) }
+
+// AdminEmbedRemove is the button that removes the host from the embed
+// hosts.
+func AdminEmbedRemove(l Lang, host string) string { return l.text().adminEmbedRemove(host) }
+
+// AdminMessageSubjectProblem says what a message's subject needs: from 1
+// to max characters.
+func AdminMessageSubjectProblem(l Lang, maxChars int) string {
+	return l.text().adminMessageSubjectProblem(maxChars)
+}
+
+// AdminMessageBodyProblem says what a message's text needs: some text, and
+// at most kib KiB.
+func AdminMessageBodyProblem(l Lang, kib int) string { return l.text().adminMessageBodyProblem(kib) }
+
+// AdminHistoryWho names who made the change e records: the command line,
+// the admin by their username, or by their public ID once their account
+// is gone.
+func AdminHistoryWho(l Lang, e app.Entry) string { return l.text().adminHistoryWho(e) }
+
+// AdminHistoryDid says what e's change did, up to what it was done to.
+func AdminHistoryDid(l Lang, e app.Entry) string { return l.text().adminHistoryDid(e) }
+
+// AdminHistoryTarget names what e's change was made to: by its name, or
+// by the start of its public ID once it is gone; "" for a change that was
+// made to nothing in particular.
+func AdminHistoryTarget(l Lang, e app.Entry) string { return l.text().adminHistoryTarget(e) }
+
+// AdminHistoryDetail ends the line of e: the old and the new value of a
+// setting, a role or a page, then the reason, when it has one; "" for
+// neither.
+func AdminHistoryDetail(l Lang, e app.Entry) string { return l.text().adminHistoryDetail(e) }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 )
@@ -644,6 +645,7 @@ func (english) visibilityUnlisted() string {
 }
 func (english) visibilityPrivate() string  { return "Private: only you, when you're signed in." }
 func (english) visibilityPassword() string { return "Password: readers type a password you choose." }
+
 func (english) feedContentLabel() string   { return "What feeds hold" }
 func (english) feedContentFull() string    { return "Whole posts" }
 func (english) feedContentExcerpt() string { return "Each post up to its \u201cRead more\u201d mark" }
@@ -2075,3 +2077,244 @@ func (english) adminNavReports(n int) string {
 
 func (english) adminStateOpen() string   { return "Open" }
 func (english) adminStateClosed() string { return "Closed" }
+
+func (english) editingRefused() string { return "This blog is suspended, so it can't be changed." }
+func (english) newBlogRefused() string {
+	return "You can't make a new blog while one of your blogs is suspended, or after one was deleted while suspended. An admin of the site can allow it again."
+}
+
+func (english) emailDigestSwitch() string {
+	return "Send me a daily email when sign-ups or reports are waiting"
+}
+func (english) emailDigestSaved() string { return "Your choice is saved." }
+func (english) adminStaleForm() string {
+	return "It's been more than 10 minutes since you confirmed it's you. Your text is kept below. Confirm it's you, then send it again."
+}
+func (english) adminStaleLink() string     { return "Confirm it's you (opens a new tab)" }
+func (english) adminNavFederation() string { return "Federation" }
+func (english) adminNavSettings() string   { return "Settings" }
+func (english) adminNavMessages() string   { return "Messages" }
+func (english) adminNavHistory() string    { return "History" }
+func (english) adminNavPages() string      { return "Site pages" }
+func (english) adminPreviewButton() string { return "Preview" }
+func (english) adminSendToEvery() string   { return "Send to every account" }
+func (english) adminPageAbout() string     { return "About" }
+func (english) adminPagePrivacy() string   { return "Privacy" }
+func (english) adminPageConflict() string {
+	return "Someone else saved this page while you were editing. Their text and yours are both below."
+}
+func (english) adminSettingsSaved() string { return "The settings were saved." }
+func (english) adminEmbedHosts() string    { return "Embed hosts" }
+func (english) adminEmbedLabel() string    { return "Embed host" }
+func (english) adminEmbedHint() string {
+	return "A host name such as player.example.org, with no scheme, port or path."
+}
+func (english) adminEmbedAdd() string  { return "Add the host" }
+func (english) adminEmbedNone() string { return "No host is listed." }
+func (english) adminDoneEmbedAdded() string {
+	return "The host was added. Posts are drawn again with the new list."
+}
+
+func (english) adminDoneEmbedRemoved() string {
+	return "The host was removed. Posts are drawn again with the new list."
+}
+
+func (english) adminDoneEmbedSame() string {
+	return "The list holds that host already, or does not hold it. Nothing changed."
+}
+
+func (english) adminEmbedFull() string {
+	return "The list holds as many hosts as it may. Remove one, then add this one."
+}
+
+func (english) adminRuleSingleMode() string {
+	return "The reader and Chorus stay off while the site is in single mode: they list many blogs."
+}
+
+func (english) adminRuleChorusNeedsReader() string {
+	return "Chorus needs the reader. Turn the reader on first, or Chorus off."
+}
+
+func (english) adminRuleMembersOnly() string {
+	return "Members-only stays off while federation is on. Turn federation off first."
+}
+
+func (english) adminRuleFederation() string {
+	return "Federation stays off while the site is for members only. Turn members-only off first."
+}
+
+func (english) adminRuleAddress() string {
+	return "Federation stays off: the site's address must be https, with a host name and no port. Other servers find blogs as name@host."
+}
+func (english) adminFedOn() string             { return "Federation is on." }
+func (english) adminFedOff() string            { return "Federation is off." }
+func (english) adminFedBlogsLabel() string     { return "Blogs on the fediverse" }
+func (english) adminFedFollowersLabel() string { return "Followers" }
+func (english) adminFedServersLabel() string   { return "Servers of the followers" }
+func (english) adminFedFailing() string        { return "Servers that haven't accepted deliveries" }
+func (english) adminFedBlocked() string        { return "Blocked servers" }
+func (english) adminFedAllowed() string        { return "Allowed servers" }
+func (english) adminFedNoneBlocked() string    { return "No server is blocked." }
+func (english) adminFedNoneAllowed() string    { return "No server is allowed." }
+func (english) adminFedServerLabel() string    { return "Server" }
+func (english) adminFedServerHint() string     { return "A name such as example.social." }
+func (english) adminFedBlockLegend() string    { return "Block a server" }
+func (english) adminFedAllowLegend() string    { return "Allow a server" }
+func (english) adminFedContinue() string       { return "Continue" }
+func (english) adminFedAllow() string          { return "Allow" }
+func (english) adminFedFull() string {
+	return "The block and allow lists are full. Remove a server from one first."
+}
+func (english) adminDoneBlocked() string    { return "The server was blocked." }
+func (english) adminDoneUnblocked() string  { return "The server's block was lifted." }
+func (english) adminDoneAllowed() string    { return "The server was allowed." }
+func (english) adminDoneDisallowed() string { return "The server was taken off the allowed servers." }
+
+func (english) adminMessagesOff() string {
+	return "This site sends no email, so it can't send messages."
+}
+func (english) adminMessageToLegend() string { return "Send to" }
+func (english) adminMessageEvery() string    { return "Every account" }
+func (english) adminMessageOne() string      { return "One account" }
+func (english) adminMessageUsername() string { return "Username, for one account" }
+func (english) adminMessageSubject() string  { return "Subject" }
+func (english) adminMessageBody() string     { return "Message" }
+func (english) adminMessagePreview() string  { return "This is what will be sent." }
+func (english) adminMessageNoRecipient() string {
+	return "That account is not active, or has no confirmed address."
+}
+
+func (english) adminMessageNobody() string   { return "No account can receive it, so nothing was sent." }
+func (english) adminMessageNeedsOne() string { return "Type the username of the one account." }
+func (english) adminDoneMessage() string     { return "The message was queued." }
+func (english) adminHistoryNone() string     { return "Nothing has been changed yet." }
+func (english) adminPageTheirs() string      { return "Their text" }
+func (english) adminPageYours() string       { return "Your text" }
+func (english) adminDonePage() string        { return "The page was saved." }
+
+func (english) adminBlockConfirm(host string, n int, f plural.Form) string {
+	return "Blocking " + host + " removes its " + countOf(n, f, "follower", "followers") + " from every blog here. Block it?"
+}
+
+func (english) adminSendTo(username string) string { return "Send to " + username }
+
+func (english) adminPageHint(path string) string {
+	return "Shown at " + path + ". Leave empty to have no page."
+}
+
+func (english) adminSettingHint(values, help string) string {
+	line := "Give " + values + "."
+	if help != "" {
+		line += " " + help
+	}
+	return line
+}
+
+func (english) adminFedFailingSince(host string, since time.Time) string {
+	return host + ", since " + english{}.adminDate(since)
+}
+func (english) adminFedUnblock(host string) string  { return "Unblock " + host }
+func (english) adminFedDisallow(host string) string { return "Stop allowing " + host }
+func (english) adminEmbedRemove(host string) string { return "Remove " + host }
+func (english) adminMessageSubjectProblem(n int) string {
+	return "The subject needs 1 to " + grouped(n) + " characters."
+}
+
+func (english) adminMessageBodyProblem(kib int) string {
+	return "The message needs some text, and at most " + grouped(kib) + " KiB."
+}
+
+// shortID returns the start of a public ID, as the history names an
+// account or blog that is gone.
+func shortID(id string) string {
+	const shown = 6
+	if len(id) <= shown {
+		return id
+	}
+	return id[:shown] + "…"
+}
+
+func (english) adminHistoryWho(e app.Entry) string {
+	switch {
+	case e.By.CommandLine:
+		return "the command line"
+	case e.By.Username.String() != "":
+		return e.By.Username.String()
+	}
+	return "the account " + shortID(e.By.PublicID.String())
+}
+
+// adminHistoryPhrases returns what each kind of change says its admin did,
+// before what it did it to.
+func adminHistoryPhrases() map[admin.Kind]string {
+	return map[admin.Kind]string{
+		admin.KindAccountCreated:    "created the account",
+		admin.KindAccountReset:      "reset the sign-in of the account",
+		admin.KindEveryoneSignedOut: "signed everyone out",
+		admin.KindRoleChanged:       "changed the role of the account",
+		admin.KindAccountDisabled:   "turned off the account",
+		admin.KindAccountEnabled:    "turned on the account",
+		admin.KindSignedOut:         "signed out the account",
+		admin.KindAccountDeleted:    "deleted the account",
+		admin.KindOwnershipMoved:    "moved the ownership of the site to the account",
+		admin.KindBlogsAllowed:      "allowed new blogs again for the account",
+		admin.KindSignupApproved:    "approved the sign-up of the account",
+		admin.KindSignupDeclined:    "declined the sign-up of the account",
+		admin.KindInviteWithdrawn:   "withdrew the invite",
+		admin.KindReportClosed:      "closed the report",
+		admin.KindReportReopened:    "opened the report again",
+		admin.KindSettingChanged:    "changed",
+		admin.KindEmbedHostAdded:    "added the embed host",
+		admin.KindEmbedHostRemoved:  "removed the embed host",
+		admin.KindServerBlocked:     "blocked the server",
+		admin.KindServerUnblocked:   "lifted the block on the server",
+		admin.KindServerAllowed:     "allowed the server",
+		admin.KindServerDisallowed:  "took the server off the allowed servers",
+		admin.KindPageSaved:         "saved the page",
+	}
+}
+
+func (english) adminHistoryDid(e app.Entry) string {
+	switch {
+	case e.Kind == admin.KindBlogStanding && e.New == blog.StandingHidden.String():
+		return "hid the blog"
+	case e.Kind == admin.KindBlogStanding && e.New == blog.StandingSuspended.String():
+		return "suspended the blog"
+	case e.Kind == admin.KindBlogStanding:
+		return "made the blog normal again"
+	case e.Kind == admin.KindMessageSent && e.Target.Name != "":
+		return "sent a message to the account"
+	case e.Kind == admin.KindMessageSent:
+		return "sent a message"
+	}
+	if did, ok := adminHistoryPhrases()[e.Kind]; ok {
+		return did
+	}
+	return "changed"
+}
+
+func (english) adminHistoryTarget(e app.Entry) string {
+	switch {
+	case e.Kind == admin.KindEveryoneSignedOut, e.Kind == admin.KindMessageSent && e.Target.Name == "":
+		return ""
+	case e.Target.Name != "":
+		return e.Target.Name
+	case e.Target.PublicID != "":
+		return shortID(e.Target.PublicID)
+	}
+	return ""
+}
+
+func (english) adminHistoryDetail(e app.Entry) string {
+	detail := ""
+	if e.Kind == admin.KindSettingChanged || e.Kind == admin.KindRoleChanged || e.Kind == admin.KindPageSaved {
+		detail = ` from "` + e.Old + `" to "` + e.New + `"`
+		if e.Old == "" {
+			detail = ` to "` + e.New + `"`
+		}
+	}
+	if why := e.Reason.String(); why != "" {
+		detail += `: "` + why + `"`
+	}
+	return detail
+}

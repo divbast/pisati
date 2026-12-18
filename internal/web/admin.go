@@ -62,8 +62,30 @@ const (
 	// adminSearchPath is the panel's search, whose form posts to it.
 	adminSearchPath = "/admin/search"
 	// adminBlockPath is the page that confirms the block of a server,
-	// which a report's page links to by the server's name.
+	// which a report's page links to by the server's name, and whose form
+	// posts to it.
 	adminBlockPath = "/admin/federation/block"
+	// adminSettingsPath is the settings page, whose form posts to it;
+	// adminEmbedAddPath and adminEmbedRemovePath change the embed hosts.
+	adminSettingsPath    = "/admin/settings"
+	adminEmbedAddPath    = adminSettingsPath + "/embed-hosts/add"
+	adminEmbedRemovePath = adminSettingsPath + "/embed-hosts/remove"
+	// adminFederationPath is the federation page; the paths after it are
+	// the forms that lift a block and that allow and stop allowing a server.
+	adminFederationPath = "/admin/federation"
+	adminUnblockPath    = adminFederationPath + "/unblock"
+	adminAllowPath      = adminFederationPath + "/allow"
+	adminDisallowPath   = adminFederationPath + "/disallow"
+	// adminMessagesPath is the messages page; adminPreviewPath and
+	// adminSendPath are the forms that preview a message and send it.
+	adminMessagesPath = "/admin/messages"
+	adminPreviewPath  = adminMessagesPath + "/preview"
+	adminSendPath     = adminMessagesPath + "/send"
+	// adminHistoryPath is the history.
+	adminHistoryPath = "/admin/history"
+	// adminPagePattern is the page that edits the site's page {page}, about
+	// or privacy, whose form posts to it.
+	adminPagePattern = "/admin/pages/{page}"
 )
 
 // missingPath is a path no route takes, which a request the admin check
@@ -86,11 +108,31 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	form := func(pattern string, h http.HandlerFunc) {
 		s.Route(mux, "POST "+pattern, &Admin{}, httpx.Isolated, httpx.FormLimit, storeNothing(h))
 	}
+	// A message and a site's page are long texts, as a post is.
+	long := func(pattern string, h http.HandlerFunc) {
+		s.Route(mux, "POST "+pattern, &Admin{}, httpx.Isolated, httpx.PadLimit, storeNothing(h))
+	}
 	page(adminPath, s.adminOverviewPage)
 	page(adminOwnershipPath, s.adminOwnershipPage)
 	form(adminOwnershipPath, s.adminMoveOwnership)
 	page(adminSearchPath, s.adminSearchPage)
 	form(adminSearchPath, s.adminSearchResults)
+	page(adminSettingsPath, s.adminSettingsPage)
+	form(adminSettingsPath, s.adminSaveSettings)
+	form(adminEmbedAddPath, s.adminAddEmbed)
+	form(adminEmbedRemovePath, s.adminRemoveEmbed)
+	page(adminFederationPath, s.adminFederationPage)
+	page(adminBlockPath, s.adminBlockPage)
+	form(adminBlockPath, s.adminBlock)
+	form(adminUnblockPath, s.adminListChange(s.fed.Unblock, doneUnblocked))
+	form(adminAllowPath, s.adminListChange(s.fed.Allow, doneAllowed))
+	form(adminDisallowPath, s.adminListChange(s.fed.Disallow, doneDisallowed))
+	page(adminMessagesPath, s.adminMessagesPage)
+	if s.mail {
+		long(adminPreviewPath, s.adminMessagePreview)
+		long(adminSendPath, s.adminMessageSend)
+	}
+	page(adminHistoryPath, s.adminHistoryPage)
 	page(adminReportsPath, s.adminReportsPage)
 	page(adminReportPattern, s.adminReportPage)
 	form(adminReportClosePattern, s.adminReportChange(s.adminReports.Close, doneReportClosed))
@@ -116,6 +158,8 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	form(adminDeletePattern, s.adminDelete)
 	page(adminInvitesPath, s.adminInvitesPage)
 	form(adminWithdrawPattern, s.adminWithdraw)
+	page(adminPagePattern, s.adminSitePage)
+	long(adminPagePattern, s.adminSaveSitePage)
 	page(adminBlogsPath, s.adminBlogsPage)
 	page(adminBlogPattern, s.adminBlogPage)
 	form(adminStandingPattern, s.adminStanding)
@@ -225,6 +269,19 @@ const (
 	// opened again.
 	doneReportClosed   adminDone = "report-closed"
 	doneReportReopened adminDone = "report-reopened"
+	// The settings, the embed hosts, the federation's lists, the messages
+	// and the site's pages.
+	doneSettings      adminDone = "settings"
+	doneEmbedAdded    adminDone = "embed-added"
+	doneEmbedRemoved  adminDone = "embed-removed"
+	doneEmbedSame     adminDone = "embed-same"
+	doneBlocked       adminDone = "blocked"
+	doneUnblocked     adminDone = "unblocked"
+	doneAllowed       adminDone = "allowed"
+	doneDisallowed    adminDone = "disallowed"
+	doneMessage       adminDone = "message"
+	doneMessageNobody adminDone = "message-nobody"
+	donePage          adminDone = "page"
 )
 
 // doneQuery is the query's key of the change a page says was made.
@@ -233,33 +290,20 @@ const doneQuery = "done"
 // doneLine returns the line r's page shows for the change its query
 // names: "" for none, and for a name that is no change's.
 func doneLine(l msg.Lang, r *http.Request) string {
-	switch adminDone(r.URL.Query().Get(doneQuery)) {
-	case doneRole:
-		return msg.AdminDoneRole(l)
-	case doneOff:
-		return msg.AdminDoneOff(l)
-	case doneOn:
-		return msg.AdminDoneOn(l)
-	case doneSignedOut:
-		return msg.AdminDoneSignedOut(l)
-	case doneBlogs:
-		return msg.AdminDoneBlogs(l)
-	case doneDeleted:
-		return msg.AdminDoneDeleted(l)
-	case doneOwnership:
-		return msg.AdminDoneOwnership(l)
-	case doneApproved:
-		return msg.AdminDoneApproved(l)
-	case doneDeclined:
-		return msg.AdminDoneDeclined(l)
-	case doneWithdrawn:
-		return msg.AdminDoneWithdrawn(l)
-	case doneStanding:
-		return msg.AdminDoneStanding(l)
-	case doneReportClosed:
-		return msg.AdminDoneReportClosed(l)
-	case doneReportReopened:
-		return msg.AdminDoneReportReopened(l)
+	lines := map[adminDone]func(msg.Lang) string{
+		doneRole: msg.AdminDoneRole, doneOff: msg.AdminDoneOff, doneOn: msg.AdminDoneOn,
+		doneSignedOut: msg.AdminDoneSignedOut, doneBlogs: msg.AdminDoneBlogs, doneDeleted: msg.AdminDoneDeleted,
+		doneOwnership: msg.AdminDoneOwnership, doneApproved: msg.AdminDoneApproved, doneDeclined: msg.AdminDoneDeclined,
+		doneWithdrawn: msg.AdminDoneWithdrawn, doneStanding: msg.AdminDoneStanding,
+		doneReportClosed: msg.AdminDoneReportClosed, doneReportReopened: msg.AdminDoneReportReopened,
+		doneSettings: msg.AdminSettingsSaved, doneEmbedAdded: msg.AdminDoneEmbedAdded,
+		doneEmbedRemoved: msg.AdminDoneEmbedRemoved, doneEmbedSame: msg.AdminDoneEmbedSame,
+		doneBlocked: msg.AdminDoneBlocked, doneUnblocked: msg.AdminDoneUnblocked, doneAllowed: msg.AdminDoneAllowed,
+		doneDisallowed: msg.AdminDoneDisallowed, doneMessage: msg.AdminDoneMessage,
+		doneMessageNobody: msg.AdminMessageNobody, donePage: msg.AdminDonePage,
+	}
+	if line, ok := lines[adminDone(r.URL.Query().Get(doneQuery))]; ok {
+		return line(l)
 	}
 	return ""
 }

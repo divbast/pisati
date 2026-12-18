@@ -123,6 +123,14 @@ type Deps struct {
 	// AdminSearch searches accounts, blogs and posts, both for the panel.
 	AdminReports *app.Reports
 	AdminSearch  *app.AdminSearch
+	// AdminMail queues the messages the messages page sends, AdminHistory
+	// reads the history page, and AdminDigest reads and sets the switch of
+	// the daily email on an admin's email page. Jobs queues, with a change
+	// of the embed hosts, the job that draws posts again with the new list.
+	AdminMail    *app.AdminMail
+	AdminHistory *app.AdminHistory
+	AdminDigest  *app.AdminDigest
+	Jobs         app.Jobs
 	Addresses    *app.Addresses
 	Resets       *app.Resets
 	Newsletter   *app.Newsletter

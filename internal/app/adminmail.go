@@ -122,6 +122,23 @@ func NewAdminMail(d AdminMailDeps) (*AdminMail, error) {
 	return &AdminMail{d: d, history: newAdminHistory(d.Store, d.Clock, d.Log)}, nil
 }
 
+// Made returns nil for an AdminMail that NewAdminMail made, and an error
+// for any other, the zero AdminMail and a nil one among them.
+func (a *AdminMail) Made() error {
+	if a == nil || a.history == nil {
+		return errors.New("app.AdminMail was used without app.NewAdminMail, " + bug)
+	}
+	return nil
+}
+
+// MailOn reports whether the AdminMail was made with mail on.
+func (a *AdminMail) MailOn() bool { return a.d.On }
+
+// CheckAdminMessage returns ErrAdminSubject or ErrAdminBody when subject
+// or body is outside the limits of an admin message, is not UTF-8, or says
+// nothing a reader could see, as Queue judges them, and nil when it holds.
+func CheckAdminMessage(subject string, body []byte) error { return checkAdmin(subject, body) }
+
 // Queue queues the message with subject and text body, due now, to to,
 // by by, as admin.ActMessage on the site, and returns how many accounts it is to go to as of
 // now: active accounts with a confirmed address (mail.Receives), as they
