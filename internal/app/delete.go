@@ -8,8 +8,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -28,14 +30,17 @@ func deletedBy(by Actor) (string, bool) {
 		return "the account's own user, on its delete page", true
 	case ActorOperatorCLI:
 		return "the operator, with pisati user delete", true
+	case ActorAdmin:
+		return "an admin of the site, in the admin panel", true
 	}
 	return "", false
 }
 
 // DeleteRequest is who asks for an account to be deleted:
-// *DeleteBySession, the account's own user, signed in; or
-// *DeleteByOperator, the site's operator, with the CLI. Each is a pointer
-// type, so a value of the struct alone is no DeleteRequest.
+// *DeleteBySession, the account's own user, signed in;
+// *DeleteByOperator, the site's operator, with the CLI; or
+// *DeleteByAdmin, an admin of the site, in the admin panel. Each is a
+// pointer type, so a value of the struct alone is no DeleteRequest.
 //
 //sumtype:decl
 type DeleteRequest interface {
@@ -57,13 +62,25 @@ type DeleteByOperator struct {
 	Username account.Username
 }
 
+// DeleteByAdmin is an admin of the site asking, in the admin panel, with
+// Session, as ByAdmin is checked, for the account Username, with Typed,
+// the username as it was typed to confirm, trimmed at the edge, which
+// must be that account's, in any case of its letters.
+type DeleteByAdmin struct {
+	Session  Session
+	Username account.Username
+	Typed    string
+}
+
 func (*DeleteBySession) deleteRequest()  {}
 func (*DeleteByOperator) deleteRequest() {}
+func (*DeleteByAdmin) deleteRequest()    {}
 
 // Each variant is a DeleteRequest as a pointer, and only as one.
 var (
 	_ DeleteRequest = (*DeleteBySession)(nil)
 	_ DeleteRequest = (*DeleteByOperator)(nil)
+	_ DeleteRequest = (*DeleteByAdmin)(nil)
 )
 
 // Delete deletes the account r names, at once, in one write
@@ -84,12 +101,15 @@ var (
 //   - for a *DeleteBySession, sensitive's errors, and *UnauthenticatedError
 //     for an account gone meanwhile;
 //   - for a *DeleteByOperator, *NotFoundError when no account has the name;
+//   - for a *DeleteByAdmin, ByAdmin's refusals, judged before anything
+//     else, of admin.ActAccount on the account, and *NotFoundError when no
+//     account has the name;
 //   - for either, a *ConflictError wrapping account.ErrOwnerCannotDelete
 //     for the site's owner, as account.CanDelete says, whatever was typed,
 //     so that its page always says why;
-//   - for a *DeleteBySession of any other account, *InvalidError of
-//     FieldUsername with Mismatch when Typed, read as a username, with A
-//     to Z as a to z, is not the account's;
+//   - for a *DeleteBySession or a *DeleteByAdmin of any other account,
+//     *InvalidError of FieldUsername with Mismatch when Typed, read as a
+//     username, with A to Z as a to z, is not the account's;
 //   - for either, ErrSearchIndexStale while the words search index was
 //     made by another version of Pisati and is not rebuilt yet, as the
 //     account's posts take their search documents with them.
@@ -111,16 +131,19 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		return fmt.Errorf("app.Accounts.Delete was given %T, which names no account to delete, %s", r, bug)
 	}
 	return inSQLTx(ctx, a.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
-		acct, err := d.find(q)
+		now := a.clock()
+		acct, who, err := d.judge(ctx, q, now)
 		if err != nil {
 			return err
 		}
-		// The owner first, whatever was typed.
-		if err := accountDeletable(acct); err != nil {
-			return err
-		}
-		if err := d.confirmed(acct); err != nil {
-			return err
+		// Written while the account is there, which the deletion then
+		// leaves known by its public ID alone.
+		if d.changer != nil {
+			if err := a.history.record(ctx, q, ops, who, Entry{
+				Kind: admin.KindAccountDeleted, Target: accountTarget(acct),
+			}); err != nil {
+				return err
+			}
 		}
 		// The account's posts take their search documents with them.
 		if err := searchIndexCurrent(ctx, q); err != nil {
@@ -129,7 +152,6 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 		if err := accountDeletedTombstones(ctx, q, acct); err != nil {
 			return err
 		}
-		now := a.clock()
 		if err := departAccount(ctx, tx, q, a.jobs, int64(acct.ID), now); err != nil {
 			return err
 		}
@@ -157,13 +179,41 @@ func (a *Accounts) Delete(ctx context.Context, r DeleteRequest) error {
 }
 
 // accountDeletion is how Delete goes about the account a DeleteRequest
-// names: who asked; how it finds the account, nil for a request that
-// names none; and how it judges what the request typed, once the account
-// may be deleted.
+// names: who asked, and, for a change the panel and the command line
+// share, as which Changer, nil for the account's own user; how it finds
+// the account at a time, nil for a request that names none; and how it
+// judges what the request typed, once the account may be deleted.
 type accountDeletion struct {
 	by        Actor
-	find      func(*storedb.Queries) (account.Account, error)
+	changer   Changer
+	find      func(*storedb.Queries, time.Time) (account.Account, error)
 	confirmed func(account.Account) error
+}
+
+// judge returns the account d names, through q at now, and who d's
+// changer is, the zero changeBy for none, once it may be deleted: by d's
+// changer, if any, then as accountDeletable says, the owner first,
+// whatever was typed, then as d confirms what was typed.
+func (d accountDeletion) judge(ctx context.Context, q *storedb.Queries, now time.Time) (account.Account, changeBy,
+	error,
+) {
+	acct, err := d.find(q, now)
+	if err != nil {
+		return account.Account{}, changeBy{}, err
+	}
+	var who changeBy
+	if d.changer != nil {
+		if who, err = begin(ctx, q, d.changer, now, admin.ActAccount, accountOn(d.changer, acct)); err != nil {
+			return account.Account{}, changeBy{}, err
+		}
+	}
+	if err := accountDeletable(acct); err != nil {
+		return account.Account{}, changeBy{}, err
+	}
+	if err := d.confirmed(acct); err != nil {
+		return account.Account{}, changeBy{}, err
+	}
+	return acct, who, nil
 }
 
 // deletionOf returns how Delete goes about the account r names, and
@@ -183,6 +233,11 @@ func (a *Accounts) deletionOf(ctx context.Context, r DeleteRequest) (accountDele
 			return d, nil
 		}
 		return a.deletionByOperator(ctx, r), nil
+	case *DeleteByAdmin:
+		if r == nil || r.Username == (account.Username{}) {
+			return d, nil
+		}
+		return a.deletionByAdmin(ctx, r), nil
 	}
 	return d, nil
 }
@@ -194,11 +249,9 @@ func (a *Accounts) deletionBySession(ctx context.Context, r *DeleteBySession) (a
 		return accountDeletion{}, err
 	}
 	user, _ := r.Session.User()
-	typed, err := account.ParseUsername(r.Typed)
-	mismatch := err != nil
 	return accountDeletion{
 		by: ActorAccount,
-		find: func(q *storedb.Queries) (account.Account, error) {
+		find: func(q *storedb.Queries, _ time.Time) (account.Account, error) {
 			acct, ok, err := accountIn(ctx, q, a.ways, user)
 			switch {
 			case err != nil:
@@ -208,31 +261,55 @@ func (a *Accounts) deletionBySession(ctx context.Context, r *DeleteBySession) (a
 			}
 			return acct, nil
 		},
-		confirmed: func(acct account.Account) error {
-			if mismatch || typed != acct.Username {
-				return &InvalidError{Field: FieldUsername, Reason: Mismatch}
-			}
-			return nil
-		},
+		confirmed: typedAs(r.Typed),
 	}, nil
+}
+
+// typedAs returns how a deletion judges typed, the username as it was
+// typed to confirm: *InvalidError of FieldUsername with Mismatch when it is
+// not the account's, read as a username, with A to Z as a to z.
+func typedAs(typed string) func(account.Account) error {
+	u, err := account.ParseUsername(typed)
+	mismatch := err != nil
+	return func(acct account.Account) error {
+		if mismatch || u != acct.Username {
+			return &InvalidError{Field: FieldUsername, Reason: Mismatch}
+		}
+		return nil
+	}
 }
 
 // deletionByOperator returns how Delete goes about the account r names
 // by its username, which types nothing.
 func (a *Accounts) deletionByOperator(ctx context.Context, r *DeleteByOperator) accountDeletion {
 	return accountDeletion{
-		by: ActorOperatorCLI,
-		find: func(q *storedb.Queries) (account.Account, error) {
-			acct, ok, err := a.find(ctx, q, r.Username)
-			switch {
-			case err != nil:
-				return account.Account{}, err
-			case !ok:
-				return account.Account{}, &NotFoundError{}
-			}
-			return acct, nil
-		},
+		by: ActorOperatorCLI, changer: ByOperator{}, find: a.findNamed(ctx, ByOperator{}, r.Username),
 		confirmed: func(account.Account) error { return nil },
+	}
+}
+
+// deletionByAdmin returns how Delete goes about the account r names by
+// its username, which asks for the username typed.
+func (a *Accounts) deletionByAdmin(ctx context.Context, r *DeleteByAdmin) accountDeletion {
+	by := ByAdmin{Session: r.Session}
+	return accountDeletion{
+		by: ActorAdmin, changer: by, find: a.findNamed(ctx, by, r.Username), confirmed: typedAs(r.Typed),
+	}
+}
+
+// findNamed returns how a deletion by by finds the account u: missing's
+// answer when there is none.
+func (a *Accounts) findNamed(ctx context.Context, by Changer, u account.Username) func(*storedb.Queries,
+	time.Time) (account.Account, error) {
+	return func(q *storedb.Queries, now time.Time) (account.Account, error) {
+		acct, ok, err := a.find(ctx, q, u)
+		switch {
+		case err != nil:
+			return account.Account{}, err
+		case !ok:
+			return account.Account{}, missing(ctx, q, by, now)
+		}
+		return acct, nil
 	}
 }
 

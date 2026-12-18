@@ -293,9 +293,11 @@ func TestMoveIsDeleteAndCreate(t *testing.T) {
 	}
 }
 
-// TestNothingIsSentForAHiddenBlog: in a blog that is unlisted, one whose
-// writer is disabled, while federation is off and on a members-only site,
-// publishing, updating, unpublishing and deleting a post queue nothing.
+// TestNothingIsSentForAHiddenBlog: in a blog that is unlisted, while
+// federation is off and on a members-only site, publishing, updating,
+// unpublishing and deleting a post queue nothing; in one whose writer is
+// disabled, all but the deleting, which says goodbye to the followers
+// with the Delete of the post's object.
 func TestNothingIsSentForAHiddenBlog(t *testing.T) {
 	t.Parallel()
 	for name, hide := range map[string]func(t *testing.T, w *sendWorld){
@@ -342,7 +344,14 @@ func TestNothingIsSentForAHiddenBlog(t *testing.T) {
 			if err := w.posts.Delete(t.Context(), sess, earlier); err != nil {
 				t.Fatalf("Delete: %v", err)
 			}
-			if rows := w.outbox(t); len(rows) != 0 {
+			rows := w.outbox(t)
+			if name == "disabled writer" {
+				if len(rows) != 1 || rows[0].kind != "delete" {
+					t.Errorf("the outbox holds %s, want the post's Delete alone", strings.Join(outboxKinds(rows), " "))
+				}
+				return
+			}
+			if len(rows) != 0 {
 				t.Errorf("the outbox holds %s, want nothing", strings.Join(outboxKinds(rows), " "))
 			}
 		})
@@ -686,11 +695,101 @@ func TestHiddenBlogDeletionLeavesOnlyTheAddress(t *testing.T) {
 	}
 }
 
+// TestDeleteSuspendedBlogSendsDelete: a blog deleted while suspended says
+// goodbye as one that federates does: its actor's Delete is queued to its
+// followers.
+func TestDeleteSuspendedBlogSendsDelete(t *testing.T) {
+	t.Parallel()
+	w := newSendWorld(t)
+	other := w.secondBlog(t, w.ann, "anntwo", "UTC")
+	w.followedBy(t, other.ID, "remote.example", "bob")
+	key := w.keyed(t, other.ID)
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(other.ID))
+	exec(t, w.s, `DELETE FROM outbox`)
+	if err := w.blogs.Delete(t.Context(), w.sess(t, w.ann), other.PublicID, "anntwo"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	rows := w.outbox(t)
+	if len(rows) != 1 || rows[0].kind != "actor-delete" || rows[0].actor != key || rows[0].recipients != 1 {
+		t.Errorf("the outbox holds %+v, want the actor's Delete to its follower", rows)
+	}
+}
+
+// TestDeleteTurnedOffAccountSendsDelete: an account turned off and then
+// deleted says goodbye for each of its public blogs, one Delete each, and
+// for none of its private ones.
+func TestDeleteTurnedOffAccountSendsDelete(t *testing.T) {
+	t.Parallel()
+	w := newSendWorld(t)
+	second := w.secondBlog(t, w.ann, "anntwo", "UTC")
+	w.perAccount(t, "3")
+	private := must[blog.Blog](t)(w.blogs.Make(t.Context(), w.sess(t, w.ann), "annprivate"))
+	w.settle(t, blogWriter{acct: w.ann.acct, value: w.ann.value, blog: private}, func(f *app.SettingsForm) {
+		f.Visibility = "private"
+	})
+	for i, b := range []blog.ID{w.ann.blog.ID, second.ID, private.ID} {
+		w.followedBy(t, b, "remote.example", string(rune('a'+i)))
+		w.keyed(t, b)
+	}
+	exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, int64(w.ann.acct.ID))
+	exec(t, w.s, `DELETE FROM outbox`)
+	if err := w.accounts.Delete(t.Context(), &app.DeleteByOperator{Username: w.ann.acct.Username}); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	rows := w.outbox(t)
+	if len(rows) != 2 || rows[0].kind != "actor-delete" || rows[1].kind != "actor-delete" {
+		t.Errorf("the outbox holds %s, want one actor Delete for each public blog", strings.Join(outboxKinds(rows), " "))
+	}
+	if row, _ := w.actorRowOf(t, private.PublicID); row.pub.Valid || row.priv != nil {
+		t.Error("the private blog's key is kept")
+	}
+}
+
+// TestDeletePostOfSuspendedBlogSendsDelete: a post deleted from a
+// suspended blog queues the Delete of its object to the blog's followers.
+func TestDeletePostOfSuspendedBlogSendsDelete(t *testing.T) {
+	t.Parallel()
+	w := newSendWorld(t)
+	w.followedBy(t, w.ann.blog.ID, "remote.example", "bob")
+	id := w.create(t, w.ann, titled("Hello", "Hello."), app.HowPublish)
+	exec(t, w.s, `DELETE FROM outbox`)
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	if err := w.posts.Delete(t.Context(), w.sess(t, w.ann), id); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	rows := w.outbox(t)
+	if len(rows) != 1 || rows[0].kind != "delete" || rows[0].object.String != objectIRI(w.ann.blog.PublicID, id) ||
+		rows[0].recipients != 1 {
+		t.Errorf("the outbox holds %+v, want object 1's Delete to its follower", rows)
+	}
+}
+
+// TestPrivateBlogStillSilent: a private blog deleted while suspended says
+// nothing, nor does a post deleted from it.
+func TestPrivateBlogStillSilent(t *testing.T) {
+	t.Parallel()
+	w := newSendWorld(t)
+	other := w.secondBlog(t, w.ann, "anntwo", "UTC")
+	w.followedBy(t, other.ID, "remote.example", "bob")
+	w.keyed(t, other.ID)
+	w.settle(t, blogWriter{acct: w.ann.acct, value: w.ann.value, blog: other}, func(f *app.SettingsForm) {
+		f.Visibility = "private"
+	})
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(other.ID))
+	exec(t, w.s, `DELETE FROM outbox`)
+	if err := w.blogs.Delete(t.Context(), w.sess(t, w.ann), other.PublicID, "anntwo"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if rows := w.outbox(t); len(rows) != 0 {
+		t.Errorf("the outbox holds %s, want nothing", strings.Join(outboxKinds(rows), " "))
+	}
+}
+
 // TestModeChangeAnnouncesActors: serve queues the announcement once the
 // mode differs from the one the actors were announced under, while
 // federation is on; it queues each followed blog's actor Update that is
-// on the fediverse, and then records the mode, so that the next start
-// queues none.
+// on the fediverse, none for an unlisted or a suspended blog, and then
+// records the mode, so that the next start queues none.
 func TestModeChangeAnnouncesActors(t *testing.T) {
 	t.Parallel()
 	w := newSendWorld(t)
@@ -699,6 +798,9 @@ func TestModeChangeAnnouncesActors(t *testing.T) {
 	carl := w.blogOf(t, "carl", "blog")
 	w.followedBy(t, carl.blog.ID, "remote.example", "dan")
 	w.settle(t, carl, func(f *app.SettingsForm) { f.Visibility = "unlisted" })
+	dee := w.blogOf(t, "dee", "blog")
+	w.followedBy(t, dee.blog.ID, "remote.example", "eve")
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(dee.blog.ID))
 	exec(t, w.s, `DELETE FROM outbox`)
 	exec(t, w.s, `UPDATE site_settings SET federated_mode = 'single'`)
 	queued := &queuedJobs{}

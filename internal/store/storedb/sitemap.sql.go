@@ -12,18 +12,18 @@ import (
 const sitemapCount = `-- name: SitemapCount :one
 SELECT CAST((
     SELECT count(*) FROM blogs AS b CROSS JOIN users AS u ON u.id = b.user_id
-    WHERE b.visibility = 'public' AND u.state = 'active'
+    WHERE b.visibility = 'public' AND b.standing = 'normal' AND u.state = 'active'
 ) + (
     SELECT count(*) FROM blogs AS b
     CROSS JOIN users AS u ON u.id = b.user_id
     CROSS JOIN posts AS p ON p.blog_id = b.id
-    WHERE b.visibility = 'public' AND u.state = 'active' AND p.state = 'published'
+    WHERE b.visibility = 'public' AND b.standing = 'normal' AND u.state = 'active' AND p.state = 'published'
 ) AS INTEGER) AS total
 `
 
 // SitemapCount returns how many addresses the sitemap lists: one for each
-// public blog of an active account, and one for each published post and
-// page of such a blog.
+// public blog in normal standing of an active account, and one for each
+// published post and page of such a blog.
 func (q *Queries) SitemapCount(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, sitemapCount)
 	var total int64
@@ -32,24 +32,24 @@ func (q *Queries) SitemapCount(ctx context.Context) (int64, error) {
 }
 
 const sitemapEntries = `-- name: SitemapEntries :many
-SELECT e.blog_id, e.blog_name, e.visibility, e.writer_state, e.post_id, e.slug, e.changed_at
+SELECT e.blog_id, e.blog_name, e.visibility, e.standing, e.writer_state, e.post_id, e.slug, e.changed_at
 FROM (
-    SELECT b.id AS blog_id, b.name AS blog_name, b.visibility, u.state AS writer_state, CAST(0 AS INTEGER) AS post_id,
-        CAST('' AS TEXT) AS slug, CAST(max(b.changed_at, coalesce((
+    SELECT b.id AS blog_id, b.name AS blog_name, b.visibility, b.standing, u.state AS writer_state,
+        CAST(0 AS INTEGER) AS post_id, CAST('' AS TEXT) AS slug, CAST(max(b.changed_at, coalesce((
             SELECT max(r.saved_at) FROM posts AS p
             CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
             WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published'
         ), 0)) AS INTEGER) AS changed_at
     FROM blogs AS b
     CROSS JOIN users AS u ON u.id = b.user_id
-    WHERE b.visibility = 'public' AND u.state = 'active'
+    WHERE b.visibility = 'public' AND b.standing = 'normal' AND u.state = 'active'
     UNION ALL
-    SELECT b.id, b.name, b.visibility, u.state, p.id, p.slug, r.saved_at
+    SELECT b.id, b.name, b.visibility, b.standing, u.state, p.id, p.slug, r.saved_at
     FROM blogs AS b
     CROSS JOIN users AS u ON u.id = b.user_id
     CROSS JOIN posts AS p ON p.blog_id = b.id
     CROSS JOIN revisions AS r ON r.post_id = p.id AND r.role = 'public'
-    WHERE b.visibility = 'public' AND u.state = 'active' AND p.state = 'published'
+    WHERE b.visibility = 'public' AND b.standing = 'normal' AND u.state = 'active' AND p.state = 'published'
 ) AS e
 ORDER BY e.blog_id, e.post_id
 LIMIT ?2 OFFSET ?1
@@ -64,6 +64,7 @@ type SitemapEntriesRow struct {
 	BlogID      int64
 	BlogName    string
 	Visibility  string
+	Standing    string
 	WriterState string
 	PostID      int64
 	Slug        string
@@ -71,12 +72,13 @@ type SitemapEntriesRow struct {
 }
 
 // SitemapEntries returns at most most of the sitemap's addresses, after
-// the first skip, in the order the sitemap lists them: each public blog
-// of an active account, by its ID, its home first, its post_id 0 and its
-// slug empty, then its published posts and pages, by their IDs. Each
-// row holds the blog's name, visibility and writer's state, and when the
-// address last changed in public: a post's public revision saved, and a
-// home's blog changed or its newest public revision of a post saved.
+// the first skip, in the order the sitemap lists them: each public blog in
+// normal standing of an active account, by its ID, its home first, its
+// post_id 0 and its slug empty, then its published posts and pages, by
+// their IDs. Each row holds the blog's name, visibility, standing and
+// writer's state, and when the address last changed in public: a post's
+// public revision saved, and a home's blog changed or its newest public
+// revision of a post saved.
 func (q *Queries) SitemapEntries(ctx context.Context, arg SitemapEntriesParams) ([]SitemapEntriesRow, error) {
 	rows, err := q.db.QueryContext(ctx, sitemapEntries, arg.Skip, arg.Most)
 	if err != nil {
@@ -90,6 +92,7 @@ func (q *Queries) SitemapEntries(ctx context.Context, arg SitemapEntriesParams) 
 			&i.BlogID,
 			&i.BlogName,
 			&i.Visibility,
+			&i.Standing,
 			&i.WriterState,
 			&i.PostID,
 			&i.Slug,

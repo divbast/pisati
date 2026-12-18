@@ -25,6 +25,9 @@ type Gate struct {
 	Visibility blog.Visibility
 	// Writer is the state of the blog's owner's account.
 	Writer account.State
+	// Standing is what the site's admins decided of the blog. A suspended
+	// blog, and one of the zero Standing, offers and sends nothing.
+	Standing blog.Standing
 }
 
 // Offer is how a blog offers subscriptions. The zero Offer is OfferNone.
@@ -51,6 +54,8 @@ type PauseReason uint8
 const (
 	// PausedSite is the site's switch for subscriptions being off.
 	PausedSite PauseReason = iota + 1
+	// PausedSuspended is the blog being suspended by the site's admins.
+	PausedSuspended
 	// PausedVisibility is the blog not being public.
 	PausedVisibility
 	// PausedOff is the blog's own switch being off.
@@ -61,11 +66,12 @@ const (
 
 // Offers says how a blog offers subscriptions under g. It offers them
 // only when the relay, the site's switch and the blog's own switch are
-// all on, the blog is public and its owner's account is active; then to
-// members on a members-only site, and by address on any other.
+// all on, the blog is public and not suspended, and its owner's account
+// is active; then to members on a members-only site, and by address on
+// any other.
 func Offers(g Gate) Offer {
 	if !g.Relay || g.Site != site.On || !g.Blog.On || g.Visibility != blog.VisibilityPublic ||
-		g.Writer != account.StateActive {
+		g.Writer != account.StateActive || !g.Standing.Reaches() {
 		return OfferNone
 	}
 	if g.MembersOnly {
@@ -85,13 +91,15 @@ func ReachesAddresses(g Gate) bool {
 // or false when the blog offers them, a members-only site's blog
 // included, or when there is no relay, since with mail off nothing about
 // mail is shown. Of several reasons it gives the first of PausedSite,
-// PausedVisibility, PausedOff and PausedWriter.
+// PausedSuspended, PausedVisibility, PausedOff and PausedWriter.
 func Paused(g Gate) (PauseReason, bool) {
 	switch {
 	case !g.Relay || Offers(g) != OfferNone:
 		return 0, false
 	case g.Site != site.On:
 		return PausedSite, true
+	case !g.Standing.Reaches():
+		return PausedSuspended, true
 	case g.Visibility != blog.VisibilityPublic:
 		return PausedVisibility, true
 	case !g.Blog.On:

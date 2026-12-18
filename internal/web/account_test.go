@@ -94,7 +94,7 @@ func TestPasswordOnlyMustEnrolWhateverItsRole(t *testing.T) {
 		t.Error("the session is gone, want it kept, to set up a second factor")
 	}
 
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleAdmin); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleAdmin); err != nil {
 		t.Fatal(err)
 	}
 	w = p.do(request{target: "/account", cookies: []*http.Cookie{c}})
@@ -119,7 +119,7 @@ func TestRoleChangeRotatesOnNextRequest(t *testing.T) {
 		t.Fatalf("before the role change: %d, a session cookie set %t; want 200 and none", w.Code, set)
 	}
 
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	w = p.do(request{target: "/account", cookies: []*http.Cookie{c}})
@@ -168,7 +168,7 @@ func TestRotatedSessionHandedOn(t *testing.T) {
 	h := web.SessionMiddleware(p.sessions, p.bad, p.log)(mux)
 	uma := p.account("uma", account.RoleUser)
 	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/probe", nil)
@@ -193,7 +193,7 @@ func TestRotationFails(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.account("uma", account.RoleUser)
 	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.store.DB().ExecContext(t.Context(), `CREATE TRIGGER refuse_rotation BEFORE UPDATE OF id_hash ON sessions
@@ -235,7 +235,7 @@ func TestRotationLostToAnotherRequest(t *testing.T) {
 	p := newPisati(t, options{clock: clock.now})
 	uma := p.account("uma", account.RoleUser)
 	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	other := func() {

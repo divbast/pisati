@@ -62,7 +62,8 @@ func mailLife(k mail.Kind) time.Duration {
 		return ReplyToLinkLife
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindAddressChanging, mail.KindAddressRemoved, mail.KindAddressTaken,
-		mail.KindAddressReported, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
+		mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage,
+		mail.KindAdminDigest:
 	}
 	return AccountMailLife
 }
@@ -93,8 +94,14 @@ type MailOptions struct {
 //   - an address-reported message names the admin it goes to (User) and
 //     the change reported (Change), which must outlive it: deleting the
 //     change deletes the message;
+//   - an admin digest names the admin it goes to (User), with Detail the
+//     two counts it tells of, as AdminDigest spells them;
 //   - a subscription's confirmation names the subscriber (Subscriber);
-//   - a reply-to confirmation names the blog (Blog).
+//   - a reply-to confirmation names the blog (Blog);
+//   - a blog's standing changed names its writer (User) and the blog
+//     (Blog), with Detail the standing it was given, as blog.Standing
+//     spells it: one the blog no longer has when it is sent is not sent,
+//     as a later change's message tells its writer.
 //
 // NotBefore holds it back until then; the zero time sends it at once. It
 // is dropped all the same at its cut-off, counted from when it is queued.
@@ -174,7 +181,7 @@ func (m MailQueue) queue(ctx context.Context, q *storedb.Queries, ops *opLog, ms
 	}
 	refs := outboxRefs{
 		kind: msg.Kind, user: int64(msg.User), change: msg.Change, subscriber: msg.Subscriber, blog: msg.Blog,
-		post: msg.Post, notice: msg.Notice,
+		post: msg.Post, notice: msg.Notice, detail: msg.Detail,
 	}
 	to, ok, err := resolveRecipient(ctx, q, refs)
 	if err != nil || !ok || !mail.Receives(msg.Kind, to.state, to.confirmation) {
@@ -263,17 +270,18 @@ func queueDispatch(ctx context.Context, s *store.Store, j Jobs) error {
 }
 
 // outboxRefs is what an outbox message is about, by internal ID, 0 for
-// none.
+// none, and its detail.
 type outboxRefs struct {
 	kind                                         mail.Kind
 	user, change, subscriber, blog, post, notice int64
+	detail                                       string
 }
 
 // refsOf returns what row is about.
 func refsOf(k mail.Kind, row storedb.MailOutbox) outboxRefs {
 	return outboxRefs{
 		kind: k, user: row.UserID.Int64, change: row.ChangeID.Int64, subscriber: row.SubscriberID.Int64,
-		blog: row.BlogID.Int64, post: row.PostID.Int64, notice: row.NoticeID.Int64,
+		blog: row.BlogID.Int64, post: row.PostID.Int64, notice: row.NoticeID.Int64, detail: row.Detail,
 	}
 }
 
@@ -301,7 +309,7 @@ type recipient struct {
 func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	switch refs.kind {
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
-		mail.KindAdminReset, mail.KindReset, mail.KindAddressTaken, mail.KindAddressReported:
+		mail.KindAdminReset, mail.KindReset, mail.KindAddressTaken, mail.KindAddressReported, mail.KindAdminDigest:
 		return accountRecipient(ctx, q, refs)
 	case mail.KindAddressConfirm, mail.KindAddressChanging, mail.KindAddressRemoved:
 		return changeRecipient(ctx, q, refs)
@@ -309,9 +317,17 @@ func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 		return subscriberRecipient(ctx, q, refs)
 	case mail.KindReplyToConfirm:
 		return replyToRecipient(ctx, q, refs)
+	case mail.KindBlogStanding:
+		return standingRecipient(ctx, q, refs)
 	case mail.KindTest:
 		if refs.post == 0 {
 			return recipient{}, false, unbuildablef("a test of a newsletter names no post, %s", bug)
+		}
+		// A test is sent in its blog's name, which a suspended blog
+		// sends nothing in.
+		f, ok, err := readNewsletterFacts(ctx, q, refs.post)
+		if err != nil || !ok || !f.standing.Reaches() {
+			return recipient{}, false, err
 		}
 		return accountRecipient(ctx, q, refs)
 	case mail.KindNewsletter, mail.KindAdminMessage:
@@ -398,7 +414,7 @@ func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (
 
 // subscriberRecipient returns the address of the subscriber
 // refs.subscriber, while it waits for its confirmation, with the state of
-// its blog's owner.
+// its blog's owner; or false while its blog is suspended.
 func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.subscriber == 0 {
 		return recipient{}, false, unbuildablef("a message of kind %q names no subscriber, %s", refs.kind, bug)
@@ -413,7 +429,7 @@ func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRef
 	if sub.ConfirmedAt.Valid || len(sub.Address) == 0 {
 		return recipient{}, false, nil
 	}
-	r, ok, err := blogOwner(ctx, q, sub.BlogID)
+	r, ok, err := reachingBlogOwner(ctx, q, sub.BlogID)
 	if err != nil || !ok {
 		return recipient{}, false, err
 	}
@@ -423,7 +439,8 @@ func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRef
 }
 
 // replyToRecipient returns the reply-to address of the blog refs.blog,
-// while it waits for its confirmation, with the state of its owner.
+// while it waits for its confirmation, with the state of its owner; or
+// false while the blog is suspended.
 func replyToRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.blog == 0 {
 		return recipient{}, false, unbuildablef("a message of kind %q names no blog, %s", refs.kind, bug)
@@ -438,12 +455,49 @@ func replyToRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 	if rt.ConfirmedAt.Valid {
 		return recipient{}, false, nil
 	}
-	r, ok, err := blogOwner(ctx, q, refs.blog)
+	r, ok, err := reachingBlogOwner(ctx, q, refs.blog)
 	if err != nil || !ok {
 		return recipient{}, false, err
 	}
 	r.confirmation, r.sealed, r.assoc = mail.Unconfirmed, rt.Address, ReplyToField().Assoc(refs.blog)
 	r.who = []any{"blog", r.blog.PublicID}
+	return r, true, nil
+}
+
+// standingRecipient returns the writer of the blog refs.blog, at their
+// confirmed address, with the blog; or false when the blog no longer has
+// the standing refs.detail names, as a later change's message tells.
+func standingRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
+	if refs.blog == 0 {
+		return recipient{}, false, unbuildablef("a message of kind %q names no blog, %s", refs.kind, bug)
+	}
+	owner, ok, err := blogOwner(ctx, q, refs.blog)
+	if err != nil || !ok || owner.blog.Standing != refs.detail {
+		return recipient{}, false, err
+	}
+	r, ok, err := accountRecipient(ctx, q, outboxRefs{kind: refs.kind, user: owner.blog.UserID})
+	if err != nil || !ok {
+		return recipient{}, false, err
+	}
+	r.blog = owner.blog
+	return r, true, nil
+}
+
+// reachingBlogOwner returns, as blogOwner does, the blog id with its
+// owner's account, and true; or false when either is gone, or the blog's
+// standing reaches no one, so that nothing is sent in its name.
+func reachingBlogOwner(ctx context.Context, q *storedb.Queries, id int64) (recipient, bool, error) {
+	r, ok, err := blogOwner(ctx, q, id)
+	if err != nil || !ok {
+		return recipient{}, false, err
+	}
+	standing, err := standingIn(r.blog.Standing)
+	if err != nil {
+		return recipient{}, false, unbuildable{err: err}
+	}
+	if !standing.Reaches() {
+		return recipient{}, false, nil
+	}
 	return r, true, nil
 }
 

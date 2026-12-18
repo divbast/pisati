@@ -37,9 +37,12 @@ var (
 	switches     = map[string]site.Switch{"off": site.Off, "on": site.On}
 	visibilities = byName(blog.VisibilityPublic, blog.VisibilityUnlisted,
 		blog.VisibilityPassword, blog.VisibilityPrivate)
-	writers = map[string]access.Writer{"active": access.WriterActive, "off": access.WriterOff}
-	locks   = map[string]access.Lock{"locked": access.Locked, "unlocked": access.Unlocked}
-	askers  = map[string]access.Asker{
+	writers   = map[string]access.Writer{"active": access.WriterActive, "off": access.WriterOff}
+	standings = map[string]blog.Standing{
+		"normal": blog.StandingNormal, "hidden": blog.StandingHidden, "suspended": blog.StandingSuspended,
+	}
+	locks  = map[string]access.Lock{"locked": access.Locked, "unlocked": access.Unlocked}
+	askers = map[string]access.Asker{
 		"stranger": access.Stranger{},
 		"member":   access.Member{User: other},
 		"owner":    access.Member{User: owner},
@@ -78,10 +81,10 @@ func readTable(t *testing.T) []row {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) != 9 && len(fields) != 10 {
-			t.Fatalf("line %d has %d fields, want 9 or 10: %q", n, len(fields), line)
+		if len(fields) != 10 && len(fields) != 11 {
+			t.Fatalf("line %d has %d fields, want 10 or 11: %q", n, len(fields), line)
 		}
-		key := strings.Join(fields[:5], "-")
+		key := strings.Join(fields[:6], "-")
 		if first, ok := seen[key]; ok {
 			t.Fatalf("line %d repeats line %d's case %s", n, first, key)
 		}
@@ -92,24 +95,26 @@ func readTable(t *testing.T) []row {
 			blog: access.Blog{
 				Owner:      owner,
 				Writer:     field(t, n, writers, fields[2]),
+				Standing:   field(t, n, standings, fields[3]),
 				Visibility: field(t, n, visibilities, fields[1]),
-				Lock:       field(t, n, locks, fields[3]),
+				Lock:       field(t, n, locks, fields[4]),
 			},
-			asker:   field(t, n, askers, fields[4]),
-			read:    field(t, n, decisions, fields[5]),
-			feeds:   field(t, n, answers, fields[6]),
-			listed:  field(t, n, answers, fields[7]),
-			sitemap: field(t, n, answers, fields[8]),
+			asker:   field(t, n, askers, fields[5]),
+			read:    field(t, n, decisions, fields[6]),
+			feeds:   field(t, n, answers, fields[7]),
+			listed:  field(t, n, answers, fields[8]),
+			sitemap: field(t, n, answers, fields[9]),
 		}
-		if len(fields) == 10 {
-			r.name = fields[9]
+		if len(fields) == 11 {
+			r.name = fields[10]
 		}
 		rows = append(rows, r)
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatalf("read the table: %v", err)
 	}
-	if want := len(switches) * len(visibilities) * len(writers) * len(locks) * len(askers); len(rows) != want {
+	want := len(switches) * len(visibilities) * len(writers) * len(standings) * len(locks) * len(askers)
+	if len(rows) != want {
 		t.Fatalf("the table has %d cases, want every one of the %d", len(rows), want)
 	}
 	return rows
@@ -126,15 +131,17 @@ func field[T any](t *testing.T, line int, m map[string]T, word string) T {
 }
 
 // everyCase calls f with every combination of the site's members-only
-// setting, a blog's visibility, writer and lock, and an asker.
+// setting, a blog's visibility, writer, standing and lock, and an asker.
 func everyCase(f func(s site.Settings, b access.Blog, a access.Asker)) {
 	for _, mo := range switches {
 		for _, v := range visibilities {
 			for _, w := range writers {
-				for _, l := range locks {
-					for _, a := range askers {
-						f(site.Settings{MembersOnly: mo},
-							access.Blog{Owner: owner, Writer: w, Visibility: v, Lock: l}, a)
+				for _, st := range standings {
+					for _, l := range locks {
+						for _, a := range askers {
+							f(site.Settings{MembersOnly: mo},
+								access.Blog{Owner: owner, Writer: w, Standing: st, Visibility: v, Lock: l}, a)
+						}
 					}
 				}
 			}

@@ -31,7 +31,9 @@ import (
 //     next (returnPage), and Cache-Control: no-store;
 //   - *app.InvalidError: 400, saying which rule its Reason names, and never
 //     what was sent; for CSS that can't be read, the line it stops at;
-//   - *app.ConflictError: 409;
+//   - *app.ConflictError: 409, saying that the blog is suspended, or that a
+//     new blog is refused, for those two, and the conflict's own line for
+//     any other;
 //   - *app.RateLimitedError: 429, with Retry-After its whole seconds.
 //
 // Any other error, nil among them, is the server's fault: it is logged,
@@ -67,7 +69,7 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 		s.problem(w, r, http.StatusBadRequest, msg.InvalidTitle(l), reason)
 	case *app.ConflictError:
-		s.problem(w, r, http.StatusConflict, msg.ConflictTitle(l), msg.ConflictBody(l))
+		s.problem(w, r, http.StatusConflict, msg.ConflictTitle(l), conflictBody(l, err))
 	case *app.RateLimitedError:
 		w.Header().Set("Retry-After", strconv.FormatInt(e.RetryAfterSeconds(), 10))
 		s.problem(w, r, http.StatusTooManyRequests, msg.TooManyTitle(l), msg.TooManyBody(l))
@@ -76,6 +78,19 @@ func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 		// bug, which the server answers for.
 		s.serverError(w, r, err)
 	}
+}
+
+// conflictBody returns what the page of a conflict says: for a change to a
+// suspended blog, and a new blog an admin's block holds off, the approved
+// line of each; for any other, the conflict's own.
+func conflictBody(l msg.Lang, err error) string {
+	switch {
+	case errors.Is(err, app.ErrBlogSuspended):
+		return msg.EditingRefused(l)
+	case errors.Is(err, app.ErrBlogsHeld):
+		return msg.NewBlogRefused(l)
+	}
+	return msg.ConflictBody(l)
 }
 
 // Refuse answers r, which a middleware of httpx refused before any of the

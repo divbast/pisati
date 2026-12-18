@@ -71,13 +71,18 @@ func (p *pisati) newFederation(base config.BaseURL, o options, log *slog.Logger)
 	}); err != nil {
 		t.Fatalf("NewVerifier: %v", err)
 	}
+	reports, err := app.NewReports(app.ReportsDeps{Store: o.store, Clock: o.clock, Rand: rand.Reader, Logger: log})
+	if err != nil {
+		t.Fatalf("NewReports: %v", err)
+	}
+	p.adminReports = reports
 	addrs, err := federation.NewAddresses(base.String())
 	if err != nil {
 		return
 	}
 	if p.inbox, err = app.NewInbox(app.InboxDeps{
 		Store: o.store, Federation: p.fed, Verifier: p.verifier, Jobs: queuedJobs{}, Clock: o.clock, Rand: rand.Reader,
-		Log: log, Addresses: addrs,
+		Log: log, Addresses: addrs, Reports: reports,
 	}); err != nil {
 		t.Fatalf("NewInbox: %v", err)
 	}

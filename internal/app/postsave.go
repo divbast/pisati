@@ -138,7 +138,8 @@ type placed struct {
 // the form names blog, the zero PublicID or current's for none: current,
 // or another blog of the account of s, found through ownedBlog. An
 // autosave never moves a post. It reads the writer's role and the embed
-// hosts too.
+// hosts too. Either blog suspended is a *ConflictError wrapping
+// ErrBlogSuspended.
 func place(ctx context.Context, q *storedb.Queries, s Session, current storedb.Blog, blog account.PublicID,
 	h How,
 ) (placed, error) {
@@ -148,6 +149,14 @@ func place(ctx context.Context, q *storedb.Queries, s Session, current storedb.B
 		if pl.target, err = ownedBlog(ctx, q, s, blog); err != nil {
 			return placed{}, err
 		}
+	}
+	// A suspended blog is changed by no save: none in it, and no post
+	// moved into it or out of it.
+	if err := writable(current.Standing); err != nil {
+		return placed{}, err
+	}
+	if err := writable(pl.target.Standing); err != nil {
+		return placed{}, err
 	}
 	var err error
 	if pl.role, err = roleOf(ctx, q, s.Account().ID); err != nil {

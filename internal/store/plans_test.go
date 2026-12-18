@@ -150,6 +150,23 @@ var scansAllowed = map[string][]string{
 	"CountAccountsAndBlogs": {
 		"SCAN users USING COVERING INDEX users_by_invite", "SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
+	// The panel's overview counts, as an admin opens it, the waiting
+	// applications, from the partial index that holds only them, and
+	// every account and blog: a count reads the whole of the smallest
+	// index, once.
+	"PanelCounts": {
+		"SCAN a USING INDEX users_applications", "SCAN users USING COVERING INDEX users_by_invite",
+		"SCAN blogs USING COVERING INDEX blogs_by_renderer",
+	},
+	// The daily email to the admins counts the waiting applications, and
+	// those that arrived since the last one, from the partial index that
+	// holds only the applications: at most once a day for each admin.
+	"DigestWaiting": {"SCAN a USING INDEX users_applications", "SCAN n USING INDEX users_applications"},
+	// An admin's search by part of a username or of a blog's name or title
+	// reads each name once, in the order of its index: an admin's search,
+	// rare, bounded by its limit.
+	"SearchAccountsByName": {"SCAN users USING INDEX sqlite_autoindex_users_2"},
+	"SearchBlogsByName":    {"SCAN b USING INDEX sqlite_autoindex_blogs_2"},
 	// pisati federation status counts every follow once, as the operator
 	// asks: a count reads the whole of the smallest index, once.
 	"CountFollowers": {"SCAN followers USING COVERING INDEX followers_by_actor"},
@@ -193,6 +210,35 @@ func TestCursorQueriesNeverSort(t *testing.T) {
 			if strings.Contains(step, "TEMP B-TREE") {
 				t.Errorf("%s sorts: %q", name, step)
 			}
+		}
+	}
+}
+
+// TestReportPagesNeverSort: a page of the panel's reports reads the
+// reports of one state in the order of fed_reports_by_state, from the
+// page's cursor, so that no page sorts every report in that state.
+func TestReportPagesNeverSort(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	plan := planOf(t, s, "ReportsAfter", queriesIn(t, "reports.sql")["ReportsAfter"])
+	if !slices.ContainsFunc(plan, func(step string) bool {
+		return strings.HasPrefix(step, "SEARCH r USING INDEX fed_reports_by_state (state=? AND id>?)")
+	}) || slices.ContainsFunc(plan, func(step string) bool { return strings.Contains(step, "TEMP B-TREE") }) {
+		t.Errorf("ReportsAfter's plan: %q", plan)
+	}
+}
+
+// TestPanelPagesNeverSort: the panel's lists of accounts, of blogs and of
+// a blog's posts read a page from the last row shown in an index's
+// order, so that no page sorts every row there is.
+func TestPanelPagesNeverSort(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	queries := queriesIn(t, "admin.sql")
+	for _, name := range []string{"PanelAccounts", "PanelBlogs", "PanelPublishedBefore"} {
+		plan := planOf(t, s, name, queries[name])
+		if len(plan) == 0 || slices.ContainsFunc(plan, func(step string) bool { return strings.Contains(step, "TEMP B-TREE") }) {
+			t.Errorf("%s's plan: %q", name, plan)
 		}
 	}
 }

@@ -168,8 +168,8 @@ func TestNewsletterPageRefusals(t *testing.T) {
 }
 
 // TestNewsletterPausedLines: the page says, in the approved words, why a
-// blog that is on offers nothing, and what it does when it is only
-// paused: the subscribers it keeps, counted.
+// blog that is on offers nothing, a suspended one's among them, and what
+// it does when it is only paused: the subscribers it keeps, counted.
 func TestNewsletterPausedLines(t *testing.T) {
 	t.Parallel()
 	l := msg.English
@@ -179,7 +179,9 @@ func TestNewsletterPausedLines(t *testing.T) {
 		t.Helper()
 		_, doc := p.page(newsletterPath(ana), http.StatusOK, ana.cookie)
 		got := text(doc)
-		for _, line := range []string{msg.NewsletterPausedSite(l), msg.NewsletterPausedVisibility(l), msg.NewsletterPausedOff(l)} {
+		for _, line := range []string{
+			msg.NewsletterPausedSite(l), msg.NewsletterPausedVisibility(l), msg.NewsletterPausedOff(l), msg.BlogSuspended(l),
+		} {
 			if has := strings.Contains(got, line); has != slices.Contains(want, line) {
 				t.Errorf("%s: the page says %q: %t, want %t", what, line, has, !has)
 			}
@@ -194,6 +196,9 @@ func TestNewsletterPausedLines(t *testing.T) {
 	shows("a public blog, on")
 	p.changeSite(func(s *sitecfg.Settings) { s.Subscriptions = sitecfg.Off })
 	shows("the site's switch off", msg.NewsletterPausedSite(l))
+	p.changeSite(func(s *sitecfg.Settings) { s.Subscriptions = sitecfg.On })
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(ana.blog.ID))
+	shows("a suspended blog", msg.BlogSuspended(l))
 }
 
 // TestNewsletterCountPage: the page counts the confirmed subscribers.

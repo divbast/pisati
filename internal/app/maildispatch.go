@@ -99,6 +99,15 @@ type AccountMail struct {
 	At time.Time
 	// CodesLeft is how many recovery codes the account has left.
 	CodesLeft int
+	// Blog is the name of the blog a standing's message is about,
+	// Standing the standing an admin gave it, and Reason the reason they
+	// gave, "" for none; At is then when they gave it.
+	Blog     string
+	Standing blog.Standing
+	Reason   string
+	// Signups and Reports are how many sign-ups and reports an admin
+	// digest tells are waiting.
+	Signups, Reports int
 }
 
 // BlogMail are the values a blog's confirmation names.
@@ -645,10 +654,29 @@ func (w *DispatchWorker) accountDetail(ctx context.Context, q *storedb.Queries, 
 	case mail.KindAddressReported:
 		v.Username, err = reporterOf(ctx, q, row)
 		return builder{}, err
+	case mail.KindBlogStanding:
+		return builder{}, standingOf(to.blog, v)
+	case mail.KindAdminDigest:
+		v.Signups, v.Reports, err = digestCountsOf(row.Detail)
+		return builder{}, err
 	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
 		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
 	}
 	return builder{}, nil
+}
+
+// standingOf fills in v what a standing's message says of the blog b:
+// its name, its standing, the reason given and when.
+func standingOf(b storedb.Blog, v *AccountMail) error {
+	standing, err := standingIn(b.Standing)
+	if err != nil {
+		return unbuildablef("%w", err)
+	}
+	if !b.StandingAt.Valid {
+		return unbuildablef("a blog's standing changed at no time, %s", bug)
+	}
+	v.Blog, v.Standing, v.Reason, v.At = b.Name, standing, b.StandingReason, time.UnixMilli(b.StandingAt.Int64).UTC()
+	return nil
 }
 
 // recoveryCodesLeft counts, through q, the recovery codes the account user
@@ -819,7 +847,8 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 		}
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging, mail.KindAddressRemoved,
-		mail.KindAddressTaken, mail.KindAddressReported, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
+		mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter,
+		mail.KindAdminMessage, mail.KindAdminDigest:
 		return builder{}, unbuildablef("a message of kind %s is not a blog's confirmation, %s", k, bug)
 	}
 	if b.parts, err = w.d.Text.Blog(k, f, v); err != nil {

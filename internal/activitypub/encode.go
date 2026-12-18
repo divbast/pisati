@@ -104,6 +104,7 @@ type (
 		Type      string         `json:"type"`
 		Actor     string         `json:"actor,omitempty"`
 		Object    jsontext.Value `json:"object,omitzero"`
+		Content   string         `json:"content,omitempty"`
 		To        []string       `json:"to,omitempty"`
 		CC        []string       `json:"cc,omitempty"`
 		Published string         `json:"published,omitempty"`
@@ -314,10 +315,11 @@ func activityOut(a *Activity, ctx jsontext.Value) (*outActivity, error) {
 			}
 			o.Object = b
 		}
+		o.Content = a.Content
 		return o, nil
 	}
-	if len(a.Objects) > 0 {
-		return nil, fmt.Errorf("%w: Objects on a %s", errEncode, a.Type)
+	if len(a.Objects) > 0 || a.Content != "" {
+		return nil, fmt.Errorf("%w: Objects or Content on a %s", errEncode, a.Type)
 	}
 	switch r := a.Object.(type) {
 	case Link:

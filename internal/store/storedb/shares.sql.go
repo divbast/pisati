@@ -50,7 +50,7 @@ func (q *Queries) DeleteShare(ctx context.Context, postID int64) (int64, error) 
 
 const shareByHash = `-- name: ShareByHash :one
 SELECT s.post_id, s.created_at, s.expires_at, p.public_id, p.blog_id, p.state, p.version, b.user_id,
-    u.state AS writer_state, u.role AS writer_role
+    u.state AS writer_state, u.role AS writer_role, b.standing
 FROM share_links AS s
 JOIN posts AS p ON p.id = s.post_id
 JOIN blogs AS b ON b.id = p.blog_id
@@ -69,12 +69,13 @@ type ShareByHashRow struct {
 	UserID      int64
 	WriterState string
 	WriterRole  string
+	Standing    string
 }
 
 // ShareByHash returns the share link whose token hashes to token_hash,
 // with what decides whether it shows its post: when it was made and
-// expires, the post and its state, and its writer's account's state and
-// role.
+// expires, the post and its state, its writer's account's state and
+// role, and its blog's standing.
 func (q *Queries) ShareByHash(ctx context.Context, tokenHash []byte) (ShareByHashRow, error) {
 	row := q.db.QueryRowContext(ctx, shareByHash, tokenHash)
 	var i ShareByHashRow
@@ -89,6 +90,7 @@ func (q *Queries) ShareByHash(ctx context.Context, tokenHash []byte) (ShareByHas
 		&i.UserID,
 		&i.WriterState,
 		&i.WriterRole,
+		&i.Standing,
 	)
 	return i, err
 }

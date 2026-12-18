@@ -14,6 +14,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
@@ -94,6 +95,17 @@ func (o Origin) String() string {
 		return "provider"
 	}
 	return ""
+}
+
+// originOf returns the Origin that String spells as s, and true; or
+// false for any other s, "" included.
+func originOf(s string) (Origin, bool) {
+	for o := OriginCLI; o <= OriginProvider; o++ {
+		if o.String() == s {
+			return o, true
+		}
+	}
+	return 0, false
 }
 
 // actor returns who makes an account of origin o: the operator for
@@ -191,6 +203,9 @@ type Accounts struct {
 	mode site.Mode
 	// host is the site's host, "" when the site's address is not known.
 	host string
+	// history is the panel's history, which records the changes the
+	// panel and the command line make.
+	history *AdminHistory
 }
 
 // siteProvider is the site's OIDC provider as an export names a link to
@@ -251,6 +266,7 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	return &Accounts{
 		store: d.Store, sessions: d.Sessions, log: d.Log, clock: d.Clock, rnd: d.Rand, logger: d.Logger,
 		provider: provider, ways: d.Ways, jobs: d.Jobs, core: d.Core, keys: d.Keyring, mode: d.Mode, host: d.Base.Hostname(),
+		history: newAdminHistory(d.Store, d.Clock, d.Logger),
 	}, nil
 }
 
@@ -358,9 +374,15 @@ func (a *Accounts) Reset(ctx context.Context, by Actor, u account.Username, k Re
 				return err
 			}
 		}
+		now := a.clock()
+		if err := a.history.record(ctx, q, log.ops, changeBy{actor: by, at: now}, Entry{
+			Kind: admin.KindAccountReset, Target: accountTarget(found),
+		}); err != nil {
+			return err
+		}
 		var err error
 		acct = found
-		link, err = issueLink(ctx, q, a.rnd, a.clock(), found.ID, p)
+		link, err = issueLink(ctx, q, a.rnd, now, found.ID, p)
 		return err
 	})
 	if err != nil {
@@ -460,17 +482,27 @@ func (a *Accounts) create(ctx context.Context, tx *logTx, by Actor, n NewAccount
 		return account.Account{}, fmt.Errorf("the new account cannot be saved in the database: %w", err)
 	}
 	user := auth.UserID(row)
-	if err := tx.record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
-		return account.Account{}, err
-	}
-	return account.Account{
+	made := account.Account{
 		ID:       user,
 		PublicID: id,
 		Username: n.Username,
 		Role:     n.Role,
 		State:    n.State,
 		Created:  time.UnixMilli(now.UnixMilli()).UTC(),
-	}, nil
+	}
+	// The command line's accounts are in the panel's history; those
+	// their own users make are not.
+	if by == ActorOperatorCLI {
+		if err := a.history.record(ctx, q, tx.ops, changeBy{actor: by, at: now}, Entry{
+			Kind: admin.KindAccountCreated, Target: accountTarget(made), New: n.Role.String(),
+		}); err != nil {
+			return account.Account{}, err
+		}
+	}
+	if err := tx.record(ctx, user, Event{At: now, Kind: EventAccountCreated, Actor: by}); err != nil {
+		return account.Account{}, err
+	}
+	return made, nil
 }
 
 // newAccountIDAndHandle returns a new account's public ID and WebAuthn
@@ -733,6 +765,49 @@ func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*sql.
 	})
 }
 
+// changeAs runs fn on the account u, by, as change does, once begin has
+// let by do act, as act says of the account, on it, inside the same
+// transaction, and gives fn who by is. No account u is missing's answer:
+// for ByAdmin, a session that may not use the panel learns nothing of
+// which accounts exist.
+func (a *Accounts) changeAs(ctx context.Context, by Changer, u account.Username, act func(account.Account) admin.Act,
+	fn func(*sql.Tx, *storedb.Queries, *logTx, account.Account, changeBy) error,
+) error {
+	if err := a.Made(); err != nil {
+		return err
+	}
+	return inSQLTx(ctx, a.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		now := a.clock()
+		acct, ok, err := a.find(ctx, q, u)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return missing(ctx, q, by, now)
+		}
+		who, err := begin(ctx, q, by, now, act(acct), accountOn(by, acct))
+		if err != nil {
+			return err
+		}
+		return fn(tx, q, a.log.in(q, ops), acct, who)
+	})
+}
+
+// actOn returns act, whatever the account, as changeAs takes it.
+func actOn(act admin.Act) func(account.Account) admin.Act {
+	return func(account.Account) admin.Act { return act }
+}
+
+// roleAct returns the act a change of an account's role from was to to
+// is: admin.ActAdmins when either is the owner's or an admin's, and
+// admin.ActTrust between trusted and user.
+func roleAct(was, to account.Role) admin.Act {
+	if was.Privileged() || to.Privileged() {
+		return admin.ActAdmins
+	}
+	return admin.ActTrust
+}
+
 // SetRole gives the account u the role r, by, and records role-changed,
 // naming r. A role it has already changes nothing, and records nothing.
 // Ownership moves only by TransferOwner: a change to or from the owner is
@@ -742,12 +817,17 @@ func (a *Accounts) change(ctx context.Context, u account.Username, fn func(*sql.
 // settings, may no longer make invites withdraws for good every invite
 // the account made that still works. A role that gives another trust
 // (render.TrustOf) queues, in the same transaction, the job that draws the
-// account's posts and blogs again (RerenderUser).
-func (a *Accounts) SetRole(ctx context.Context, by Actor, u account.Username, r account.Role) error {
+// account's posts and blogs again (RerenderUser). For ByAdmin, a change
+// to or from the owner's or an admin's role is admin.ActAdmins, and one
+// between trusted and user admin.ActTrust.
+func (a *Accounts) SetRole(ctx context.Context, by Changer, u account.Username, r account.Role) error {
 	if r.String() == "" {
 		return fmt.Errorf("app.Accounts.SetRole was given the role %d, which is not a role, %s", r, bug)
 	}
-	return a.change(ctx, u, func(tx *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
+	act := func(acct account.Account) admin.Act { return roleAct(acct.Role, r) }
+	return a.changeAs(ctx, by, u, act, func(tx *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account,
+		who changeBy,
+	) error {
 		if err := account.CanSetRole(acct.Role, r); err != nil {
 			if errors.Is(err, account.ErrOwnerByTransfer) {
 				return fmt.Errorf("%w: %w", &InvalidError{Field: FieldRole, Reason: NotAllowed}, err)
@@ -769,7 +849,12 @@ func (a *Accounts) SetRole(ctx context.Context, by Actor, u account.Username, r 
 				return err
 			}
 		}
-		return log.record(ctx, acct.ID, Event{Kind: EventRoleChanged, Detail: DetailRole(r), Actor: by})
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindRoleChanged, Target: accountTarget(acct), Old: acct.Role.String(), New: r.String(),
+		}); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventRoleChanged, Detail: DetailRole(r), Actor: who.actor})
 	})
 }
 
@@ -805,8 +890,10 @@ func setState(ctx context.Context, q *storedb.Queries, id auth.UserID, st accoun
 // account u a *NotFoundError. Every invite the account made that still works
 // is withdrawn for good, so that none works again once it is turned on,
 // and every blog subscription it holds as a member ends.
-func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) error {
-	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
+func (a *Accounts) Disable(ctx context.Context, by Changer, u account.Username) error {
+	return a.changeAs(ctx, by, u, actOn(admin.ActAccount), func(_ *sql.Tx, q *storedb.Queries, log *logTx,
+		acct account.Account, who changeBy,
+	) error {
 		if acct.Role == account.RoleOwner {
 			return fmt.Errorf("%w: %w", &ConflictError{}, ErrOwnerDisabled)
 		}
@@ -838,7 +925,12 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 		if err := endSecondSteps(ctx, log, acct.ID, allSteps); err != nil {
 			return err
 		}
-		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: by})
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindAccountDisabled, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventDisabled, Actor: who.actor})
 	})
 }
 
@@ -847,8 +939,10 @@ func (a *Accounts) Disable(ctx context.Context, by Actor, u account.Username) er
 // changed, and records enabled. An active account changes nothing, and
 // records nothing. A pending account is a *ConflictError wrapping
 // ErrAwaitingApproval, and no account u a *NotFoundError.
-func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) error {
-	return a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
+func (a *Accounts) Enable(ctx context.Context, by Changer, u account.Username) error {
+	return a.changeAs(ctx, by, u, actOn(admin.ActAccount), func(_ *sql.Tx, q *storedb.Queries, log *logTx,
+		acct account.Account, who changeBy,
+	) error {
 		switch acct.State {
 		case account.StateActive:
 			return nil
@@ -862,7 +956,12 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 		if err := siteChanged(ctx, q, a.clock()); err != nil {
 			return err
 		}
-		return log.record(ctx, acct.ID, Event{Kind: EventEnabled, Actor: by})
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindAccountEnabled, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventEnabled, Actor: who.actor})
 	})
 }
 
@@ -878,10 +977,12 @@ func (a *Accounts) Enable(ctx context.Context, by Actor, u account.Username) err
 // *NotFoundError. Each account whose trust the change moves
 // (render.TrustOf), as a user's that becomes the owner, has the job that
 // draws its posts and blogs again queued in the same transaction.
-func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Username) (account.Username, bool, error) {
+func (a *Accounts) TransferOwner(ctx context.Context, by Changer, to account.Username) (account.Username, bool, error) {
 	var before account.Username
 	owned := false
-	err := a.change(ctx, to, func(tx *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
+	err := a.changeAs(ctx, by, to, actOn(admin.ActOwnership), func(tx *sql.Tx, q *storedb.Queries, log *logTx,
+		acct account.Account, who changeBy,
+	) error {
 		if acct.Role == account.RoleOwner {
 			before, owned = acct.Username, true
 			return nil
@@ -909,7 +1010,7 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 			if err := a.setRole(ctx, tx, q, old, account.RoleAdmin); err != nil {
 				return err
 			}
-			if err := log.record(ctx, old.ID, Event{Kind: EventGaveOwnership, Actor: by}); err != nil {
+			if err := log.record(ctx, old.ID, Event{Kind: EventGaveOwnership, Actor: who.actor}); err != nil {
 				return err
 			}
 			before, owned = old.Username, true
@@ -919,7 +1020,12 @@ func (a *Accounts) TransferOwner(ctx context.Context, by Actor, to account.Usern
 		if err := a.setRole(ctx, tx, q, acct, account.RoleOwner); err != nil {
 			return err
 		}
-		return log.record(ctx, acct.ID, Event{Kind: EventBecameOwner, Actor: by})
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindOwnershipMoved, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventBecameOwner, Actor: who.actor})
 	})
 	if err != nil {
 		return account.Username{}, false, err
@@ -982,13 +1088,20 @@ func (a *Accounts) SweepUnenrolled(ctx context.Context) (int, error) {
 // cookies' rows deleted, in one transaction that records
 // signed-out-everywhere, and returns how many sessions it ended. The event
 // is recorded however many there were, none included, as the account was
-// signed out all the same. No account u is a *NotFoundError; an actor that is
-// not one of the constants, a bug, and an error that changes nothing.
-func (a *Accounts) SignOutUser(ctx context.Context, by Actor, u account.Username) (int, error) {
+// signed out all the same. No account u is a *NotFoundError; a by that is
+// none of the changers, a bug, and an error that changes nothing.
+func (a *Accounts) SignOutUser(ctx context.Context, by Changer, u account.Username) (int, error) {
 	ended := 0
-	err := a.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
+	err := a.changeAs(ctx, by, u, actOn(admin.ActAccount), func(_ *sql.Tx, q *storedb.Queries, log *logTx,
+		acct account.Account, who changeBy,
+	) error {
+		if err := a.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindSignedOut, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
 		var err error
-		ended, err = a.signOut(ctx, q, log, by, acct.ID, acct.PublicID)
+		ended, err = a.signOut(ctx, q, log, who.actor, acct.ID, acct.PublicID)
 		return err
 	})
 	if err != nil {
@@ -1025,6 +1138,15 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 				return fmt.Errorf("the accounts cannot be read from the database: %w", err)
 			}
 			log := a.log.in(q, ops)
+			// The first transaction records the change once, for every
+			// account it signs out and those the ones after it do.
+			if after == "" && by == ActorOperatorCLI {
+				if err := a.history.record(ctx, q, ops, changeBy{actor: by, at: a.clock()}, Entry{
+					Kind: admin.KindEveryoneSignedOut, Target: EntryTarget{Kind: TargetSite},
+				}); err != nil {
+					return err
+				}
+			}
 			for _, r := range rows {
 				public, err := parsePublicID(r.PublicID)
 				if err != nil {

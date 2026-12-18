@@ -357,9 +357,10 @@ func guessKey(id blog.ID) string {
 }
 
 // lockedBlogOf reads the row a query of a blog returned, with err, its
-// error: true and the blog for a password blog of an active writer;
-// false for no row, any other blog, or a writer whose account is off;
-// and an error for any other query error, or a row Pisati never writes.
+// error: true and the blog for a password blog of an active writer that
+// reaches others; false for no row, any other blog, a suspended blog, or
+// a writer whose account is off; and an error for any other query error,
+// or a row Pisati never writes.
 func lockedBlogOf(row storedb.UnlockBlogNamedRow, err error) (bool, lockedBlog, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, lockedBlog{}, nil
@@ -371,11 +372,15 @@ func lockedBlogOf(row storedb.UnlockBlogNamedRow, err error) (bool, lockedBlog, 
 	if !ok {
 		return false, lockedBlog{}, errors.New("a blog in the database has a visibility that is none of the choices")
 	}
+	standing, ok := blog.ParseStanding(row.Standing)
+	if !ok {
+		return false, lockedBlog{}, errors.New("a blog in the database has a standing that is none of them")
+	}
 	state, err := account.ParseState(row.WriterState)
 	if err != nil {
 		return false, lockedBlog{}, fmt.Errorf("a blog's writer in the database: %w", err)
 	}
-	if !v.NeedsPassword() || state != account.StateActive {
+	if !v.NeedsPassword() || !standing.Reaches() || state != account.StateActive {
 		return false, lockedBlog{}, nil
 	}
 	if !row.PasswordHash.Valid {

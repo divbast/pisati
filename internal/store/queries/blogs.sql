@@ -29,8 +29,10 @@ RETURNING id;
 SELECT count(*) FROM blogs WHERE user_id = ?;
 
 -- name: BlogsOfUser :many
--- BlogsOfUser returns the blogs of the account user_id, oldest first.
-SELECT id, public_id, name, title, visibility, created_at
+-- BlogsOfUser returns the blogs of the account user_id, oldest first,
+-- each with its standing, the reason its writer is shown, and when an
+-- admin last changed it, NULL before one first did.
+SELECT id, public_id, name, title, visibility, created_at, standing, standing_reason, standing_at
 FROM blogs
 WHERE user_id = ?
 ORDER BY id;
@@ -42,7 +44,8 @@ ORDER BY id;
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on,
+    standing, standing_reason, standing_at
 FROM blogs
 WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 
@@ -51,7 +54,8 @@ WHERE public_id = sqlc.arg(public_id) AND user_id = sqlc.arg(user_id);
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on,
+    standing, standing_reason, standing_at
 FROM blogs
 WHERE id = ?;
 
@@ -148,13 +152,16 @@ ON CONFLICT (blog_id) DO UPDATE SET source = excluded.source, rewritten = exclud
 -- rewritten for more trust than its owner has now is rewritten before it
 -- is served. Two blogs whose files are the same bytes share it; a row
 -- rewritten for the rich set whose owner now has the role user, the one
--- role of the safe set, comes first, so that it is the one rewritten.
-SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role
+-- role of the safe set, comes first, so that it is the one rewritten. It
+-- gives the blog's standing too, and a suspended blog's row comes after
+-- every other, so that the file is missing only when every blog whose
+-- file it is is suspended.
+SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role, b.standing
 FROM blog_css AS c
 JOIN blogs AS b ON b.id = c.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE c.hash = ?
-ORDER BY (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
+ORDER BY b.standing = 'suspended', (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
 LIMIT 1;
 
 -- The licence closes this file rather than opening it: sqlc copies the

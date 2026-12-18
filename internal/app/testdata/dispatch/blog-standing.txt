@@ -1,0 +1,17 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: Your blog ana-writes was hidden
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+An admin of the site has hidden this blog from the site's lists and 
+search engines. Its address, feeds and followers keep working.
+
+Reason: Spam links
+
+https://blog.example/blogs
+
+-- 
+Pisati
+https://blog.example

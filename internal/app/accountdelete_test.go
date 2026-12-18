@@ -35,7 +35,7 @@ const (
 // least of all.
 func wantDeletedRecord(t *testing.T, logs *logBuffer, a account.Account, by string) {
 	t.Helper()
-	got := logs.String()
+	got := logs.butHistory()
 	lines := strings.Split(strings.TrimSpace(got), "\n")
 	if len(lines) != 1 {
 		t.Fatalf("logged %d records, want the one of the deletion:\n%s", len(lines), got)
@@ -116,7 +116,7 @@ func TestDeleteBySession(t *testing.T) {
 		wantInvalid(t, err, app.FieldUsername, app.Mismatch)
 	}
 	w.wantKept(t, a, "after the refusals")
-	if got := w.accountLogs.String(); got != "" {
+	if got := w.accountLogs.butHistory(); got != "" {
 		t.Errorf("the refusals logged:\n%s", got)
 	}
 
@@ -158,7 +158,7 @@ func TestOwnerCannotDeleteItself(t *testing.T) {
 		wantRefused(t, "the owner typing "+typed, err, account.ErrOwnerCannotDelete)
 	}
 	w.wantKept(t, o, "the owner")
-	if got := w.accountLogs.String(); got != "" {
+	if got := w.accountLogs.butHistory(); got != "" {
 		t.Errorf("the refusal logged:\n%s", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestDeleteFailsWhole(t *testing.T) {
 				t.Error("the failed deletion took the account")
 			}
 			wantUser(t, w.sessions, value, a.ID, "the session after the failed deletion")
-			if got := w.accountLogs.String(); got != "" {
+			if got := w.accountLogs.butHistory(); got != "" {
 				t.Errorf("the failed deletion logged:\n%s", got)
 			}
 		})

@@ -295,7 +295,7 @@ func TestRenewRefuses(t *testing.T) {
 	w := newWorld(t)
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	dee := w.create(t, "dee", account.RoleUser, app.OriginCLI)
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, dee.Username); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, dee.Username); err != nil {
 		t.Fatal(err)
 	}
 	// Each but the account turned off is a bug in the caller, refused
@@ -421,7 +421,7 @@ func TestLoadCarriesAccountAndScope(t *testing.T) {
 
 	t.Run("a role changed after the sign-in makes a new ID due", func(t *testing.T) {
 		c := renew(t, w.sessions, uma.ID)
-		if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+		if err := w.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 			t.Fatal(err)
 		}
 		sess := loaded(t, w.sessions, c.Value, "after the role change")
@@ -665,7 +665,7 @@ func TestRotateKeepsDismissals(t *testing.T) {
 
 	t.Run("the role seen is the account's now", func(t *testing.T) {
 		ctx := t.Context()
-		if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+		if err := w.accounts.SetRole(ctx, app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 			t.Fatal(err)
 		}
 		due := loaded(t, w.sessions, next.Value, "after the role change")

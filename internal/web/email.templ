@@ -47,6 +47,23 @@ templ emailContent(l msg.Lang, v emailView) {
 			<button type="submit">{ v.changeLabel(l) }</button>
 		</form>
 	}
+	if v.digest.shown {
+		<form method="post" action={ templ.SafeURL(accountEmailDigestPath) }>
+			<div>
+				<input
+					id={ string(digestField) }
+					name={ string(digestField) }
+					type="checkbox"
+					value={ digestOn }
+					if v.digest.on {
+						checked
+					}
+				/>
+				<label for={ string(digestField) }>{ msg.EmailDigestSwitch(l) }</label>
+			</div>
+			<button type="submit">{ msg.SaveSettingsButton(l) }</button>
+		</form>
+	}
 	if v.current != "" {
 		<p id={ emailRemoveForm + "-hint" }>{ msg.EmailRemoveHint(l) }</p>
 		if v.ask == app.FactorPasskey {

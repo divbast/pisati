@@ -14,7 +14,8 @@ const blogByID = `-- name: BlogByID :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on,
+    standing, standing_reason, standing_at
 FROM blogs
 WHERE id = ?
 `
@@ -61,6 +62,9 @@ func (q *Queries) BlogByID(ctx context.Context, id int64) (Blog, error) {
 		&i.MailHoldMinutes,
 		&i.MailPostal,
 		&i.GopherOn,
+		&i.Standing,
+		&i.StandingReason,
+		&i.StandingAt,
 	)
 	return i, err
 }
@@ -94,22 +98,27 @@ func (q *Queries) BlogCSS(ctx context.Context, blogID int64) (BlogCSSRow, error)
 }
 
 const blogsOfUser = `-- name: BlogsOfUser :many
-SELECT id, public_id, name, title, visibility, created_at
+SELECT id, public_id, name, title, visibility, created_at, standing, standing_reason, standing_at
 FROM blogs
 WHERE user_id = ?
 ORDER BY id
 `
 
 type BlogsOfUserRow struct {
-	ID         int64
-	PublicID   string
-	Name       string
-	Title      string
-	Visibility string
-	CreatedAt  int64
+	ID             int64
+	PublicID       string
+	Name           string
+	Title          string
+	Visibility     string
+	CreatedAt      int64
+	Standing       string
+	StandingReason string
+	StandingAt     sql.NullInt64
 }
 
-// BlogsOfUser returns the blogs of the account user_id, oldest first.
+// BlogsOfUser returns the blogs of the account user_id, oldest first,
+// each with its standing, the reason its writer is shown, and when an
+// admin last changed it, NULL before one first did.
 func (q *Queries) BlogsOfUser(ctx context.Context, userID int64) ([]BlogsOfUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, blogsOfUser, userID)
 	if err != nil {
@@ -126,6 +135,9 @@ func (q *Queries) BlogsOfUser(ctx context.Context, userID int64) ([]BlogsOfUserR
 			&i.Title,
 			&i.Visibility,
 			&i.CreatedAt,
+			&i.Standing,
+			&i.StandingReason,
+			&i.StandingAt,
 		); err != nil {
 			return nil, err
 		}
@@ -180,12 +192,12 @@ func (q *Queries) BlogsOfUserFrom(ctx context.Context, arg BlogsOfUserFromParams
 }
 
 const cSSFile = `-- name: CSSFile :one
-SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role
+SELECT b.id AS blog_id, b.accent_hue, c.rewritten, c.rewritten_role, u.role AS owner_role, b.standing
 FROM blog_css AS c
 JOIN blogs AS b ON b.id = c.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE c.hash = ?
-ORDER BY (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
+ORDER BY b.standing = 'suspended', (c.rewritten_role <> 'user' AND u.role = 'user') DESC, c.blog_id
 LIMIT 1
 `
 
@@ -195,6 +207,7 @@ type CSSFileRow struct {
 	Rewritten     string
 	RewrittenRole string
 	OwnerRole     string
+	Standing      string
 }
 
 // CSSFile returns what the CSS file whose hash is hash is made of: the
@@ -203,7 +216,10 @@ type CSSFileRow struct {
 // rewritten for more trust than its owner has now is rewritten before it
 // is served. Two blogs whose files are the same bytes share it; a row
 // rewritten for the rich set whose owner now has the role user, the one
-// role of the safe set, comes first, so that it is the one rewritten.
+// role of the safe set, comes first, so that it is the one rewritten. It
+// gives the blog's standing too, and a suspended blog's row comes after
+// every other, so that the file is missing only when every blog whose
+// file it is is suspended.
 func (q *Queries) CSSFile(ctx context.Context, hash string) (CSSFileRow, error) {
 	row := q.db.QueryRowContext(ctx, cSSFile, hash)
 	var i CSSFileRow
@@ -213,6 +229,7 @@ func (q *Queries) CSSFile(ctx context.Context, hash string) (CSSFileRow, error) 
 		&i.Rewritten,
 		&i.RewrittenRole,
 		&i.OwnerRole,
+		&i.Standing,
 	)
 	return i, err
 }
@@ -360,7 +377,8 @@ const ownedBlog = `-- name: OwnedBlog :one
 SELECT id, public_id, user_id, name, title, description, description_html, visibility, password_hash, format, lang,
     dir, time_zone, maths, signature, signature_html, description_needs_styles, signature_needs_styles,
     signature_frame_origins, signature_media_origins, accent_hue, width, scheme, verification_url, renderer_version, renderer_fingerprint, rendered_role, render_stamp,
-    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on
+    created_at, feed_content, changed_at, mail_on, mail_format, mail_length, mail_hold_minutes, mail_postal, gopher_on,
+    standing, standing_reason, standing_at
 FROM blogs
 WHERE public_id = ?1 AND user_id = ?2
 `
@@ -414,6 +432,9 @@ func (q *Queries) OwnedBlog(ctx context.Context, arg OwnedBlogParams) (Blog, err
 		&i.MailHoldMinutes,
 		&i.MailPostal,
 		&i.GopherOn,
+		&i.Standing,
+		&i.StandingReason,
+		&i.StandingAt,
 	)
 	return i, err
 }

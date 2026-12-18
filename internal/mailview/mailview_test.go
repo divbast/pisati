@@ -107,6 +107,7 @@ func accountValues() mailview.AccountValues {
 		Site: site, Base: base, Username: "ana", Browser: "Firefox", System: "Linux",
 		What: msg.MailAdminResetWhat(msg.English, app.ResetPassword),
 		Link: "https://riverside.example/login/reset/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", At: at, CodesLeft: 3,
+		Blog: "harbour", Standing: blog.StandingSuspended, Reason: "Spam links", Signups: 2, Reports: 1,
 	}
 }
 
@@ -114,7 +115,8 @@ func accountValues() mailview.AccountValues {
 var accountKinds = []mail.Kind{
 	mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 	mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging,
-	mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported,
+	mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding,
+	mail.KindAdminDigest,
 }
 
 // TestAccountGolden: every account message, as plain text alone, signed
@@ -134,6 +136,19 @@ func TestAccountGolden(t *testing.T) {
 			}
 			goldenParts(t, "account-"+k.String(), p)
 		})
+	}
+	// A blog's standing, hidden with no reason, and made normal again.
+	for _, c := range []struct {
+		name     string
+		standing blog.Standing
+	}{{"hidden", blog.StandingHidden}, {"normal", blog.StandingNormal}} {
+		v := accountValues()
+		v.Standing, v.Reason = c.standing, ""
+		p, err := mailview.Account(msg.English, mail.KindBlogStanding, v)
+		if err != nil {
+			t.Fatalf("Account(blog-standing, %s) = %v", c.name, err)
+		}
+		goldenParts(t, "account-blog-standing-"+c.name, p)
 	}
 	p, err := mailview.Admin(msg.English, site, "Planned\tdowntime", "The site is down on Sunday\r\nfrom 2 to 4.   \n\n")
 	if err != nil {
@@ -168,6 +183,10 @@ func TestAccountRefusals(t *testing.T) {
 		{mail.KindAddressRemoved, func(v *mailview.AccountValues) { v.Link = "" }},
 		{mail.KindAddressTaken, func(v *mailview.AccountValues) { v.At = time.Time{} }},
 		{mail.KindAddressReported, func(v *mailview.AccountValues) { v.Username = "" }},
+		{mail.KindBlogStanding, func(v *mailview.AccountValues) { v.Blog = "" }},
+		{mail.KindBlogStanding, func(v *mailview.AccountValues) { v.Standing = 0 }},
+		{mail.KindBlogStanding, func(v *mailview.AccountValues) { v.At = time.Time{} }},
+		{mail.KindAdminDigest, func(v *mailview.AccountValues) { v.Signups, v.Reports = 0, 0 }},
 	} {
 		v := accountValues()
 		c.drop(&v)

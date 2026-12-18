@@ -447,7 +447,7 @@ func TestPromotedAdminEnrols(t *testing.T) {
 	p.exec(`UPDATE users SET enrolled_at = 1 WHERE id = ?`, sam.ID)
 	b := p.newBrowser(t, nil)
 	wantRedirect(t, b.post("/login", fields("sam", newPhrase, "")), "/account", "the password")
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, sam.Username, account.RoleAdmin); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, sam.Username, account.RoleAdmin); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	before := b.cookies["__Host-sid"].Value

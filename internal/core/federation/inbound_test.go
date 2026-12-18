@@ -53,11 +53,11 @@ func sample(t *testing.T, name string, b, p account.PublicID) activitypub.Activi
 	return *a
 }
 
-// sameIntent compares two intents, Report's list by its items.
+// sameIntent compares two intents, Report's lists by their items.
 func sameIntent(got, want federation.Intent) bool {
 	if g, ok := got.(federation.Report); ok {
 		w, ok := want.(federation.Report)
-		return ok && slices.Equal(g.Blogs, w.Blogs)
+		return ok && slices.Equal(g.Blogs, w.Blogs) && slices.Equal(g.Posts, w.Posts) && g.Comment == w.Comment
 	}
 	if _, ok := want.(federation.NotOurs); ok {
 		_, ok := got.(federation.NotOurs)
@@ -85,7 +85,9 @@ func TestClassifyTable(t *testing.T) {
 		}},
 		{"mastodon/create-note.json", federation.NotOurs{}},
 		{"mastodon/delete-self.json", federation.AccountGone{}},
-		{"mastodon/flag.json", federation.Report{Blogs: []account.PublicID{b}}},
+		{"mastodon/flag.json", federation.Report{
+			Blogs: []account.PublicID{b}, Posts: []federation.ObjectRef{obj}, Comment: "Report comment",
+		}},
 		{"mastodon/like.json", federation.React{
 			Kind: federation.Like, Object: obj, ID: "https://mastodon.example/users/alice#likes/42",
 		}},
@@ -102,6 +104,9 @@ func TestClassifyTable(t *testing.T) {
 		{"gotosocial/like.json", federation.React{
 			Kind: federation.Like, Object: obj,
 			ID: "https://gts.example/users/1happyturtle/liked/01JEXAMPLELIKE00000000000000",
+		}},
+		{"gotosocial/flag.json", federation.Report{
+			Blogs: []account.PublicID{b}, Posts: []federation.ObjectRef{obj}, Comment: "Spam links in every post",
 		}},
 		{"gotosocial/undo.json", federation.Unfollow{
 			Blog: b, FollowID: "https://gts.example/users/1happyturtle/follow/01JEXAMPLEFOLLOW0000000000",
@@ -196,7 +201,10 @@ func TestClassifyCases(t *testing.T) {
 		{"a report of posts alone", activitypub.Activity{
 			ID: iri(t, id), Type: activitypub.FlagActivity, Actor: iri(t, actor),
 			Objects: []activitypub.IRI{iri(t, object), iri(t, site.Object(pid(t, 90), p, number(t, 1))), iri(t, object)},
-		}, federation.Report{Blogs: []account.PublicID{b, pid(t, 90)}}},
+		}, federation.Report{
+			Blogs: []account.PublicID{b, pid(t, 90)},
+			Posts: []federation.ObjectRef{obj, {Blog: pid(t, 90), Post: p, Number: number(t, 1)}},
+		}},
 		{"a report naming nothing of ours", activitypub.Activity{
 			ID: iri(t, id), Type: activitypub.FlagActivity, Actor: iri(t, actor),
 			Objects: []activitypub.IRI{iri(t, "https://other.example/users/x"), iri(t, site.SiteActor())},
@@ -407,9 +415,9 @@ func TestDecideTable(t *testing.T) {
 		{"an unknown account changed", federation.AccountChanged{}, federation.Facts{BlogFederates: true}, drop},
 		{
 			"a report",
-			federation.Report{Blogs: []account.PublicID{b}},
+			federation.Report{Blogs: []account.PublicID{b}, Posts: []federation.ObjectRef{obj}, Comment: "c"},
 			federation.Facts{},
-			federation.LogReport{Blogs: []account.PublicID{b}},
+			federation.StoreReport{Blogs: []account.PublicID{b}, Posts: []federation.ObjectRef{obj}, Comment: "c"},
 		},
 		{"a quote request", federation.QuoteAsked{Object: obj, ID: like}, open, federation.RefuseQuote{Object: obj, ID: like}},
 		{
@@ -434,12 +442,12 @@ func TestDecideTable(t *testing.T) {
 	}
 }
 
-// sameDecision compares two decisions: LogReport's list by its items, and
-// a Drop by its type alone unless want names a reason.
+// sameDecision compares two decisions: StoreReport's lists by their
+// items, and a Drop by its type alone unless want names a reason.
 func sameDecision(got, want federation.Decision) bool {
-	if w, ok := want.(federation.LogReport); ok {
-		g, ok := got.(federation.LogReport)
-		return ok && slices.Equal(g.Blogs, w.Blogs)
+	if w, ok := want.(federation.StoreReport); ok {
+		g, ok := got.(federation.StoreReport)
+		return ok && slices.Equal(g.Blogs, w.Blogs) && slices.Equal(g.Posts, w.Posts) && g.Comment == w.Comment
 	}
 	if w, ok := want.(federation.Drop); ok {
 		g, ok := got.(federation.Drop)
@@ -453,13 +461,14 @@ func TestReportKeepsItsOwnList(t *testing.T) {
 
 	b := pid(t, 1)
 	blogs := []account.PublicID{b}
-	d, ok := federation.Decide(federation.Report{Blogs: blogs}, federation.Facts{}).(federation.LogReport)
+	posts := []federation.ObjectRef{{Blog: b, Post: pid(t, 3), Number: number(t, 1)}}
+	d, ok := federation.Decide(federation.Report{Blogs: blogs, Posts: posts}, federation.Facts{}).(federation.StoreReport)
 	if !ok {
 		t.Fatalf("Decide(Report) = %#v", d)
 	}
-	blogs[0] = pid(t, 2)
-	if d.Blogs[0] != b {
-		t.Error("LogReport shares the Report's list")
+	blogs[0], posts[0].Post = pid(t, 2), pid(t, 4)
+	if d.Blogs[0] != b || d.Posts[0].Post != pid(t, 3) {
+		t.Error("StoreReport shares the Report's lists")
 	}
 }
 

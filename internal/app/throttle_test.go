@@ -1031,7 +1031,7 @@ func TestCopiedDeviceCookie(t *testing.T) {
 		w := newSignInWorld(t)
 		alice := w.passwordAlone(t, "alice")
 		copied := w.browser(t, "alice", alice.ID)
-		if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, username(t, "alice")); err != nil {
+		if _, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, username(t, "alice")); err != nil {
 			t.Fatal(err)
 		}
 		fresh := w.signedIn(t, from("alice", alicePhrase, copied), alice.ID)
@@ -1251,15 +1251,15 @@ func TestDevicesRevoked(t *testing.T) {
 		revoke func(w *signInWorld, t *testing.T)
 	}{
 		{"turned off", func(w *signInWorld, t *testing.T) {
-			if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "alice")); err != nil {
+			if err := w.accounts.Disable(t.Context(), app.ByOperator{}, username(t, "alice")); err != nil {
 				t.Fatal(err)
 			}
-			if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, username(t, "alice")); err != nil {
+			if err := w.accounts.Enable(t.Context(), app.ByOperator{}, username(t, "alice")); err != nil {
 				t.Fatal(err)
 			}
 		}},
 		{"signed out", func(w *signInWorld, t *testing.T) {
-			if _, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, username(t, "alice")); err != nil {
+			if _, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, username(t, "alice")); err != nil {
 				t.Fatal(err)
 			}
 		}},

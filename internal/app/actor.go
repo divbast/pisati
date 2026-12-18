@@ -10,10 +10,11 @@ import (
 )
 
 // Actor is who made a change that an account's security log records:
-// the account itself, signed in, or the site's operator, with the
-// command line. The CLI cannot tell which person runs it, so the log
-// records the operator and nothing it cannot check. The zero Actor is
-// none, which no event has.
+// the account itself, signed in; the site's operator, with the command
+// line; or an admin of the site, in the admin panel. The CLI cannot tell
+// which person runs it, so the log records the operator and nothing it
+// cannot check; nor does the log name which admin, which the panel's
+// history does. The zero Actor is none, which no event has.
 type Actor uint8
 
 // The actors.
@@ -23,6 +24,9 @@ const (
 	ActorAccount Actor = iota + 1
 	// ActorOperatorCLI is the site's operator, with the command line.
 	ActorOperatorCLI
+	// ActorAdmin is an admin of the site, or its owner, in the admin
+	// panel.
+	ActorAdmin
 )
 
 // String returns a as the database spells it, as in operator-cli; "" for
@@ -33,6 +37,8 @@ func (a Actor) String() string {
 		return "account"
 	case ActorOperatorCLI:
 		return "operator-cli"
+	case ActorAdmin:
+		return "admin"
 	}
 	return ""
 }

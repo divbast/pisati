@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// adminShell is every page of the admin panel inside the site's layout:
+// the panel's nav, the page shown marked as aria-current says to a screen
+// reader; the line that says what the change that sent the browser here
+// did, when done is not ""; then the page's content.
+templ adminShell(l msg.Lang, nav []adminNavItem, done string, content templ.Component) {
+	<nav class="admin-nav" aria-label={ msg.AdminLink(l) }>
+		<ul>
+			for _, i := range nav {
+				<li>
+					<a
+						href={ templ.SafeURL(i.href) }
+						if i.current {
+							aria-current="page"
+						}
+					>{ i.text }</a>
+				</li>
+			}
+		</ul>
+	</nav>
+	if done != "" {
+		<p role="status">{ done }</p>
+	}
+	@content
+}

@@ -255,10 +255,10 @@ func (s *Search) inBlog(ctx context.Context, a Asking, b blog.Name, q search.Que
 
 // Site returns the page p of the results of q across the site, for who:
 // the published posts' and pages' public versions of every public blog
-// of an active account. It asks the read rule first: ErrSignInNeeded for
-// a stranger on a members-only site. It is *NotFoundError while the reader is
-// off and in single mode, and answers pages and the zero Query as
-// InBlog does.
+// in normal standing of an active account. It asks the read rule first:
+// ErrSignInNeeded for a stranger on a members-only site. It is
+// *NotFoundError while the reader is off and in single mode, and answers
+// pages and the zero Query as InBlog does.
 func (s *Search) Site(ctx context.Context, who access.Asker, q search.Query, p address.PageNumber) (Results, error) {
 	if err := s.Made(); err != nil {
 		return Results{}, err

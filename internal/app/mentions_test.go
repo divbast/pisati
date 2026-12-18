@@ -469,14 +469,14 @@ func TestBlockedMentionIsNotNotified(t *testing.T) {
 	w.verse.Account("other.example", "away")
 	exec(t, w.s, `INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES (?, ?, ?, ?, 1)`,
 		newPublicID(t).String(), int64(w.ann.blog.ID), shunned.ID(), shunned.Handle())
-	if _, err := w.fed.Block(t.Context(), must[federation.Domain](t)(federation.ParseDomain("blocked.example"))); err != nil {
+	if _, err := w.fed.Block(t.Context(), app.ByOperator{}, must[federation.Domain](t)(federation.ParseDomain("blocked.example"))); err != nil {
 		t.Fatal(err)
 	}
 	id, row := w.mentioning(t, "@ok@social.example @shunned@shun.example @far@blocked.example @away@other.example")
 	// The allow-list mode, listing social.example and shun.example, from
 	// now on.
 	for _, d := range []string{"social.example", "shun.example"} {
-		if _, err := w.fed.Allow(t.Context(), must[federation.Domain](t)(federation.ParseDomain(d))); err != nil {
+		if _, err := w.fed.Allow(t.Context(), app.ByOperator{}, must[federation.Domain](t)(federation.ParseDomain(d))); err != nil {
 			t.Fatal(err)
 		}
 	}

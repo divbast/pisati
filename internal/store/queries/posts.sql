@@ -17,12 +17,14 @@ SELECT public_id FROM posts WHERE blog_id = ? AND create_key = ?;
 SELECT count(*) AS posts, CAST(coalesce(sum(kind = 'page'), 0) AS INTEGER) AS pages FROM posts WHERE blog_id = ?;
 
 -- name: OwnedPost :one
--- OwnedPost returns the post whose public ID is public_id, with its blog,
--- when the account user_id owns its blog, and no row otherwise: a post of
--- another account and no post at all look the same.
+-- OwnedPost returns the post whose public ID is public_id, with its blog
+-- and the blog's standing, when the account user_id owns its blog, and no
+-- row otherwise: a post of another account and no post at all look the
+-- same.
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
     p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.version, p.created_at, p.updated_at,
-    b.public_id AS blog_public_id, b.name AS blog_name, b.time_zone AS blog_time_zone, b.maths AS blog_maths
+    b.public_id AS blog_public_id, b.name AS blog_name, b.time_zone AS blog_time_zone, b.maths AS blog_maths,
+    b.standing AS blog_standing
 FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 WHERE p.public_id = sqlc.arg(public_id) AND b.user_id = sqlc.arg(user_id);
@@ -71,10 +73,10 @@ WHERE id = sqlc.arg(id);
 
 -- name: DuePost :one
 -- DuePost returns what the publish job of the post id decides by: its
--- state and dates, its version, its blog, and its writer's account's
--- state; no row when the post is gone.
+-- state and dates, its version, its blog, its writer's account's state,
+-- and its blog's standing; no row when the post is gone.
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
-    p.menu_place, p.version, b.user_id, u.state AS writer_state, u.role AS writer_role
+    p.menu_place, p.version, b.user_id, u.state AS writer_state, u.role AS writer_role, b.standing
 FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 JOIN users AS u ON u.id = b.user_id

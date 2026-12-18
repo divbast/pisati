@@ -120,11 +120,47 @@ func TestFederatesTable(t *testing.T) {
 		for _, members := range []site.Switch{site.Off, site.On} {
 			for _, v := range visibilities {
 				for _, st := range states {
-					got := federation.Federates(federation.Settings{Federation: fed}, site.Settings{MembersOnly: members}, v, st)
+					got := federation.Federates(federation.Settings{Federation: fed}, site.Settings{MembersOnly: members},
+						v, st, blog.StandingNormal)
 					want := fed == site.On && members == site.Off && v == blog.VisibilityPublic && st == account.StateActive
 					if got != want {
 						t.Errorf("Federates(fed %v, members %v, %v, %v) = %t, want %t", fed, members, v, st, got, want)
 					}
+				}
+			}
+		}
+	}
+}
+
+// TestFederatesStanding: a hidden blog federates as a normal one; a
+// suspended blog, and one whose standing was never read, never does.
+func TestFederatesStanding(t *testing.T) {
+	t.Parallel()
+	on := federation.Settings{Federation: site.On}
+	open := site.Settings{MembersOnly: site.Off}
+	for st, want := range map[blog.Standing]bool{
+		blog.StandingNormal:    true,
+		blog.StandingHidden:    true,
+		blog.StandingSuspended: false,
+		blog.Standing(0):       false,
+	} {
+		if got := federation.Federates(on, open, blog.VisibilityPublic, account.StateActive, st); got != want {
+			t.Errorf("Federates(%q) = %t, want %t", st, got, want)
+		}
+	}
+}
+
+// TestWouldFederate: the settings' half of the rule is Federates for an
+// active writer's normal blog of that visibility.
+func TestWouldFederate(t *testing.T) {
+	t.Parallel()
+	for _, fed := range []site.Switch{site.Off, site.On} {
+		for _, members := range []site.Switch{site.Off, site.On} {
+			for _, v := range []blog.Visibility{blog.VisibilityPublic, blog.VisibilityUnlisted, blog.VisibilityPrivate} {
+				f, s := federation.Settings{Federation: fed}, site.Settings{MembersOnly: members}
+				want := fed == site.On && members == site.Off && v == blog.VisibilityPublic
+				if got := federation.WouldFederate(f, s, v); got != want {
+					t.Errorf("WouldFederate(fed %v, members %v, %v) = %t, want %t", fed, members, v, got, want)
 				}
 			}
 		}

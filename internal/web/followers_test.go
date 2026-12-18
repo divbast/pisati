@@ -325,7 +325,8 @@ func (p *pisati) countRows(query string) int {
 }
 
 // TestHiddenBlogShowsWhy: a blog that is not on the fediverse still lists
-// its followers, and says why it is off and that it keeps them.
+// its followers, and says why it is off, a suspension first, and that it
+// keeps them.
 func TestHiddenBlogShowsWhy(t *testing.T) {
 	t.Parallel()
 
@@ -347,11 +348,16 @@ func TestHiddenBlogShowsWhy(t *testing.T) {
 	if got := text(mainOf(t, doc)); !strings.Contains(got, msg.FediverseOffSite(l)) || !strings.Contains(got, msg.FediverseHidden(l)) {
 		t.Errorf("a page with federation off = %q, want that the site is off and the followers kept", got)
 	}
+	w.exec(`UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	_, doc = w.page(base, http.StatusOK, w.ann.cookie)
+	if got := text(mainOf(t, doc)); !strings.Contains(got, msg.BlogSuspended(l)) || strings.Contains(got, msg.FediverseOffSite(l)) {
+		t.Errorf("a suspended blog's page = %q, want that it is suspended, before any other reason", got)
+	}
 }
 
 // TestSettingsAndListLinkToFollowers: the blog's settings say its fediverse
-// address, or why it has none, and link to the followers page; the blogs
-// list links to it with the count.
+// address, or why it has none, a suspension first, and link to the
+// followers page; the blogs list links to it with the count.
 func TestSettingsAndListLinkToFollowers(t *testing.T) {
 	t.Parallel()
 
@@ -381,6 +387,11 @@ func TestSettingsAndListLinkToFollowers(t *testing.T) {
 	_, doc = w.page(blogPath(w.ann.blog.PublicID, "/settings"), http.StatusOK, w.ann.cookie)
 	if got := text(mainOf(t, doc)); !strings.Contains(got, msg.FediverseOffSite(l)) {
 		t.Errorf("the settings with federation off say %q, want that the site has it off", got)
+	}
+	w.exec(`UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	_, doc = w.page(blogPath(w.ann.blog.PublicID, "/settings"), http.StatusOK, w.ann.cookie)
+	if got := text(mainOf(t, doc)); !strings.Contains(got, msg.BlogSuspended(l)) || strings.Contains(got, msg.FediverseOffSite(l)) {
+		t.Errorf("a suspended blog's settings say %q, want that it is suspended, before any other reason", got)
 	}
 	bob := w.writer("bob", account.RoleUser)
 	_, doc = w.page("/blogs", http.StatusOK, bob.cookie)

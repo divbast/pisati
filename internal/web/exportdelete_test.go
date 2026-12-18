@@ -706,6 +706,40 @@ func (d deletionRows) endedSessionsLeft(t *testing.T, name string, after []row) 
 	}
 }
 
+// historyLeft checks after, the rows of admin_history, are its rows
+// before, each that named alice now naming her by her public ID alone,
+// with no name and no row of hers, and that none holds her name.
+func (d deletionRows) historyLeft(t *testing.T, after []row, alice account.Account) {
+	t.Helper()
+	named := 0
+	var want []string
+	for _, r := range d.before["admin_history"] {
+		kept := maps.Clone(r)
+		if kept["target_user"] == int64(alice.ID) {
+			named++
+			kept["target_user"], kept["target_name"] = nil, nil
+		}
+		if kept["by_user"] == int64(alice.ID) {
+			kept["by_user"] = nil
+		}
+		want = append(want, kept.key())
+	}
+	slices.Sort(want)
+	if got := sortedRowKeys(after); !slices.Equal(got, want) {
+		t.Errorf("admin_history after the deletion:\n%q\nwant:\n%q", got, want)
+	}
+	if named == 0 {
+		t.Error("no entry of the history names alice before the deletion, which proves nothing of it")
+	}
+	for _, r := range after {
+		for col, v := range r {
+			if s, ok := v.(string); ok && strings.Contains(s, "alice") {
+				t.Errorf("admin_history.%s still holds alice's name", col)
+			}
+		}
+	}
+}
+
 // unchanged checks after, the rows of name, a table that holds no
 // account's rows, are its rows before.
 func (d deletionRows) unchanged(t *testing.T, name string, after []row) {
@@ -828,10 +862,12 @@ func TestDeleteErasesAtOnce(t *testing.T) {
 			d.localActorsLeft(t, name, after)
 		case name == "ended_sessions":
 			d.endedSessionsLeft(t, name, after)
+		case name == "admin_history":
+			d.historyLeft(t, after, alice)
 		default:
 			d.unchanged(t, name, after)
 		}
-		if name == "username_tombstones" {
+		if name == "username_tombstones" || name == "admin_history" {
 			continue
 		}
 		wantNoAliceIn(t, name, after, alice, handle)

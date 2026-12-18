@@ -41,7 +41,8 @@ type logged struct {
 }
 
 // wantSaidLogging fails the test unless r exited 0 with out on stdout,
-// and on stderr exactly the records want, in order, each one JSON record.
+// and on stderr exactly the records want, in order, each one JSON record,
+// but the history's "admin change" lines.
 func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
 	t.Helper()
 	if r.code != 0 || r.stdout != out {
@@ -52,6 +53,10 @@ func wantSaidLogging(t *testing.T, r result, out string, want ...logged) {
 		var rec map[string]any
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
 			t.Errorf("stderr holds %q, which is not one JSON record: %v", line, err)
+			continue
+		}
+		// The history's line for a change is pinned by the app's tests.
+		if rec["msg"] == "admin change" {
 			continue
 		}
 		got = append(got, rec)
@@ -166,7 +171,7 @@ func TestUserRoleDisableEnable(t *testing.T) {
 	makeAccount(t, s, "carol", account.RoleUser, account.StatePending)
 	s.servedOnce(t)
 
-	wantSaid(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
+	wantSaidLogging(t, s.run(t, "user", "role", "bob", "admin"), "The account bob now has the role admin.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND role = 'admin'`); n != 1 {
 		t.Error("bob is not an admin")
 	}
@@ -207,7 +212,7 @@ func TestUserRoleDisableEnable(t *testing.T) {
 	}
 	wantRefused(t, s.run(t, "user", "disable", "alice"), "pisati: alice owns the site, so it cannot be turned off. "+
 		"Make another account the owner first, with pisati user transfer-owner, then turn alice off.")
-	wantSaid(t, s.run(t, "user", "enable", "bob"), "The account bob is now turned on. It can sign in again.\n")
+	wantSaidLogging(t, s.run(t, "user", "enable", "bob"), "The account bob is now turned on. It can sign in again.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE username = 'bob' AND state = 'active'`); n != 1 {
 		t.Error("bob is not turned on")
 	}
@@ -239,7 +244,7 @@ func TestUserTransferOwner(t *testing.T) {
 	execIn(t, s.state, `UPDATE users SET enrolled_at = 1 WHERE username IN ('bob', 'carol')`)
 	s.servedOnce(t)
 
-	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"),
+	wantSaidLogging(t, s.run(t, "user", "transfer-owner", "bob"),
 		"The account bob now owns the site. The account alice, which owned it before, is now an admin.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM users WHERE (username = 'alice' AND role = 'admin') OR (username = 'bob' AND role = 'owner')`); n != 2 {
 		t.Error("alice is not an admin, or bob not the owner")
@@ -248,7 +253,7 @@ func TestUserTransferOwner(t *testing.T) {
 		OR (user_id = ? AND kind = 'became-owner')`, alice.ID, bob.ID); n != 2 {
 		t.Errorf("%d of the transfer's two events recorded", n)
 	}
-	wantSaid(t, s.run(t, "user", "transfer-owner", "bob"), "The account bob already owns the site. Nothing changed.\n")
+	wantSaidLogging(t, s.run(t, "user", "transfer-owner", "bob"), "The account bob already owns the site. Nothing changed.\n")
 	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'became-owner'`, bob.ID); n != 1 {
 		t.Errorf("%d became-owner events of bob's, want the one: a transfer to the owner records nothing", n)
 	}
@@ -269,7 +274,7 @@ func TestUserCommandsBesideServe(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "alice") || r.stderr != "" {
 		t.Errorf("pisati user list beside serve = %d, %q, %q; want 0 and alice", r.code, r.stdout, r.stderr)
 	}
-	wantSaid(t, s.run(t, "user", "role", "alice", "trusted"), "The account alice now has the role trusted.\n")
+	wantSaidLogging(t, s.run(t, "user", "role", "alice", "trusted"), "The account alice now has the role trusted.\n")
 	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n",
 		settingSet("WARN", "signup-mode", "closed", "open"))
 	if code := v.stop(); code != 0 {
@@ -521,7 +526,7 @@ func TestUserSignOut(t *testing.T) {
 	sessionOf(t, s.state, bob.ID)
 	wantSaidLogging(t, s.run(t, "user", "sign-out", "Bob"), "The account bob is now signed out everywhere: 2 sessions ended.\n",
 		endedRecords(bob.PublicID, "signed out everywhere", 2)...)
-	wantSaid(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 0 sessions ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 0 sessions ended.\n")
 	sessionOf(t, s.state, bob.ID)
 	wantSaidLogging(t, s.run(t, "user", "sign-out", "bob"), "The account bob is now signed out everywhere: 1 session ended.\n",
 		endedRecords(bob.PublicID, "signed out everywhere", 1)...)
@@ -538,7 +543,7 @@ func TestUserSignOutAll(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
 	s.migrate(t)
-	wantSaid(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 0 sessions ended.\n")
+	wantSaidLogging(t, s.run(t, "user", "sign-out", "--all"), "Every account is now signed out everywhere: 0 sessions ended.\n")
 	alice := makeAccount(t, s, "alice", account.RoleOwner, account.StateActive)
 	bob := makeAccount(t, s, "bob", account.RoleAdmin, account.StateActive)
 	carol := makeAccount(t, s, "carol", account.RoleUser, account.StatePending)

@@ -659,10 +659,33 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 	if err != nil {
 		return err
 	}
-	if uc.settings, err = app.NewSettings(st.db, h.Clock, log); err != nil {
+	if uc.settings, err = app.NewSettings(st.db, h.Clock, log, cfg.Site.Mode, cfg.Server.BaseURL); err != nil {
 		return err
 	}
-	if err := logSettingsAtStart(ctx, uc.settings, b.snd.fed, log); err != nil {
+	// The admin panel's reads, and its changes of blogs' standing.
+	uc.panel, err = app.NewPanel(app.PanelDeps{
+		Store: st.db, Clock: h.Clock, Keyring: b.keyring, Ways: uc.ways, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return err
+	}
+	if uc.moderation, err = app.NewModeration(app.ModerationDeps{Accounts: uc.accounts, Mail: b.mailQueue}); err != nil {
+		return err
+	}
+	// The admin panel's history page, and the sweep that deletes what it
+	// has kept long enough.
+	if uc.adminHistory, err = app.NewAdminHistory(app.AdminHistoryDeps{Store: st.db, Clock: h.Clock, Logger: log}); err != nil {
+		return err
+	}
+	// The site's pages, drawn again by any change to the embed hosts the
+	// settings make.
+	uc.sitePages, err = app.NewSitePages(app.SitePagesDeps{
+		Store: st.db, Clock: h.Clock, Renderer: b.renderer, Settings: uc.settings, Logger: log, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return err
+	}
+	if err := logSettingsAtStart(ctx, uc.settings, log); err != nil {
 		return err
 	}
 	return startCredentials(h, cfg, st, b, log, uc)
@@ -670,14 +693,15 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 
 // logSettingsAtStart logs the site's settings as they are at start, named
 // as pisati settings names them.
-func logSettingsAtStart(ctx context.Context, settings *app.Settings, fed *app.Federation, log *slog.Logger) error {
-	live, err := readSettings(ctx, settings, fed)
+func logSettingsAtStart(ctx context.Context, settings *app.Settings, log *slog.Logger) error {
+	live, err := settings.Values(ctx)
 	if err != nil {
 		return err
 	}
-	inForce := make([]any, 0, 2*len(siteSettings()))
-	for _, setting := range siteSettings() {
-		inForce = append(inForce, setting.name, setting.get(live))
+	keys := app.SiteKeys()
+	inForce := make([]any, 0, 2*len(keys))
+	for _, k := range keys {
+		inForce = append(inForce, k.Name, live[k.Name])
 	}
 	log.InfoContext(ctx, "the site's settings at start", inForce...)
 	return nil
@@ -850,13 +874,33 @@ func startMailUses(ctx context.Context, h Host, st *state, b serveBase, log *slo
 	}
 	uc.addresses, uc.resets, uc.news, uc.postEmail = mailUC.addresses, mailUC.resets, mailUC.news, mailUC.postEmail
 	uc.replyTo, uc.subs, uc.owner, uc.unsub = mailUC.replyTo, mailUC.subs, mailUC.owner, mailUC.unsub
-	return nil
+	uc.adminDigest, err = app.NewAdminDigest(app.AdminDigestDeps{Store: st.db, Clock: h.Clock, Mail: b.mailQueue})
+	if err != nil {
+		return err
+	}
+	// The admin panel's messages: sent when the site sends mail, and
+	// refused otherwise.
+	uc.jobs = b.queue
+	uc.adminMail, err = app.NewAdminMail(app.AdminMailDeps{
+		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Rand: h.Rand, Log: log,
+	})
+	if err != nil {
+		return err
+	}
+	// The admins' search finds an account by a whole address under the
+	// mail keys, which a site that sends no mail does not have.
+	uc.adminSearch, err = app.NewAdminSearch(app.AdminSearchDeps{Panel: uc.panel, Search: uc.search, Keys: mailUC.keys})
+	return err
 }
 
 // startFederation makes, in order, into uc, the federation's use cases,
 // the controls of a blog's followers and the Follow form.
 func startFederation(h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger, uc *accountUseCases) error {
-	fedUses, err := newFederationUseCases(st.db, uc.fed, uc.reading, b.snd.fetcher, b.queue, cfg, h, log)
+	var err error
+	if uc.reports, err = app.NewReports(app.ReportsDeps{Store: st.db, Clock: h.Clock, Rand: h.Rand, Logger: log}); err != nil {
+		return err
+	}
+	fedUses, err := newFederationUseCases(st.db, uc.fed, uc.reading, uc.reports, b.snd.fetcher, b.queue, cfg, h, log)
 	if err != nil {
 		return err
 	}
@@ -905,6 +949,9 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
 		{What: "remote accounts unused for 30 days", Run: uc.fed.SweepUnusedAccounts},
 		{What: "keys of departed blogs with nothing left to send", Run: uc.fed.SweepDepartedKeys},
+		{What: "admin emails for waiting sign-ups and reports", Run: uc.adminDigest.Send},
+		{What: "closed reports past 90 days", Run: uc.reports.Sweep},
+		{What: "admin history past its retention", Run: uc.adminHistory.Sweep},
 	}
 	mailSweeps, err := app.NewMailSweeps(app.MailSweepsDeps{
 		On: b.sendMail.opts.On, Store: st.db, Jobs: b.queue, Clock: h.Clock, Log: log,
@@ -1063,6 +1110,16 @@ type accountUseCases struct {
 	sessions    *app.Sessions
 	accounts    *app.Accounts
 	settings    *app.Settings
+	sitePages   *app.SitePages
+	panel       *app.Panel
+	moderation  *app.Moderation
+	adminSearch *app.AdminSearch
+	// adminMail queues the panel's messages, and adminHistory reads its
+	// history and sweeps it.
+	adminMail    *app.AdminMail
+	adminHistory *app.AdminHistory
+	// jobs queues the jobs a change of the embed hosts needs.
+	jobs        app.Jobs
 	securityLog *app.SecurityLog
 	flows       *app.Flows
 	credentials *app.Credentials
@@ -1097,7 +1154,10 @@ type accountUseCases struct {
 	subs      *app.Subscriptions
 	owner     *app.Subscribers
 	unsub     *app.Unsubscribe
-	mail      bool
+	// adminDigest emails the owner and the admins once a day while
+	// sign-ups or reports wait, and keeps each one's switch for it.
+	adminDigest *app.AdminDigest
+	mail        bool
 	// mode is the site's mode, and started when Pisati started.
 	mode    coresite.Mode
 	started time.Time
@@ -1120,6 +1180,9 @@ type accountUseCases struct {
 	fedDocs  *app.FedDocs
 	verifier *app.Verifier
 	inbox    *app.Inbox
+	// reports keeps the reports other servers send, which the inbox
+	// stores.
+	reports *app.Reports
 }
 
 // federationUseCases are what the federation's routes serve: the
@@ -1134,11 +1197,11 @@ type federationUseCases struct {
 // newFederationUseCases returns the use cases the federation's routes
 // serve from fed and reading: the documents; the verifier of signatures,
 // which fetches keys with fetcher, the process's one; and the inbox, which
-// queues what it sends with queue. A site whose address is not https at
+// queues what it sends with queue and stores reports in reports. A site whose address is not https at
 // a host name can never turn federation on, so it gets no inbox, and its
 // inboxes answer as routes that are not there.
-func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, fetcher *app.Fetcher, queue app.Jobs,
-	cfg config.Config, h Host, log *slog.Logger,
+func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Reading, reports *app.Reports,
+	fetcher *app.Fetcher, queue app.Jobs, cfg config.Config, h Host, log *slog.Logger,
 ) (federationUseCases, error) {
 	base := cfg.Server.BaseURL
 	docs, err := app.NewFedDocs(app.FedDocsDeps{
@@ -1159,6 +1222,7 @@ func newFederationUseCases(db *store.Store, fed *app.Federation, reading *app.Re
 	}
 	if uses.inbox, err = app.NewInbox(app.InboxDeps{
 		Store: db, Federation: fed, Verifier: verifier, Jobs: queue, Clock: h.Clock, Rand: h.Rand, Log: log, Addresses: addrs,
+		Reports: reports,
 	}); err != nil {
 		return federationUseCases{}, err
 	}
@@ -1196,7 +1260,9 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
+		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
+		AdminMail: uc.adminMail, AdminHistory: uc.adminHistory, AdminDigest: uc.adminDigest, Jobs: uc.jobs,
+		Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
 		Gopher: gopherOrigin(cfg.Gopher),
 	})
 	if err != nil {

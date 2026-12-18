@@ -199,7 +199,7 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 			return fmt.Errorf("a blog cannot be read from the database: %w", err)
 		}
 		if found {
-			if on, err = federatesIn(ctx, q, row.Visibility, row.State); err != nil {
+			if on, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing); err != nil {
 				return err
 			}
 		}
@@ -610,7 +610,8 @@ func (d *FedDocs) postObjectMentions(ctx context.Context, q *storedb.Queries, go
 		if !m.BlogPublicID.Valid {
 			continue
 		}
-		if got.onFediverse[m.BlogPublicID.String], err = federatesIn(ctx, q, m.BlogVisibility.String, m.BlogState.String); err != nil {
+		if got.onFediverse[m.BlogPublicID.String], err = federatesIn(ctx, q, m.BlogVisibility.String, m.BlogState.String,
+			m.BlogStanding.String); err != nil {
 			return err
 		}
 	}

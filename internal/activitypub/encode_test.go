@@ -283,6 +283,7 @@ func TestEncodeRefuses(t *testing.T) {
 		"former type unknown":            &activitypub.Object{Type: activitypub.Tombstone, FormerType: "Page"},
 		"invalid UTF-8":                  &activitypub.Object{Type: activitypub.Note, Content: "\xff"},
 		"objects on a Like":              &activitypub.Activity{Type: activitypub.Like, Objects: []activitypub.IRI{{}}},
+		"content on a Like":              &activitypub.Activity{Type: activitypub.Like, Content: "x"},
 		"Flag with one object":           &activitypub.Activity{Type: activitypub.FlagActivity, Object: activitypub.Link{}},
 		"preview of another kind":        &activitypub.Object{Type: activitypub.Note, Preview: &activitypub.Object{}},
 	} {
@@ -332,6 +333,7 @@ func TestFlagObjectsRoundTrip(t *testing.T) {
 			Type:    activitypub.FlagActivity,
 			Actor:   iri(t, "https://mastodon.example/actor"),
 			Objects: objects,
+			Content: "a comment",
 		}
 		out, err := activitypub.Encode(f)
 		if err != nil {

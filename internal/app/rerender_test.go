@@ -255,7 +255,7 @@ func TestRoleChangeQueuesRerender(t *testing.T) {
 	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
 	setRole := func(r account.Role) {
 		t.Helper()
-		if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, uma.Username, r); err != nil {
+		if err := w.accounts.SetRole(ctx, app.ByOperator{}, uma.Username, r); err != nil {
 			t.Fatalf("SetRole(%s): %v", r, err)
 		}
 	}
@@ -285,7 +285,7 @@ func TestRoleChangeQueuesRerender(t *testing.T) {
 		exec(t, w.store, `CREATE TRIGGER refuse_vic BEFORE INSERT ON security_events
 			WHEN new.kind = 'role-changed' AND new.user_id = `+strconv.FormatInt(int64(vic.ID), 10)+`
 			BEGIN SELECT RAISE(ABORT, 'refused'); END`)
-		if err := w.accounts.SetRole(ctx, app.ActorOperatorCLI, vic.Username, account.RoleTrusted); err == nil {
+		if err := w.accounts.SetRole(ctx, app.ByOperator{}, vic.Username, account.RoleTrusted); err == nil {
 			t.Fatal("SetRole succeeded past the refusal")
 		}
 		if w.get(t, vic.ID).Role != account.RoleUser {
@@ -302,12 +302,12 @@ func TestRoleChangeQueuesRerender(t *testing.T) {
 		wes := w.create(t, "wes", account.RoleUser, app.OriginCLI)
 		w.enrol(t, olga.ID)
 		w.enrol(t, wes.ID)
-		if _, _, err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, wes.Username); err != nil {
+		if _, _, err := w.accounts.TransferOwner(ctx, app.ByOperator{}, wes.Username); err != nil {
 			t.Fatalf("TransferOwner: %v", err)
 		}
 		wantJobs(t, "a transfer to a user", user, app.RerenderArgs{Scope: app.RerenderUser, ID: int64(wes.ID)})
 		// Back to the admin who owned it: no trust moves.
-		if _, _, err := w.accounts.TransferOwner(ctx, app.ActorOperatorCLI, olga.Username); err != nil {
+		if _, _, err := w.accounts.TransferOwner(ctx, app.ByOperator{}, olga.Username); err != nil {
 			t.Fatalf("TransferOwner: %v", err)
 		}
 		wantJobs(t, "a transfer between rich writers", user, app.RerenderArgs{Scope: app.RerenderUser, ID: int64(wes.ID)})
@@ -317,14 +317,14 @@ func TestRoleChangeQueuesRerender(t *testing.T) {
 		ctx := t.Context()
 		v := newWorldWith(t, func(*store.Store) app.Jobs { return nil })
 		xia := v.create(t, "xia", account.RoleUser, app.OriginCLI)
-		if err := v.accounts.SetRole(ctx, app.ActorOperatorCLI, xia.Username, account.RoleTrusted); err == nil {
+		if err := v.accounts.SetRole(ctx, app.ByOperator{}, xia.Username, account.RoleTrusted); err == nil {
 			t.Error("SetRole with no Jobs queued nothing, and said nothing")
 		}
 		if v.get(t, xia.ID).Role != account.RoleUser {
 			t.Error("the role changed though its job was not queued")
 		}
 		// A change that queues nothing needs no Jobs.
-		if err := v.accounts.SetRole(ctx, app.ActorOperatorCLI, xia.Username, account.RoleUser); err != nil {
+		if err := v.accounts.SetRole(ctx, app.ByOperator{}, xia.Username, account.RoleUser); err != nil {
 			t.Errorf("SetRole to the role it has: %v", err)
 		}
 	})
@@ -356,7 +356,7 @@ func TestQueueFailureRollsBackRole(t *testing.T) {
 		return failingJobs{inner: newRerenderJobs(t, s, r)}
 	})
 	yan := w.create(t, "yan", account.RoleUser, app.OriginCLI)
-	if err := w.accounts.SetRole(t.Context(), app.ActorOperatorCLI, yan.Username, account.RoleTrusted); !errors.Is(err, errQueue) {
+	if err := w.accounts.SetRole(t.Context(), app.ByOperator{}, yan.Username, account.RoleTrusted); !errors.Is(err, errQueue) {
 		t.Fatalf("SetRole: %v, want the queue's error", err)
 	}
 	if w.get(t, yan.ID).Role != account.RoleUser {

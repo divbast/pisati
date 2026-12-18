@@ -17,7 +17,7 @@ SELECT b.name, b.title, b.description, b.lang, CAST(max(b.changed_at, coalesce((
 ), 0)) AS INTEGER) AS changed_at
 FROM blogs AS b INDEXED BY blogs_for_gopher
 CROSS JOIN users AS u ON u.id = b.user_id
-WHERE b.visibility = 'public' AND b.gopher_on = 1 AND u.state = 'active'
+WHERE b.visibility = 'public' AND b.gopher_on = 1 AND b.standing = 'normal' AND u.state = 'active'
 ORDER BY b.title COLLATE NOCASE, b.id
 LIMIT ?2 OFFSET ?1
 `
@@ -36,13 +36,14 @@ type GopherBlogsRow struct {
 }
 
 // GopherBlogs returns at most most of the blogs Gopher lists, after the
-// first skip: each public blog of an active account whose Gopher switch
-// is on, A to Z by title ignoring case, which folds ASCII letters alone,
-// then by ID. Each row holds the blog's name, title, description as its
-// writer wrote it, and language, and when what readers see of it last
-// changed, as its own menu has it: the blog itself, or the newest public
-// revision of its published posts and pages saved or drawn again. It
-// walks blogs_for_gopher in its order, so that no page sorts every blog.
+// first skip: each public blog in normal standing of an active account
+// whose Gopher switch is on, A to Z by title ignoring case, which folds
+// ASCII letters alone, then by ID. Each row holds the blog's name,
+// title, description as its writer wrote it, and language, and when what
+// readers see of it last changed, as its own menu has it: the blog
+// itself, or the newest public revision of its published posts and
+// pages saved or drawn again. It walks blogs_for_gopher in its order, so
+// that no page sorts every blog.
 func (q *Queries) GopherBlogs(ctx context.Context, arg GopherBlogsParams) ([]GopherBlogsRow, error) {
 	rows, err := q.db.QueryContext(ctx, gopherBlogs, arg.Skip, arg.Most)
 	if err != nil {

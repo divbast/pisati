@@ -13,7 +13,8 @@ import "github.com/divbast/pisati/internal/web/msg"
 // to skip to the content; the header, with the site bar when the site is
 // in Chorus, the theme form, which works as a plain form, and the
 // owner's links when there are any; main; and the footer, which names
-// the site and links home. Pisati's parts sit outside the blog's frame,
+// the site, links home and, outside a blog's pages, links to the site's
+// own pages. Pisati's parts sit outside the blog's frame,
 // which the content holds, and above it. It holds no inline script or
 // style.
 templ readingLayout(p page) {
@@ -80,6 +81,9 @@ templ readingLayout(p page) {
 			</main>
 			<footer class="site-footer">
 				<p><a href="/">{ msg.PoweredFooter(p.lang, p.siteName) }</a></p>
+				if !p.blogPage {
+					@footerLinkLine(p.footer)
+				}
 			</footer>
 		</body>
 	</html>

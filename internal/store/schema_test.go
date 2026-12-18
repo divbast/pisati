@@ -1144,6 +1144,13 @@ func (f *federationSchema) actorDeleteRemovesOutbox(t *testing.T) {
 // before mail's.
 func beforeMail(t *testing.T) fstest.MapFS {
 	t.Helper()
+	return migrationsBefore(t, "00006")
+}
+
+// migrationsBefore is every one of Pisati's migrations whose file name
+// sorts before first: what the Pisati before first's was built with.
+func migrationsBefore(t *testing.T, first string) fstest.MapFS {
+	t.Helper()
 	ours := os.DirFS("migrations")
 	names, err := fs.Glob(ours, "*.sql")
 	if err != nil || len(names) == 0 {
@@ -1151,7 +1158,7 @@ func beforeMail(t *testing.T) fstest.MapFS {
 	}
 	fsys := fstest.MapFS{}
 	for _, name := range names {
-		if name >= "00006" {
+		if name >= first {
 			continue
 		}
 		data, err := fs.ReadFile(ours, name)
@@ -1878,7 +1885,7 @@ func TestGopherSchema(t *testing.T) {
 		WHERE type = 'index' AND name = 'blogs_for_gopher'`).Scan(&where); err != nil {
 		t.Fatal(err)
 	}
-	if where != "WHERE visibility = 'public' AND gopher_on = 1" {
+	if where != "WHERE visibility = 'public' AND gopher_on = 1 AND standing = 'normal'" {
 		t.Errorf("blogs_for_gopher holds the blogs %q, want the public ones with the switch on", where)
 	}
 }

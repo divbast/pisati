@@ -511,6 +511,32 @@ func TestDeletingAPublishedPostSendsItsDelete(t *testing.T) {
 	}
 }
 
+// TestGoodbyeOfSuspendedBlogIsSent: the Delete of a post deleted from a
+// suspended blog reaches the follower, as that of a blog that federates
+// does.
+func TestGoodbyeOfSuspendedBlogIsSent(t *testing.T) {
+	t.Parallel()
+	w := newDelivWorld(t)
+	w.rig(t, nil, "remote.example")
+	bob := w.follower(t, "remote.example", "bob", ownInbox)
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	if err := w.fedDocsWorld.posts.Delete(t.Context(), w.sess(t, w.ann), w.post); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	rows := w.outbox(t)
+	if len(rows) != 1 || rows[0].kind != "delete" {
+		t.Fatalf("the outbox holds %+v, want the post's Delete", rows)
+	}
+	for _, d := range w.fanOut(t, rows[0].id) {
+		if err := w.try(t, d, 1, 16); err != nil {
+			t.Fatalf("deliver: %v", err)
+		}
+	}
+	if got := w.posts(bob.Inbox()); len(got) != 1 {
+		t.Fatalf("deliveries %d, want the object's Delete", len(got))
+	}
+}
+
 // TestDeliveryNeverReachesAPrivateAddress: an inbox at a private address,
 // written as one or as a name that resolves to one, is refused for good,
 // and nothing connects.
@@ -562,8 +588,9 @@ func TestDeliveryNeverReachesAPrivateAddress(t *testing.T) {
 // TestBlockedOrOffDropsAtRunTime: a delivery queued while all was well is
 // dropped, nothing sent and its inbox deleted, when it runs while
 // federation is off, the server is blocked, the site is in allow-list
-// mode and the server is not listed, or the blog is hidden; and a
-// departed blog's, sent whatever its blog was, while federation is off.
+// mode and the server is not listed, the blog is hidden, or the blog is
+// suspended; and a departed blog's, sent whatever its blog was, while
+// federation is off.
 func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -576,7 +603,7 @@ func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.fed.Block(t.Context(), d); err != nil {
+			if _, err := w.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -591,6 +618,9 @@ func TestBlockedOrOffDropsAtRunTime(t *testing.T) {
 		},
 		"blog hidden": func(t *testing.T, w *delivWorld) {
 			exec(t, w.s, `UPDATE blogs SET visibility = 'unlisted' WHERE id = ?`, int64(w.ann.blog.ID))
+		},
+		"blog suspended": func(t *testing.T, w *delivWorld) {
+			exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -633,7 +663,7 @@ func TestBlockedMentionGetsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.fed.Block(t.Context(), d); err != nil {
+	if _, err := w.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range w.fanOut(t, w.queue(t, e)) {
@@ -1283,7 +1313,7 @@ func TestBlockedMentionIsLeftOutOfTheBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.fed.Block(t.Context(), d); err != nil {
+	if _, err := w.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 		t.Fatal(err)
 	}
 	for _, d := range w.fanOut(t, w.queue(t, e)) {

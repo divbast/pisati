@@ -530,8 +530,10 @@ func decodeActivity(p string, w *wireDoc, id IRI, typ ActivityType) (*Activity, 
 	}
 	op := member(p, "object")
 	if typ == FlagActivity {
-		a.Objects, err = iriList(op, w.Object, ParseIRI)
-		if err != nil {
+		if a.Objects, err = iriList(op, w.Object, ParseIRI); err != nil {
+			return nil, err
+		}
+		if a.Content, err = str(member(p, "content"), w.Content); err != nil {
 			return nil, err
 		}
 		return a, nil

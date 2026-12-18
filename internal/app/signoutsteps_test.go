@@ -22,11 +22,11 @@ func TestOperatorEndsPendingSecondSteps(t *testing.T) {
 		end  func(*signInWorld, *testing.T, account.Account) error
 	}{
 		{"signed out", func(w *signInWorld, t *testing.T, a account.Account) error {
-			_, err := w.accounts.SignOutUser(t.Context(), app.ActorOperatorCLI, a.Username)
+			_, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, a.Username)
 			return err
 		}},
 		{"turned off", func(w *signInWorld, t *testing.T, a account.Account) error {
-			return w.accounts.Disable(t.Context(), app.ActorOperatorCLI, a.Username)
+			return w.accounts.Disable(t.Context(), app.ByOperator{}, a.Username)
 		}},
 	} {
 		t.Run(tc.what, func(t *testing.T) {

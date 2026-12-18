@@ -299,6 +299,10 @@ func readerFacts(row readerRow) (access.Blog, account.Role, render.MathsSwitch, 
 	if !ok {
 		errs = append(errs, errors.New("its blog's visibility is not one"))
 	}
+	standing, ok := blog.ParseStanding(row.Standing)
+	if !ok {
+		errs = append(errs, errors.New("its blog's standing is not one"))
+	}
 	state, err := account.ParseState(row.WriterState)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("its writer's state: %w", err))
@@ -314,7 +318,10 @@ func readerFacts(row readerRow) (access.Blog, account.Role, render.MathsSwitch, 
 	if state == account.StateActive {
 		writer = access.WriterActive
 	}
-	return access.Blog{Owner: auth.UserID(row.UserID), Writer: writer, Visibility: vis}, role, mathsOf(row.Maths), nil
+	facts := access.Blog{
+		Owner: auth.UserID(row.UserID), Writer: writer, Standing: standing, Visibility: vis,
+	}
+	return facts, role, mathsOf(row.Maths), nil
 }
 
 // readerEntryOf returns row as a ReaderEntry.

@@ -164,6 +164,7 @@ func TestDecodeTable(t *testing.T) {
 			Type:    activitypub.FlagActivity,
 			Actor:   iri(t, "https://mastodon.example/actor"),
 			Objects: iris(t, blog, post),
+			Content: "Report comment",
 		}},
 		{"mastodon/quote-request.json", &activitypub.Activity{
 			ID:     iri(t, "https://mastodon.example/users/alice/quote_requests/9"),
@@ -211,6 +212,13 @@ func TestDecodeTable(t *testing.T) {
 			Actor:  iri(t, turtle),
 			Object: activitypub.Link{IRI: iri(t, post)},
 			To:     iris(t, blog),
+		}},
+		{"gotosocial/flag.json", &activitypub.Activity{
+			ID:      iri(t, "https://gts.example/reports/01JEXAMPLEREPORT00000000000"),
+			Type:    activitypub.FlagActivity,
+			Actor:   iri(t, "https://gts.example/users/gts.example"),
+			Objects: iris(t, blog, post),
+			Content: "Spam links in every post",
 		}},
 		{"gotosocial/undo.json", &activitypub.Activity{
 			ID:    iri(t, turtle+"/follow/01JEXAMPLEFOLLOW0000000000/undo"),

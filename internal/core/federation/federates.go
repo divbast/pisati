@@ -10,9 +10,18 @@ import (
 )
 
 // Federates reports whether a blog is federated: federation is on, the
-// site is not members-only, the blog is public, and its writer's account
-// is active.
-func Federates(f Settings, s site.Settings, v blog.Visibility, writer account.State) bool {
+// site is not members-only, the blog is public, its writer's account is
+// active, and its standing is normal or hidden. A suspended blog, and
+// one of the zero Standing, never federates.
+func Federates(f Settings, s site.Settings, v blog.Visibility, writer account.State, standing blog.Standing) bool {
 	return f.Federation == site.On && s.MembersOnly != site.On &&
-		v == blog.VisibilityPublic && writer == account.StateActive
+		v == blog.VisibilityPublic && writer == account.StateActive && standing.Reaches()
+}
+
+// WouldFederate reports whether a blog of visibility v would be federated
+// under the settings f and s: Federates for an active writer's blog of
+// normal standing. It is the settings' half of the rule, asked where no
+// one blog is meant.
+func WouldFederate(f Settings, s site.Settings, v blog.Visibility) bool {
+	return Federates(f, s, v, account.StateActive, blog.StandingNormal)
 }

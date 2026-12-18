@@ -124,7 +124,7 @@ func newWorldWith(t *testing.T, o worldOptions) *world {
 		Jobs: queuedJobs{}, Core: core, Mode: o.mode,
 	})
 	must("NewAccounts", err)
-	w.settings, err = app.NewSettings(s, clock, log)
+	w.settings, err = app.NewSettings(s, clock, log, o.mode, base)
 	must("NewSettings", err)
 	engine, err := testEngine()
 	must("NewEngine", err)

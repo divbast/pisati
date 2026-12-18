@@ -952,8 +952,7 @@ func TestUnlistedChoiceSaysItIsNotIndexed(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	_, doc := p.page(blogPath(uma.blog.PublicID, "/settings"), http.StatusOK, uma.cookie)
-	want := "Unlisted: anyone with the address can read it. It isn't listed, and search engines are asked not to " +
-		"index it."
+	want := "Unlisted: anyone with the link, and the site's admins, can read it. It isn't listed, and search engines are asked not to index it."
 	if msg.VisibilityUnlisted(l) != want {
 		t.Errorf("the unlisted choice says %q, want %q", msg.VisibilityUnlisted(l), want)
 	}

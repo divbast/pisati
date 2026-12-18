@@ -235,6 +235,9 @@ func (s *Site) autosaveFailed(w http.ResponseWriter, r *http.Request, err error,
 	case conflict && errors.Is(err, post.ErrPostLimit):
 		s.refuseAutosave(w, r, http.StatusConflict, formField, msg.PostsLimit(l, post.MaxPosts))
 		return
+	case conflict && errors.Is(err, app.ErrBlogSuspended):
+		s.refuseAutosave(w, r, http.StatusConflict, formField, msg.EditingRefused(l))
+		return
 	}
 	refusals := invalidsOf(err)
 	if len(refusals) == 0 {

@@ -80,7 +80,7 @@ func (c mailUsersCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		n, err := st.admin.Queue(ctx, app.ActorOperatorCLI, c.Subject, text, to)
+		n, err := st.admin.Queue(ctx, app.ByOperator{}, c.Subject, text, to)
 		switch {
 		case errors.Is(err, app.ErrAdminSubject):
 			return errors.New(mailUsersSubject)

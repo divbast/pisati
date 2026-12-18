@@ -385,7 +385,7 @@ func federationOfBlog(ctx context.Context, q *storedb.Queries, b storedb.ExportB
 		if err != nil {
 			return exportFederation{}, fmt.Errorf("a blog's place on the fediverse cannot be read from the database: %w", err)
 		}
-		on, err := federatesIn(ctx, q, row.Visibility, row.State)
+		on, err := federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
 		if err != nil {
 			return exportFederation{}, err
 		}

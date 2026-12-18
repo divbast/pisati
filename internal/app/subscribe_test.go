@@ -354,7 +354,8 @@ func TestConfirmThenUnsubscribeTokenWorks(t *testing.T) {
 }
 
 // TestSubscriptionLinkGone: a token that is not one, unknown, or past its
-// time does not work, and with mail off no link does.
+// time does not work, nor one of a suspended blog, as for a blog that is
+// gone, and with mail off no link does.
 func TestSubscriptionLinkGone(t *testing.T) {
 	t.Parallel()
 	w := newSubWorld(t)
@@ -383,6 +384,17 @@ func TestSubscriptionLinkGone(t *testing.T) {
 	}
 	if _, err := off.Subscribe(t.Context(), ana.blog.PublicID, "reader@example.org"); !errors.As(err, new(*app.NotFoundError)) {
 		t.Errorf("with mail off, Subscribe = %v, want *NotFoundError", err)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(ana.blog.ID))
+	if _, ok, err := w.subs.Check(t.Context(), tok); ok || err != nil {
+		t.Errorf("of a suspended blog, Check = %t, %v", ok, err)
+	}
+	if _, ok, err := w.subs.Confirm(t.Context(), tok); ok || err != nil {
+		t.Errorf("of a suspended blog, Confirm = %t, %v", ok, err)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'normal' WHERE id = ?`, int64(ana.blog.ID))
+	if _, ok, err := w.subs.Check(t.Context(), tok); !ok || err != nil {
+		t.Errorf("once the suspension is lifted, Check = %t, %v; want it to work", ok, err)
 	}
 	w.clock.set(w.now().Add(app.SubscribeLinkLife))
 	if _, ok, err := w.subs.Check(t.Context(), tok); ok || err != nil {
@@ -478,7 +490,8 @@ func TestSubscribeMember(t *testing.T) {
 }
 
 // TestSubscribeOffered: the page every subscription is answered with
-// names a blog that offers subscriptions by address, and no other.
+// names a blog that offers subscriptions by address, a hidden one among
+// them, and no other: not a suspended one.
 func TestSubscribeOffered(t *testing.T) {
 	t.Parallel()
 	w := newSubWorld(t)
@@ -491,6 +504,15 @@ func TestSubscribeOffered(t *testing.T) {
 	if err != nil || !ok || b.Name != ana.blog.Name || b.Title != ana.blog.Settings.Title.String() || b.Owner != "ana" {
 		t.Errorf("an offering blog: %+v, %t, %v", b, ok, err)
 	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'hidden' WHERE id = ?`, int64(ana.blog.ID))
+	if _, ok, err := w.subs.Offered(t.Context(), ana.blog.PublicID); !ok || err != nil {
+		t.Errorf("a hidden blog: %t, %v; want it offering", ok, err)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(ana.blog.ID))
+	if _, ok, err := w.subs.Offered(t.Context(), ana.blog.PublicID); ok || err != nil {
+		t.Errorf("a suspended blog: %t, %v", ok, err)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'normal' WHERE id = ?`, int64(ana.blog.ID))
 	exec(t, w.s, `UPDATE site_settings SET members_only = 1`)
 	if _, ok, err := w.subs.Offered(t.Context(), ana.blog.PublicID); ok || err != nil {
 		t.Errorf("a members-only site's blog: %t, %v", ok, err)

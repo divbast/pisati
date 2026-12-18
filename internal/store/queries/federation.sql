@@ -268,22 +268,23 @@ SELECT host, failing_since FROM remote_hosts WHERE failing_since IS NOT NULL ORD
 
 -- name: FederationBlogByID :one
 -- FederationBlogByID returns what decides whether the blog id is on the
--- fediverse: its public ID, its name, its visibility and the state of the
--- account that writes it.
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
+-- fediverse: its public ID, its name, its visibility, the state of the
+-- account that writes it, and its standing.
+SELECT b.id, b.public_id, b.name, b.visibility, u.state, b.standing
 FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.id = ?;
 
 -- name: FederationBlogByName :one
 -- FederationBlogByName returns the same of the blog named name, for the
 -- operator's commands, which name a blog as its readers do.
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
+SELECT b.id, b.public_id, b.name, b.visibility, u.state, b.standing
 FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.name = ?;
 
 -- name: CountFederatingBlogs :one
 -- CountFederatingBlogs returns how many blogs are public and written by an
--- active account: those that are on the fediverse while federation is on.
+-- active account, and not suspended: those that are on the fediverse while
+-- federation is on.
 SELECT count(*) FROM blogs AS b JOIN users AS u ON u.id = b.user_id
-WHERE b.visibility = 'public' AND u.state = 'active';
+WHERE b.visibility = 'public' AND u.state = 'active' AND b.standing <> 'suspended';
 
 -- name: CountFollowers :one
 -- CountFollowers returns how many follows every blog holds together.
@@ -302,7 +303,7 @@ SELECT count(*) FROM remote_hosts WHERE failing_since IS NOT NULL;
 -- FederationBlogByPublicID returns what FederationBlogByID does, of the
 -- blog whose public ID is public_id: what an address that names a blog by
 -- its public ID needs to decide whether the blog is on the fediverse.
-SELECT b.id, b.public_id, b.name, b.visibility, u.state
+SELECT b.id, b.public_id, b.name, b.visibility, u.state, b.standing
 FROM blogs AS b JOIN users AS u ON u.id = b.user_id WHERE b.public_id = ?;
 
 -- name: CountPublicPostsOfBlog :one
@@ -317,39 +318,41 @@ SELECT count(*) FROM users WHERE state = 'active';
 
 -- name: CountPostingAccountsSince :one
 -- CountPostingAccountsSince returns how many active accounts wrote a post
--- that went public at or after since, in a public blog: the accounts
--- NodeInfo shows as active in a month or half a year.
+-- that went public at or after since, in a public blog not suspended: the
+-- accounts NodeInfo shows as active in a month or half a year.
 SELECT count(DISTINCT b.user_id)
 FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 JOIN users AS u ON u.id = b.user_id
 WHERE p.state = 'published' AND p.kind = 'post' AND p.first_public_at >= sqlc.arg(since)
-    AND b.visibility = 'public' AND u.state = 'active';
+    AND b.visibility = 'public' AND b.standing <> 'suspended' AND u.state = 'active';
 
 -- name: CountPublicPosts :one
 -- CountPublicPosts returns how many published posts, not pages, public
--- blogs of active accounts hold together: the count NodeInfo shows with
--- its usage on.
+-- blogs of active accounts that are not suspended hold together: the
+-- count NodeInfo shows with its usage on.
 SELECT count(*)
 FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 JOIN users AS u ON u.id = b.user_id
-WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND u.state = 'active';
+WHERE p.state = 'published' AND p.kind = 'post' AND b.visibility = 'public' AND b.standing <> 'suspended'
+    AND u.state = 'active';
 
 -- name: PostMentionTargets :many
 -- PostMentionTargets returns the mentions found in the post post_id, by
 -- the text the writer wrote, each with the actor address of the remote
 -- account it names, or the public ID of the blog of this site it names;
 -- one of the two is NULL, and both are when neither is there any more. A
--- blog also gives its visibility and its writer's state, which decide
--- whether it is on the fediverse. A remote account also gives its host,
--- and whether the blog of the post blocked it.
+-- blog also gives its visibility, its writer's state and its standing,
+-- which decide whether it is on the fediverse. A remote account also gives
+-- its host, and whether the blog of the post blocked it.
 SELECT m.written, a.iri AS actor_iri, a.host AS actor_host,
     CAST(EXISTS (
         SELECT 1 FROM posts AS p JOIN blog_blocks AS k ON k.blog_id = p.blog_id
         WHERE p.id = m.post_id AND k.actor_iri = a.iri
     ) AS INTEGER) AS actor_blocked,
-    b.public_id AS blog_public_id, b.visibility AS blog_visibility, u.state AS blog_state
+    b.public_id AS blog_public_id, b.visibility AS blog_visibility, u.state AS blog_state,
+    b.standing AS blog_standing
 FROM post_mentions AS m
 LEFT JOIN remote_actors AS a ON a.id = m.actor_id
 LEFT JOIN blogs AS b ON b.id = m.blog_id
@@ -359,11 +362,11 @@ ORDER BY m.written;
 
 -- name: AnnouncedBlogs :many
 -- AnnouncedBlogs returns, after the blog after, in order, at most limit of
--- the blogs that are public, written by an active account, and followed
--- by at least one account: those whose actors a change of the site's mode
--- tells their followers of.
+-- the blogs that are public, not suspended, written by an active account,
+-- and followed by at least one account: those whose actors a change of the
+-- site's mode tells their followers of.
 SELECT b.id FROM blogs AS b JOIN users AS u ON u.id = b.user_id
-WHERE b.id > sqlc.arg(after) AND b.visibility = 'public' AND u.state = 'active'
+WHERE b.id > sqlc.arg(after) AND b.visibility = 'public' AND b.standing <> 'suspended' AND u.state = 'active'
     AND EXISTS (SELECT 1 FROM followers AS f WHERE f.blog_id = b.id)
 ORDER BY b.id LIMIT sqlc.arg(max);
 

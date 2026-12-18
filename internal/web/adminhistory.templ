@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"time"
+
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// adminHistoryContent is a page of the history: each entry, the newest
+// first, as when it was made, who made it, what they did and to what,
+// the target linked when it is there still, then what changed and the
+// reason; the link to the older entries, when there are some; or a line
+// when there are none.
+templ adminHistoryContent(l msg.Lang, v adminHistoryView) {
+	<h1>{ msg.AdminNavHistory(l) }</h1>
+	if len(v.entries) == 0 {
+		<p>{ msg.AdminHistoryNone(l) }</p>
+	} else {
+		<ul class="admin-list">
+			for _, e := range v.entries {
+				<li>
+					<time datetime={ e.At.UTC().Format(time.RFC3339) }>{ msg.DateTime(l, e.At) }</time>
+					{ " " + msg.AdminHistoryWho(l, e) + " " + msg.AdminHistoryDid(l, e) + " " }
+					if href := historyLink(e); v.links && href != "" {
+						<a href={ templ.SafeURL(href) }>{ msg.AdminHistoryTarget(l, e) }</a>{ msg.AdminHistoryDetail(l, e) }
+					} else {
+						{ msg.AdminHistoryTarget(l, e) + msg.AdminHistoryDetail(l, e) }
+					}
+				</li>
+			}
+		</ul>
+	}
+	if v.older != "" {
+		<p><a href={ templ.SafeURL(v.older) }>{ msg.NextPage(l) }</a></p>
+	}
+}

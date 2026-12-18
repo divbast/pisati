@@ -445,13 +445,14 @@ func logEnd(ctx context.Context, log *slog.Logger, end mailingEnd) {
 
 // newsletterFacts are a post and its blog as a newsletter reads them at
 // one moment: the post and its public revision, the blog, its newsletter
-// settings, and the state of its owner's account.
+// settings, the state of its owner's account, and its standing.
 type newsletterFacts struct {
 	post     storedb.NewsletterPostRow
 	blog     storedb.Blog
 	settings mail.Settings
 	vis      blog.Visibility
 	writer   account.State
+	standing blog.Standing
 }
 
 // readNewsletterFacts reads, through q, the post id and its blog as its
@@ -477,7 +478,11 @@ func readNewsletterFacts(ctx context.Context, q *storedb.Queries, id int64) (new
 	if !ok {
 		return newsletterFacts{}, false, errors.New("a blog in the database has a visibility that is not one, " + bug)
 	}
-	return newsletterFacts{post: p, blog: r.blog, settings: settings, vis: vis, writer: r.state}, true, nil
+	standing, err := standingIn(r.blog.Standing)
+	if err != nil {
+		return newsletterFacts{}, false, err
+	}
+	return newsletterFacts{post: p, blog: r.blog, settings: settings, vis: vis, writer: r.state, standing: standing}, true, nil
 }
 
 // gate returns what decides, under set, the site's settings, and with
@@ -485,7 +490,7 @@ func readNewsletterFacts(ctx context.Context, q *storedb.Queries, id int64) (new
 func (f newsletterFacts) gate(set site.Settings, on bool) mail.Gate {
 	return mail.Gate{
 		Relay: on, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: f.settings,
-		Visibility: f.vis, Writer: f.writer,
+		Visibility: f.vis, Writer: f.writer, Standing: f.standing,
 	}
 }
 

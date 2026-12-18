@@ -133,6 +133,9 @@ type mailUses struct {
 	subs      *app.Subscriptions
 	owner     *app.Subscribers
 	unsub     *app.Unsubscribe
+	// keys are the keys an address's lookup is made under, the zero
+	// MailKeys while the site sends no mail.
+	keys app.MailKeys
 }
 
 // mailDeps are what newMailUses makes the mail's use cases from.
@@ -255,5 +258,6 @@ func mailUsesOn(ctx context.Context, d mailDeps, h Host, log *slog.Logger) (mail
 	}
 	return mailUses{
 		addresses: addresses, resets: resets, news: news, postEmail: postEmail, replyTo: replyTo, subs: subs, owner: owner, unsub: unsub,
+		keys: keys,
 	}, nil
 }

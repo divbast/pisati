@@ -32,6 +32,7 @@ import (
 	"github.com/divbast/pisati/internal/relay"
 	"github.com/divbast/pisati/internal/relay/relaytest"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // mailingWorld is a site with mail on and a public blog of ana's whose
@@ -272,11 +273,12 @@ func sentTexts(t *testing.T, srv *relaytest.Server) map[string]string {
 	return out
 }
 
-// TestNothingSentThatMustNotBe: a newsletter whose post, blog, writer,
-// site or mail changes during the hold so that it must not go reaches no
-// relay, and its mailing ends dropped with the reason, logged once; a
-// post deleted during the hold takes its mailing with it.
+// TestNothingSentThatMustNotBe: a newsletter whose post, blog, blog's
+// standing, writer, site or mail changes during the hold so that it must
+// not go reaches no relay, and its mailing ends dropped with the reason,
+// logged once; a post deleted during the hold takes its mailing with it.
 func TestNothingSentThatMustNotBe(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	for _, c := range []struct {
 		reason string
@@ -293,6 +295,7 @@ func TestNothingSentThatMustNotBe(t *testing.T) {
 		}},
 		{"not-public", func(t *testing.T, w *mailingWorld, _ int64) { w.exec(t, `UPDATE blogs SET visibility = 'private'`) }},
 		{"not-public", func(t *testing.T, w *mailingWorld, _ int64) { w.exec(t, `UPDATE blogs SET visibility = 'unlisted'`) }},
+		{"not-public", func(t *testing.T, w *mailingWorld, _ int64) { w.exec(t, `UPDATE blogs SET standing = 'suspended'`) }},
 		{"writer-off", func(t *testing.T, w *mailingWorld, _ int64) {
 			w.exec(t, `UPDATE users SET state = 'disabled' WHERE id = ?`, w.owner)
 		}},

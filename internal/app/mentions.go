@@ -368,7 +368,7 @@ func (w *ResolveMentionsWorker) findBlog(ctx context.Context, h webfinger.Handle
 		if err != nil {
 			return err
 		}
-		if ok, err = federatesIn(ctx, q, row.Visibility, row.State); err != nil || !ok {
+		if ok, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing); err != nil || !ok {
 			return err
 		}
 		f = foundMention{

@@ -233,7 +233,7 @@ func TestDisabledGetsSecurityOnly(t *testing.T) {
 	alice, _, _ := w.alice(t)
 	w.mail.address(t, alice.ID, "alice@example.org")
 	w.toSecondStep(t, "alice", auth.Token{})
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "alice")); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, username(t, "alice")); err != nil {
 		t.Fatalf("Disable: %v", err)
 	}
 	alert := "second-step-failed for second-step-failed"

@@ -168,14 +168,16 @@ type PropertyValue struct {
 //
 // A Flag, a report, names a list of objects: Mastodon and GoToSocial send
 // the reported account first, then the reported posts. Its list is in
-// Objects, and its Object is nil. Every other type names one object, in
-// Object, and has no Objects.
+// Objects, and its Object is nil; its Content is the comment the report
+// was sent with, as the sender wrote it, "" for none. Every other type
+// names one object, in Object, and has no Objects and no Content.
 type Activity struct {
 	ID        IRI
 	Type      ActivityType
 	Actor     IRI
 	Object    Ref
 	Objects   []IRI
+	Content   string
 	To        []IRI
 	CC        []IRI
 	Published time.Time

@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// overviewContent is the panel's overview: what waits for the admins,
+// the sign-ups linked to their page; the servers whose deliveries fail;
+// the site's counts and version, each section saying so in one line when
+// it is empty; and, for the owner, the link to the page that moves the
+// site's ownership.
+templ overviewContent(l msg.Lang, v overviewView) {
+	<h1>{ msg.AdminOverview(l) }</h1>
+	<section aria-labelledby="waiting-heading">
+		<h2 id="waiting-heading">{ msg.AdminWaiting(l) }</h2>
+		if (!v.signups || v.o.Signups == 0) && v.o.OpenReports == 0 {
+			<p>{ msg.AdminNothingWaiting(l) }</p>
+		} else {
+			<ul>
+				if v.signups && v.o.Signups > 0 {
+					<li><a href={ templ.SafeURL(adminSignupsPath) }>{ msg.AdminSignupsWaiting(l, v.o.Signups) }</a></li>
+				}
+				if v.o.OpenReports > 0 {
+					<li>{ msg.AdminReportsOpen(l, v.o.OpenReports) }</li>
+				}
+			</ul>
+		}
+	</section>
+	<section aria-labelledby="attention-heading">
+		<h2 id="attention-heading">{ msg.AdminAttention(l) }</h2>
+		if v.o.FailingTotal == 0 {
+			<p>{ msg.AdminNothingNeedsAttention(l) }</p>
+		} else {
+			<p>{ msg.AdminServersFailing(l, v.o.FailingTotal, v.o.FailingSince) }</p>
+		}
+	</section>
+	<section aria-labelledby="site-heading">
+		<h2 id="site-heading">{ msg.AdminThisSite(l) }</h2>
+		<p>{ msg.AdminSiteCounts(l, v.o.Accounts, v.o.Blogs, v.o.Published, v.version) }</p>
+	</section>
+	if v.owner {
+		<p><a href={ templ.SafeURL(adminOwnershipPath) }>{ msg.AdminOwnership(l) }</a></p>
+	}
+}

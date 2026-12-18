@@ -69,7 +69,11 @@ templ newsletterContent(l msg.Lang, v newsletterView) {
 			id: string(app.FieldPostal), label: msg.NewsletterPostal(l), value: v.values.postal,
 			problem: v.problem(app.FieldPostal), hints: []hint{{"postal-hint", msg.NewsletterPostalHint(l)}},
 		}, 5)
-		<button type="submit">{ msg.NewsletterSave(l) }</button>
+		if v.suspended {
+			<p role="alert">{ msg.EditingRefused(l) }</p>
+		} else {
+			<button type="submit">{ msg.NewsletterSave(l) }</button>
+		}
 	</form>
 }
 

@@ -52,6 +52,9 @@ templ settingsContent(l msg.Lang, v settingsView) {
 	if v.saved {
 		<p role="status">{ msg.Saved(l) }</p>
 	}
+	if v.suspended {
+		<p role="alert">{ msg.EditingRefused(l) }</p>
+	}
 	<p>
 		<a href={ templ.SafeURL(blogHref(v.id, "")) }>{ msg.PostsLink(l) }</a>
 		if v.mail {
@@ -160,7 +163,9 @@ templ settingsContent(l msg.Lang, v settingsView) {
 			<p id="gopher-hint">{ msg.GopherHint(l) }</p>
 			<p id="gopher-state">{ v.gopher }</p>
 		</fieldset>
-		<button type="submit">{ msg.SaveSettingsButton(l) }</button>
+		if !v.suspended {
+			<button type="submit">{ msg.SaveSettingsButton(l) }</button>
+		}
 	</form>
 	<section aria-labelledby="css-heading">
 		<h2 id="css-heading">{ msg.CSSHeading(l) }</h2>
@@ -169,7 +174,9 @@ templ settingsContent(l msg.Lang, v settingsView) {
 				id: string(app.FieldCSS), label: msg.CSSHeading(l), value: v.css, problem: v.problem(app.FieldCSS),
 				hints: []hint{{"css-hint", v.cssHint(l)}},
 			}, 12)
-			<button type="submit">{ msg.SaveCSSButton(l) }</button>
+			if !v.suspended {
+				<button type="submit">{ msg.SaveCSSButton(l) }</button>
+			}
 		</form>
 	</section>
 	<p><a href={ templ.SafeURL(blogHref(v.id, "/delete")) }>{ msg.DeleteBlogLink(l) }</a></p>

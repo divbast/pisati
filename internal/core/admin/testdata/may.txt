@@ -1,0 +1,451 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# Who may do what in the admin panel, written out by hand from the
+# design's "Who may do what" table and the lines under it: one line for
+# each act, asker and thing acted on. Tests read it; nothing computes it.
+#
+# A line is five fields, or six, split by spaces:
+#
+#   act     read | settings | signups | invites | message    site-wide
+#           report | trust | account | standing | admins | ownership
+#                                                   on an account
+#   by      owner | admin | trusted | user          the asker's role
+#   on      site, or the role of the account acted on: owner | admin |
+#           trusted | user. For report, the account whose blog the
+#           report is about; for ownership, the new owner
+#   self    - for site; for an account, yes when it is the asker's own
+#   answer  yes | no, or panic: a site-wide act on an account, or an
+#           act on an account given the site, is a bug in the caller
+#   name    optional: a name for the line's case
+#
+# The rules the answers follow:
+#   - Only the owner and admins may do anything here.
+#   - Nobody acts on the owner's account or blogs, nor on their own,
+#     except that the owner may close a report about their own blog.
+#   - An admin may close a report about another admin's blog.
+#   - trust moves an account between trusted and user. Making an admin
+#     trusted or a user is admins, so trust on an admin's account is no
+#     for everyone.
+#   - account and standing on an admin's account are the owner's alone.
+#   - admins (to or from admin) and ownership are the owner's alone.
+#
+# Lines starting with # and empty lines are skipped.
+
+# read: Read the panel, search, see the history. Site-wide: owner and admins only.
+read      owner   site    -   yes
+read      admin   site    -   yes
+read      trusted site    -   no
+read      user    site    -   no
+read      owner   owner   no  panic
+read      owner   owner   yes panic
+read      owner   admin   no  panic
+read      owner   admin   yes panic
+read      owner   trusted no  panic
+read      owner   trusted yes panic
+read      owner   user    no  panic
+read      owner   user    yes panic
+read      admin   owner   no  panic
+read      admin   owner   yes panic
+read      admin   admin   no  panic
+read      admin   admin   yes panic
+read      admin   trusted no  panic
+read      admin   trusted yes panic
+read      admin   user    no  panic
+read      admin   user    yes panic
+read      trusted owner   no  panic
+read      trusted owner   yes panic
+read      trusted admin   no  panic
+read      trusted admin   yes panic
+read      trusted trusted no  panic
+read      trusted trusted yes panic
+read      trusted user    no  panic
+read      trusted user    yes panic
+read      user    owner   no  panic
+read      user    owner   yes panic
+read      user    admin   no  panic
+read      user    admin   yes panic
+read      user    trusted no  panic
+read      user    trusted yes panic
+read      user    user    no  panic
+read      user    user    yes panic
+
+# settings: Change settings, embed hosts, federation lists, About and Privacy. Site-wide: owner and admins only.
+settings  owner   site    -   yes
+settings  admin   site    -   yes
+settings  trusted site    -   no
+settings  user    site    -   no
+settings  owner   owner   no  panic
+settings  owner   owner   yes panic
+settings  owner   admin   no  panic
+settings  owner   admin   yes panic
+settings  owner   trusted no  panic
+settings  owner   trusted yes panic
+settings  owner   user    no  panic
+settings  owner   user    yes panic
+settings  admin   owner   no  panic
+settings  admin   owner   yes panic
+settings  admin   admin   no  panic
+settings  admin   admin   yes panic
+settings  admin   trusted no  panic
+settings  admin   trusted yes panic
+settings  admin   user    no  panic
+settings  admin   user    yes panic
+settings  trusted owner   no  panic
+settings  trusted owner   yes panic
+settings  trusted admin   no  panic
+settings  trusted admin   yes panic
+settings  trusted trusted no  panic
+settings  trusted trusted yes panic
+settings  trusted user    no  panic
+settings  trusted user    yes panic
+settings  user    owner   no  panic
+settings  user    owner   yes panic
+settings  user    admin   no  panic
+settings  user    admin   yes panic
+settings  user    trusted no  panic
+settings  user    trusted yes panic
+settings  user    user    no  panic
+settings  user    user    yes panic
+
+# signups: Approve or decline sign-ups. Site-wide: owner and admins only.
+signups   owner   site    -   yes
+signups   admin   site    -   yes
+signups   trusted site    -   no
+signups   user    site    -   no
+signups   owner   owner   no  panic
+signups   owner   owner   yes panic
+signups   owner   admin   no  panic
+signups   owner   admin   yes panic
+signups   owner   trusted no  panic
+signups   owner   trusted yes panic
+signups   owner   user    no  panic
+signups   owner   user    yes panic
+signups   admin   owner   no  panic
+signups   admin   owner   yes panic
+signups   admin   admin   no  panic
+signups   admin   admin   yes panic
+signups   admin   trusted no  panic
+signups   admin   trusted yes panic
+signups   admin   user    no  panic
+signups   admin   user    yes panic
+signups   trusted owner   no  panic
+signups   trusted owner   yes panic
+signups   trusted admin   no  panic
+signups   trusted admin   yes panic
+signups   trusted trusted no  panic
+signups   trusted trusted yes panic
+signups   trusted user    no  panic
+signups   trusted user    yes panic
+signups   user    owner   no  panic
+signups   user    owner   yes panic
+signups   user    admin   no  panic
+signups   user    admin   yes panic
+signups   user    trusted no  panic
+signups   user    trusted yes panic
+signups   user    user    no  panic
+signups   user    user    yes panic
+
+# invites: Withdraw any invite. Site-wide: owner and admins only.
+invites   owner   site    -   yes
+invites   admin   site    -   yes
+invites   trusted site    -   no
+invites   user    site    -   no
+invites   owner   owner   no  panic
+invites   owner   owner   yes panic
+invites   owner   admin   no  panic
+invites   owner   admin   yes panic
+invites   owner   trusted no  panic
+invites   owner   trusted yes panic
+invites   owner   user    no  panic
+invites   owner   user    yes panic
+invites   admin   owner   no  panic
+invites   admin   owner   yes panic
+invites   admin   admin   no  panic
+invites   admin   admin   yes panic
+invites   admin   trusted no  panic
+invites   admin   trusted yes panic
+invites   admin   user    no  panic
+invites   admin   user    yes panic
+invites   trusted owner   no  panic
+invites   trusted owner   yes panic
+invites   trusted admin   no  panic
+invites   trusted admin   yes panic
+invites   trusted trusted no  panic
+invites   trusted trusted yes panic
+invites   trusted user    no  panic
+invites   trusted user    yes panic
+invites   user    owner   no  panic
+invites   user    owner   yes panic
+invites   user    admin   no  panic
+invites   user    admin   yes panic
+invites   user    trusted no  panic
+invites   user    trusted yes panic
+invites   user    user    no  panic
+invites   user    user    yes panic
+
+# message: Send messages. Site-wide: owner and admins only.
+message   owner   site    -   yes
+message   admin   site    -   yes
+message   trusted site    -   no
+message   user    site    -   no
+message   owner   owner   no  panic
+message   owner   owner   yes panic
+message   owner   admin   no  panic
+message   owner   admin   yes panic
+message   owner   trusted no  panic
+message   owner   trusted yes panic
+message   owner   user    no  panic
+message   owner   user    yes panic
+message   admin   owner   no  panic
+message   admin   owner   yes panic
+message   admin   admin   no  panic
+message   admin   admin   yes panic
+message   admin   trusted no  panic
+message   admin   trusted yes panic
+message   admin   user    no  panic
+message   admin   user    yes panic
+message   trusted owner   no  panic
+message   trusted owner   yes panic
+message   trusted admin   no  panic
+message   trusted admin   yes panic
+message   trusted trusted no  panic
+message   trusted trusted yes panic
+message   trusted user    no  panic
+message   trusted user    yes panic
+message   user    owner   no  panic
+message   user    owner   yes panic
+message   user    admin   no  panic
+message   user    admin   yes panic
+message   user    trusted no  panic
+message   user    trusted yes panic
+message   user    user    no  panic
+message   user    user    yes panic
+
+# report: Close or reopen a report about a blog of the account.
+report    owner   site    -   panic
+report    admin   site    -   panic
+report    trusted site    -   panic
+report    user    site    -   panic
+report    owner   owner   no  no
+report    owner   owner   yes yes   the-owner-closes-a-report-on-their-own-blog
+report    owner   admin   no  yes
+report    owner   admin   yes no
+report    owner   trusted no  yes
+report    owner   trusted yes no
+report    owner   user    no  yes
+report    owner   user    yes no
+report    admin   owner   no  no
+report    admin   owner   yes no
+report    admin   admin   no  yes   an-admin-closes-a-report-on-another-admins-blog
+report    admin   admin   yes no    an-admin-closes-a-report-on-their-own-blog
+report    admin   trusted no  yes
+report    admin   trusted yes no
+report    admin   user    no  yes
+report    admin   user    yes no
+report    trusted owner   no  no
+report    trusted owner   yes no
+report    trusted admin   no  no
+report    trusted admin   yes no
+report    trusted trusted no  no
+report    trusted trusted yes no
+report    trusted user    no  no
+report    trusted user    yes no
+report    user    owner   no  no
+report    user    owner   yes no
+report    user    admin   no  no
+report    user    admin   yes no
+report    user    trusted no  no
+report    user    trusted yes no
+report    user    user    no  no
+report    user    user    yes no
+
+# trust: Make someone trusted, or an ordinary user again.
+trust     owner   site    -   panic
+trust     admin   site    -   panic
+trust     trusted site    -   panic
+trust     user    site    -   panic
+trust     owner   owner   no  no
+trust     owner   owner   yes no
+trust     owner   admin   no  no
+trust     owner   admin   yes no
+trust     owner   trusted no  yes
+trust     owner   trusted yes no
+trust     owner   user    no  yes
+trust     owner   user    yes no
+trust     admin   owner   no  no
+trust     admin   owner   yes no
+trust     admin   admin   no  no
+trust     admin   admin   yes no
+trust     admin   trusted no  yes
+trust     admin   trusted yes no
+trust     admin   user    no  yes   an-admin-makes-a-user-trusted
+trust     admin   user    yes no
+trust     trusted owner   no  no
+trust     trusted owner   yes no
+trust     trusted admin   no  no
+trust     trusted admin   yes no
+trust     trusted trusted no  no
+trust     trusted trusted yes no
+trust     trusted user    no  no
+trust     trusted user    yes no
+trust     user    owner   no  no
+trust     user    owner   yes no
+trust     user    admin   no  no
+trust     user    admin   yes no
+trust     user    trusted no  no
+trust     user    trusted yes no
+trust     user    user    no  no
+trust     user    user    yes no
+
+# account: Turn off, turn on, sign out, delete, allow new blogs.
+account   owner   site    -   panic
+account   admin   site    -   panic
+account   trusted site    -   panic
+account   user    site    -   panic
+account   owner   owner   no  no
+account   owner   owner   yes no
+account   owner   admin   no  yes
+account   owner   admin   yes no
+account   owner   trusted no  yes
+account   owner   trusted yes no
+account   owner   user    no  yes
+account   owner   user    yes no
+account   admin   owner   no  no
+account   admin   owner   yes no
+account   admin   admin   no  no
+account   admin   admin   yes no
+account   admin   trusted no  yes
+account   admin   trusted yes no
+account   admin   user    no  yes
+account   admin   user    yes no
+account   trusted owner   no  no
+account   trusted owner   yes no
+account   trusted admin   no  no
+account   trusted admin   yes no
+account   trusted trusted no  no
+account   trusted trusted yes no
+account   trusted user    no  no
+account   trusted user    yes no
+account   user    owner   no  no
+account   user    owner   yes no
+account   user    admin   no  no
+account   user    admin   yes no
+account   user    trusted no  no
+account   user    trusted yes no
+account   user    user    no  no
+account   user    user    yes no
+
+# standing: Hide or suspend their blogs, or make them normal again.
+standing  owner   site    -   panic
+standing  admin   site    -   panic
+standing  trusted site    -   panic
+standing  user    site    -   panic
+standing  owner   owner   no  no
+standing  owner   owner   yes no
+standing  owner   admin   no  yes
+standing  owner   admin   yes no
+standing  owner   trusted no  yes
+standing  owner   trusted yes no
+standing  owner   user    no  yes
+standing  owner   user    yes no
+standing  admin   owner   no  no
+standing  admin   owner   yes no
+standing  admin   admin   no  no    an-admin-hides-an-admins-blog
+standing  admin   admin   yes no
+standing  admin   trusted no  yes
+standing  admin   trusted yes no
+standing  admin   user    no  yes
+standing  admin   user    yes no
+standing  trusted owner   no  no
+standing  trusted owner   yes no
+standing  trusted admin   no  no
+standing  trusted admin   yes no
+standing  trusted trusted no  no
+standing  trusted trusted yes no
+standing  trusted user    no  no
+standing  trusted user    yes no
+standing  user    owner   no  no
+standing  user    owner   yes no
+standing  user    admin   no  no
+standing  user    admin   yes no
+standing  user    trusted no  no
+standing  user    trusted yes no
+standing  user    user    no  no
+standing  user    user    yes no
+
+# admins: Make or remove an admin.
+admins    owner   site    -   panic
+admins    admin   site    -   panic
+admins    trusted site    -   panic
+admins    user    site    -   panic
+admins    owner   owner   no  no
+admins    owner   owner   yes no
+admins    owner   admin   no  yes
+admins    owner   admin   yes no
+admins    owner   trusted no  yes
+admins    owner   trusted yes no
+admins    owner   user    no  yes
+admins    owner   user    yes no
+admins    admin   owner   no  no
+admins    admin   owner   yes no
+admins    admin   admin   no  no
+admins    admin   admin   yes no
+admins    admin   trusted no  no
+admins    admin   trusted yes no
+admins    admin   user    no  no    an-admin-makes-a-user-an-admin
+admins    admin   user    yes no
+admins    trusted owner   no  no
+admins    trusted owner   yes no
+admins    trusted admin   no  no
+admins    trusted admin   yes no
+admins    trusted trusted no  no
+admins    trusted trusted yes no
+admins    trusted user    no  no
+admins    trusted user    yes no
+admins    user    owner   no  no
+admins    user    owner   yes no
+admins    user    admin   no  no
+admins    user    admin   yes no
+admins    user    trusted no  no
+admins    user    trusted yes no
+admins    user    user    no  no
+admins    user    user    yes no
+
+# ownership: Move the site's ownership to the account.
+ownership owner   site    -   panic
+ownership admin   site    -   panic
+ownership trusted site    -   panic
+ownership user    site    -   panic
+ownership owner   owner   no  no
+ownership owner   owner   yes no
+ownership owner   admin   no  yes
+ownership owner   admin   yes no
+ownership owner   trusted no  yes
+ownership owner   trusted yes no
+ownership owner   user    no  yes
+ownership owner   user    yes no
+ownership admin   owner   no  no
+ownership admin   owner   yes no
+ownership admin   admin   no  no
+ownership admin   admin   yes no
+ownership admin   trusted no  no
+ownership admin   trusted yes no
+ownership admin   user    no  no
+ownership admin   user    yes no
+ownership trusted owner   no  no
+ownership trusted owner   yes no
+ownership trusted admin   no  no
+ownership trusted admin   yes no
+ownership trusted trusted no  no
+ownership trusted trusted yes no
+ownership trusted user    no  no
+ownership trusted user    yes no
+ownership user    owner   no  no
+ownership user    owner   yes no
+ownership user    admin   no  no
+ownership user    admin   yes no
+ownership user    trusted no  no
+ownership user    trusted yes no
+ownership user    user    no  no
+ownership user    user    yes no

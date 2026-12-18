@@ -63,7 +63,7 @@ func newFedWorldWith(t *testing.T, base string, newKey func() (*rsa.PrivateKey, 
 	if err != nil {
 		t.Fatalf("NewFederation: %v", err)
 	}
-	if w.settings, err = app.NewSettings(s, clock, log); err != nil {
+	if w.settings, err = app.NewSettings(s, clock, log, site.ModeMulti, baseURL(t, base)); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
 	return w
@@ -285,7 +285,7 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 	react(t, w.s, untouched, good)
 	exec(t, w.s, `UPDATE posts SET counts_changed_at = 5`)
 
-	removed, err := w.f.Block(ctx, domain(t, "bad.example"))
+	removed, err := w.f.Block(ctx, app.ByOperator{}, domain(t, "bad.example"))
 	if err != nil || removed != 3 {
 		t.Fatalf("Block = %d, %v; want 3 followers removed", removed, err)
 	}
@@ -311,7 +311,7 @@ func TestBlockRemovesFollowersAndReactions(t *testing.T) {
 		t.Errorf("Lists after Block = %+v, %v; want bad.example blocked and good.example admitted", lists, err)
 	}
 	// Blocking again lists nothing twice, and finds nothing more to remove.
-	if removed, err := w.f.Block(ctx, domain(t, "bad.example")); err != nil || removed != 0 {
+	if removed, err := w.f.Block(ctx, app.ByOperator{}, domain(t, "bad.example")); err != nil || removed != 0 {
 		t.Errorf("Block again = %d, %v; want 0", removed, err)
 	}
 	if n := countOf(t, w.s, `SELECT count(*) FROM federation_domains WHERE list = 'block'`); n != 1 {
@@ -332,7 +332,7 @@ func TestBlockRemovesInBatches(t *testing.T) {
 			'https://bulk.example/u/' || i || '#k', 'key', 1, 1 FROM n`)
 	exec(t, w.s, `INSERT INTO followers (public_id, blog_id, actor_id, follow_iri, created_at)
 		SELECT 'f' || id, ?, id, 'https://remote.example/f/' || id, 1 FROM remote_actors`, alice.blog)
-	removed, err := w.f.Block(t.Context(), domain(t, "bulk.example"))
+	removed, err := w.f.Block(t.Context(), app.ByOperator{}, domain(t, "bulk.example"))
 	if err != nil || removed != 1200 {
 		t.Fatalf("Block = %d, %v; want 1200", removed, err)
 	}
@@ -349,7 +349,7 @@ func TestBlockCoversSubdomains(t *testing.T) {
 		hosts[h] = remoteActor(t, w.s, h, "u")
 		follow(t, w.s, alice.blog, hosts[h])
 	}
-	removed, err := w.f.Block(t.Context(), domain(t, "b.example"))
+	removed, err := w.f.Block(t.Context(), app.ByOperator{}, domain(t, "b.example"))
 	if err != nil || removed != 2 {
 		t.Fatalf("Block = %d, %v; want 2", removed, err)
 	}
@@ -372,29 +372,29 @@ func TestListsAreCapped(t *testing.T) {
 	exec(t, w.s, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 		INSERT INTO federation_domains (domain, list, added_at)
 		SELECT 'd' || i || '.example', CASE WHEN i % 2 = 0 THEN 'block' ELSE 'allow' END, 1 FROM n`, federation.MaxListed)
-	if _, err := w.f.Block(ctx, domain(t, "new.example")); !errors.Is(err, app.ErrListFull) {
+	if _, err := w.f.Block(ctx, app.ByOperator{}, domain(t, "new.example")); !errors.Is(err, app.ErrListFull) {
 		t.Errorf("Block on full lists = %v, want ErrListFull", err)
 	}
-	if _, err := w.f.Allow(ctx, domain(t, "new.example")); !errors.Is(err, app.ErrListFull) {
+	if _, err := w.f.Allow(ctx, app.ByOperator{}, domain(t, "new.example")); !errors.Is(err, app.ErrListFull) {
 		t.Errorf("Allow on full lists = %v, want ErrListFull", err)
 	}
 	if n := countOf(t, w.s, `SELECT count(*) FROM federation_domains WHERE domain = 'new.example'`); n != 0 {
 		t.Errorf("a refused domain was listed %d times", n)
 	}
-	if changed, err := w.f.Allow(ctx, domain(t, "d1.example")); err != nil || changed {
+	if changed, err := w.f.Allow(ctx, app.ByOperator{}, domain(t, "d1.example")); err != nil || changed {
 		t.Errorf("Allow of a listed domain = %v, %v; want no change", changed, err)
 	}
-	if _, err := w.f.Block(ctx, domain(t, "d1.example")); !errors.Is(err, app.ErrListFull) {
+	if _, err := w.f.Block(ctx, app.ByOperator{}, domain(t, "d1.example")); !errors.Is(err, app.ErrListFull) {
 		t.Errorf("Block of a domain that is only allowed, on full lists = %v, want ErrListFull", err)
 	}
 	blocked, allowed, err := w.f.Listed(ctx)
 	if err != nil || len(blocked)+len(allowed) != federation.MaxListed {
 		t.Fatalf("Listed = %d + %d domains, %v; want %d together", len(blocked), len(allowed), err, federation.MaxListed)
 	}
-	if changed, err := w.f.Unblock(ctx, domain(t, "d2.example")); err != nil || !changed {
+	if changed, err := w.f.Unblock(ctx, app.ByOperator{}, domain(t, "d2.example")); err != nil || !changed {
 		t.Fatalf("Unblock = %v, %v", changed, err)
 	}
-	if changed, err := w.f.Allow(ctx, domain(t, "new.example")); err != nil || !changed {
+	if changed, err := w.f.Allow(ctx, app.ByOperator{}, domain(t, "new.example")); err != nil || !changed {
 		t.Errorf("Allow once there is room = %v, %v; want it listed", changed, err)
 	}
 }
@@ -411,17 +411,17 @@ func TestListsChange(t *testing.T) {
 		do   func() (bool, error)
 		want bool
 	}{
-		{"Allow", func() (bool, error) { return w.f.Allow(ctx, d) }, true},
-		{"Allow again", func() (bool, error) { return w.f.Allow(ctx, d) }, false},
-		{"Unblock when not blocked", func() (bool, error) { return w.f.Unblock(ctx, d) }, false},
-		{"Disallow", func() (bool, error) { return w.f.Disallow(ctx, d) }, true},
-		{"Disallow again", func() (bool, error) { return w.f.Disallow(ctx, d) }, false},
+		{"Allow", func() (bool, error) { return w.f.Allow(ctx, app.ByOperator{}, d) }, true},
+		{"Allow again", func() (bool, error) { return w.f.Allow(ctx, app.ByOperator{}, d) }, false},
+		{"Unblock when not blocked", func() (bool, error) { return w.f.Unblock(ctx, app.ByOperator{}, d) }, false},
+		{"Disallow", func() (bool, error) { return w.f.Disallow(ctx, app.ByOperator{}, d) }, true},
+		{"Disallow again", func() (bool, error) { return w.f.Disallow(ctx, app.ByOperator{}, d) }, false},
 	} {
 		if got, err := c.do(); err != nil || got != c.want {
 			t.Errorf("step %d, %s = %v, %v; want %v", step, c.name, got, err, c.want)
 		}
 	}
-	if _, err := w.f.Allow(ctx, d); err != nil {
+	if _, err := w.f.Allow(ctx, app.ByOperator{}, d); err != nil {
 		t.Fatal(err)
 	}
 	lists, err := w.f.Lists(ctx)
@@ -434,19 +434,20 @@ func TestListsChange(t *testing.T) {
 	if got := lists.Admit("other.example", federation.ModeAllowList); got != federation.NotListed {
 		t.Errorf("an unlisted server in allow-list mode: %v", got)
 	}
-	if _, err := w.f.Block(ctx, d); err != nil {
+	if _, err := w.f.Block(ctx, app.ByOperator{}, d); err != nil {
 		t.Fatal(err)
 	}
 	if lists, err = w.f.Lists(ctx); err != nil || lists.Admit("friend.example", federation.ModeAllowList) != federation.Blocked {
 		t.Errorf("a server on both lists is not blocked: %v", err)
 	}
-	if changed, err := w.f.Unblock(ctx, d); err != nil || !changed {
+	if changed, err := w.f.Unblock(ctx, app.ByOperator{}, d); err != nil || !changed {
 		t.Errorf("Unblock = %v, %v; want it unblocked", changed, err)
 	}
 }
 
 // TestFederatingFollowsTheRule: a blog federates while federation is on,
-// it is public, and its writer's account is active.
+// it is public, its writer's account is active, and it is not suspended:
+// a hidden blog federates.
 func TestFederatingFollowsTheRule(t *testing.T) {
 	t.Parallel()
 	w := newFedWorld(t, httpsBase)
@@ -464,6 +465,11 @@ func TestFederatingFollowsTheRule(t *testing.T) {
 	check(alice.blog, true, "a public blog, federation on")
 	check(quiet.blog, false, "an unlisted blog")
 	check(alice.blog+1000, false, "a blog that does not exist")
+	exec(t, w.s, `UPDATE blogs SET standing = 'hidden' WHERE id = ?`, alice.blog)
+	check(alice.blog, true, "a hidden blog")
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, alice.blog)
+	check(alice.blog, false, "a suspended blog")
+	exec(t, w.s, `UPDATE blogs SET standing = 'normal' WHERE id = ?`, alice.blog)
 	exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, alice.user)
 	check(alice.blog, false, "a blog of a disabled account")
 }
@@ -502,6 +508,10 @@ func TestStatus(t *testing.T) {
 	if got.Settings.Federation != site.On || got.Blogs != 1 || got.Followers != 3 || got.FollowerServers != 2 ||
 		got.Blocked != 2 || got.Allowed != 1 || got.FailingTotal != 2 {
 		t.Errorf("Status = %+v, want on, 1 blog, 3 followers on 2 servers, 2 blocked, 1 allowed, 2 failing", got)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, alice.blog)
+	if suspended, err := w.f.Status(ctx); err != nil || suspended.Blogs != 0 {
+		t.Errorf("Status with the one public blog suspended = %d blogs, %v; want none", suspended.Blogs, err)
 	}
 	if len(got.Failing) != 2 || got.Failing[0].Host != "old.example" || got.Failing[1].Host != "slow.example" ||
 		!got.Failing[0].Since.Equal(time.UnixMilli(1000)) {

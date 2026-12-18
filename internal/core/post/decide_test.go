@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 )
 
@@ -262,10 +263,32 @@ func TestDue(t *testing.T) {
 				if w.active {
 					want = s.due
 				}
-				if got := post.Due(in(draft(t), s.state), w.state, now); got != want {
+				if got := post.Due(in(draft(t), s.state), w.state, blog.StandingNormal, now); got != want {
 					t.Fatalf("Due = %v, want %v", got, want)
 				}
 			})
+		}
+	}
+}
+
+// TestDueHeldWhenSuspended: a scheduled post whose time has come is held
+// while its blog is suspended, and while its standing was never read, as
+// for a writer who is not active; a hidden blog's publishes. One whose
+// time has not come is due later whatever the standing.
+func TestDueHeldWhenSuspended(t *testing.T) {
+	for st, want := range map[blog.Standing]post.DueVerdict{
+		blog.StandingNormal:    post.DueNow,
+		blog.StandingHidden:    post.DueNow,
+		blog.StandingSuspended: post.DueHeld,
+		blog.Standing(0):       post.DueHeld,
+	} {
+		p := in(draft(t), post.Scheduled{At: past})
+		if got := post.Due(p, account.StateActive, st, now); got != want {
+			t.Errorf("Due(%q) = %v, want %v", st, got, want)
+		}
+		later := in(draft(t), post.Scheduled{At: future})
+		if got := post.Due(later, account.StateActive, st, now); got != post.DueLater {
+			t.Errorf("Due(%q, not yet) = %v, want DueLater", st, got)
 		}
 	}
 }

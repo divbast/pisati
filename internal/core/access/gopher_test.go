@@ -47,10 +47,10 @@ func readGopherTable(t *testing.T) []gopherRow {
 			continue
 		}
 		fields := strings.Fields(line)
-		if len(fields) != 6 {
-			t.Fatalf("line %d has %d fields, want 6: %q", n, len(fields), line)
+		if len(fields) != 7 {
+			t.Fatalf("line %d has %d fields, want 7: %q", n, len(fields), line)
 		}
-		key := strings.Join(fields[:5], "-")
+		key := strings.Join(fields[:6], "-")
 		if first, ok := seen[key]; ok {
 			t.Fatalf("line %d repeats line %d's case %s", n, first, key)
 		}
@@ -65,15 +65,17 @@ func readGopherTable(t *testing.T) []gopherRow {
 				Owner:      owner,
 				Visibility: field(t, n, visibilities, fields[2]),
 				Writer:     field(t, n, writers, fields[3]),
-				Gopher:     field(t, n, gopherSwitches, fields[4]),
+				Standing:   field(t, n, standings, fields[4]),
+				Gopher:     field(t, n, gopherSwitches, fields[5]),
 			},
-			read: field(t, n, decisions, fields[5]),
+			read: field(t, n, decisions, fields[6]),
 		})
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatalf("read the table: %v", err)
 	}
-	if want := len(switches) * len(switches) * len(visibilities) * len(writers) * len(gopherSwitches); len(rows) != want {
+	want := len(switches) * len(switches) * len(visibilities) * len(writers) * len(standings) * len(gopherSwitches)
+	if len(rows) != want {
 		t.Fatalf("the table has %d cases, want every one of the %d", len(rows), want)
 	}
 	return rows
@@ -134,7 +136,9 @@ func TestGopherNeverWiderThanTheWeb(t *testing.T) {
 // switch alone would decide.
 func TestReadGopherRefusesUnknownValues(t *testing.T) {
 	t.Parallel()
-	good := access.Blog{Owner: owner, Writer: access.WriterActive, Visibility: blog.VisibilityPublic}
+	good := access.Blog{
+		Owner: owner, Writer: access.WriterActive, Standing: blog.StandingNormal, Visibility: blog.VisibilityPublic,
+	}
 	tests := map[string]func(){
 		"unknown switch": func() {
 			b := good
@@ -144,6 +148,11 @@ func TestReadGopherRefusesUnknownValues(t *testing.T) {
 		"zero writer, switch off": func() {
 			b := good
 			b.Writer, b.Gopher = 0, blog.GopherOff
+			access.ReadGopher(site.Settings{}, b)
+		},
+		"zero standing, switch off": func() {
+			b := good
+			b.Standing, b.Gopher = 0, blog.GopherOff
 			access.ReadGopher(site.Settings{}, b)
 		},
 		"no state": func() { access.ReadGopherPost(site.Settings{}, good, nil) },

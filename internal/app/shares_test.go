@@ -189,9 +189,9 @@ func TestShareEnds(t *testing.T) {
 		t.Helper()
 		var err error
 		if on {
-			err = w.accounts.Enable(ctx, app.ActorOperatorCLI, bob.acct.Username)
+			err = w.accounts.Enable(ctx, app.ByOperator{}, bob.acct.Username)
 		} else {
-			err = w.accounts.Disable(ctx, app.ActorOperatorCLI, bob.acct.Username)
+			err = w.accounts.Disable(ctx, app.ByOperator{}, bob.acct.Username)
 		}
 		if err != nil {
 			t.Fatalf("turning bob's account on (%v): %v", on, err)

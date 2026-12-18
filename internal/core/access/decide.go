@@ -29,7 +29,8 @@ func ReadSite(s site.Settings, a Asker) Decision {
 // ReadBlog decides who may read b's pages. In this order:
 //  1. on a members-only site, a Stranger is sent to sign in, whatever
 //     b is, so the answer says nothing about what exists;
-//  2. a blog whose writer is off is Missing, to its owner too;
+//  2. a blog whose writer is off, or that is suspended, is Missing, to
+//     its owner too;
 //  3. the owner reads it, kept by no shared cache, and indexed only when
 //     b is public on a site that is not members-only;
 //  4. a private blog is Missing to everyone else;
@@ -39,19 +40,32 @@ func ReadSite(s site.Settings, a Asker) Decision {
 //     a shared cache only for a Stranger; on a members-only site both
 //     are kept by no shared cache and hidden.
 //
-// It takes no role: an admin reads exactly as any other Member. Any
-// value outside its closed set, such as the zero Writer or Visibility,
-// is a bug in the caller, and ReadBlog panics.
+// A hidden blog is read as a normal one, but is always hidden from
+// search engines. It takes no role: an admin reads exactly as any other
+// Member. Any value outside its closed set, such as the zero Writer,
+// Standing or Visibility, is a bug in the caller, and ReadBlog panics.
 func ReadBlog(s site.Settings, b Blog, a Asker) Decision {
+	hidden := known(b.Standing) == blog.StandingHidden
+	d := readBlog(s, b, a)
+	if allowed, ok := d.(Allowed); ok && hidden {
+		allowed.Robots = RobotsHide
+		return allowed
+	}
+	return d
+}
+
+// readBlog is ReadBlog's answer for a blog of any standing but hidden,
+// and for a hidden blog before it is hidden from search engines.
+func readBlog(s site.Settings, b Blog, a Asker) Decision {
 	mo := membersOnly(s)
 	stranger := isStranger(a)
-	active := isActive(b.Writer)
+	gone := !isActive(b.Writer) || known(b.Standing) == blog.StandingSuspended
 	locked := isLocked(b.Lock)
 	public := isPublic(b.Visibility)
 	switch {
 	case mo && stranger:
 		return SignIn{}
-	case !active:
+	case gone:
 		return Missing{}
 	case owns(a, b.Owner):
 		if public && !mo {
@@ -107,6 +121,32 @@ func ofState(d Decision, st post.State) Decision {
 	panic("access: a post's State is nil or not one of post's states, which is a bug in Pisati")
 }
 
+// AdminReads reports whether a site's admin may read, in the panel, a
+// post of state st in b: true only for a published post of a blog that
+// is not private, whatever b's standing or its writer's state, so that
+// an admin can check a blog they hid or suspended. It never reads b's
+// Writer, Lock or Gopher switch. A zero or unknown Standing or
+// Visibility, or a nil st, is a bug in the caller, and AdminReads panics.
+func AdminReads(b Blog, st post.State) bool {
+	known(b.Standing)
+	var open bool
+	switch b.Visibility {
+	case blog.VisibilityPublic, blog.VisibilityUnlisted, blog.VisibilityPassword:
+		open = true
+	case blog.VisibilityPrivate:
+		open = false
+	default:
+		panic("access: a blog's Visibility is not one of blog's constants, which is a bug in Pisati")
+	}
+	switch st.(type) {
+	case post.Published:
+		return open
+	case post.Draft, post.Scheduled:
+		return false
+	}
+	panic("access: a post's State is nil or not one of post's states, which is a bug in Pisati")
+}
+
 // ReadGopher decides what Gopher may serve of b. Nobody is more than a
 // Stranger over Gopher, and nothing is ever unlocked, so b.Lock is not
 // read. In this order:
@@ -157,10 +197,11 @@ func SearchBlog(s site.Settings, b Blog, a Asker) Decision {
 }
 
 // HasFeeds reports whether b has feeds: the site is not members-only,
-// the writer is active, and b is public or unlisted.
+// the writer is active, b is not suspended, and b is public or unlisted.
 func HasFeeds(s site.Settings, b Blog) bool {
 	mo := membersOnly(s)
-	active := isActive(b.Writer)
+	suspended := known(b.Standing) == blog.StandingSuspended
+	active := isActive(b.Writer) && !suspended
 	var open bool
 	switch b.Visibility {
 	case blog.VisibilityPublic, blog.VisibilityUnlisted:
@@ -174,12 +215,14 @@ func HasFeeds(s site.Settings, b Blog) bool {
 }
 
 // Listed reports whether b's posts appear in the reader, its feed and
-// site-wide search: the writer is active and b is public. The reader and
-// site-wide search ask ReadSite first, so on a members-only site only
-// Members see them; such a site has no feeds, the reader's included.
+// site-wide search: the writer is active, b's standing is normal and b is
+// public. The reader and site-wide search ask ReadSite first, so on a
+// members-only site only Members see them; such a site has no feeds, the
+// reader's included.
 func Listed(_ site.Settings, b Blog) bool {
 	active := isActive(b.Writer)
-	return isPublic(b.Visibility) && active
+	normal := known(b.Standing) == blog.StandingNormal
+	return isPublic(b.Visibility) && active && normal
 }
 
 // InSitemap reports whether b's pages are in the sitemap: b is Listed
@@ -246,6 +289,16 @@ func isActive(w Writer) bool {
 		return false
 	}
 	panic("access: a blog's Writer is not one of access's Writer constants, which is a bug in Pisati")
+}
+
+// known returns s, and panics unless s is one of blog's Standing
+// constants: a standing never read is never taken as any of them.
+func known(s blog.Standing) blog.Standing {
+	switch s {
+	case blog.StandingNormal, blog.StandingHidden, blog.StandingSuspended:
+		return s
+	}
+	panic("access: a blog's Standing is not one of blog's constants, which is a bug in Pisati")
 }
 
 // isLocked reports whether l is Locked.

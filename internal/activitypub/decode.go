@@ -102,7 +102,8 @@ func CheckJSON(data []byte, l Limits) error {
 // Every IRI in it is checked by ParseIRI. type may be a string or an array
 // of one string; to and cc a string or an array, where as:Public and
 // Public name the public collection; attributedTo a string or an array of
-// one. Times are read as RFC 3339 and kept in UTC to the whole second.
+// one. A Flag's content is read, as a string; no other activity's is.
+// Times are read as RFC 3339 and kept in UTC to the whole second.
 func Decode(data []byte, l Limits) (Document, error) {
 	if err := CheckJSON(data, l); err != nil {
 		return nil, err

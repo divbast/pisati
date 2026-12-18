@@ -847,11 +847,11 @@ func TestLinkOfATurnedOffAccount(t *testing.T) {
 	t.Parallel()
 	w := newLinkWorld(t)
 	_, link := w.created(t, "tove", account.RoleUser)
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "tove")); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, username(t, "tove")); err != nil {
 		t.Fatal(err)
 	}
 	w.wantDead(t, "the link of an account turned off", link.Token)
-	if err := w.accounts.Enable(t.Context(), app.ActorOperatorCLI, username(t, "tove")); err != nil {
+	if err := w.accounts.Enable(t.Context(), app.ByOperator{}, username(t, "tove")); err != nil {
 		t.Fatal(err)
 	}
 	w.use(t, link)
@@ -891,7 +891,7 @@ func TestResetRefusedWithoutSecondFactor(t *testing.T) {
 	off := w.account(t, "olaf", account.RoleUser, account.StateActive)
 	w.password(t, off.ID, alicePhrase)
 	w.totp(t, off.ID)
-	if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, username(t, "olaf")); err != nil {
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, username(t, "olaf")); err != nil {
 		t.Fatal(err)
 	}
 	for _, at := range []app.ResetTime{app.ResetWhenLinkUsed, app.ResetAtOnce} {

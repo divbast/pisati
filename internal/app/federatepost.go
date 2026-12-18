@@ -53,6 +53,8 @@ type postFed struct {
 	state  federation.PostState
 	blog   blog.ID
 	public account.PublicID
+	// visibility is its blog's visibility, as the database spells it.
+	visibility string
 }
 
 // postState reads, through q, the post id as federation sees it now: the
@@ -80,11 +82,11 @@ func (s sender) postState(ctx context.Context, q *storedb.Queries, id post.ID) (
 		st.Number = n
 	}
 	if s.ok {
-		if st.Federating, err = federatesIn(ctx, q, row.Visibility, row.WriterState); err != nil {
+		if st.Federating, err = federatesIn(ctx, q, row.Visibility, row.WriterState, row.Standing); err != nil {
 			return postFed{}, err
 		}
 	}
-	return postFed{state: st, blog: blog.ID(row.BlogID), public: public}, nil
+	return postFed{state: st, blog: blog.ID(row.BlogID), public: public, visibility: row.Visibility}, nil
 }
 
 // federatePost carries out, through q, in tx, what the change at now of
@@ -141,7 +143,9 @@ func (s sender) federatePost(ctx context.Context, tx *sql.Tx, q *storedb.Queries
 
 // withdraw queues, through q, in tx, at now, what deleting the post id,
 // about to be deleted, sends: the Delete of its object while it is on the
-// fediverse, its inboxes copied now. Its Create and Update that wait go
+// fediverse, its inboxes copied now: a goodbye, so a blog that a
+// suspension or a turned-off writer alone keeps from federating sends it
+// too (federation.WouldFederate). Its Create and Update that wait go
 // first, so that none is sent after it.
 func (s sender) withdraw(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id post.ID, now time.Time) error {
 	before, err := s.postState(ctx, q, id)
@@ -153,6 +157,11 @@ func (s sender) withdraw(ctx context.Context, tx *sql.Tx, q *storedb.Queries, id
 	}
 	if _, err := q.DeleteOutboxOfPost(ctx, sql.NullInt64{Int64: int64(id), Valid: true}); err != nil {
 		return fmt.Errorf("a post's activities that wait cannot be deleted from the outbox: %w", err)
+	}
+	if s.ok {
+		if before.state.Federating, err = wouldFederateIn(ctx, q, before.visibility); err != nil {
+			return err
+		}
 	}
 	return s.send(ctx, tx, q, id, before, postFed{}, now)
 }
@@ -240,7 +249,7 @@ func queueActorUpdate(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Job
 	if err != nil {
 		return fmt.Errorf("the blog cannot be read from the database: %w", err)
 	}
-	on, err := federatesIn(ctx, q, row.Visibility, row.State)
+	on, err := federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
 	if err != nil || !on {
 		return err
 	}
@@ -341,8 +350,10 @@ type departing struct {
 //   - an actor that never signed is deleted, and leaves nothing;
 //   - one whose blog is on the fediverse keeps its address and its key,
 //     and its Delete is queued through j to the blog's followers, their
-//     inboxes copied now; the key is erased once that is sent;
-//   - one whose blog is not keeps its address alone, its key erased now,
+//     inboxes copied now; the key is erased once that is sent. A blog
+//     that only a suspension, or its writer being turned off, kept from
+//     the fediverse says goodbye too (federation.WouldFederate);
+//   - one whose blog never was keeps its address alone, its key erased now,
 //     and sends nothing.
 //
 // Its address answers as gone from then on.
@@ -357,7 +368,7 @@ func depart(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, a depar
 	if err != nil {
 		return fmt.Errorf("the blog cannot be read from the database: %w", err)
 	}
-	on, err := federatesIn(ctx, q, row.Visibility, row.State)
+	on, err := wouldFederateIn(ctx, q, row.Visibility)
 	if err != nil {
 		return err
 	}

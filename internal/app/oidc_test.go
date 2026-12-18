@@ -95,7 +95,7 @@ func newOIDCWorld(t testing.TB, change func(*config.OIDC)) *oidcWorld {
 		fake: fake, oidcLogs: &logBuffer{}, drawn: newRecordingRand(), cookies: map[account.PublicID]string{},
 	}
 	w.clock = c
-	if w.settings, err = app.NewSettings(s, c.now, slog.New(slog.DiscardHandler)); err != nil {
+	if w.settings, err = app.NewSettings(s, c.now, slog.New(slog.DiscardHandler), site.ModeMulti, baseURL(t, httpsBase)); err != nil {
 		t.Fatal(err)
 	}
 	cfg := w.providerConfig(t)
@@ -754,7 +754,7 @@ func TestProviderMFA(t *testing.T) {
 		w := newOIDCWorld(t, nil)
 		w.mode(t, account.SignupOpen)
 		sess, _ := w.signedIn(t, w.providerSignIn(t, map[string]any{"preferred_username": "gina", "amr": []string{trustMFA}}))
-		if err := w.accounts.Disable(t.Context(), app.ActorOperatorCLI, sess.Account().Username); err != nil {
+		if err := w.accounts.Disable(t.Context(), app.ByOperator{}, sess.Account().Username); err != nil {
 			t.Fatal(err)
 		}
 		before := w.oidcLogs.String()

@@ -435,7 +435,7 @@ func TestDeclineTakesTheChain(t *testing.T) {
 	if n := count(t, w.s, `SELECT log_seq FROM users WHERE id = ?`, quinn.ID); n == 0 {
 		t.Fatal("the applicant's chain has no head")
 	}
-	if err := w.signups.Decline(t.Context(), app.ActorOperatorCLI, quinn.Username); err != nil {
+	if err := w.signups.Decline(t.Context(), app.ByOperator{}, quinn.Username); err != nil {
 		t.Fatalf("Decline: %v", err)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM security_events WHERE user_id = ?`, quinn.ID); n != 0 {

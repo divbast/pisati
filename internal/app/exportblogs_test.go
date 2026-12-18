@@ -801,6 +801,17 @@ var stage5Stores = map[string]string{
 	"notice_dismissals":  "which sessions dismissed a notice, made again beside notices, which the export holds as it did",
 }
 
+// stage7aStores are the tables the admin panel's migration made or made
+// again, with the same duty as stage3Stores.
+var stage7aStores = map[string]string{
+	"fed_reports":      "the reports other servers sent of a blog, which are the site's moderation and no part of an export",
+	"fed_report_posts": "the posts a report names, which go with the report",
+	"admin_history":    "the record of the changes the site's admins made, which is the site's and no account's",
+	"site_pages":       "the site's About and Privacy pages, which are no account's",
+	"security_events":  "the security log, made again with the panel's kind and actor, which the export holds as it did",
+	"mail_outbox":      "the account mail waiting to be sent, made again with the panel's kinds, which is in flight",
+}
+
 // TestExportHoldsEverythingStage3Stores: the export's blogs carry their
 // feed content; nothing else stage 3 stores is the writer's, so that the
 // export holds no unlock, no search document and none of the site's own
@@ -821,8 +832,8 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	// Every table is named, or a later migration made one. Stage 6's
 	// made none: it added the Gopher switch to blogs, which blog.json
 	// holds.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 7 {
-		t.Fatalf("the schema is at version %d, and this test knows stage 6's, 7: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 8 {
+		t.Fatalf("the schema is at version %d, and this test knows the admin panel's, 8: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
@@ -838,6 +849,11 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	for name := range stage5Stores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage5Stores names %s, which is no table", name)
+		}
+	}
+	for name := range stage7aStores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage7aStores names %s, which is no table", name)
 		}
 	}
 

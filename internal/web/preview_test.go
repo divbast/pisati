@@ -267,7 +267,7 @@ func TestPreviewAfterDemotion(t *testing.T) {
 		t.Fatalf("the trusted writer's preview has no style attribute, or no policy for one:\n%s", w.Body)
 	}
 
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username, account.RoleUser); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, tess.acct.Username, account.RoleUser); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	if n := p.count(`SELECT count(*) FROM river_job`); n != 0 {
@@ -364,6 +364,10 @@ func TestSharePageHidesToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	answer("a link of a post since published", publishedPath)
+	vic := p.writer("vic", account.RoleUser)
+	suspendedPath := p.share(vic, p.newPost(vic, edit("Held back."), app.HowSave))
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(vic.blog.ID))
+	answer("a link of a suspended blog's draft", suspendedPath)
 	clock.set(clock.now().Add(post.ShareLifetime))
 	answer("an expired link", path)
 	for i, d := range dead[1:] {
@@ -438,6 +442,67 @@ func TestBlogCSSFile(t *testing.T) {
 	} {
 		wantNotFoundPage(t, p, target)
 	}
+}
+
+// TestSuspendedCSSNotFound: a suspended blog's CSS file answers as a
+// file no blog has, unless a blog that is not suspended has the same
+// bytes, and so the same file; and it still does once that blog's file
+// is rewritten for less trust, and so moves to another name.
+func TestSuspendedCSSNotFound(t *testing.T) {
+	t.Parallel()
+
+	missing := "/_/blog-css/" + strings.Repeat("0", 64) + ".css"
+	wantMissing := func(t *testing.T, p *pisati, what, href string) {
+		t.Helper()
+		// asNemo makes each path the same, as the 404 page names it.
+		sameAnswer(t, "GET "+href+" "+what, asNemo(p.do(request{target: href}), strings.TrimPrefix(href, "/")),
+			asNemo(p.do(request{target: missing}), strings.TrimPrefix(missing, "/")))
+	}
+
+	p := newPisati(t, options{})
+	href, _ := sharedCSS(t, p, account.RoleUser, "p { color: oklch(50% 0.1 30) }")
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE name = 'uma'`)
+	if w := p.do(request{target: href}); w.Code != http.StatusOK {
+		t.Errorf("GET %s with one of its two blogs suspended: %d, want 200", href, w.Code)
+	}
+	p.exec(`UPDATE blogs SET standing = 'suspended' WHERE name = 'vic'`)
+	wantMissing(t, p, "with every blog of it suspended", href)
+
+	// vic's file, rewritten for a user as it is asked for, leaves the
+	// name to uma's alone.
+	rich := newPisati(t, options{})
+	href, vic := sharedCSS(t, rich, account.RoleTrusted,
+		`@font-face { font-family: Lora; src: url(https://fonts.example/lora.woff2) }`)
+	rich.exec(`UPDATE blogs SET standing = 'suspended' WHERE name = 'uma'`)
+	if err := rich.accounts.SetRole(t.Context(), app.ByOperator{}, vic.acct.Username, account.RoleUser); err != nil {
+		t.Fatalf("SetRole: %v", err)
+	}
+	wantMissing(t, rich, "once the other blog's file is rewritten", href)
+}
+
+// sharedCSS gives two writers, uma and vic, of role r, blogs with the CSS
+// css, and returns the one file they share, failing the test unless they
+// share one, and vic.
+func sharedCSS(t *testing.T, p *pisati, r account.Role, css string) (string, blogWriter) {
+	t.Helper()
+	var hrefs []string
+	var last blogWriter
+	for _, name := range []string{"uma", "vic"} {
+		last = p.writer(name, r)
+		if err := p.blogs.SaveCSS(t.Context(), p.session(last.cookie), last.blog.PublicID, css); err != nil {
+			t.Fatalf("SaveCSS: %v", err)
+		}
+		_, doc := p.page(previewPath(p.newPost(last, edit("Styled."), app.HowSave)), http.StatusOK, last.cookie)
+		href, ok := cssLink(doc)
+		if !ok {
+			t.Fatal("the preview links no blog CSS")
+		}
+		hrefs = append(hrefs, href)
+	}
+	if hrefs[1] != hrefs[0] {
+		t.Fatalf("two blogs of the same CSS link %s and %s, want one file", hrefs[0], hrefs[1])
+	}
+	return hrefs[0], last
 }
 
 // urlRef finds the url() references of a stylesheet.
@@ -749,7 +814,7 @@ func TestPreviewCSSAfterDemotion(t *testing.T) {
 		t.Fatalf("the trusted writer's preview: CSS %q, CSP %q, signature %q; want the rich forms", css, csp, sig)
 	}
 
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, tess.acct.Username, account.RoleUser); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, tess.acct.Username, account.RoleUser); err != nil {
 		t.Fatalf("SetRole: %v", err)
 	}
 	if n := p.count(`SELECT count(*) FROM river_job`); n != 0 {

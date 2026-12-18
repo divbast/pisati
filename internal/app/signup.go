@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
@@ -297,21 +297,30 @@ func applicationOf(r storedb.ListApplicationsRow) (Application, error) {
 	return Application{Username: u, Note: note, Applied: time.UnixMilli(r.CreatedAt).UTC()}, nil
 }
 
-// application runs fn on the account u in one write transaction, as
-// Accounts.change does, once it is an application waiting, as List gives
-// them: an account that is not one is a *ConflictError wrapping
-// ErrNoApplication, and no account u a *NotFoundError. An actor that is not
-// one of the constants is a bug, and an error that changes nothing.
-func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
-	fn func(*storedb.Queries, *logTx, account.Account) error,
+// application runs fn on the account u, by, in one write transaction, as
+// Accounts.changeAs does, by admin.ActSignups on the site, once it is an
+// application waiting, as List gives them: an account that is not one is a
+// *ConflictError wrapping ErrNoApplication, and no account u a
+// *NotFoundError. A by that is none of the changers is a bug, and an error
+// that changes nothing.
+func (s *Signups) application(ctx context.Context, by Changer, u account.Username,
+	fn func(*storedb.Queries, *logTx, account.Account, changeBy) error,
 ) error {
 	if err := s.Made(); err != nil {
 		return err
 	}
-	if by.String() == "" {
-		return fmt.Errorf("app.Signups was given the actor %d, which is not one of the actors, %s", by, bug)
-	}
-	return s.accounts.change(ctx, u, func(_ *sql.Tx, q *storedb.Queries, log *logTx, acct account.Account) error {
+	return inTx(ctx, s.store, func(q *storedb.Queries, ops *opLog) error {
+		who, err := begin(ctx, q, by, s.clock(), admin.ActSignups, admin.Site{})
+		if err != nil {
+			return err
+		}
+		acct, ok, err := s.accounts.find(ctx, q, u)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return &NotFoundError{}
+		}
 		enrolled, err := q.UserEnrolled(ctx, int64(acct.ID))
 		if err != nil {
 			return fmt.Errorf("whether the account has set up how it signs in cannot be read from the database: %w", err)
@@ -319,7 +328,7 @@ func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 		if acct.State != account.StatePending || !enrolled {
 			return fmt.Errorf("%w: %w", &ConflictError{}, ErrNoApplication)
 		}
-		return fn(q, log, acct)
+		return fn(q, s.accounts.log.in(q, ops), acct, who)
 	})
 }
 
@@ -328,8 +337,8 @@ func (s *Signups) application(ctx context.Context, by Actor, u account.Username,
 // (giveFirstBlog), and its security log records approved, by by. It may
 // then sign in. An account with no application waiting, as List says, is
 // a *ConflictError wrapping ErrNoApplication; no account u, a *NotFoundError.
-func (s *Signups) Approve(ctx context.Context, by Actor, u account.Username) error {
-	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+func (s *Signups) Approve(ctx context.Context, by Changer, u account.Username) error {
+	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account, who changeBy) error {
 		if err := setState(ctx, q, acct.ID, account.StateActive); err != nil {
 			return err
 		}
@@ -337,7 +346,12 @@ func (s *Signups) Approve(ctx context.Context, by Actor, u account.Username) err
 		if err := giveFirstBlog(ctx, q, s.accounts.rnd, acct, s.clock()); err != nil {
 			return err
 		}
-		return log.record(ctx, acct.ID, Event{Kind: EventApproved, Actor: by})
+		if err := s.accounts.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindSignupApproved, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
+		return log.record(ctx, acct.ID, Event{Kind: EventApproved, Actor: who.actor})
 	})
 }
 
@@ -347,8 +361,15 @@ func (s *Signups) Approve(ctx context.Context, by Actor, u account.Username) err
 // was never public, so its username is free again. An account with no
 // application waiting, as List says, is a *ConflictError wrapping
 // ErrNoApplication; no account u, a *NotFoundError.
-func (s *Signups) Decline(ctx context.Context, by Actor, u account.Username) error {
-	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account) error {
+func (s *Signups) Decline(ctx context.Context, by Changer, u account.Username) error {
+	return s.application(ctx, by, u, func(q *storedb.Queries, log *logTx, acct account.Account, who changeBy) error {
+		// Written while the account is there, which the deletion then
+		// leaves known by its public ID alone.
+		if err := s.accounts.history.record(ctx, q, log.ops, who, Entry{
+			Kind: admin.KindSignupDeclined, Target: accountTarget(acct),
+		}); err != nil {
+			return err
+		}
 		if _, err := s.sessions.endAll(ctx, q, log.ops, acct.ID, acct.PublicID, endDeclined); err != nil {
 			return err
 		}

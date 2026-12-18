@@ -78,7 +78,7 @@ func TestLogPage(t *testing.T) {
 	p := newPisati(t, options{clock: clock.now})
 	uma := p.account("uma", account.RoleUser)
 	clock.set(at.Add(time.Minute))
-	if err := p.accounts.SetRole(t.Context(), app.ActorOperatorCLI, uma.Username, account.RoleTrusted); err != nil {
+	if err := p.accounts.SetRole(t.Context(), app.ByOperator{}, uma.Username, account.RoleTrusted); err != nil {
 		t.Fatal(err)
 	}
 	clock.set(at.Add(2 * time.Minute))
@@ -217,6 +217,7 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("address-removed", "", "", "", "Email address removed"),
 		you("address-reported", "", "", "", "Email change reported as not yours, and undone"),
 		you("password-reset", "", "", "", "Password reset with an emailed link"),
+		operator("new-blogs-allowed", "", "New blogs allowed again"),
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)

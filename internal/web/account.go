@@ -80,6 +80,9 @@ type accountView struct {
 	// links to its invites page; email whether the site sends mail, and
 	// so the page links to the account's email page.
 	invites, email bool
+	// admin is whether the account is the site's owner or an admin, and
+	// so the page links to the admin panel.
+	admin bool
 	// passkeys is whether the page shows the account's passkeys, as it
 	// does while the site offers them; keys are its passkeys; prompt
 	// whether it asks for a second one, as it does when one passkey is all
@@ -221,6 +224,7 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		asks:      app.Asks(a),
 		invites:   invites,
 		email:     s.mail,
+		admin:     a.Role.Privileged(),
 	}
 	// Through a short name: the secret scanner takes a field named for a
 	// password, given a long value, for a password.

@@ -59,6 +59,9 @@ type newsletterView struct {
 	// subscribers is the address of the blog's subscribers page, linked
 	// under the count.
 	subscribers string
+	// suspended is whether the blog is suspended, whose page has no button
+	// that saves.
+	suspended bool
 }
 
 // problem returns what was wrong with the field f, "" for nothing.
@@ -89,6 +92,8 @@ func pausedLine(l msg.Lang, r mail.PauseReason) (string, error) {
 		return msg.NewsletterPausedOff(l), nil
 	case mail.PausedWriter:
 		return "", errors.New("a blog's newsletter page was shown to a writer whose account is not active, which is a bug in Pisati")
+	case mail.PausedSuspended:
+		return msg.BlogSuspended(l), nil
 	}
 	return "", errors.New("a blog's newsletter is paused for a reason that is none, which is a bug in Pisati")
 }
@@ -116,7 +121,7 @@ func (s *Site) showNewsletter(w http.ResponseWriter, r *http.Request, change fun
 	l := msg.English
 	v := newsletterView{
 		id: id, values: newsletterValuesOf(nv), count: msg.NewsletterCount(l, nv.Count),
-		subscribers: subscribersHref(id, account.PublicID{}),
+		subscribers: subscribersHref(id, account.PublicID{}), suspended: nv.Suspended,
 	}
 	if nv.Paused {
 		if v.paused, err = pausedLine(l, nv.PauseReason); err != nil {

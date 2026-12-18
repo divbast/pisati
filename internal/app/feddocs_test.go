@@ -629,7 +629,8 @@ func usage(t *testing.T, b []byte) (users, month, half, posts float64) {
 
 // TestNodeInfoUsageSwitch: NodeInfo names the software and the protocol;
 // its counts are 0 while nodeinfo-usage is off, and with it on are the
-// active accounts and public posts; it is worked out once in 30 minutes.
+// active accounts and public posts, a suspended blog's left out; it is
+// worked out once in 30 minutes.
 func TestNodeInfoUsageSwitch(t *testing.T) {
 	t.Parallel()
 	w := newFedDocsWorld(t)
@@ -669,6 +670,11 @@ func TestNodeInfoUsageSwitch(t *testing.T) {
 	w.clock.set(w.now().Add(time.Second))
 	if _, _, _, p := usage(t, must[[]byte](t)(w.docs.NodeInfo(ctx))); p != 3 {
 		t.Errorf("after 30 minutes the posts are %v, want 3", p)
+	}
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(ann.blog.ID))
+	w.clock.set(w.now().Add(app.NodeInfoCache))
+	if _, m, h, p := usage(t, must[[]byte](t)(w.docs.NodeInfo(ctx))); m+h+p != 0 {
+		t.Errorf("with the one blog that posted suspended, the active accounts and posts are %v %v %v, want 0", m, h, p)
 	}
 	disc := must[[]byte](t)(w.docs.NodeInfoDiscovery(ctx))
 	if !strings.Contains(string(disc), nodeinfo.Schema21) || !strings.Contains(string(disc), httpsBase+"/nodeinfo/2.1") {

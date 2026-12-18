@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// adminSearchContent is the panel's search: its heading; the form, which
+// posts, with the box holding the text typed and a choice of accounts,
+// blogs and posts, each with what it takes; then what the search found,
+// with a line when it found as many accounts or blogs as it shows.
+templ adminSearchContent(l msg.Lang, v adminSearchView) {
+	<h1>{ msg.AdminSearchNav(l) }</h1>
+	<form class="search-form" method="post" action={ templ.SafeURL(adminSearchPath) }>
+		<label for="admin-search-text">{ msg.AdminSearchTextLabel(l) }</label>
+		<input
+			id="admin-search-text"
+			class="search-input"
+			type="search"
+			name={ queryField }
+			autocomplete="off"
+			if v.typed != "" {
+				value={ v.typed }
+			}
+		/>
+		<fieldset>
+			<legend>{ msg.AdminSearchKindLegend(l) }</legend>
+			for _, k := range v.kinds {
+				switch k {
+					case kindAccounts:
+						@searchKind(k, msg.AdminAccounts(l), msg.AdminSearchHintAccounts(l), v.kind)
+					case kindBlogs:
+						@searchKind(k, msg.AdminBlogsHeading(l), msg.AdminSearchHintBlogs(l), v.kind)
+					default:
+						@searchKind(k, msg.PostsLink(l), msg.AdminSearchHintPosts(l), v.kind)
+				}
+			}
+		</fieldset>
+		<button type="submit">{ msg.SearchButton(l) }</button>
+	</form>
+	switch v.outcome {
+		case searchPrompt:
+		case searchTooLong:
+			<p>{ msg.SearchTooLong(l) }</p>
+		case searchTooSlow:
+			<p>{ msg.SearchTooSlow(l) }</p>
+		case searchNone:
+			<p>{ msg.AdminNothingMatches(l) }</p>
+		case searchFound:
+			switch v.kind {
+				case kindAccounts:
+					<ul class="admin-list">
+						for _, a := range v.accounts {
+							<li>
+								<a href={ templ.SafeURL(adminAccountPath(a.Username)) }>{ a.Username.String() }</a>
+								{ " " + msg.RoleName(l, a.Role) + ", " + msg.StateName(l, a.State) }
+							</li>
+						}
+					</ul>
+				case kindBlogs:
+					@blogRows(l, v.blogs)
+				case kindPosts:
+					@postHits(l, v)
+			}
+			if v.cut > 0 {
+				<p>{ msg.AdminSearchCut(l, v.cut) }</p>
+			}
+	}
+}
+
+// searchKind is a choice of what to search: its radio button, the label
+// that names it, and the hint that says what it takes, which describes it.
+templ searchKind(value, label, hint, chosen string) {
+	<div>
+		<input
+			id={ "admin-search-" + value }
+			type="radio"
+			name={ string(searchKindField) }
+			value={ value }
+			aria-describedby={ "admin-search-" + value + "-hint" }
+			checked?={ value == chosen }
+		/>
+		<label for={ "admin-search-" + value }>{ label }</label>
+		<span id={ "admin-search-" + value + "-hint" }>{ hint }</span>
+	</div>
+}
+
+// postHits is a page of the results of a search of posts: each result's
+// title linked to its page in the panel, its blog, its date and its
+// snippet with each matched part a mark, in the post's own language; then
+// the buttons of the pages next to it, each a form that posts the search
+// again for that page, as no address holds the search.
+templ postHits(l msg.Lang, v adminSearchView) {
+	<ol class="search-results">
+		for _, r := range v.posts {
+			<li class="search-result">
+				<h2>
+					if r.titled {
+						<a href={ templ.SafeURL(r.href) } lang={ r.lang } dir={ r.dir }>{ r.title }</a>
+					} else {
+						<a href={ templ.SafeURL(r.href) }>{ r.title }</a>
+					}
+				</h2>
+				<p>
+					<span>{ r.blogTitle }</span>
+					if r.date != "" {
+						{ " " }
+						<time datetime={ r.datetime }>{ r.date }</time>
+					}
+				</p>
+				<p class="search-snippet" lang={ r.lang } dir={ r.dir }>
+					@snippet(r.snippet)
+				</p>
+			</li>
+		}
+	</ol>
+	if v.before != 0 || v.after != 0 {
+		<nav class="paging" aria-label={ msg.PagingLabel(l) }>
+			if v.before != 0 {
+				@searchPageForm(l, v, v.before)
+			}
+			if v.after != 0 {
+				@searchPageForm(l, v, v.after)
+			}
+		</nav>
+	}
+}
+
+// searchPageForm is the form that posts the search of v again, for the
+// page n of its results.
+templ searchPageForm(l msg.Lang, v adminSearchView, n int) {
+	<form method="post" action={ templ.SafeURL(adminSearchPath) }>
+		<input type="hidden" name={ string(searchKindField) } value={ kindPosts }/>
+		<input type="hidden" name={ queryField } value={ v.typed }/>
+		<input type="hidden" name={ pageField } value={ strconv.Itoa(n) }/>
+		<button type="submit">{ msg.PageNumber(l, n) }</button>
+	</form>
+}

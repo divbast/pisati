@@ -55,6 +55,9 @@ const (
 	host   = "blog.example.org"
 )
 
+// testVersion is the version of Pisati the tests' sites run.
+const testVersion = "0.9.0"
+
 // The answers the cache policy gives.
 const (
 	publicPage = "public, max-age=300"
@@ -94,8 +97,20 @@ type pisati struct {
 	invites   *app.Invites
 	passkeys  *app.Passkeys
 	renderer  *app.Renderer
-	blogs     *app.Blogs
-	followers *app.FollowerControls
+	sitePages *app.SitePages
+	// panel reads the admin panel, and moderation allows new blogs again.
+	panel      *app.Panel
+	moderation *app.Moderation
+	// adminReports and adminSearch are the panel's reports and search.
+	adminReports *app.Reports
+	adminSearch  *app.AdminSearch
+	// adminMail, adminHistory and adminDigest are the panel's messages, its
+	// history and the daily email's switch.
+	adminMail    *app.AdminMail
+	adminHistory *app.AdminHistory
+	adminDigest  *app.AdminDigest
+	blogs        *app.Blogs
+	followers    *app.FollowerControls
 	// followForm is the Follow form's use case, made by newFederation.
 	followForm *app.FollowForm
 	shares     *app.Shares
@@ -279,7 +294,7 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
-	if p.settings, err = app.NewSettings(o.store, o.clock, log); err != nil {
+	if p.settings, err = app.NewSettings(o.store, o.clock, log, o.mode, base); err != nil {
 		t.Fatalf("NewSettings: %v", err)
 	}
 	p.newPisatiSignIn(t, o, base, ways, securityLog, log)
@@ -304,6 +319,8 @@ func newPisati(t testing.TB, o options) *pisati {
 		t.Fatalf("NewFollowerControls: %v", err)
 	}
 	p.newAddresses(t, o, securityLog, log)
+	p.newAdminSearch(t)
+	p.newAdminUses(t, o, log)
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -316,7 +333,9 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion, AdminReports: p.adminReports, AdminSearch: p.adminSearch,
+		AdminMail: p.adminMail, AdminHistory: p.adminHistory, AdminDigest: p.adminDigest, Jobs: queuedJobs{},
+		Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 		Gopher: o.gopher,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
@@ -415,6 +434,14 @@ func (p *pisati) newPisatiAccounts(t testing.TB, o options, base config.BaseURL,
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
 	}
+	if p.panel, err = app.NewPanel(app.PanelDeps{
+		Store: o.store, Clock: o.clock, Keyring: p.keys, Ways: ways, Mode: o.mode,
+	}); err != nil {
+		t.Fatalf("NewPanel: %v", err)
+	}
+	if p.moderation, err = app.NewModeration(app.ModerationDeps{Accounts: p.accounts}); err != nil {
+		t.Fatalf("NewModeration: %v", err)
+	}
 }
 
 // newPisatiReading makes, in order, p's renderer, blogs, share links,
@@ -432,6 +459,11 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 		Clock: o.clock, Rand: rand.Reader, Log: log, Mode: o.mode,
 	}); err != nil {
 		t.Fatalf("NewBlogs: %v", err)
+	}
+	if p.sitePages, err = app.NewSitePages(app.SitePagesDeps{
+		Store: o.store, Clock: o.clock, Renderer: p.renderer, Settings: p.settings, Logger: log, Mode: o.mode,
+	}); err != nil {
+		t.Fatalf("NewSitePages: %v", err)
 	}
 	if p.shares, err = app.NewShares(app.SharesDeps{Store: o.store, Log: securityLog, Clock: o.clock, Rand: rand.Reader}); err != nil {
 		t.Fatalf("NewShares: %v", err)
@@ -516,6 +548,41 @@ func (p *pisati) newMaillessAddresses(t testing.TB, st *store.Store) {
 	}
 	if p.unsub, err = app.NewUnsubscribe(app.UnsubscribeDeps{Store: st}); err != nil {
 		t.Fatalf("NewUnsubscribe: %v", err)
+	}
+}
+
+// newAdminSearch makes p's admin search, which finds an account by a whole
+// address under the mail keys while options turned mail on, as serve makes
+// it, and by none otherwise.
+func (p *pisati) newAdminSearch(t testing.TB) {
+	t.Helper()
+	var err error
+	if p.adminSearch, err = app.NewAdminSearch(app.AdminSearchDeps{Panel: p.panel, Search: p.search, Keys: p.mailKeys}); err != nil {
+		t.Fatalf("NewAdminSearch: %v", err)
+	}
+}
+
+// newAdminUses makes p's messages, history and daily email, which queue
+// mail only while options turned mail on.
+func (p *pisati) newAdminUses(t testing.TB, o options, log *slog.Logger) {
+	t.Helper()
+	var err error
+	if p.adminMail, err = app.NewAdminMail(app.AdminMailDeps{
+		On: o.mail, Store: o.store, Jobs: queuedJobs{}, Clock: o.clock, Rand: rand.Reader, Log: log,
+	}); err != nil {
+		t.Fatalf("NewAdminMail: %v", err)
+	}
+	if p.adminHistory, err = app.NewAdminHistory(app.AdminHistoryDeps{Store: o.store, Clock: o.clock, Logger: log}); err != nil {
+		t.Fatalf("NewAdminHistory: %v", err)
+	}
+	var queue app.MailQueue
+	if o.mail {
+		if queue, err = app.NewMailQueue(app.MailQueueDeps{On: true, Store: o.store, Clock: o.clock, Log: log}); err != nil {
+			t.Fatalf("NewMailQueue: %v", err)
+		}
+	}
+	if p.adminDigest, err = app.NewAdminDigest(app.AdminDigestDeps{Store: o.store, Clock: o.clock, Mail: queue}); err != nil {
+		t.Fatalf("NewAdminDigest: %v", err)
 	}
 }
 

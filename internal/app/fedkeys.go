@@ -410,7 +410,7 @@ func (f *Federation) RotateKey(ctx context.Context, j Jobs, b blog.ID) error {
 		if err != nil {
 			return fmt.Errorf("the blog cannot be read from the database: %w", err)
 		}
-		on, err := federatesIn(ctx, q, row.Visibility, row.State)
+		on, err := federatesIn(ctx, q, row.Visibility, row.State, row.Standing)
 		if err != nil {
 			return err
 		}

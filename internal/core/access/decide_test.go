@@ -173,7 +173,9 @@ func TestReadSite(t *testing.T) {
 // panics rather than guess an answer.
 func TestUnknownValuesAreBugs(t *testing.T) {
 	t.Parallel()
-	good := access.Blog{Owner: owner, Writer: access.WriterActive, Visibility: blog.VisibilityPublic}
+	good := access.Blog{
+		Owner: owner, Writer: access.WriterActive, Standing: blog.StandingNormal, Visibility: blog.VisibilityPublic,
+	}
 	open := site.Settings{}
 	tests := map[string]func(){
 		"zero writer": func() {
@@ -185,6 +187,21 @@ func TestUnknownValuesAreBugs(t *testing.T) {
 			b := good
 			b.Visibility = 0
 			access.ReadBlog(open, b, access.Stranger{})
+		},
+		"zero standing": func() {
+			b := good
+			b.Standing = 0
+			access.ReadBlog(open, b, access.Stranger{})
+		},
+		"zero standing, writer off": func() {
+			b := good
+			b.Writer, b.Standing = access.WriterOff, 0
+			access.ReadBlog(open, b, access.Member{User: owner})
+		},
+		"unknown standing, members-only stranger": func() {
+			b := good
+			b.Standing = 9
+			access.ReadBlog(site.Settings{MembersOnly: site.On}, b, access.Stranger{})
 		},
 		"zero visibility, members-only stranger": func() {
 			b := good
@@ -216,6 +233,32 @@ func TestUnknownValuesAreBugs(t *testing.T) {
 			b.Visibility = 0
 			access.HasFeeds(open, b)
 		},
+		"feeds, zero standing": func() {
+			b := good
+			b.Standing = 0
+			access.HasFeeds(open, b)
+		},
+		"feeds, zero standing, writer off": func() {
+			b := good
+			b.Writer, b.Standing = access.WriterOff, 0
+			access.HasFeeds(open, b)
+		},
+		"listed, zero standing": func() {
+			b := good
+			b.Standing = 0
+			access.Listed(open, b)
+		},
+		"admin reads, zero standing": func() {
+			b := good
+			b.Standing = 0
+			access.AdminReads(b, published)
+		},
+		"admin reads, zero visibility": func() {
+			b := good
+			b.Visibility = 0
+			access.AdminReads(b, published)
+		},
+		"admin reads, no state": func() { access.AdminReads(good, nil) },
 		"listed, zero visibility": func() {
 			b := good
 			b.Visibility = 0
@@ -235,5 +278,43 @@ func TestUnknownValuesAreBugs(t *testing.T) {
 			}()
 			call()
 		})
+	}
+}
+
+// TestAdminReadsTable: an admin reads, in the panel, a published post of
+// a blog that is not private, and nothing else, whatever the blog's
+// standing and its writer's state.
+func TestAdminReadsTable(t *testing.T) {
+	t.Parallel()
+	draft, scheduled := unread["draft"], unread["scheduled"]
+	tests := []struct {
+		visibility blog.Visibility
+		state      post.State
+		want       bool
+	}{
+		{blog.VisibilityPublic, published, true},
+		{blog.VisibilityPublic, draft, false},
+		{blog.VisibilityPublic, scheduled, false},
+		{blog.VisibilityUnlisted, published, true},
+		{blog.VisibilityUnlisted, draft, false},
+		{blog.VisibilityUnlisted, scheduled, false},
+		{blog.VisibilityPassword, published, true},
+		{blog.VisibilityPassword, draft, false},
+		{blog.VisibilityPassword, scheduled, false},
+		{blog.VisibilityPrivate, published, false},
+		{blog.VisibilityPrivate, draft, false},
+		{blog.VisibilityPrivate, scheduled, false},
+	}
+	for _, tt := range tests {
+		for _, st := range standings {
+			for _, w := range writers {
+				for _, l := range locks {
+					b := access.Blog{Owner: owner, Writer: w, Standing: st, Visibility: tt.visibility, Lock: l}
+					if got := access.AdminReads(b, tt.state); got != tt.want {
+						t.Errorf("AdminReads(%+v, %T) = %t, want %t", b, tt.state, got, tt.want)
+					}
+				}
+			}
+		}
 	}
 }

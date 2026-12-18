@@ -218,13 +218,20 @@ func (r *Reading) readerBlogOf(row readingBlogRow, set site.Settings, changed ti
 	if err != nil {
 		return readerBlog{}, fmt.Errorf("a blog's writer's state in the database: %w", err)
 	}
+	standing, ok := blog.ParseStanding(row.Blog.Standing)
+	if !ok {
+		return readerBlog{}, errors.New("a blog in the database has a standing that is none of them")
+	}
 	writer := access.WriterOff
 	if state == account.StateActive {
 		writer = access.WriterActive
 	}
 	return readerBlog{
 		row: row, blog: b, role: role, site: set, siteChanged: changed,
-		facts: access.Blog{Owner: b.Owner, Writer: writer, Visibility: b.Settings.Visibility, Gopher: b.Settings.Gopher},
+		facts: access.Blog{
+			Owner: b.Owner, Writer: writer, Standing: standing, Visibility: b.Settings.Visibility,
+			Gopher: b.Settings.Gopher,
+		},
 	}, nil
 }
 
@@ -400,7 +407,7 @@ func (r *Reading) handleIn(ctx context.Context, q *storedb.Queries, rb readerBlo
 	if err != nil {
 		return "", fmt.Errorf("a blog's writer's state in the database: %w", err)
 	}
-	if !federation.Federates(set, rb.site, rb.blog.Settings.Visibility, writer) {
+	if !federation.Federates(set, rb.site, rb.blog.Settings.Visibility, writer, rb.facts.Standing) {
 		return "", nil
 	}
 	return r.fed.Handle(rb.blog.Name), nil

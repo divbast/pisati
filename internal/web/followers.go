@@ -216,6 +216,8 @@ func followersViewOf(l msg.Lang, p app.FollowersPage, page address.PageNumber) f
 		v.off = msg.FediverseOffSite(l)
 	case app.FediverseOffVisibility:
 		v.off = msg.FediverseOffVisibility(l)
+	case app.FediverseOffSuspended:
+		v.off = msg.BlogSuspended(l)
 	case app.FediverseOn:
 	}
 	if v.off != "" && p.Count > 0 {

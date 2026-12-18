@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
@@ -58,35 +59,43 @@ func (s *Settings) ChangeBlogs(ctx context.Context, change func(*blog.SiteSettin
 		return blog.SiteSettings{}, err
 	}
 	var saved blog.SiteSettings
-	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) error {
-		set, err := blogSettingsIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		if err := change(&set); err != nil {
-			return err
-		}
-		v := set.DefaultVisibility.String()
-		if _, ok := blog.ParseDefaultVisibility(v); !ok {
-			return fmt.Errorf("app.Settings was given a default visibility that no new blog may start with, %s", bug)
-		}
-		n, err := q.SetBlogSiteSettings(ctx, storedb.SetBlogSiteSettingsParams{
-			BlogsPerAccount: int64(set.PerAccount.Count()), DefaultVisibility: v,
-		})
-		if err != nil {
-			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
-		}
-		if n != 1 {
-			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
-				"database's schema is damaged; restore a backup with pisati restore")
-		}
-		saved = set
-		return nil
+	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) (err error) {
+		saved, err = s.changeBlogsIn(ctx, q, change)
+		return err
 	})
 	if err != nil {
 		return blog.SiteSettings{}, err
 	}
 	return saved, nil
+}
+
+// changeBlogsIn is ChangeBlogs, through q, in the write transaction of its
+// caller.
+func (s *Settings) changeBlogsIn(ctx context.Context, q *storedb.Queries, change func(*blog.SiteSettings) error) (
+	blog.SiteSettings, error,
+) {
+	set, err := blogSettingsIn(ctx, q)
+	if err != nil {
+		return blog.SiteSettings{}, err
+	}
+	if err := change(&set); err != nil {
+		return blog.SiteSettings{}, err
+	}
+	v := set.DefaultVisibility.String()
+	if _, ok := blog.ParseDefaultVisibility(v); !ok {
+		return blog.SiteSettings{}, fmt.Errorf("app.Settings was given a default visibility that no new blog may start with, %s", bug)
+	}
+	n, err := q.SetBlogSiteSettings(ctx, storedb.SetBlogSiteSettingsParams{
+		BlogsPerAccount: int64(set.PerAccount.Count()), DefaultVisibility: v,
+	})
+	if err != nil {
+		return blog.SiteSettings{}, fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return blog.SiteSettings{}, errors.New("the site's settings cannot be saved, as the database has no row for them: " +
+			"the database's schema is damaged; restore a backup with pisati restore")
+	}
+	return set, nil
 }
 
 // EmbedHosts returns the hosts a safe-set post may embed frames and media
@@ -98,31 +107,49 @@ func (s *Settings) EmbedHosts(ctx context.Context) (render.EmbedHosts, error) {
 	return loadEmbeds(ctx, s.store.Queries())
 }
 
-// AddEmbedHost adds h to the embed hosts, and queues through j, in the
+// The messages of the operator's records of a change to the embed hosts,
+// with the host.
+const (
+	hostAdded   = "a host was added to embed-hosts"
+	hostRemoved = "a host was removed from embed-hosts"
+)
+
+// AddEmbedHost adds h to the embed hosts, by by, as admin.ActSettings on
+// the site, draws the site's pages again in the same transaction (see
+// NewSitePages), and queues through j, in the
 // same transaction, the job that draws again every render the list is an
 // input of (RerenderEmbeds). It returns the list saved, and whether it
 // changed: a host the list holds already changes nothing, and queues
-// nothing. A list that holds render.MaxEmbedHosts hosts already is a
-// *ConflictError wrapping render.ErrTooManyEmbedHosts, and changes nothing.
-func (s *Settings) AddEmbedHost(ctx context.Context, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-	return s.changeEmbeds(ctx, j, h, func(q *storedb.Queries) (int64, error) {
+// nothing. Once the transaction commits, a change is logged to the
+// operator's log as a warning, with the host, as it lets the posts of
+// users embed from one more site. A list that holds render.MaxEmbedHosts hosts already is a
+// *ConflictError wrapping render.ErrTooManyEmbedHosts, and changes nothing;
+// so do ByAdmin's refusals.
+func (s *Settings) AddEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool,
+	error,
+) {
+	return s.changeEmbeds(ctx, by, j, h, admin.KindEmbedHostAdded, func(q *storedb.Queries) (int64, error) {
 		return q.AddEmbedHost(ctx, h.String())
 	})
 }
 
-// RemoveEmbedHost removes h from the embed hosts, and queues the job as
-// AddEmbedHost does. It returns the list saved, and whether it changed: a
-// host the list does not hold changes nothing, and queues nothing.
-func (s *Settings) RemoveEmbedHost(ctx context.Context, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-	return s.changeEmbeds(ctx, j, h, func(q *storedb.Queries) (int64, error) {
+// RemoveEmbedHost removes h from the embed hosts, by by, and queues the
+// job as AddEmbedHost does. It returns the list saved, and whether it
+// changed: a host the list does not hold changes nothing, and queues
+// nothing. A change is logged at info level, with the host.
+func (s *Settings) RemoveEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts,
+	bool, error,
+) {
+	return s.changeEmbeds(ctx, by, j, h, admin.KindEmbedHostRemoved, func(q *storedb.Queries) (int64, error) {
 		return q.RemoveEmbedHost(ctx, h.String())
 	})
 }
 
 // changeEmbeds runs change, which adds or removes h and says how many
-// rows it changed, in one write transaction, and queues the job when it
-// changed one: see AddEmbedHost.
-func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
+// rows it changed, in one write transaction, and queues the job and
+// records kind in the panel's history when it changed one: see
+// AddEmbedHost.
+func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h render.EmbedHost, kind admin.Kind,
 	change func(*storedb.Queries) (int64, error),
 ) (render.EmbedHosts, bool, error) {
 	if err := s.Made(); err != nil {
@@ -133,7 +160,11 @@ func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
 	}
 	var saved render.EmbedHosts
 	changed := false
-	err := inSQLTx(ctx, s.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
+	err := inSQLTx(ctx, s.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		who, err := begin(ctx, q, by, s.clock(), admin.ActSettings, admin.Site{})
+		if err != nil {
+			return err
+		}
 		n, err := change(q)
 		if err != nil {
 			return fmt.Errorf("the embed hosts cannot be changed in the database: %w", err)
@@ -152,6 +183,25 @@ func (s *Settings) changeEmbeds(ctx context.Context, j Jobs, h render.EmbedHost,
 			return nil
 		}
 		changed = true
+		if err := s.history.record(ctx, q, ops, who, Entry{
+			Kind: kind, Target: EntryTarget{Kind: TargetServer, Name: h.String()},
+		}); err != nil {
+			return err
+		}
+		ops.add(func(ctx context.Context) {
+			if kind == admin.KindEmbedHostAdded {
+				s.logger.WarnContext(ctx, hostAdded, "host", h.String())
+				return
+			}
+			s.logger.InfoContext(ctx, hostRemoved, "host", h.String())
+		})
+		// The pages are drawn again here, not by the job, so that none
+		// shows a host that has left the list once the change is made.
+		if s.pages != nil {
+			if err := s.pages.redrawIn(ctx, q, saved); err != nil {
+				return err
+			}
+		}
 		return queueRerender(ctx, tx, j, RerenderArgs{Scope: RerenderEmbeds})
 	})
 	if err != nil {
@@ -260,52 +310,60 @@ func (s *Settings) ChangeSite(ctx context.Context, m site.Mode, change func(*sit
 		return site.Settings{}, err
 	}
 	var saved site.Settings
-	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) error {
-		set, err := siteSettingsIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		fed, err := federationIn(ctx, q)
-		if err != nil {
-			return err
-		}
-		broken := checkIn(set, m, fed.Federation)
-		before := set.Subscriptions
-		if err := change(&set); err != nil {
-			return err
-		}
-		if err := newlyBroken(broken, checkIn(set, m, fed.Federation)); err != nil {
-			return err
-		}
-		cols, err := siteSwitchColumnsOf(set)
-		if err != nil {
-			return err
-		}
-		n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
-			SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: cols.reader,
-			Chorus: cols.chorus, MembersOnly: cols.members, ChangedAt: s.clock().UnixMilli(),
-		})
-		if err != nil {
-			return fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
-		}
-		if n != 1 {
-			return errors.New("the site's settings cannot be saved, as the database has no row for them: the " +
-				"database's schema is damaged; restore a backup with pisati restore")
-		}
-		if set.Subscriptions != before {
-			if err := q.SetSiteSubscriptions(ctx, storedb.SetSiteSubscriptionsParams{
-				Subscriptions: cols.subs, ChangedAt: s.clock().UnixMilli(),
-			}); err != nil {
-				return fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
-			}
-		}
-		saved = set
-		return nil
+	err := inTx(ctx, s.store, func(q *storedb.Queries, _ *opLog) (err error) {
+		saved, err = s.changeSiteIn(ctx, q, m, change)
+		return err
 	})
 	if err != nil {
 		return site.Settings{}, err
 	}
 	return saved, nil
+}
+
+// changeSiteIn is ChangeSite, through q, in the write transaction of its
+// caller.
+func (s *Settings) changeSiteIn(ctx context.Context, q *storedb.Queries, m site.Mode, change func(*site.Settings) error) (
+	site.Settings, error,
+) {
+	set, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return site.Settings{}, err
+	}
+	fed, err := federationIn(ctx, q)
+	if err != nil {
+		return site.Settings{}, err
+	}
+	broken := checkIn(set, m, fed.Federation)
+	before := set.Subscriptions
+	if err := change(&set); err != nil {
+		return site.Settings{}, err
+	}
+	if err := newlyBroken(broken, checkIn(set, m, fed.Federation)); err != nil {
+		return site.Settings{}, err
+	}
+	cols, err := siteSwitchColumnsOf(set)
+	if err != nil {
+		return site.Settings{}, err
+	}
+	n, err := q.SetSiteReading(ctx, storedb.SetSiteReadingParams{
+		SiteName: set.Name.String(), SiteDescription: set.Description.String(), Reader: cols.reader,
+		Chorus: cols.chorus, MembersOnly: cols.members, ChangedAt: s.clock().UnixMilli(),
+	})
+	if err != nil {
+		return site.Settings{}, fmt.Errorf("the site's settings cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return site.Settings{}, errors.New("the site's settings cannot be saved, as the database has no row for them: " +
+			"the database's schema is damaged; restore a backup with pisati restore")
+	}
+	if set.Subscriptions != before {
+		if err := q.SetSiteSubscriptions(ctx, storedb.SetSiteSubscriptionsParams{
+			Subscriptions: cols.subs, ChangedAt: s.clock().UnixMilli(),
+		}); err != nil {
+			return site.Settings{}, fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
+		}
+	}
+	return set, nil
 }
 
 // siteSwitchColumns are the site's switches as the database holds them.

@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -89,7 +91,10 @@ type AdminMailDeps struct {
 
 // AdminMail queues the messages the site's operators send to its
 // accounts: service messages, never marketing. Make it with NewAdminMail.
-type AdminMail struct{ d AdminMailDeps }
+type AdminMail struct {
+	d       AdminMailDeps
+	history *AdminHistory
+}
 
 // NewAdminMail returns AdminMail built from d, or an error naming each of
 // d's fields that is missing.
@@ -114,11 +119,28 @@ func NewAdminMail(d AdminMailDeps) (*AdminMail, error) {
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &AdminMail{d: d}, nil
+	return &AdminMail{d: d, history: newAdminHistory(d.Store, d.Clock, d.Log)}, nil
 }
 
+// Made returns nil for an AdminMail that NewAdminMail made, and an error
+// for any other, the zero AdminMail and a nil one among them.
+func (a *AdminMail) Made() error {
+	if a == nil || a.history == nil {
+		return errors.New("app.AdminMail was used without app.NewAdminMail, " + bug)
+	}
+	return nil
+}
+
+// MailOn reports whether the AdminMail was made with mail on.
+func (a *AdminMail) MailOn() bool { return a.d.On }
+
+// CheckAdminMessage returns ErrAdminSubject or ErrAdminBody when subject
+// or body is outside the limits of an admin message, is not UTF-8, or says
+// nothing a reader could see, as Queue judges them, and nil when it holds.
+func CheckAdminMessage(subject string, body []byte) error { return checkAdmin(subject, body) }
+
 // Queue queues the message with subject and text body, due now, to to,
-// by the operator by, and returns how many accounts it is to go to as of
+// by by, as admin.ActMessage on the site, and returns how many accounts it is to go to as of
 // now: active accounts with a confirmed address (mail.Receives), as they
 // are when the mailing's job takes its snapshot. In one write transaction
 // it stores the message, its mailing (kind admin, cut off AdminMessageLife
@@ -128,10 +150,10 @@ func NewAdminMail(d AdminMailDeps) (*AdminMail, error) {
 // It returns ErrMailOff when mail is off; ErrAdminSubject or ErrAdminBody
 // for a subject or text outside the limits or not UTF-8; and
 // ErrAdminNoRecipient when to names an account that is not active, has no
-// confirmed address, or does not exist. Nothing is stored for any of
-// them. With no account to go to, nothing is stored either, and it
+// confirmed address, or does not exist; and ByAdmin's refusals, before
+// any of those but the first three. Nothing is stored for any of them. With no account to go to, nothing is stored either, and it
 // returns 0.
-func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []byte, to AdminTo) (int, error) {
+func (a *AdminMail) Queue(ctx context.Context, by Changer, subject string, body []byte, to AdminTo) (int, error) {
 	if !a.d.On {
 		return 0, ErrMailOff
 	}
@@ -143,8 +165,14 @@ func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []
 		return 0, err
 	}
 	var n int
-	err = a.d.Store.InSQLTx(ctx, func(tx *sql.Tx, q *storedb.Queries) error {
+	var who changeBy
+	err = inSQLTx(ctx, a.d.Store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		var err error
+		if who, err = begin(ctx, q, by, a.d.Clock(), admin.ActMessage, admin.Site{}); err != nil {
+			return err
+		}
 		var only int64
+		target := EntryTarget{Kind: TargetMessage, PublicID: public.String()}
 		if to.named {
 			id, ok, err := adminTarget(ctx, q, to.one)
 			if err != nil {
@@ -154,13 +182,14 @@ func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []
 				return ErrAdminNoRecipient
 			}
 			only, n = id, 1
+			target.Name, target.user = to.one.String(), auth.UserID(id)
 		} else {
 			var err error
 			if n, err = countAdminRecipients(ctx, q); err != nil || n == 0 {
 				return err
 			}
 		}
-		now := a.d.Clock()
+		now := who.at
 		message, err := q.InsertAdminMessage(ctx, storedb.InsertAdminMessageParams{
 			Subject: subject, Body: body, CreatedAt: now.UnixMilli(),
 		})
@@ -177,13 +206,13 @@ func (a *AdminMail) Queue(ctx context.Context, by Actor, subject string, body []
 		if _, err := a.d.Jobs.InsertTx(ctx, tx, MailingArgs{Mailing: mailing, Account: only}); err != nil {
 			return fmt.Errorf("the job of an admin message's mailing cannot be queued: %w", err)
 		}
-		return nil
+		return a.history.record(ctx, q, ops, who, Entry{Kind: admin.KindMessageSent, Target: target})
 	})
 	if err != nil {
 		return 0, err
 	}
 	if n > 0 {
-		a.d.Log.InfoContext(ctx, adminQueuedMsg, "by", by.String(), "recipients", n)
+		a.d.Log.InfoContext(ctx, adminQueuedMsg, "by", who.actor.String(), "recipients", n)
 	}
 	return n, nil
 }

@@ -63,8 +63,8 @@ func blogText(l msg.Lang, k mail.Kind, v BlogValues) (subject, body string, err 
 			need(k, v.Blog != "", v.Owner != "", v.Link != "")
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging,
-		mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindTest,
-		mail.KindNewsletter, mail.KindAdminMessage:
+		mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest,
+		mail.KindNewsletter, mail.KindAdminMessage, mail.KindAdminDigest:
 	}
 	return "", "", fmt.Errorf("%w: %q is not a blog confirmation", ErrKind, k)
 }

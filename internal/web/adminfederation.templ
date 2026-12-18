@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"strconv"
+
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// adminFederationContent is the federation page: its heading; whether
+// federation is on, and how many blogs are on the fediverse, followers they
+// have, and servers those are on; the servers whose deliveries are failing,
+// each with the day since; the blocked servers and the allowed servers,
+// each with its button; and the form that goes on to block a server and the
+// one that allows one.
+templ adminFederationContent(l msg.Lang, v adminFederationView) {
+	<h1>{ msg.AdminNavFederation(l) }</h1>
+	if v.on {
+		<p>{ msg.AdminFedOn(l) }</p>
+	} else {
+		<p>{ msg.AdminFedOff(l) }</p>
+	}
+	<dl>
+		<dt>{ msg.AdminFedBlogsLabel(l) }</dt>
+		<dd>{ strconv.Itoa(v.status.Blogs) }</dd>
+		<dt>{ msg.AdminFedFollowersLabel(l) }</dt>
+		<dd>{ strconv.Itoa(v.status.Followers) }</dd>
+		<dt>{ msg.AdminFedServersLabel(l) }</dt>
+		<dd>{ strconv.Itoa(v.status.FollowerServers) }</dd>
+	</dl>
+	if len(v.status.Failing) > 0 {
+		<section aria-labelledby="failing-heading">
+			<h2 id="failing-heading">{ msg.AdminFedFailing(l) }</h2>
+			<ul class="admin-list">
+				for _, h := range v.status.Failing {
+					<li>{ msg.AdminFedFailingSince(l, h.Host, h.Since) }</li>
+				}
+			</ul>
+		</section>
+	}
+	<section aria-labelledby="blocked-heading">
+		<h2 id="blocked-heading">{ msg.AdminFedBlocked(l) }</h2>
+		if len(v.blocked) == 0 {
+			<p>{ msg.AdminFedNoneBlocked(l) }</p>
+		} else {
+			<ul class="admin-list">
+				for _, d := range v.blocked {
+					<li>
+						{ d.String() }
+						<form method="post" action={ templ.SafeURL(adminUnblockPath) }>
+							<input type="hidden" name={ string(domainField) } value={ d.String() }/>
+							<button type="submit">{ msg.AdminFedUnblock(l, d.String()) }</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		<form method="get" action={ templ.SafeURL(adminBlockPath) }>
+			@serverField("block-domain", msg.AdminFedBlockLegend(l), msg.AdminFedServerHint(l))
+			<button type="submit">{ msg.AdminFedContinue(l) }</button>
+		</form>
+	</section>
+	<section aria-labelledby="allowed-heading">
+		<h2 id="allowed-heading">{ msg.AdminFedAllowed(l) }</h2>
+		if len(v.allowed) == 0 {
+			<p>{ msg.AdminFedNoneAllowed(l) }</p>
+		} else {
+			<ul class="admin-list">
+				for _, d := range v.allowed {
+					<li>
+						{ d.String() }
+						<form method="post" action={ templ.SafeURL(adminDisallowPath) }>
+							<input type="hidden" name={ string(domainField) } value={ d.String() }/>
+							<button type="submit">{ msg.AdminFedDisallow(l, d.String()) }</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		<form method="post" action={ templ.SafeURL(adminAllowPath) }>
+			@serverField("allow-domain", msg.AdminFedAllowLegend(l), msg.AdminFedServerHint(l))
+			<button type="submit">{ msg.AdminFedAllow(l) }</button>
+		</form>
+	</section>
+}
+
+// adminBlockContent is the page that confirms a block: the question, which
+// says how many followers the block removes, and the form with the button
+// that blocks the server, which names the report to go back to, if any.
+templ adminBlockContent(l msg.Lang, v adminBlockView) {
+	<h1>{ msg.AdminBlockButton(l, v.domain.String()) }</h1>
+	<p>{ msg.AdminBlockConfirm(l, v.domain.String(), v.followers) }</p>
+	<form method="post" action={ templ.SafeURL(adminBlockPath) }>
+		<input type="hidden" name={ string(domainField) } value={ v.domain.String() }/>
+		if v.report != "" {
+			<input type="hidden" name={ string(reportField) } value={ v.report }/>
+		}
+		<button type="submit">{ msg.AdminBlockButton(l, v.domain.String()) }</button>
+	</form>
+}
+
+// serverField is the field of a server's name, whose id is id, labelled
+// label and described by hint.
+templ serverField(id, label, hint string) {
+	<div>
+		<label for={ id }>{ label }</label>
+		<input
+			id={ id }
+			name={ string(domainField) }
+			type="text"
+			required
+			autocapitalize="none"
+			spellcheck="false"
+			aria-describedby={ id + "-hint" }
+		/>
+		<p id={ id + "-hint" }>{ hint }</p>
+	</div>
+}

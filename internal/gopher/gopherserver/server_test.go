@@ -424,6 +424,9 @@ func TestOversizedRequest(t *testing.T) {
 		if msg := readError(t, b); msg != malformed {
 			t.Errorf("message = %q, want %q", msg, malformed)
 		}
+		// The server closes the connection before it reports the
+		// exchange: wait for the report.
+		synctest.Wait()
 		obs.wantExchanges(t, gopherserver.Exchange{
 			Outcome: gopherserver.Malformed, Code: gopher.CodeUnavailable, Bytes: len(b),
 		})
@@ -703,14 +706,19 @@ func TestHandlerPanic(t *testing.T) {
 			return gopher.Text{Body: "hello\n"}
 		}), obs), ln)
 
+		// Each connection's exchange is reported after its close, so
+		// the test waits for one report before it dials the next, to
+		// keep their order.
 		plain := ask(t, ln.dial(t), "/panic\r\n")
 		if msg := readError(t, plain); msg != fault {
 			t.Errorf("plain message = %q, want %q", msg, fault)
 		}
+		synctest.Wait()
 		plus := ask(t, ln.dial(t), "/panic\t$\r\n")
 		if f := readFailure(t, plus); f.Code != 2 || f.Contact != contact || !reflect.DeepEqual(f.Message, []string{fault}) {
 			t.Errorf("Gopher+ error = %+v", f)
 		}
+		synctest.Wait()
 		after := ask(t, ln.dial(t), "/a\r\n")
 		if body, err := gophertest.ReadText(after); err != nil || body != "hello\n" {
 			t.Errorf("after the panics the answer = %q, %v", body, err)

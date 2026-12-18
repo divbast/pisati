@@ -255,7 +255,8 @@ const (
 
 // SetSkip stores whether the writer chose not to email the post id, in one
 // write transaction. It returns Show's errors, and *ConflictError once its
-// newsletter has left its hold: sending, or ended.
+// newsletter has left its hold: sending, or ended, or wrapping
+// ErrBlogSuspended for a post of a suspended blog.
 func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID, skip EmailChoice) error {
 	if err := e.Made(); err != nil {
 		return err
@@ -263,6 +264,9 @@ func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID,
 	return e.d.Store.InTx(ctx, func(q *storedb.Queries) error {
 		row, err := e.post(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		if err := writable(row.BlogStanding); err != nil {
 			return err
 		}
 		m, err := q.MailingOfPost(ctx, sql.NullInt64{Int64: row.ID, Valid: true})
@@ -289,8 +293,9 @@ func (e *PostEmail) SetSkip(ctx context.Context, s Session, id account.PublicID,
 // draft saved can be tried. At most 5 go in an hour, however many posts
 // (mail.WindowTest). It returns Show's errors; *InvalidError of FieldEmail
 // with Required for a writer with no confirmed address; *ConflictError for
-// a post with no saved revision to send; and *RateLimitedError past the
-// limit, which stores nothing.
+// a post with no saved revision to send, or wrapping ErrBlogSuspended for
+// a post of a suspended blog; and *RateLimitedError past the limit, which
+// stores nothing.
 func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) error {
 	if err := e.Made(); err != nil {
 		return err
@@ -302,6 +307,10 @@ func (e *PostEmail) Test(ctx context.Context, s Session, id account.PublicID) er
 	return inTx(ctx, e.d.Store, func(q *storedb.Queries, ops *opLog) error {
 		row, err := e.post(ctx, q, s, id)
 		if err != nil {
+			return err
+		}
+		// A suspended blog sends nothing, not even to its writer.
+		if err := writable(row.BlogStanding); err != nil {
 			return err
 		}
 		if _, err := q.AccountAddress(ctx, int64(acct.ID)); errors.Is(err, sql.ErrNoRows) {
@@ -430,8 +439,12 @@ func offersMail(ctx context.Context, q *storedb.Queries, b storedb.Blog) (bool, 
 	if err != nil || !ok {
 		return false, err
 	}
+	standing, err := standingIn(b.Standing)
+	if err != nil {
+		return false, err
+	}
 	return mail.Offers(mail.Gate{
 		Relay: true, Site: set.Subscriptions, MembersOnly: set.MembersOnly == site.On, Blog: settings, Visibility: vis,
-		Writer: owner.state,
+		Writer: owner.state, Standing: standing,
 	}) != mail.OfferNone, nil
 }

@@ -35,8 +35,9 @@ import (
 // with one published post at object number 1.
 type inboxWorld struct {
 	*delivWorld
-	inbox *app.Inbox
-	addrs federation.Addresses
+	inbox   *app.Inbox
+	reports *app.Reports
+	addrs   federation.Addresses
 	// ids numbers the activities the tests make, so that each has its own
 	// ID.
 	ids atomic.Int64
@@ -63,11 +64,13 @@ func newInboxWorld(t *testing.T, hosts ...string) *inboxWorld {
 		Fetcher: fetcher, Federation: d.sender, Base: baseURL(t, httpsBase), Clock: time.Now,
 	}))
 	addrs := must[federation.Addresses](t)(federation.NewAddresses(httpsBase))
+	log := slog.New(slog.NewJSONHandler(d.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	reports := must[*app.Reports](t)(app.NewReports(app.ReportsDeps{Store: d.s, Clock: d.now, Rand: rand.Reader, Logger: log}))
 	inbox := must[*app.Inbox](t)(app.NewInbox(app.InboxDeps{
 		Store: d.s, Federation: d.sender, Verifier: ver, Jobs: d.queued, Clock: time.Now, Rand: rand.Reader,
-		Log: slog.New(slog.NewJSONHandler(d.logs, &slog.HandlerOptions{Level: slog.LevelDebug})), Addresses: addrs,
+		Log: log, Addresses: addrs, Reports: reports,
 	}))
-	return &inboxWorld{delivWorld: d, inbox: inbox, addrs: addrs}
+	return &inboxWorld{delivWorld: d, inbox: inbox, addrs: addrs, reports: reports}
 }
 
 // activity is an activity as JSON members.
@@ -260,6 +263,18 @@ func TestFollowIsAcceptedAndStored(t *testing.T) {
 	if n := w.followsOf(t, alice.ID()); n != 0 {
 		t.Errorf("after her undo, alice holds %d follows, want none", n)
 	}
+}
+
+// TestSuspendedRefusesFollow: a follow of a suspended blog is not stored
+// and gets no Accept, as for a blog that does not exist.
+func TestSuspendedRefusesFollow(t *testing.T) {
+	t.Parallel()
+
+	w := newInboxWorld(t, "social.example")
+	alice := w.verse.Account("social.example", "alice")
+	exec(t, w.s, `UPDATE blogs SET standing = 'suspended' WHERE id = ?`, int64(w.ann.blog.ID))
+	wantAnswer(t, "the follow", w.send(t, alice, w.act(alice, "Follow", w.blogActor())), app.InboxAccepted{})
+	w.nothingStored(t, "a follow of a suspended blog")
 }
 
 // TestHiddenBlogKeepsLeavingButNotJoining: for a blog that does not
@@ -477,7 +492,7 @@ func TestInboxChangesNothingOnForgery(t *testing.T) {
 		{
 			name: "a blocked key's server",
 			forge: func(t *testing.T, w *inboxWorld, alice, _ *fedtest.Account) forged {
-				if _, err := w.sender.Block(t.Context(), domain(t, "social.example")); err != nil {
+				if _, err := w.sender.Block(t.Context(), app.ByOperator{}, domain(t, "social.example")); err != nil {
 					t.Fatal(err)
 				}
 				return signedBy(t, alice, w.act(alice, "Follow", w.blogActor()))
@@ -487,7 +502,7 @@ func TestInboxChangesNothingOnForgery(t *testing.T) {
 		{
 			name: "a key's server allowed and the actor's server blocked",
 			forge: func(t *testing.T, w *inboxWorld, alice, _ *fedtest.Account) forged {
-				if _, err := w.sender.Block(t.Context(), domain(t, "blocked.example")); err != nil {
+				if _, err := w.sender.Block(t.Context(), app.ByOperator{}, domain(t, "blocked.example")); err != nil {
 					t.Fatal(err)
 				}
 				other := w.verse.Account("blocked.example", "eve")
@@ -799,10 +814,10 @@ func TestReactionCapDropsTheRest(t *testing.T) {
 	}
 }
 
-// TestReportIsLoggedAndNotStored: a report naming a blog is logged with
-// the reporting server's host and the blog's public ID, and nothing else
-// of it, the comment and the account included; nothing is stored.
-func TestReportIsLoggedAndNotStored(t *testing.T) {
+// TestReportLogNamesNoComment: a report naming a blog is logged with the
+// reporting server's host and the blog's public ID, and nothing else of
+// it, the comment and the account included; nothing is sent back.
+func TestReportLogNamesNoComment(t *testing.T) {
 	t.Parallel()
 
 	w := newInboxWorld(t, "social.example")

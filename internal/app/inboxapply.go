@@ -74,7 +74,7 @@ func (in *Inbox) facts(ctx context.Context, q *storedb.Queries, rc received, int
 	if err != nil || !ok {
 		return f, err
 	}
-	if f.BlogFederates, err = federatesIn(ctx, q, row.Visibility, row.State); err != nil {
+	if f.BlogFederates, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing); err != nil {
 		return f, err
 	}
 	if f.Blocked, err = inboxBlocked(ctx, q, row.ID, rc.act.Actor.String()); err != nil {
@@ -198,16 +198,8 @@ func (in *Inbox) apply(ctx context.Context, tx *sql.Tx, q *storedb.Queries, ops 
 			return fmt.Errorf("a remote account cannot be marked to be fetched again: %w", err)
 		}
 		return nil
-	case federation.LogReport:
-		for _, b := range d.Blogs {
-			blogID, host := b.String(), rc.host
-			ops.add(func(ctx context.Context) {
-				// The report's text and its account are never logged: the
-				// server's host and the blog alone.
-				in.log.WarnContext(ctx, "a server reported a blog", "host", host, "blog", blogID)
-			})
-		}
-		return nil
+	case federation.StoreReport:
+		return in.reports.store(ctx, q, ops, rc.host, d, now)
 	case federation.RefuseQuote:
 		return in.refuseQuote(ctx, tx, q, rc, d, now)
 	case federation.Drop:

@@ -32,6 +32,23 @@ type AddressChange struct {
 	EndedAt      sql.NullInt64
 }
 
+type AdminHistory struct {
+	ID           int64
+	At           int64
+	ByKind       string
+	ByUser       sql.NullInt64
+	ByPublic     sql.NullString
+	Kind         string
+	TargetKind   string
+	TargetUser   sql.NullInt64
+	TargetBlog   sql.NullInt64
+	TargetPublic sql.NullString
+	TargetName   sql.NullString
+	OldValue     sql.NullString
+	NewValue     sql.NullString
+	Reason       sql.NullString
+}
+
 type AdminMessage struct {
 	ID        int64
 	Subject   string
@@ -77,6 +94,9 @@ type Blog struct {
 	MailHoldMinutes        int64
 	MailPostal             string
 	GopherOn               int64
+	Standing               string
+	StandingReason         string
+	StandingAt             sql.NullInt64
 }
 
 type BlogBlock struct {
@@ -134,6 +154,23 @@ type EmbedHost struct {
 type EndedSession struct {
 	IDHash []byte
 	EndsAt int64
+}
+
+type FedReport struct {
+	ID       int64
+	PublicID string
+	BlogID   int64
+	Host     string
+	Comment  string
+	State    string
+	MadeAt   int64
+	ClosedAt sql.NullInt64
+	ClosedBy sql.NullInt64
+}
+
+type FedReportPost struct {
+	ReportID int64
+	PostID   int64
 }
 
 type FederationDomain struct {
@@ -540,6 +577,29 @@ type ShareLink struct {
 	ExpiresAt int64
 }
 
+type SitePage struct {
+	Which           string
+	Markdown        string
+	Version         int64
+	Stamp           string
+	HTML            string
+	ExcerptHTML     sql.NullString
+	Summary         string
+	DisplayTitle    string
+	Tags            string
+	NeedsMaths      int64
+	NeedsCode       int64
+	NeedsStyles     int64
+	FrameOrigins    string
+	MediaOrigins    string
+	SignatureHidden int64
+	MathsFailed     int64
+	RendererVersion int64
+	RenderedRole    string
+	UpdatedAt       int64
+	UpdatedBy       sql.NullInt64
+}
+
 type SiteSetting struct {
 	ID                int64
 	SignupMode        string
@@ -602,6 +662,9 @@ type User struct {
 	LogMac          []byte
 	LogSwept        int64
 	LogHeadMac      []byte
+	BlogsHeld       int64
+	DigestOn        int64
+	DigestAt        sql.NullInt64
 }
 
 type UsernameTombstone struct {

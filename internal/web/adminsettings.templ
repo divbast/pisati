@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// adminSettingsContent is the settings page: its heading; a line, as an
+// alert, for each rule the last form broke; the form of the site's
+// settings, each a labelled field holding its value, as settingField draws
+// it; the button that
+// saves them all; then the embed hosts, each with the button that removes
+// it, and the form that adds one.
+templ adminSettingsContent(l msg.Lang, v adminSettingsView) {
+	<h1>{ msg.AdminNavSettings(l) }</h1>
+	for _, rule := range v.rules {
+		<p role="alert">{ rule }</p>
+	}
+	<form method="post" action={ templ.SafeURL(adminSettingsPath) }>
+		for _, row := range v.rows {
+			@settingField(l, row)
+		}
+		<button type="submit">{ msg.SaveSettingsButton(l) }</button>
+	</form>
+	<section aria-labelledby="embed-hosts-heading">
+		<h2 id="embed-hosts-heading">{ msg.AdminEmbedHosts(l) }</h2>
+		if len(v.hosts) == 0 {
+			<p>{ msg.AdminEmbedNone(l) }</p>
+		} else {
+			<ul class="admin-list">
+				for _, h := range v.hosts {
+					<li>
+						{ h }
+						<form method="post" action={ templ.SafeURL(adminEmbedRemovePath) }>
+							<input type="hidden" name={ string(hostField) } value={ h }/>
+							<button type="submit">{ msg.AdminEmbedRemove(l, h) }</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+		<form method="post" action={ templ.SafeURL(adminEmbedAddPath) }>
+			@textInput(fieldView{
+				id: string(hostField), label: msg.AdminEmbedLabel(l), value: v.typedHost, problem: v.hostProblem,
+				hints: []hint{{"embed-host-hint", msg.AdminEmbedHint(l)}},
+			}, templ.Attributes{"type": "text", "required": true, "autocapitalize": "none", "spellcheck": "false"})
+			<button type="submit">{ msg.AdminEmbedAdd(l) }</button>
+		</form>
+	</section>
+}
+
+// settingField is a setting of the settings form: its plain label, then
+// its name, as the command line knows it, in small type; what was wrong
+// with it, as an alert it is described by first; then, for a setting with
+// choices, a radio button for each, the one it holds checked, described by
+// what the setting needs, when the table says; or, for one typed in as
+// text, an input holding its value, described by what it takes.
+templ settingField(l msg.Lang, row settingRow) {
+	if choices := msg.AdminSettingChoices(l, row.key.Name); len(choices) > 0 {
+		<fieldset>
+			<legend>{ msg.AdminSettingLabel(l, row.key.Name) + " " }<small><code>{ row.key.Name }</code></small></legend>
+			@fieldProblem(row.key.Name+"-error", row.problem)
+			for _, c := range choices {
+				<div>
+					<input
+						id={ row.key.Name + "-" + c.Value }
+						name={ row.key.Name }
+						type="radio"
+						value={ c.Value }
+						if c.Value == row.value {
+							checked
+						}
+						if d := settingDescribedBy(row); d != "" {
+							aria-describedby={ d }
+						}
+						if row.problem != "" {
+							aria-invalid="true"
+						}
+					/>
+					<label for={ row.key.Name + "-" + c.Value }>{ c.Words }</label>
+				</div>
+			}
+			if row.key.Help != "" {
+				<p id={ row.key.Name + "-hint" }>{ row.key.Help }</p>
+			}
+		</fieldset>
+	} else {
+		<div>
+			<label for={ row.key.Name }>{ msg.AdminSettingLabel(l, row.key.Name) + " " }<small><code>{ row.key.Name }</code></small></label>
+			@fieldProblem(row.key.Name+"-error", row.problem)
+			<input
+				id={ row.key.Name }
+				name={ row.key.Name }
+				type="text"
+				autocapitalize="none"
+				spellcheck="false"
+				if row.value != "" {
+					value={ row.value }
+				}
+				aria-describedby={ describedBy(row.key.Name, row.problem, row.key.Name+"-hint") }
+				if row.problem != "" {
+					aria-invalid="true"
+				}
+			/>
+			<p id={ row.key.Name + "-hint" }>{ msg.AdminSettingTextHint(l, row.key.Name) }</p>
+		</div>
+	}
+}

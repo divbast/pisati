@@ -57,6 +57,9 @@ type NewsletterView struct {
 	Count                   int
 	PauseReason             mail.PauseReason
 	Paused, MembersOnly     bool
+	// Suspended is whether an admin suspended the blog, whose settings then
+	// cannot be changed.
+	Suspended bool
 }
 
 // NewsletterDeps is what NewNewsletter builds Newsletter from. MailOn is
@@ -192,9 +195,14 @@ func (n *Newsletter) Show(ctx context.Context, s Session, id account.PublicID) (
 	if !ok {
 		return NewsletterView{}, &NotFoundError{}
 	}
-	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On}
+	standing, err := standingIn(row.Standing)
+	if err != nil {
+		return NewsletterView{}, err
+	}
+	v := NewsletterView{Settings: settings, MembersOnly: own.MembersOnly == site.On, Suspended: standing == blog.StandingSuspended}
 	v.PauseReason, v.Paused = mail.Paused(mail.Gate{
 		Relay: true, Site: own.Subscriptions, MembersOnly: v.MembersOnly, Blog: settings, Visibility: vis, Writer: owner.state,
+		Standing: standing,
 	})
 	// On a members-only site address subscribers get no mail.
 	countOf := q.CountConfirmedSubscribers
@@ -314,7 +322,8 @@ func parseForm(in NewsletterForm) (parsed, error) {
 // FieldNewsletterFormat, FieldNewsletterLength, FieldHold and FieldPostal
 // with Malformed, and of FieldReplyTo with Malformed for what is no
 // address and NotAllowed for one that is not ASCII. A blog that is not
-// public keeps its switch as saved: it is paused, not off.
+// public keeps its switch as saved: it is paused, not off. A suspended
+// blog is a *ConflictError wrapping ErrBlogSuspended, and stores nothing.
 //
 // A reply-to address that differs from the one in force or waiting is
 // stored unconfirmed in its place, and its confirmation is queued, unless
@@ -331,6 +340,14 @@ func (n *Newsletter) Save(ctx context.Context, s Session, id account.PublicID, i
 		return err
 	}
 	return inTx(ctx, n.d.Store, func(q *storedb.Queries, ops *opLog) error {
+		// The blog's standing as the transaction reads it.
+		current, err := n.page(ctx, q, s, id)
+		if err != nil {
+			return err
+		}
+		if err := writable(current.Standing); err != nil {
+			return err
+		}
 		on := int64(0)
 		if p.settings.On {
 			on = 1

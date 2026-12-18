@@ -24,8 +24,10 @@ the samples alone.
   (`person.json`, its example moved to https) and
   <https://codeberg.org/superseriousbusiness/gotosocial/src/tag/v0.22.3/internal/typeutils/internaltoas.go>:
   `AccountToASMinimal` (`main-key.json`, the stub actor served at a key's
-  address), `FollowToAS` (`follow.json`, also embedded in `undo.json`) and
-  `FaveToAS` (`like.json`).
+  address), `FollowToAS` (`follow.json`, also embedded in `undo.json`),
+  `FaveToAS` (`like.json`) and `ReportToASFlag` (`flag.json`, sent by the
+  server's own actor, whose username is its host, as
+  `TestReportToAS` in `internaltoas_test.go` beside it shows).
 - `shapes/`: documents written for this package's rules. `emoji-react.json`
   follows the `EmojiReact` of Misskey and Pleroma (FEP-c0e0); the rest are
   refusals and edge cases named in the tests.

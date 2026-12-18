@@ -57,7 +57,6 @@ type federationRotateKeyCmd struct {
 
 // The records the commands log, with the domain they changed.
 const (
-	serverBlocked   = "a server was blocked with pisati federation block"
 	serverUnblocked = "a server was unblocked with pisati federation unblock"
 	serverAllowed   = "a server was allowed with pisati federation allow"
 	serverDisallow  = "a server was taken off the allow-list with pisati federation disallow"
@@ -115,19 +114,18 @@ func fullRefusal(err error) error {
 }
 
 // Run blocks the domain, which removes the followers, likes and boosts of
-// every server under it in one transaction, says how many followers went,
-// and logs the same at info level: a block closes the site to a server.
+// every server under it in one transaction, and says how many followers
+// went; Federation.Block logs the same.
 func (c federationBlockCmd) Run(ctx context.Context, h Host) error {
 	d, err := c.domainOf()
 	if err != nil {
 		return err
 	}
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		removed, err := st.fed.Block(ctx, d)
+		removed, err := st.fed.Block(ctx, app.ByOperator{}, d)
 		if err != nil {
 			return fullRefusal(err)
 		}
-		st.log.InfoContext(ctx, serverBlocked, "domain", d.String(), "followers", removed)
 		_, err = fmt.Fprintf(h.Stdout, blockedLine, d, removed)
 		return err
 	})
@@ -160,7 +158,7 @@ func (c federationDisallowCmd) Run(ctx context.Context, h Host) error {
 // listChangeOf is one of the commands that change a list: the use case,
 // the record it logs, and the line it says.
 type listChangeOf struct {
-	change func(*app.Federation, context.Context, federation.Domain) (bool, error)
+	change func(*app.Federation, context.Context, app.Changer, federation.Domain) (bool, error)
 	record func(context.Context, *slog.Logger, federation.Domain, bool)
 	line   string
 }
@@ -174,7 +172,7 @@ func changeList(ctx context.Context, h Host, a domainArgument, lc listChangeOf) 
 		return err
 	}
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		changed, err := lc.change(st.fed, ctx, d)
+		changed, err := lc.change(st.fed, ctx, app.ByOperator{}, d)
 		if err != nil {
 			return fullRefusal(err)
 		}
@@ -221,12 +219,15 @@ func (federationStatusCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		values := siteValues{fed: s.Settings}
-		for _, setting := range siteSettings() {
-			if setting.part != partFederation {
+		values, err := st.settings.Values(ctx)
+		if err != nil {
+			return err
+		}
+		for _, key := range app.SiteKeys() {
+			if key.Part != app.PartFederation {
 				continue
 			}
-			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", setting.name, setting.get(values)); err != nil {
+			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", key.Name, values[key.Name]); err != nil {
 				return err
 			}
 		}
@@ -284,7 +285,7 @@ func (c federationRotateKeyCmd) Run(ctx context.Context, h Host) error {
 			_, err := fmt.Fprint(h.Stdout, siteKeyLine)
 			return err
 		}
-		refused := explain.New(app.ErrNotOnFediverse, noKeyLine, cutRefused(c.Target))
+		refused := explain.New(app.ErrNotOnFediverse, noKeyLine, app.CutRefused(c.Target))
 		b, ok, err := st.fed.BlogNamed(ctx, c.Target)
 		if err != nil {
 			return err

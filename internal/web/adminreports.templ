@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"time"
+
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// reportsContent is a page of the reports list: the reports in one state,
+// each a link to its page naming the server and the blog, with when it
+// arrived, or a line when there are none; the link to the next page, when
+// there is one; and the link to the other state's list.
+templ reportsContent(l msg.Lang, v reportsView) {
+	<h1>{ msg.AdminReportsTitle(l) }</h1>
+	if len(v.reports) == 0 {
+		if v.closed {
+			<p>{ msg.AdminNoClosedReports(l) }</p>
+		} else {
+			<p>{ msg.AdminNoReports(l) }</p>
+		}
+	} else {
+		<ul class="admin-list">
+			for _, r := range v.reports {
+				<li>
+					<a href={ templ.SafeURL(adminReportPath(r.ID)) }>{ msg.AdminReportLine(l, r.Host, r.Blog.Name.String()) }</a>
+					{ " " }
+					<time datetime={ r.Made.UTC().Format(time.RFC3339) }>{ msg.AdminDate(l, r.Made) }</time>
+				</li>
+			}
+		</ul>
+	}
+	if v.next != "" {
+		<p><a href={ templ.SafeURL(v.next) }>{ msg.NextPage(l) }</a></p>
+	}
+	if v.closed {
+		<p><a href={ templ.SafeURL(adminReportsPath) }>{ msg.AdminReportsOpenLink(l) }</a></p>
+	} else {
+		<p><a href={ templ.SafeURL(adminReportsPath + "?" + closedQuery + "=1") }>{ msg.AdminReportsClosedLink(l) }</a></p>
+	}
+}
+
+// reportContent is a report's page: the server's comment as plain text
+// under the heading that names the server, or that it gave none; the
+// blog it is about, when it arrived and whether it is open; the posts it
+// names, each linked when it may be read, else said so; the forms that
+// hide or suspend the blog, returning here; the form that goes to the
+// page that blocks the server; and the button that closes the report, or
+// opens it again.
+templ reportContent(l msg.Lang, v reportView) {
+	<h1>{ msg.AdminReportLine(l, v.item.Host, v.item.Blog.Name.String()) }</h1>
+	if v.item.Comment == "" {
+		<p>{ msg.AdminReportNoReason(l, v.item.Host) }</p>
+	} else {
+		<h2>{ msg.AdminReportSays(l, v.item.Host) }</h2>
+		<blockquote class="report-comment"><p>{ v.item.Comment }</p></blockquote>
+	}
+	<dl>
+		<dt>{ msg.AdminBlogLabel(l) }</dt>
+		<dd>
+			if v.blogPage {
+				<a href={ templ.SafeURL(adminBlogPath(v.item.Blog.Name)) }>{ v.item.Blog.Name.String() }</a>
+			} else {
+				{ v.item.Blog.Name.String() }
+			}
+		</dd>
+		<dt>{ msg.AdminArrivedLabel(l) }</dt>
+		<dd><time datetime={ v.item.Made.UTC().Format(time.RFC3339) }>{ msg.AdminDate(l, v.item.Made) }</time></dd>
+		<dt>{ msg.StateLabel(l) }</dt>
+		<dd>
+			if v.item.Open {
+				{ msg.AdminStateOpen(l) }
+			} else {
+				{ msg.AdminStateClosed(l) }
+			}
+		</dd>
+	</dl>
+	if len(v.item.Posts) > 0 {
+		<h2>{ msg.AdminReportPosts(l) }</h2>
+		<ul class="admin-list">
+			for _, p := range v.item.Posts {
+				<li>
+					if p.Readable {
+						<a href={ templ.SafeURL(adminPostPath(v.item.Blog.Name, p.ID)) }>{ p.Title }</a>
+					} else {
+						{ msg.AdminReportUnreadable(l) }
+					}
+				</li>
+			}
+		</ul>
+	}
+	@standingForm(l, adminBlogPath(v.item.Blog.Name)+"/standing", v.offered, "", "", v.item.ID.String())
+	<form method="get" action={ templ.SafeURL(adminBlockPath) }>
+		<input type="hidden" name="domain" value={ v.item.Host }/>
+		<input type="hidden" name={ string(reportField) } value={ v.item.ID.String() }/>
+		<button type="submit">{ msg.AdminBlockButton(l, v.item.Host) }</button>
+	</form>
+	if v.may {
+		if v.item.Open {
+			<form method="post" action={ templ.SafeURL(adminReportPath(v.item.ID) + "/close") }>
+				<button type="submit">{ msg.AdminReportClose(l) }</button>
+			</form>
+		} else {
+			<form method="post" action={ templ.SafeURL(adminReportPath(v.item.ID) + "/reopen") }>
+				<button type="submit">{ msg.AdminReportReopen(l) }</button>
+			</form>
+		}
+	}
+}

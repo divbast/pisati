@@ -7,17 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/render"
 	coresite "github.com/divbast/pisati/internal/core/site"
@@ -53,191 +49,8 @@ type settingsRemoveCmd struct {
 	Host string `arg:"" help:"The host to remove."`
 }
 
-// settingChanged is the message every pisati settings set logs, with the
-// setting, and its value before and after.
-const settingChanged = "a site setting was set with pisati settings set"
-
-// The messages pisati settings add and remove log, with the host, when
-// they change the list.
-const (
-	hostAdded   = "a host was added to embed-hosts with pisati settings add"
-	hostRemoved = "a host was removed from embed-hosts with pisati settings remove"
-)
-
 // embedHosts is the name of the one setting that holds a list.
 const embedHosts = "embed-hosts"
-
-// siteValues are the site's settings pisati settings shows and sets, but
-// the embed hosts: the accounts', the blogs' and the site's own.
-type siteValues struct {
-	accounts account.Settings
-	blogs    blog.SiteSettings
-	site     coresite.Settings
-	fed      federation.Settings
-}
-
-// settingPart is which of the site's settings a setting is one of, and so
-// how it is saved. The zero settingPart is the accounts'.
-type settingPart uint8
-
-// The parts.
-const (
-	// partAccounts is who may sign up and make invites.
-	partAccounts settingPart = iota
-	// partBlogs is how many blogs an account may have, and how a new one
-	// starts.
-	partBlogs
-	// partSite is the site's own: its name and description, and its
-	// reader, Chorus and members-only switches, which the site's mode
-	// rules.
-	partSite
-	// partFederation is the site's federation: whether it is on, which
-	// servers it takes, and whether NodeInfo shows its counts.
-	partFederation
-)
-
-// siteSetting is one of the settings pisati settings shows and sets:
-// its name on the command line, what it may be, how it is read from and
-// written to siteValues, which part it is saved with, how a value it
-// refuses is shown, and opening, its values from the one that opens the
-// site least to the one that opens it most: a change to a value later in
-// it is logged as a warning.
-type siteSetting struct {
-	name    string
-	values  string
-	get     func(siteValues) string
-	set     func(*siteValues, string) error
-	part    settingPart
-	spell   func(string) string
-	opening []string
-}
-
-// opens reports whether a change of s from old to now opens the site
-// more: lets more people apply, join or invite, or lists more blogs.
-func (s siteSetting) opens(old, now string) bool {
-	return slices.Index(s.opening, now) > slices.Index(s.opening, old)
-}
-
-// siteSettings returns the settings, in the order pisati settings show
-// writes them.
-func siteSettings() []siteSetting {
-	return []siteSetting{
-		{
-			name: "signup-mode", values: "closed, approval or open", spell: strconv.Quote,
-			opening: []string{account.SignupClosed.String(), account.SignupApproval.String(), account.SignupOpen.String()},
-			get:     func(s siteValues) string { return s.accounts.Signup.String() },
-			set: func(s *siteValues, v string) (err error) {
-				s.accounts.Signup, err = account.ParseSignupMode(v)
-				return err
-			},
-		},
-		{
-			name: "invites", values: "admins or everyone", spell: strconv.Quote,
-			opening: []string{account.InvitesByAdmins.String(), account.InvitesByEveryone.String()},
-			get:     func(s siteValues) string { return s.accounts.Invites.String() },
-			set: func(s *siteValues, v string) (err error) {
-				s.accounts.Invites, err = account.ParseInviteMakers(v)
-				return err
-			},
-		},
-		{
-			name: "blogs-per-account", values: "a whole number from 1 to " + strconv.Itoa(blog.MaxPerAccount),
-			part: partBlogs, spell: asGiven,
-			get: func(s siteValues) string { return s.blogs.PerAccount.String() },
-			set: func(s *siteValues, v string) (err error) {
-				s.blogs.PerAccount, err = blog.ParsePerAccount(v)
-				return err
-			},
-		},
-		{
-			name: "default-visibility", values: "public, unlisted or private", part: partBlogs, spell: asGiven,
-			opening: []string{
-				blog.VisibilityPrivate.String(), blog.VisibilityUnlisted.String(), blog.VisibilityPublic.String(),
-			},
-			get: func(s siteValues) string { return s.blogs.StartVisibility().String() },
-			// A new blog has no password yet, so password is no default.
-			set: func(s *siteValues, v string) error {
-				vis, ok := blog.ParseDefaultVisibility(v)
-				if !ok {
-					return errors.New("not a visibility")
-				}
-				s.blogs.DefaultVisibility = vis
-				return nil
-			},
-		},
-		{
-			name: "site-name", values: "one line of 1 to 60 characters", part: partSite, spell: strconv.Quote,
-			get: func(s siteValues) string { return s.site.Name.String() },
-			set: func(s *siteValues, v string) (err error) {
-				s.site.Name, err = coresite.ParseName(v)
-				return err
-			},
-		},
-		{
-			name: "site-description", values: "one line of at most 200 characters", part: partSite, spell: strconv.Quote,
-			get: func(s siteValues) string { return s.site.Description.String() },
-			set: func(s *siteValues, v string) (err error) {
-				s.site.Description, err = coresite.ParseDescription(v)
-				return err
-			},
-		},
-		switchSetting("reader", func(s *siteValues) *coresite.Switch { return &s.site.Reader }, coresite.Off, coresite.On),
-		switchSetting("chorus", func(s *siteValues) *coresite.Switch { return &s.site.Chorus }, coresite.Off, coresite.On),
-		// Members-only reading closes the site, so turning it off opens it.
-		switchSetting("members-only", func(s *siteValues) *coresite.Switch { return &s.site.MembersOnly }, coresite.On,
-			coresite.Off),
-		// Turning federation on opens the site to other servers.
-		federationSwitch("federation", func(s *siteValues) *coresite.Switch { return &s.fed.Federation }),
-		{
-			name: "federation-mode", values: "open or allow-list", part: partFederation, spell: strconv.Quote,
-			opening: []string{federation.ModeAllowList.String(), federation.ModeOpen.String()},
-			get:     func(s siteValues) string { return s.fed.Mode.String() },
-			set: func(s *siteValues, v string) error {
-				m, ok := federation.ParseMode(v)
-				if !ok {
-					return errors.New("not a mode")
-				}
-				s.fed.Mode = m
-				return nil
-			},
-		},
-		// Showing the counts of use shows more of the site.
-		federationSwitch("nodeinfo-usage", func(s *siteValues) *coresite.Switch { return &s.fed.Usage }),
-		// Subscriptions open nothing to the reader, so neither value is
-		// a warning.
-		switchSetting("subscriptions", func(s *siteValues) *coresite.Switch { return &s.site.Subscriptions }),
-	}
-}
-
-// federationSwitch returns the federation switch named name, which field
-// reaches in siteValues: on opens the site more than off does.
-func federationSwitch(name string, field func(*siteValues) *coresite.Switch) siteSetting {
-	st := switchSetting(name, field, coresite.Off, coresite.On)
-	st.part = partFederation
-	return st
-}
-
-// switchSetting returns the site's switch named name, which field
-// reaches in siteValues, with its values in opening's order, from the one
-// that opens the site least.
-func switchSetting(name string, field func(*siteValues) *coresite.Switch, opening ...coresite.Switch) siteSetting {
-	order := make([]string, len(opening))
-	for i, sw := range opening {
-		order[i] = sw.String()
-	}
-	return siteSetting{
-		name: name, values: "on or off", part: partSite, spell: strconv.Quote, opening: order,
-		get: func(s siteValues) string { return field(&s).String() },
-		set: func(s *siteValues, v string) error {
-			sw, ok := coresite.ParseSwitch(v)
-			if !ok {
-				return errors.New("not a switch")
-			}
-			*field(s) = sw
-			return nil
-		},
-	}
-}
 
 // siteRefusal returns the line the operator is told when ChangeSite
 // refuses to set the setting name because of err, which holds each rule
@@ -304,60 +117,14 @@ func federationRefusal(err error) error {
 	return errors.Join(lines...)
 }
 
-// asGiven returns v as a refusal shows it: as it is, or quoted when it is
-// empty or holds a space or a character that does not print, which would
-// be lost on the line.
-func asGiven(v string) string {
-	if v == "" || strings.ContainsFunc(v, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
-		return strconv.Quote(v)
-	}
-	return v
-}
-
 // settingNames returns the names of the settings pisati settings set
 // changes, as a sentence lists them.
 func settingNames() string {
 	var names []string
-	for _, s := range siteSettings() {
-		names = append(names, s.name)
+	for _, k := range app.SiteKeys() {
+		names = append(names, k.Name)
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
-}
-
-// readSettings returns the site's settings that pisati settings set
-// changes, as the database holds them now.
-func readSettings(ctx context.Context, settings *app.Settings, fed *app.Federation) (siteValues, error) {
-	accounts, err := settings.Get(ctx)
-	if err != nil {
-		return siteValues{}, err
-	}
-	blogs, err := settings.Blogs(ctx)
-	if err != nil {
-		return siteValues{}, err
-	}
-	own, err := settings.Site(ctx)
-	if err != nil {
-		return siteValues{}, err
-	}
-	fedSet, err := fed.Settings(ctx)
-	if err != nil {
-		return siteValues{}, err
-	}
-	return siteValues{accounts: accounts, blogs: blogs, site: own, fed: fedSet}, nil
-}
-
-// refusedRunes is the most characters of a refused value a refusal
-// repeats, so that a value pasted by mistake does not fill the screen.
-const refusedRunes = 80
-
-// cutRefused returns v cut to its first refusedRunes characters, with an
-// ellipsis after them, or v whole when it is no longer.
-func cutRefused(v string) string {
-	runes := []rune(v)
-	if len(runes) <= refusedRunes {
-		return v
-	}
-	return string(runes[:refusedRunes]) + "…"
 }
 
 // mailSetting is how pisati settings show names whether the site sends
@@ -397,7 +164,7 @@ func hostList(list render.EmbedHosts) string {
 // embed hosts last.
 func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
-		s, err := readSettings(ctx, st.settings, st.fed)
+		values, err := st.settings.Values(ctx)
 		if err != nil {
 			return err
 		}
@@ -405,8 +172,8 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return err
 		}
-		for _, setting := range siteSettings() {
-			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", setting.name, setting.get(s)); err != nil {
+		for _, key := range app.SiteKeys() {
+			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", key.Name, values[key.Name]); err != nil {
 				return err
 			}
 		}
@@ -432,16 +199,11 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
-// Run changes the setting c names to the value c gives, reading and
-// saving the settings in one transaction, and says so. It logs the
-// change to the operator's log, with the setting and its value before
-// and after, whatever they are: as a warning when it opens the site more,
-// sign-up from closed to approval or open, or from approval to open,
-// invites from admins to everyone, new blogs' visibility towards public,
-// the reader or Chorus on, or members-only off; and at info level
-// otherwise. The site's own settings are checked against the site's mode:
-// a change that breaks one of its rules is refused, saying why and what
-// to do. The command line acts as no
+// Run changes the setting c names to the value c gives, through
+// Settings.Apply, which reads and saves the settings in one transaction,
+// and logs a change, and says so. The site's own settings are checked
+// against the site's mode: a change that breaks one of its rules is
+// refused, saying why and what to do. The command line acts as no
 // account, so no account's security log records it.
 func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
@@ -449,95 +211,43 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 			return errors.New("embed-hosts is a list. Change it with pisati settings add embed-hosts <host> or " +
 				"pisati settings remove embed-hosts <host>")
 		}
-		setting, ok := settingNamed(c.Name)
-		if !ok {
+		if !slices.ContainsFunc(app.SiteKeys(), func(k app.SiteKey) bool { return k.Name == c.Name }) {
 			return fmt.Errorf("there is no setting named %q. The settings are %s", c.Name, settingNames())
 		}
-		var old string
-		change := func(v *siteValues) error {
-			old = setting.get(*v)
-			if err := setting.set(v, c.Value); err != nil {
-				return fmt.Errorf("%s is not a value of %s. Give %s", setting.spell(cutRefused(c.Value)), setting.name,
-					setting.values)
-			}
-			return nil
-		}
-		var saved siteValues
-		var err error
-		switch setting.part {
-		case partAccounts:
-			saved.accounts, err = st.settings.Change(ctx, func(s *account.Settings) error {
-				v := siteValues{accounts: *s}
-				err := change(&v)
-				*s = v.accounts
-				return err
-			})
-		case partBlogs:
-			saved.blogs, err = st.settings.ChangeBlogs(ctx, func(s *blog.SiteSettings) error {
-				v := siteValues{blogs: *s}
-				err := change(&v)
-				*s = v.blogs
-				return err
-			})
-		case partSite:
-			saved.site, err = st.settings.ChangeSite(ctx, st.mode, func(s *coresite.Settings) error {
-				v := siteValues{site: *s}
-				err := change(&v)
-				*s = v.site
-				return err
-			})
-			err = siteRefusal(setting.name, err)
-		case partFederation:
-			saved.fed, err = st.fed.Change(ctx, func(s *federation.Settings) error {
-				v := siteValues{fed: *s}
-				err := change(&v)
-				*s = v.fed
-				return err
-			})
-			err = federationRefusal(err)
-		default:
-			err = fmt.Errorf("the setting %s is saved with no part of the settings, which is a bug in Pisati",
-				setting.name)
-		}
+		changed, err := st.settings.Apply(ctx, app.ByOperator{}, []app.SettingChange{{Name: c.Name, Value: c.Value}})
 		if err != nil {
-			return err
+			return federationRefusal(siteRefusal(c.Name, err))
 		}
-		now := setting.get(saved)
-		level := slog.LevelInfo
-		if setting.opens(old, now) {
-			level = slog.LevelWarn
+		// A value the setting has already changes nothing, and is said as
+		// the setting it is.
+		change := app.Changed{Name: c.Name}
+		if len(changed) > 0 {
+			change = changed[0]
+		} else {
+			values, err := st.settings.Values(ctx)
+			if err != nil {
+				return err
+			}
+			change.Old, change.New = values[c.Name], values[c.Name]
 		}
-		st.log.Log(ctx, level, settingChanged, "setting", setting.name, "old", old, "new", now)
-		if setting.name == "federation" && now == coresite.On.String() {
+		if change.Name == "federation" && change.New == coresite.On.String() {
 			_, err = fmt.Fprintln(h.Stdout, federationIsOn)
 			return err
 		}
-		if setting.name == "subscriptions" && now == coresite.Off.String() {
+		if change.Name == "subscriptions" && change.New == coresite.Off.String() {
 			_, err = fmt.Fprintln(h.Stdout, subscriptionsOff)
 			return err
 		}
-		_, err = fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", setting.name, now)
+		_, err = fmt.Fprintf(h.Stdout, "The setting %s is now %s.\n", change.Name, change.New)
 		return err
 	})
 }
 
-// settingNamed returns the setting named name, or false when there is
-// none.
-func settingNamed(name string) (siteSetting, bool) {
-	for _, s := range siteSettings() {
-		if s.name == name {
-			return s, true
-		}
-	}
-	return siteSetting{}, false
-}
-
 // listChange is a change pisati settings add or remove makes to the embed
-// hosts: the use case that makes it, the record it logs when it changes
-// the list, and the line said when it changes nothing.
+// hosts: the use case that makes it, and the line said when it changes
+// nothing.
 type listChange struct {
 	change    func(context.Context, *app.Settings, app.Jobs, render.EmbedHost) (render.EmbedHosts, bool, error)
-	record    func(context.Context, *slog.Logger, render.EmbedHost)
 	unchanged string
 }
 
@@ -545,10 +255,7 @@ type listChange struct {
 func (c settingsAddCmd) Run(ctx context.Context, h Host) error {
 	return changeHosts(ctx, h, c.Name, c.Host, listChange{
 		change: func(ctx context.Context, s *app.Settings, j app.Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-			return s.AddEmbedHost(ctx, j, h)
-		},
-		record: func(ctx context.Context, log *slog.Logger, h render.EmbedHost) {
-			log.WarnContext(ctx, hostAdded, "host", h.String())
+			return s.AddEmbedHost(ctx, app.ByOperator{}, j, h)
 		},
 		unchanged: "The setting embed-hosts holds %s already. Nothing changed.\n",
 	})
@@ -558,10 +265,7 @@ func (c settingsAddCmd) Run(ctx context.Context, h Host) error {
 func (c settingsRemoveCmd) Run(ctx context.Context, h Host) error {
 	return changeHosts(ctx, h, c.Name, c.Host, listChange{
 		change: func(ctx context.Context, s *app.Settings, j app.Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
-			return s.RemoveEmbedHost(ctx, j, h)
-		},
-		record: func(ctx context.Context, log *slog.Logger, h render.EmbedHost) {
-			log.InfoContext(ctx, hostRemoved, "host", h.String())
+			return s.RemoveEmbedHost(ctx, app.ByOperator{}, j, h)
 		},
 		unchanged: "The setting embed-hosts does not hold %s. Nothing changed.\n",
 	})
@@ -569,12 +273,10 @@ func (c settingsRemoveCmd) Run(ctx context.Context, h Host) error {
 
 // changeHosts makes the change lc to the setting name, which must be
 // embed-hosts, with the host raw: in one transaction with the job that
-// draws posts again with the new list, which the jobs client queues. It
-// says the list it leaves, and logs the change, with the host, when the
-// list changed, and says so when it did not. A host that is not a host
-// name, and an add to a full list, are refused, saying what to give.
-// Adding a host lets the posts of users embed from one more site, so it
-// is logged as a warning, and a removal at info level.
+// draws posts again with the new list, which the jobs client queues, and
+// which logs the change. It says the list it leaves when the list
+// changed, and says so when it did not. A host that is not a host name,
+// and an add to a full list, are refused, saying what to give.
 func changeHosts(ctx context.Context, h Host, name, raw string, lc listChange) error {
 	if name != embedHosts {
 		return fmt.Errorf("there is no setting named %q that holds a list. The one that does is %s", name, embedHosts)
@@ -582,7 +284,7 @@ func changeHosts(ctx context.Context, h Host, name, raw string, lc listChange) e
 	host, err := render.ParseEmbedHost(raw)
 	if err != nil {
 		return fmt.Errorf("%s is not a host name. Give a name such as player.example.org, with no scheme, port or path",
-			asGiven(raw))
+			app.AsGiven(raw))
 	}
 	return withQueueingAccounts(ctx, h, func(st *accountsState) error {
 		list, changed, err := lc.change(ctx, st.settings, st.jobs, host)
@@ -597,7 +299,6 @@ func changeHosts(ctx context.Context, h Host, name, raw string, lc listChange) e
 			_, err := fmt.Fprintf(h.Stdout, lc.unchanged, host)
 			return err
 		}
-		lc.record(ctx, st.log, host)
 		now := " no host"
 		if len(list.All()) > 0 {
 			now = ": " + hostList(list)

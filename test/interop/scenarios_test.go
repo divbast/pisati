@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
@@ -94,6 +95,7 @@ var scenarios = []scenario{
 	{"allow-list mode refuses a server not listed", allowList},
 	{"a hidden blog cannot be fetched and keeps its followers", hiddenBlog},
 	{"deleting a blog removes its account", deletingBlog},
+	{"a report of the blog and a post reaches the admin", reportArrives},
 	{"an unsigned fetch is refused", unsignedFetch},
 	{"the signed requests are captured", captured},
 }
@@ -588,5 +590,35 @@ func unsignedFetch(t *testing.T, x *world) {
 	}
 	if got.status != missing.status || string(got.body) != string(missing.body) {
 		t.Errorf("an unsigned GET of the actor answered %d, a missing actor %d: the two must be the same", got.status, missing.status)
+	}
+}
+
+func reportArrives(t *testing.T, x *world) {
+	x.ensureFollowing(t)
+	p := x.w.publish(t, x.blog, slug("reported"), articleTitle, articleText)
+	s := x.r.arrived(t, "the post", x.acct.ID, p.object, nil)
+	// A comment no other report of the lab holds, so that the report is
+	// found among the others.
+	comment := "Spam links in every post, " + strings.ToLower(rand.Text()[:8])
+	x.r.must(t, http.MethodPost, "/api/v1/reports", url.Values{
+		"account_id": {x.acct.ID}, "status_ids[]": {s.ID}, "comment": {comment}, "forward": {"true"},
+	}, nil)
+	var page []byte
+	await(t, "the report reaches the site's admin", func(ctx context.Context) error {
+		var err error
+		page, err = x.w.reportWith(ctx, comment)
+		return err
+	})
+	text := html.UnescapeString(string(page))
+	for _, want := range []string{
+		x.r.host + " reported the blog " + x.blog.name,
+		x.r.host + " says:",
+		comment,
+		articleTitle,
+		`href="/admin/blogs/` + x.blog.name + "/" + p.id + `"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the report's page lacks %q: %s", want, clip(page))
+		}
 	}
 }

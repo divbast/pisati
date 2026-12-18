@@ -275,7 +275,39 @@ func (a *Addresses) current(ctx context.Context, q *storedb.Queries, user auth.U
 
 // open opens sealed, an address sealed for assoc, and parses it.
 func (a *Addresses) open(sealed, assoc []byte) (mailkit.Address, error) {
-	plain, err := a.d.Keyring.Open(sealed, assoc)
+	return openAddress(a.d.Keyring, sealed, assoc)
+}
+
+// shownAddress returns, through q, the address of the account user that
+// an export or the admin panel shows at now, still sealed, with what it
+// is sealed for: its confirmed address, and true; or, when it has none,
+// the one a change that adds or changes it and has not run out waits to
+// confirm, and false; ok is false for none.
+func shownAddress(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time) (sealed, assoc []byte,
+	confirmed, ok bool, err error,
+) {
+	switch row, err := q.AccountAddress(ctx, int64(user)); {
+	case err == nil:
+		return row.Address, AccountAddressField().Assoc(int64(user)), true, true, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return nil, nil, false, false, fmt.Errorf("the account's address cannot be read from the database: %w", err)
+	}
+	change, err := q.PendingAddressChange(ctx, int64(user))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil, false, false, nil
+	case err != nil:
+		return nil, nil, false, false, fmt.Errorf("the account's address change cannot be read from the database: %w", err)
+	case change.Kind == changeRemove || now.UnixMilli() >= change.ConfirmBy:
+		return nil, nil, false, false, nil
+	}
+	return change.NewAddress, NewAddressField().Assoc(change.ID), false, true, nil
+}
+
+// openAddress opens sealed, an address sealed for assoc under keys, and
+// parses it.
+func openAddress(keys *crypto.Keyring, sealed, assoc []byte) (mailkit.Address, error) {
+	plain, err := keys.Open(sealed, assoc)
 	if err != nil {
 		return mailkit.Address{}, fmt.Errorf("an address in the database cannot be opened: %w", err)
 	}

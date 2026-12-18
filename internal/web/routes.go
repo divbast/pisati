@@ -28,9 +28,9 @@ import (
 )
 
 // Access is who may use a route: *Public, anyone; *SignedIn, a visitor
-// whose session may do all its account's role allows; or *Enrolling, a
-// visitor with any live session. Each is a pointer type, so a value of
-// the struct alone is no Access.
+// whose session may do all its account's role allows; *Enrolling, a
+// visitor with any live session; or *Admin, the site's owner or an admin.
+// Each is a pointer type, so a value of the struct alone is no Access.
 //
 //sumtype:decl
 type Access interface {
@@ -53,15 +53,31 @@ type SignedIn struct{}
 // session is sent to sign in, as for SignedIn.
 type Enrolling struct{}
 
+// Admin is a route of the admin panel, which only a full session of an
+// active owner or admin of the site may use, as app.Panel.Enter reads the
+// account at the time of the request. Its check comes before anything
+// else Route adds: a visitor with no session is sent to sign in, as for
+// SignedIn; any other visitor it refuses is answered as the same request
+// to a path no route takes (asMissing), its method, headers and body
+// kept, so that the answer is the site's for a missing page, 404 or 405
+// alike, with none of the route's headers and before its body limit. A
+// session that may use the panel but has not stepped up lately is let
+// through, and the page's use case sends it to confirm it is its user.
+// The site's own handler checks every request for a path of the panel
+// so, whether or not a route takes it (adminGate).
+type Admin struct{}
+
 func (*Public) access()    {}
 func (*SignedIn) access()  {}
 func (*Enrolling) access() {}
+func (*Admin) access()     {}
 
 // Each variant is an Access as a pointer, and only as one.
 var (
 	_ Access = (*Public)(nil)
 	_ Access = (*SignedIn)(nil)
 	_ Access = (*Enrolling)(nil)
+	_ Access = (*Admin)(nil)
 )
 
 // noBody is the body limit of a route that takes none, as a GET: a
@@ -85,7 +101,8 @@ const (
 // a's check, and then reaches h with its body held to limit
 // (httpx.BodyLimit). A visitor a's check refuses is sent on as s sends
 // one, with returnPage's next: a request too large is refused before
-// anything looks at who sent it. NewSite registers the site's routes on
+// anything looks at who sent it, but on a route of *Admin, whose check
+// comes first, before telemetry's route alone. NewSite registers the site's routes on
 // its own mux; a test may register one on another.
 //
 // A route whose path holds a token, as its pattern's {token} names it,
@@ -113,6 +130,7 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 			"which is a bug in Pisati")
 	}
 	var checked http.Handler
+	admin := false
 	switch a.(type) {
 	case *Public:
 		checked = h
@@ -120,6 +138,8 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 		checked = s.signedIn(h)
 	case *Enrolling:
 		checked = s.enrolling(h)
+	case *Admin:
+		checked, admin = h, true
 	default:
 		panic("web.Site.Route was given no Access for " + pattern + ", which is a bug in Pisati")
 	}
@@ -128,6 +148,9 @@ func (s *Site) Route(mux *http.ServeMux, pattern string, a Access, iso httpx.Iso
 		limited = s.setUpFirst(limited)
 	}
 	served := iso.Middleware()(limited)
+	if admin {
+		served = s.admitted(served)
+	}
 	if tokened {
 		served = hideToken(served, shown)
 	}
@@ -294,6 +317,25 @@ type Site struct {
 	reader *app.Reader
 	// search searches a blog, the site and a writer's own posts.
 	search *app.Search
+	// sitePages reads the site's About and Privacy pages.
+	sitePages *app.SitePages
+	// panel reads what the admin panel shows, and moderation allows an
+	// account new blogs again; version is this Pisati's, which the
+	// panel's overview names.
+	panel      *app.Panel
+	moderation *app.Moderation
+	version    string
+	// adminReports reads and closes the reports other servers sent, and
+	// adminSearch searches for the panel.
+	adminReports *app.Reports
+	adminSearch  *app.AdminSearch
+	// adminMail queues the panel's messages, adminHistory reads its
+	// history, adminDigest holds the daily email's switch, and jobs queues
+	// the job that follows a change of the embed hosts.
+	adminMail    *app.AdminMail
+	adminHistory *app.AdminHistory
+	adminDigest  *app.AdminDigest
+	jobs         app.Jobs
 	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
 	feeds    *app.Feeds
 	sitemaps *app.Sitemaps
@@ -326,7 +368,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -342,7 +384,7 @@ func NewSite(d Deps) (*Site, error) {
 	s.subscribeLimit = d.Limiters.Subscribe.Middleware(d.IP, subscribeRefuser{s: s})
 	s.mux = http.NewServeMux()
 	s.routes(s.mux)
-	s.handler = cachePolicy(s.hideTokens(s.mux))
+	s.handler = cachePolicy(s.hideTokens(s.adminGate(s.mux)))
 	return s, nil
 }
 
@@ -382,6 +424,9 @@ func newSiteMissingDeps(d Deps) []error {
 	}
 	if d.Started.IsZero() {
 		errs = append(errs, siteDepMissing("Started", "when this Pisati started (the zero time)"))
+	}
+	if d.Version == "" {
+		errs = append(errs, siteDepMissing("Version", "this Pisati's version"))
 	}
 	return errs
 }
@@ -455,6 +500,9 @@ func newSiteMissingUseCases(d Deps) []error {
 	if d.Log == nil {
 		errs = append(errs, siteDepMissing("Log", "the logger"))
 	}
+	if d.Jobs == nil {
+		errs = append(errs, siteDepMissing("Jobs", "the queue of jobs, which a change of the embed hosts adds to"))
+	}
 	return append(errs, newSiteUnmade([]siteMadeDep{
 		{"SignIns", "the counter of sign-in attempts that telemetry.Providers.SignIns returns", d.SignIns.Made()},
 		{"Sessions", "Sessions that app.NewSessions made", d.Sessions.Made()},
@@ -485,6 +533,13 @@ func newSiteMissingUseCases(d Deps) []error {
 		{"Feeds", "Feeds that app.NewFeeds made", d.Feeds.Made()},
 		{"Sitemaps", "Sitemaps that app.NewSitemaps made", d.Sitemaps.Made()},
 		{"Search", "Search that app.NewSearch made", d.Search.Made()},
+		{"SitePages", "SitePages that app.NewSitePages made", d.SitePages.Made()},
+		{"Panel", "a Panel that app.NewPanel made", d.Panel.Made()},
+		{"Moderation", "Moderation that app.NewModeration made", d.Moderation.Made()},
+		{"AdminReports", "Reports that app.NewReports made", d.AdminReports.Made()},
+		{"AdminSearch", "an AdminSearch that app.NewAdminSearch made", d.AdminSearch.Made()},
+		{"AdminHistory", "an AdminHistory that app.NewAdminHistory made", d.AdminHistory.Made()},
+		{"AdminDigest", "an AdminDigest that app.NewAdminDigest made", d.AdminDigest.Made()},
 	})...)
 }
 
@@ -514,6 +569,7 @@ func newSiteMissingMailUses(d Deps) []error {
 		{"Subscriptions", "Subscriptions that app.NewSubscriptions made", d.Subscriptions.Made(), d.Subscriptions.MailOn},
 		{"Subscribers", "Subscribers that app.NewSubscribers made", d.Subscribers.Made(), d.Subscribers.MailOn},
 		{"Unsubscribe", "Unsubscribe that app.NewUnsubscribe made", d.Unsubscribe.Made(), d.Unsubscribe.MailOn},
+		{"AdminMail", "AdminMail that app.NewAdminMail made", d.AdminMail.Made(), d.AdminMail.MailOn},
 	} {
 		if c.made != nil {
 			errs = append(errs, siteDepMissing(c.field, c.what))
@@ -528,7 +584,9 @@ func newSiteMissingMailUses(d Deps) []error {
 // Handler returns the site's handler: a mux holding every route, each
 // registered with Route, inside the cache policy, which decides what a
 // cache may keep of every response it sends, and hiding the token of any
-// path that holds one, whatever answers it, as hideTokens does. It is the last of the
+// path that holds one, whatever answers it, as hideTokens does, and
+// checking every request for a path of the admin panel first, as
+// adminGate does. It is the last of the
 // public listener's middleware, after SessionMiddleware, whose session it
 // reads. Every call returns the same handler.
 func (s *Site) Handler() http.Handler {
@@ -676,6 +734,10 @@ func (s *Site) routes(mux *http.ServeMux) {
 			s.signInLimit(storeNothing(http.HandlerFunc(s.changeEmail))))
 		s.Route(mux, "POST "+accountEmailRemovePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 			s.signInLimit(storeNothing(http.HandlerFunc(s.removeEmail))))
+		// An owner's or admin's switch of the daily email checks no second
+		// factor.
+		s.Route(mux, "POST "+accountEmailDigestPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+			storeNothing(http.HandlerFunc(s.setDigest)))
 	}
 	// The page that asks for a password reset link is there only while
 	// the site sends mail and lets an account sign in with a password,
@@ -878,6 +940,7 @@ func (s *Site) routes(mux *http.ServeMux) {
 	// Public, as signing out signs out whether or not a session is live.
 	s.Route(mux, "POST "+signOutPath, &Public{}, httpx.Isolated, httpx.FormLimit, http.HandlerFunc(s.signOut))
 	s.Route(mux, staticRoute, &Public{}, httpx.NotIsolated, noBody, keepsOwnCaching(s.assets.Handler()))
+	s.adminRoutes(mux)
 	s.federationRoutes(mux)
 	// Every other GET is a reading address, or finds no page. Other
 	// methods to a path no route takes are the mux's own 405.
@@ -1025,6 +1088,9 @@ type page struct {
 	// notices are the notices the page shows at the top of its content,
 	// as withNotices gives them: none on a page that is not the account's.
 	notices []noticeItem
+	// footer are the links the footer of the site's own pages holds, to
+	// each of the site's pages that exists: none on a blog's page.
+	footer []footerLink
 }
 
 // asset is one tag the layout writes for the front end. Its url is empty
@@ -1089,5 +1155,6 @@ func (s *Site) page(r *http.Request, heading string) page {
 		devClient: assetOf(s.assets.DevClient),
 		siteName:  set.Name.String(),
 		chorus:    set.Chorus == site.On,
+		footer:    s.footerLinks(r),
 	}
 }

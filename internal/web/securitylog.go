@@ -35,6 +35,8 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 			line.agent, line.by = msg.SessionAgent(l, e.Agent), msg.ByYou(l)
 		case app.ActorOperatorCLI:
 			line.by = msg.ByOperator(l)
+		case app.ActorAdmin:
+			line.by = msg.ByAdmin(l)
 		default:
 			return nil, fmt.Errorf("an event by the actor %d, which web does not know, which is a bug in Pisati", e.Actor)
 		}
@@ -112,6 +114,8 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 		text = msg.EventAddressReported(l)
 	case app.EventPasswordReset:
 		text = msg.EventPasswordReset(l)
+	case app.EventNewBlogsAllowed:
+		text = msg.EventNewBlogsAllowed(l)
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)

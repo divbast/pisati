@@ -374,7 +374,7 @@ func TestSignupApproval(t *testing.T) {
 	}); err != nil || !slices.Equal(listed, []string{"pat: " + note}) {
 		t.Errorf("the applications are %q, %v; want pat's", listed, err)
 	}
-	if err := p.signups.Approve(t.Context(), app.ActorOperatorCLI, pat.Username); err != nil {
+	if err := p.signups.Approve(t.Context(), app.ByOperator{}, pat.Username); err != nil {
 		t.Fatalf("Approve: %v", err)
 	}
 	if a, _ := p.find("pat"); a.State != account.StateActive {

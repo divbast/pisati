@@ -57,6 +57,8 @@ var siteTables = map[string]string{
 	"mail_key":            "the key mail's lookups and unsubscribe links are made under",
 	"mail_windows":        "the windows that limit mail to one address, account or name, each under a keyed hash",
 	"admin_messages":      "the text of the site's admin messages to every account",
+	"admin_history":       "the record of the changes the site's admins made, which outlives the accounts and blogs it names",
+	"site_pages":          "the site's About and Privacy pages",
 }
 
 // isIndexTable reports whether name is a full-text index over
@@ -303,6 +305,11 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		WHERE m.post_id = p.id AND s.blog_id = p.blog_id AND p.public_id = ?`, post)
 	p.exec(`INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('new-browser', ?, ?, ?, ?)`,
 		a.ID, now, later, later)
+	report := public()
+	p.exec(`INSERT INTO fed_reports (public_id, blog_id, host, comment, made_at)
+		SELECT ?, id, 'far.example', 'A report.', ? FROM blogs WHERE public_id = ?`, report, now, blog)
+	p.exec(`INSERT INTO fed_report_posts (report_id, post_id)
+		SELECT r.id, p.id FROM fed_reports AS r, posts AS p WHERE r.public_id = ? AND p.public_id = ?`, report, post)
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)

@@ -70,7 +70,7 @@ func newEmptyFedWorld(t *testing.T, o options) *fedWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.fed.Block(t.Context(), d); err != nil {
+	if _, err := p.fed.Block(t.Context(), app.ByOperator{}, d); err != nil {
 		t.Fatalf("Block: %v", err)
 	}
 	return w
