@@ -249,7 +249,8 @@ func (p *Posts) Made() error {
 // is overdue, scheduled for a time that has passed; whether its working
 // copy differs from the copy its readers see, or, scheduled, will see;
 // and whether its date is after now, so that publishing it schedules it.
-// Email is whether the pad links to the post's email page.
+// Email is whether the pad links to the post's email page. BlogName is
+// the name of the blog the post is in, which its public address holds.
 // MathsFailed and DisplayTitle are what a render drew of it: how many
 // maths expressions it could not draw, and its display title, "" for
 // none. They come from the render kept of its working copy while that is
@@ -263,6 +264,7 @@ type PostView struct {
 	Changed      bool
 	Future       bool
 	Email        bool
+	BlogName     blog.Name
 	MathsFailed  int
 	DisplayTitle string
 }

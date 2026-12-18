@@ -94,6 +94,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
         - 'github\.com/divbast/pisati/internal/gopher\.(Ask|Answer)$'
+        - 'github\.com/divbast/pisati/internal/api/apigen\.CreatePostRes$'
     iface:
       enable:
         - identical
@@ -553,6 +554,24 @@ linters:
           deny:
             - pkg: github.com/divbast/pisati/internal/api/apigen
               desc: only internal/api uses the generated server
+        # internal/api, the handlers over the generated server, imports
+        # what the shell does not, and the shell rule leaves it out: the
+        # standard library, Pisati's packages, and exactly the two ogen
+        # packages whose errors tell why the generated server refused a
+        # call.
+        api:
+          list-mode: strict
+          files:
+            - "**/internal/api/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati
+            - github.com/ogen-go/ogen/ogenerrors$ # the errors of a call's token, parameters and body
+            - github.com/ogen-go/ogen/validate$ # the errors of a body's content type, its absence and its values' limits
+          deny:
+            - pkg: log$
+              desc: use log/slog
         shell:
           list-mode: strict
           files:
@@ -564,6 +583,7 @@ linters:
             - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
             - "!**/internal/relay/relaytest/**"
+            - "!**/internal/api/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:

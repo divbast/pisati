@@ -15,6 +15,7 @@
 package msg
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -25,6 +26,8 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // Lang is a language Pisati's pages are written in.
@@ -1413,6 +1416,106 @@ func SlugsExhausted(l Lang) string { return l.text().slugsExhausted() }
 
 // TooDeep says a post's text nests too deeply to show.
 func TooDeep(l Lang) string { return l.text().tooDeep() }
+
+// postRefusal is a field of a post and the rule it breaks, as an
+// *app.InvalidError names them.
+type postRefusal struct {
+	field  app.Field
+	reason app.Reason
+}
+
+// PadProblem returns what the editor says beside the field of a post that
+// inv refuses, one of the refusals err joins, its date read in the time
+// zone named zone, and false for a refusal the approved text has no line
+// for, as of a text that is not UTF-8, which no browser sends. Where two
+// lines share inv's field and reason, the core's reason tells them apart:
+// app wraps it beside inv, and a field is refused once, so err holds it
+// only for that field. The pad and the API both say it.
+func PadProblem(l Lang, err error, inv *app.InvalidError, zone string) (string, bool) {
+	switch {
+	case inv.Field == app.FieldText && inv.Reason == app.Malformed && errors.Is(err, render.ErrTooDeep):
+		return TooDeep(l), true
+	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrTimeSkipped):
+		return TimeSkipped(l, zone), true
+	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrPageScheduled):
+		return PageScheduled(l), true
+	case inv.Field == app.FieldSlug && inv.Reason == app.Taken && errors.Is(err, post.ErrSlugsExhausted):
+		return SlugsExhausted(l), true
+	}
+	line, ok := map[postRefusal]func(Lang) string{
+		{app.FieldPostTitle, app.TooLong}:   PostTitleTooLong,
+		{app.FieldPostTitle, app.Malformed}: PostTitleTooLong,
+		{app.FieldText, app.TooLong}:        PostTextTooLong,
+		{app.FieldDate, app.Malformed}:      DateMalformed,
+		{app.FieldSlug, app.Required}:       SlugEmpty,
+		{app.FieldSlug, app.NotAllowed}:     SlugReserved,
+		{app.FieldSlug, app.Taken}:          SlugTaken,
+		{app.FieldLang, app.Malformed}:      LanguageMalformed,
+		{app.FieldMenu, app.Malformed}:      MenuPlaceRange,
+	}[postRefusal{inv.Field, inv.Reason}]
+	if !ok {
+		return "", false
+	}
+	return line(l), true
+}
+
+// The titles of the problems the API answers a refusal with, one for each
+// case: what a program's writer reads.
+
+// ProblemInvalid is the title of a request the API's document refuses:
+// 400.
+func ProblemInvalid(l Lang) string { return l.text().problemInvalid() }
+
+// ProblemUnauthenticated is the title of a call with no token that works:
+// 401.
+func ProblemUnauthenticated(l Lang) string { return l.text().problemUnauthenticated() }
+
+// ProblemForbidden is the title of a call whose token lacks the scope it
+// needs, and of a call from another site: 403.
+func ProblemForbidden(l Lang) string { return l.text().problemForbidden() }
+
+// ProblemNotFound is the title of a call for nothing the token reaches:
+// 404.
+func ProblemNotFound(l Lang) string { return l.text().problemNotFound() }
+
+// ProblemMethod is the title of a call with a method its address does not
+// take: 405.
+func ProblemMethod(l Lang) string { return l.text().problemMethod() }
+
+// ProblemStale is the title of a save on a version that is not the post's:
+// 409.
+func ProblemStale(l Lang) string { return l.text().problemStale() }
+
+// ProblemPostsLimit is the title of a post a blog at its limit of posts
+// cannot take: 409.
+func ProblemPostsLimit(l Lang) string { return l.text().problemPostsLimit() }
+
+// ProblemPagesLimit is the title of a page a blog at its limit of pages
+// cannot take: 409.
+func ProblemPagesLimit(l Lang) string { return l.text().problemPagesLimit() }
+
+// ProblemSuspended is the title of a change to a suspended blog: 409.
+func ProblemSuspended(l Lang) string { return l.text().problemSuspended() }
+
+// ProblemDraftAlready is the title of an unpublish of a post that is a
+// draft already: 409.
+func ProblemDraftAlready(l Lang) string { return l.text().problemDraftAlready() }
+
+// ProblemTooLarge is the title of a body past the API's limit: 413.
+func ProblemTooLarge(l Lang) string { return l.text().problemTooLarge() }
+
+// ProblemNotJSON is the title of a body that is not JSON: 415.
+func ProblemNotJSON(l Lang) string { return l.text().problemNotJSON() }
+
+// ProblemRefused is the title of values the use case refuses, each named
+// beside the editor's line for it: 422.
+func ProblemRefused(l Lang) string { return l.text().problemRefused() }
+
+// ProblemTooMany is the title of a call past a limit: 429.
+func ProblemTooMany(l Lang) string { return l.text().problemTooMany() }
+
+// ProblemServer is the title of a call the server failed: 500.
+func ProblemServer(l Lang) string { return l.text().problemServer() }
 
 // HistoryTitle is the name and heading of the history of the post titled
 // title.

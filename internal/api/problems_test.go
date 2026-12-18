@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package api_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/divbast/pisati/internal/api"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/httpx"
+)
+
+// TestProblemForEveryCase: each row of the design's table of errors, and
+// a wrong method, a body that is not JSON and a handler that panics, is
+// answered as a problem with its status and title, the API's headers and
+// no CORS header.
+func TestProblemForEveryCase(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	alice := w.writer("alice")
+	bob := w.writer("bob")
+	all := w.token(alice, every...)
+	readOnly := w.token(alice, "read")
+	revoked := w.token(alice, "read")
+	gone, err := w.tokens.Caller(t.Context(), revoked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.tokens.Revoke(t.Context(), w.session(alice), w.tokens.Info(gone).PublicID); err != nil {
+		t.Fatal(err)
+	}
+	posts := "/api/v1/blogs/" + alice.blog.PublicID.String() + "/posts"
+	p := w.create(alice, all, createExample)
+	postAt := "/api/v1/posts/" + string(p.ID)
+	if rec := w.do(request{
+		method: http.MethodPut, target: postAt, token: all,
+		body: `{"version": 1, "kind": "post", "title": "T", "text": "v2", "action": "save"}`,
+	}); rec.Code != 200 {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body.String())
+	}
+
+	full := http.Header{"Origin": {"https://elsewhere.example"}}
+	cases := []struct {
+		name   string
+		rq     request
+		status int
+		title  string
+	}{
+		{"no token", request{method: http.MethodGet, target: "/api/v1/token"}, 401, "A valid token is needed"},
+		{
+			"a malformed token",
+			request{method: http.MethodGet, target: "/api/v1/token", token: "nope"},
+			401,
+			"A valid token is needed",
+		},
+		{
+			"a revoked token",
+			request{method: http.MethodGet, target: "/api/v1/token", token: revoked},
+			401,
+			"A valid token is needed",
+		},
+		{
+			"no scope",
+			request{method: http.MethodPost, target: posts, token: readOnly, body: createExample},
+			403,
+			"This token may not do that",
+		},
+		{"another account's blog", request{
+			method: http.MethodGet,
+			target: "/api/v1/blogs/" + bob.blog.PublicID.String(), token: all,
+		}, 404, "Not found"},
+		{"no such post", request{method: http.MethodGet, target: "/api/v1/posts/nopost", token: all}, 404, "Not found"},
+		{"no such path", request{method: http.MethodGet, target: "/api/v1/nothing", token: all}, 404, "Not found"},
+		{
+			"a stale version",
+			request{
+				method: http.MethodPut, target: postAt, token: all,
+				body: `{"version": 1, "kind": "post", "title": "T", "text": "v3", "action": "save"}`,
+			},
+			409,
+			"The post has changed since that version",
+		},
+		{
+			"unpublish a draft",
+			request{
+				method: http.MethodPut, target: postAt, token: all,
+				body: `{"version": 2, "kind": "post", "title": "T", "text": "v2", "action": "unpublish"}`,
+			},
+			409,
+			"The post is a draft already",
+		},
+		{"a wrong type", request{
+			method: http.MethodPost, target: posts, token: all,
+			body: `{"kind": "post", "title": 5, "text": "x"}`,
+		}, 400, "The request is not valid"},
+		{
+			"a value out of range",
+			request{method: http.MethodGet, target: posts + "?limit=101", token: all},
+			400,
+			"The request is not valid",
+		},
+		{
+			"a cursor of another list",
+			request{method: http.MethodGet, target: posts + "?cursor=abc", token: all},
+			400,
+			"The request is not valid",
+		},
+		{"a value the use case refuses", request{
+			method: http.MethodPost, target: posts, token: all,
+			body: `{"kind": "page", "title": "T", "text": "x", "menu": 51}`,
+		}, 422, "Some values were refused"},
+		{"too large", request{
+			method: http.MethodPost, target: posts, token: all,
+			body: `{"text": "` + strings.Repeat("a", 1<<20) + `"}`,
+		}, 413, "The request is too large"},
+		{
+			"a wrong method",
+			request{method: http.MethodPatch, target: "/api/v1/blogs", token: all},
+			405,
+			"Method not allowed",
+		},
+		{"OPTIONS from another site", request{
+			method: http.MethodOptions, target: "/api/v1/blogs", header: full,
+			token: all,
+		}, 405, "Method not allowed"},
+		{"not JSON", request{
+			method: http.MethodPost, target: posts, token: all, body: "x",
+			header: http.Header{"Content-Type": {"text/plain"}},
+		}, 415, "The body must be JSON"},
+	}
+	for _, c := range cases {
+		got := wantProblem(t, c.name, w.do(c.rq), c.status, c.title)
+		if c.status == 422 {
+			if len(got.Errors) != 1 || got.Errors[0].Field != "menu" ||
+				got.Errors[0].Message != "Use a whole number from 1 to 50." {
+				t.Errorf("%s: errors %+v", c.name, got.Errors)
+			}
+		}
+	}
+	if got := w.do(request{method: http.MethodGet, target: "/api/v1/token"}).Header().Get("WWW-Authenticate"); got !=
+		"Bearer" {
+		t.Errorf("401: WWW-Authenticate %q, want Bearer", got)
+	}
+	if got := w.do(request{method: http.MethodPatch, target: "/api/v1/blogs", token: all}).Header().Get("Allow"); got !=
+		"GET" {
+		t.Errorf("405: Allow %q, want GET", got)
+	}
+
+	// A blog at its limits, and a suspended one.
+	blogRow := "(SELECT id FROM blogs WHERE public_id = '" + alice.blog.PublicID.String() + "')"
+	insert := func(kind string, n int) {
+		t.Helper()
+		menu := "NULL"
+		if kind == "page" {
+			menu = "1"
+		}
+		w.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+			INSERT INTO posts (public_id, blog_id, kind, state, slug, menu_place, lang, dir, created_at, updated_at)
+			SELECT ? || '-' || i, `+blogRow+`, ?, 'draft', ? || '-' || i, `+menu+`, 'en', 'auto', 1, 1 FROM n`,
+			n, kind, kind, kind)
+	}
+	insert("page", post.MaxPages)
+	wantProblem(t, "a page past the limit", w.do(request{
+		method: http.MethodPost, target: posts, token: all,
+		body: `{"kind": "page", "title": "T", "text": "x", "menu": 2}`,
+	}), 409, "This blog has as many pages as it may have")
+	insert("post", post.MaxPosts-post.MaxPages-1)
+	wantProblem(t, "a post past the limit", w.do(request{
+		method: http.MethodPost, target: posts, token: all,
+		body: createExample,
+	}), 409, "This blog has as many posts as it may have")
+	w.exec(`UPDATE blogs SET standing = 'suspended' WHERE public_id = ?`, alice.blog.PublicID.String())
+	wantProblem(t, "a suspended blog", w.do(request{
+		method: http.MethodPut, target: postAt, token: all,
+		body: `{"version": 2, "kind": "post", "title": "T", "text": "v3", "action": "save"}`,
+	}), 409,
+		"This blog is suspended, so it can't be changed")
+
+	// A handler that panics.
+	h, err := api.NewPanicking(w.deps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProblem(t, "a panic", serveTo(t, h, request{method: http.MethodGet, target: "/api/v1/token", token: all}),
+		500, "Something went wrong on the server")
+}
+
+// stubSite is the site's refuser in these tests: it answers each refusal
+// with its status and a page.
+type stubSite struct{}
+
+func (stubSite) Refuse(w http.ResponseWriter, _ *http.Request, why httpx.Refusal) {
+	w.WriteHeader(why.Status())
+	//nolint:errcheck // a failed write means the client has gone, and nothing is left to answer it
+	w.Write([]byte("the site's page"))
+}
+
+// TestNoCookieEverSet: no answer of any operation, nor any refusal, has
+// a cookie, though the call brings one; and each refusal the outer chain
+// makes under the API is a problem, while the site's are its own.
+func TestNoCookieEverSet(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	alice := w.writer("alice")
+	tok := w.token(alice, every...)
+	cookie := http.Header{"Cookie": {"pisati_session=" + alice.value}}
+	p := w.create(alice, tok, createExample)
+	blog := "/api/v1/blogs/" + alice.blog.PublicID.String()
+	for _, rq := range []request{
+		{method: http.MethodGet, target: "/api/v1/token"},
+		{method: http.MethodGet, target: "/api/v1/blogs"},
+		{method: http.MethodGet, target: blog},
+		{method: http.MethodGet, target: blog + "/posts"},
+		{method: http.MethodPost, target: blog + "/posts", body: createExample},
+		{method: http.MethodGet, target: "/api/v1/posts/" + string(p.ID)},
+		{method: http.MethodPut, target: "/api/v1/posts/" + string(p.ID), body: saveExample},
+		{method: http.MethodDelete, target: "/api/v1/posts/" + string(p.ID)},
+		{method: http.MethodGet, target: "/api/v1/openapi.yaml"},
+	} {
+		rq.token, rq.header = tok, cookie
+		wantAPIHeaders(t, rq.method+" "+rq.target, w.do(rq))
+	}
+	// The cookie alone is no token.
+	wantProblem(t, "a cookie alone", w.do(request{method: http.MethodGet, target: "/api/v1/token", header: cookie}),
+		401, "A valid token is needed")
+
+	refuse := api.Refusals(stubSite{})
+	for why, title := range map[httpx.Refusal]string{
+		httpx.RefusedCrossOrigin: "This token may not do that",
+		httpx.RefusedTooLarge:    "The request is too large",
+		httpx.RefusedTooMany:     "Too many requests",
+	} {
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Retry-After", "7")
+		refuse.Refuse(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/token", nil), why)
+		wantProblem(t, "refusal "+title, rec, why.Status(), title)
+		if why == httpx.RefusedTooMany && rec.Header().Get("Retry-After") != "7" {
+			t.Errorf("429 refusal: Retry-After %q, want the limiter's 7", rec.Header().Get("Retry-After"))
+		}
+		site := httptest.NewRecorder()
+		refuse.Refuse(site, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1x", nil), why)
+		if site.Body.String() != "the site's page" {
+			t.Errorf("a refusal outside the API: %q, want the site's page", site.Body.String())
+		}
+	}
+}

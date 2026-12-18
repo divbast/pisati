@@ -252,9 +252,9 @@ func (s *Site) autosaveFailed(w http.ResponseWriter, r *http.Request, err error,
 		return
 	}
 	inv := refusals[0]
-	line, ok := padProblem(l, err, inv, "")
+	line, ok := msg.PadProblem(l, err, inv, "")
 	if inv.Field == app.FieldDate && errors.Is(err, post.ErrTimeSkipped) {
-		line, ok = padProblem(l, err, inv, zone(r.Context()))
+		line, ok = msg.PadProblem(l, err, inv, zone(r.Context()))
 	}
 	if !ok {
 		line = msg.InvalidReason(l, inv.Reason)

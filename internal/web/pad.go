@@ -653,7 +653,7 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 		return
 	}
 	for _, inv := range refusals {
-		if _, ok := padProblem(l, err, inv, ""); !ok {
+		if _, ok := msg.PadProblem(l, err, inv, ""); !ok {
 			s.WriteError(w, r, inv)
 			return
 		}
@@ -662,44 +662,9 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 		keep(v)
 		v.problems = make(map[app.Field]string, len(refusals))
 		for _, inv := range refusals {
-			v.problems[inv.Field], _ = padProblem(l, err, inv, v.zone)
+			v.problems[inv.Field], _ = msg.PadProblem(l, err, inv, v.zone)
 		}
 	})
-}
-
-// padProblem returns what the pad says beside the field inv refuses, one
-// of the refusals err joins, its date read in the time zone named zone,
-// and false for a refusal the approved text has no line for, as of a
-// text that is not UTF-8, which no browser sends. Where two lines share
-// inv's field and reason, the core's reason tells them apart: app wraps
-// it beside inv, and a field is refused once, so err holds it only for
-// that field.
-func padProblem(l msg.Lang, err error, inv *app.InvalidError, zone string) (string, bool) {
-	switch {
-	case inv.Field == app.FieldText && inv.Reason == app.Malformed && errors.Is(err, render.ErrTooDeep):
-		return msg.TooDeep(l), true
-	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrTimeSkipped):
-		return msg.TimeSkipped(l, zone), true
-	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrPageScheduled):
-		return msg.PageScheduled(l), true
-	case inv.Field == app.FieldSlug && inv.Reason == app.Taken && errors.Is(err, post.ErrSlugsExhausted):
-		return msg.SlugsExhausted(l), true
-	}
-	line, ok := map[refusal]func(msg.Lang) string{
-		{app.FieldPostTitle, app.TooLong}:   msg.PostTitleTooLong,
-		{app.FieldPostTitle, app.Malformed}: msg.PostTitleTooLong,
-		{app.FieldText, app.TooLong}:        msg.PostTextTooLong,
-		{app.FieldDate, app.Malformed}:      msg.DateMalformed,
-		{app.FieldSlug, app.Required}:       msg.SlugEmpty,
-		{app.FieldSlug, app.NotAllowed}:     msg.SlugReserved,
-		{app.FieldSlug, app.Taken}:          msg.SlugTaken,
-		{app.FieldLang, app.Malformed}:      msg.LanguageMalformed,
-		{app.FieldMenu, app.Malformed}:      msg.MenuPlaceRange,
-	}[refusal{inv.Field, inv.Reason}]
-	if !ok {
-		return "", false
-	}
-	return line(l), true
 }
 
 // conflictView is what the page of two versions shows: where its form

@@ -2483,3 +2483,63 @@ func (english) adminSettingRefused(name, value string) string {
 	}
 	return "\u201c" + value + "\u201d is not one of the choices for " + t.label + "."
 }
+
+func (english) problemInvalid() string {
+	return "The request is not valid"
+}
+
+func (english) problemUnauthenticated() string {
+	return "A valid token is needed"
+}
+
+func (english) problemForbidden() string {
+	return "This token may not do that"
+}
+
+func (english) problemNotFound() string {
+	return "Not found"
+}
+
+func (english) problemMethod() string {
+	return "Method not allowed"
+}
+
+func (english) problemStale() string {
+	return "The post has changed since that version"
+}
+
+func (english) problemPostsLimit() string {
+	return "This blog has as many posts as it may have"
+}
+
+func (english) problemPagesLimit() string {
+	return "This blog has as many pages as it may have"
+}
+
+func (english) problemSuspended() string {
+	return "This blog is suspended, so it can't be changed"
+}
+
+func (english) problemDraftAlready() string {
+	return "The post is a draft already"
+}
+
+func (english) problemTooLarge() string {
+	return "The request is too large"
+}
+
+func (english) problemNotJSON() string {
+	return "The body must be JSON"
+}
+
+func (english) problemRefused() string {
+	return "Some values were refused"
+}
+
+func (english) problemTooMany() string {
+	return "Too many requests"
+}
+
+func (english) problemServer() string {
+	return "Something went wrong on the server"
+}

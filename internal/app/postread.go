@@ -21,13 +21,21 @@ import (
 // Get returns the post id of the account of c, as the pad shows it. It
 // returns ownedPostAs's errors for apitoken.ActRead.
 func (p *Posts) Get(ctx context.Context, c Caller, id account.PublicID) (PostView, error) {
+	return p.GetAfter(ctx, c, apitoken.ActRead, id)
+}
+
+// GetAfter returns the post id of the account of c as Get does, for the
+// answer to a call of c that did act on it, so that a token that made or
+// saved a post is answered with the post, though it may not read posts.
+// It returns ownedPostAs's errors for act.
+func (p *Posts) GetAfter(ctx context.Context, c Caller, act apitoken.Action, id account.PublicID) (PostView, error) {
 	if err := p.Made(); err != nil {
 		return PostView{}, err
 	}
 	now := p.clock()
 	var v PostView
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, err := ownedPostAs(ctx, q, c, apitoken.ActRead, id)
+		row, err := ownedPostAs(ctx, q, c, act, id)
 		if err != nil {
 			return err
 		}
@@ -70,6 +78,9 @@ func (p *Posts) postViews(ctx context.Context, q *storedb.Queries, blogID int64,
 		}
 		if v.Changed, err = changed(ctx, q, row.ID, was.State, held); err != nil {
 			return PostView{}, err
+		}
+		if v.BlogName, err = blog.ParseName(row.BlogName); err != nil {
+			return PostView{}, fmt.Errorf("a blog's name in the database is not one: %w", err)
 		}
 		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
 		date, dated := was.Date.Time()
