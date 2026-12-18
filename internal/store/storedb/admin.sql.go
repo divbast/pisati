@@ -183,6 +183,422 @@ func (q *Queries) InsertAdminHistory(ctx context.Context, arg InsertAdminHistory
 	return err
 }
 
+const panelAccount = `-- name: PanelAccount :one
+SELECT
+    u.id, u.public_id, u.username, u.role, u.state, u.created_at,
+    (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = ?1) AS providers,
+    u.password_hash IS NOT NULL AS has_password,
+    u.totp_secret IS NOT NULL AS has_totp,
+    u.origin, u.blogs_held
+FROM users AS u
+WHERE u.username = ?2
+`
+
+type PanelAccountParams struct {
+	Issuer   sql.NullString
+	Username string
+}
+
+type PanelAccountRow struct {
+	ID          int64
+	PublicID    string
+	Username    string
+	Role        string
+	State       string
+	CreatedAt   int64
+	Passkeys    int64
+	Providers   int64
+	HasPassword bool
+	HasTotp     bool
+	Origin      string
+	BlogsHeld   int64
+}
+
+// PanelAccount returns the account named username as AccountByUsername
+// does, with how it was made and its own block on new blogs.
+func (q *Queries) PanelAccount(ctx context.Context, arg PanelAccountParams) (PanelAccountRow, error) {
+	row := q.db.QueryRowContext(ctx, panelAccount, arg.Issuer, arg.Username)
+	var i PanelAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Username,
+		&i.Role,
+		&i.State,
+		&i.CreatedAt,
+		&i.Passkeys,
+		&i.Providers,
+		&i.HasPassword,
+		&i.HasTotp,
+		&i.Origin,
+		&i.BlogsHeld,
+	)
+	return i, err
+}
+
+const panelAccounts = `-- name: PanelAccounts :many
+SELECT username, role, state, created_at FROM users
+WHERE username > ?1
+    AND (CAST(?2 AS TEXT) = '' OR role = ?2)
+    AND (CAST(?3 AS TEXT) = '' OR state = ?3)
+ORDER BY username
+LIMIT ?4
+`
+
+type PanelAccountsParams struct {
+	After string
+	Role  string
+	State string
+	Batch int64
+}
+
+type PanelAccountsRow struct {
+	Username  string
+	Role      string
+	State     string
+	CreatedAt int64
+}
+
+// PanelAccounts returns at most batch of the accounts whose usernames
+// come after after, in the order of their usernames: each one's
+// username, role, state and when it was made. A role or state that is
+// empty matches every account.
+func (q *Queries) PanelAccounts(ctx context.Context, arg PanelAccountsParams) ([]PanelAccountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, panelAccounts,
+		arg.After,
+		arg.Role,
+		arg.State,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PanelAccountsRow
+	for rows.Next() {
+		var i PanelAccountsRow
+		if err := rows.Scan(
+			&i.Username,
+			&i.Role,
+			&i.State,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const panelBlockCount = `-- name: PanelBlockCount :one
+SELECT count(*) FROM remote_actors AS a
+JOIN followers AS f ON f.actor_id = a.id
+WHERE a.host_key >= ?1 AND a.host_key < ?2
+`
+
+type PanelBlockCountParams struct {
+	KeyFrom string
+	KeyTo   string
+}
+
+// PanelBlockCount returns how many follows the accounts of a domain and
+// its subdomains hold: the followers a block of the domain removes.
+// key_from and key_to are as for RemoteActorIDsOfDomain.
+func (q *Queries) PanelBlockCount(ctx context.Context, arg PanelBlockCountParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, panelBlockCount, arg.KeyFrom, arg.KeyTo)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const panelBlog = `-- name: PanelBlog :one
+SELECT b.id, b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing, b.standing_reason, u.username AS owner,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+WHERE b.name = ?
+`
+
+type PanelBlogRow struct {
+	ID             int64
+	Name           string
+	Title          string
+	Visibility     string
+	Standing       string
+	StandingReason string
+	Owner          string
+	Published      int64
+	Drafts         int64
+	Scheduled      int64
+}
+
+// PanelBlog returns the blog named name as PanelBlogs returns each, with
+// its row, the username of its writer, and the reason its writer is
+// shown for its standing.
+func (q *Queries) PanelBlog(ctx context.Context, name string) (PanelBlogRow, error) {
+	row := q.db.QueryRowContext(ctx, panelBlog, name)
+	var i PanelBlogRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Title,
+		&i.Visibility,
+		&i.Standing,
+		&i.StandingReason,
+		&i.Owner,
+		&i.Published,
+		&i.Drafts,
+		&i.Scheduled,
+	)
+	return i, err
+}
+
+const panelBlogs = `-- name: PanelBlogs :many
+SELECT b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+WHERE b.name > ?1
+ORDER BY b.name
+LIMIT ?2
+`
+
+type PanelBlogsParams struct {
+	After string
+	Batch int64
+}
+
+type PanelBlogsRow struct {
+	Name       string
+	Title      string
+	Visibility string
+	Standing   string
+	Published  int64
+	Drafts     int64
+	Scheduled  int64
+}
+
+// PanelBlogs returns at most batch of the blogs whose names come after
+// after, in the order of their names: each one's name; its title, empty
+// for a private blog; its visibility and standing; and how many of its
+// posts, not pages, are published, drafts and scheduled.
+func (q *Queries) PanelBlogs(ctx context.Context, arg PanelBlogsParams) ([]PanelBlogsRow, error) {
+	rows, err := q.db.QueryContext(ctx, panelBlogs, arg.After, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PanelBlogsRow
+	for rows.Next() {
+		var i PanelBlogsRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Title,
+			&i.Visibility,
+			&i.Standing,
+			&i.Published,
+			&i.Drafts,
+			&i.Scheduled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const panelBlogsOf = `-- name: PanelBlogsOf :many
+SELECT b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+WHERE b.user_id = ?
+ORDER BY b.name
+`
+
+type PanelBlogsOfRow struct {
+	Name       string
+	Title      string
+	Visibility string
+	Standing   string
+	Published  int64
+	Drafts     int64
+	Scheduled  int64
+}
+
+// PanelBlogsOf returns the blogs of the account user_id as PanelBlogs
+// returns each, in the order of their names.
+func (q *Queries) PanelBlogsOf(ctx context.Context, userID int64) ([]PanelBlogsOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, panelBlogsOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PanelBlogsOfRow
+	for rows.Next() {
+		var i PanelBlogsOfRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Title,
+			&i.Visibility,
+			&i.Standing,
+			&i.Published,
+			&i.Drafts,
+			&i.Scheduled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const panelCounts = `-- name: PanelCounts :one
+SELECT
+    (SELECT count(*) FROM users AS a WHERE a.state = 'pending' AND a.enrolled_at IS NOT NULL) AS signups,
+    (SELECT count(*) FROM fed_reports AS r WHERE r.state = 'open') AS open_reports,
+    (SELECT count(*) FROM users AS u) AS accounts,
+    (SELECT count(*) FROM blogs AS b) AS blogs,
+    (SELECT count(*) FROM posts AS p WHERE p.state = 'published' AND p.kind = 'post') AS published
+`
+
+type PanelCountsRow struct {
+	Signups     int64
+	OpenReports int64
+	Accounts    int64
+	Blogs       int64
+	Published   int64
+}
+
+// PanelCounts returns what the panel's overview counts: the applications
+// waiting, the open reports, the accounts and blogs in any state, and
+// the published posts, not pages.
+func (q *Queries) PanelCounts(ctx context.Context) (PanelCountsRow, error) {
+	row := q.db.QueryRowContext(ctx, panelCounts)
+	var i PanelCountsRow
+	err := row.Scan(
+		&i.Signups,
+		&i.OpenReports,
+		&i.Accounts,
+		&i.Blogs,
+		&i.Published,
+	)
+	return i, err
+}
+
+const panelPost = `-- name: PanelPost :one
+SELECT p.id, p.state, b.name, b.public_id AS blog_public_id, b.visibility, b.standing
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+WHERE p.public_id = ?
+`
+
+type PanelPostRow struct {
+	ID           int64
+	State        string
+	Name         string
+	BlogPublicID string
+	Visibility   string
+	Standing     string
+}
+
+// PanelPost returns what decides whether an admin may read the post
+// public_id, a post or a page: its row and state, and its blog's name,
+// public ID, visibility and standing.
+func (q *Queries) PanelPost(ctx context.Context, publicID string) (PanelPostRow, error) {
+	row := q.db.QueryRowContext(ctx, panelPost, publicID)
+	var i PanelPostRow
+	err := row.Scan(
+		&i.ID,
+		&i.State,
+		&i.Name,
+		&i.BlogPublicID,
+		&i.Visibility,
+		&i.Standing,
+	)
+	return i, err
+}
+
+const panelPublishedBefore = `-- name: PanelPublishedBefore :many
+SELECT p.id, p.public_id, v.title, v.display_title
+FROM posts AS p
+JOIN revisions AS v ON v.post_id = p.id AND v.role = 'public'
+WHERE p.blog_id = ?1 AND p.id < ?2 AND p.kind = 'post' AND p.state = 'published'
+ORDER BY p.id DESC
+LIMIT ?3
+`
+
+type PanelPublishedBeforeParams struct {
+	BlogID int64
+	Before int64
+	Batch  int64
+}
+
+type PanelPublishedBeforeRow struct {
+	ID           int64
+	PublicID     string
+	Title        string
+	DisplayTitle string
+}
+
+// PanelPublishedBefore returns at most batch of the published posts, not
+// pages, of the blog blog_id whose rows come before before, the newest
+// made first: each one's row, public ID, and the title and the title
+// drawn from its text of the copy its readers see.
+func (q *Queries) PanelPublishedBefore(ctx context.Context, arg PanelPublishedBeforeParams) ([]PanelPublishedBeforeRow, error) {
+	rows, err := q.db.QueryContext(ctx, panelPublishedBefore, arg.BlogID, arg.Before, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PanelPublishedBeforeRow
+	for rows.Next() {
+		var i PanelPublishedBeforeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Title,
+			&i.DisplayTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setBlogStanding = `-- name: SetBlogStanding :execrows
 UPDATE blogs SET standing = ?1, standing_reason = ?2, standing_at = ?3
 WHERE id = ?4

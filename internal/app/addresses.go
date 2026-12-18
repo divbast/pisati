@@ -275,7 +275,13 @@ func (a *Addresses) current(ctx context.Context, q *storedb.Queries, user auth.U
 
 // open opens sealed, an address sealed for assoc, and parses it.
 func (a *Addresses) open(sealed, assoc []byte) (mailkit.Address, error) {
-	plain, err := a.d.Keyring.Open(sealed, assoc)
+	return openAddress(a.d.Keyring, sealed, assoc)
+}
+
+// openAddress opens sealed, an address sealed for assoc under keys, and
+// parses it.
+func openAddress(keys *crypto.Keyring, sealed, assoc []byte) (mailkit.Address, error) {
+	plain, err := keys.Open(sealed, assoc)
 	if err != nil {
 		return mailkit.Address{}, fmt.Errorf("an address in the database cannot be opened: %w", err)
 	}

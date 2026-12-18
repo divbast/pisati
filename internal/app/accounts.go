@@ -97,6 +97,17 @@ func (o Origin) String() string {
 	return ""
 }
 
+// originOf returns the Origin that String spells as s, and true; or
+// false for any other s, "" included.
+func originOf(s string) (Origin, bool) {
+	for o := OriginCLI; o <= OriginProvider; o++ {
+		if o.String() == s {
+			return o, true
+		}
+	}
+	return 0, false
+}
+
 // actor returns who makes an account of origin o: the operator for
 // OriginCLI, and the visitor, as the account, for every other.
 func (o Origin) actor() Actor {

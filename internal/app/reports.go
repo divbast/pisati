@@ -343,10 +343,25 @@ func postRefOf(p storedb.ReportPostsRow) (PostRef, error) {
 	if err != nil {
 		return PostRef{}, fmt.Errorf("a post of a report in the database cannot be read: %w", err)
 	}
+	readable, err := adminReads(p.Visibility, p.Standing, p.State)
+	if err != nil {
+		return PostRef{}, err
+	}
+	ref := PostRef{ID: id, Readable: readable}
+	if ref.Readable {
+		ref.Title = titleOr(p.Title, p.DisplayTitle)
+	}
+	return ref, nil
+}
+
+// adminReads applies access.AdminReads to a post in state, as the
+// database spells each, of a blog of visibility vis and standing
+// standing, or returns an error for a spelling this Pisati never writes.
+func adminReads(vis, standing, state string) (bool, error) {
 	// The read rule needs only which state it is, so its times are left
 	// out.
 	var st post.State
-	switch p.State {
+	switch state {
 	case post.StateName(post.Draft{}):
 		st = post.Draft{}
 	case post.StateName(post.Scheduled{}):
@@ -354,21 +369,17 @@ func postRefOf(p storedb.ReportPostsRow) (PostRef, error) {
 	case post.StateName(post.Published{}):
 		st = post.Published{}
 	default:
-		return PostRef{}, errors.New("a post in the database has a state that is none of them")
+		return false, errors.New("a post in the database has a state that is none of them")
 	}
-	vis, ok := blog.ParseVisibility(p.Visibility)
+	v, ok := blog.ParseVisibility(vis)
 	if !ok {
-		return PostRef{}, errors.New("a blog in the database has a visibility that is none of them")
+		return false, errors.New("a blog in the database has a visibility that is none of them")
 	}
-	standing, err := standingIn(p.Standing)
+	s, err := standingIn(standing)
 	if err != nil {
-		return PostRef{}, err
+		return false, err
 	}
-	ref := PostRef{ID: id, Readable: access.AdminReads(access.Blog{Visibility: vis, Standing: standing}, st)}
-	if ref.Readable {
-		ref.Title = titleOr(p.Title, p.DisplayTitle)
-	}
-	return ref, nil
+	return access.AdminReads(access.Blog{Visibility: v, Standing: s}, st), nil
 }
 
 // Close closes the report id, by, in one write transaction with one

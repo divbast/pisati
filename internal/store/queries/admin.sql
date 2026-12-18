@@ -62,6 +62,111 @@ WHERE u.id = ?;
 -- or 0.
 UPDATE users SET blogs_held = sqlc.arg(held) WHERE id = sqlc.arg(id);
 
+-- name: PanelCounts :one
+-- PanelCounts returns what the panel's overview counts: the applications
+-- waiting, the open reports, the accounts and blogs in any state, and
+-- the published posts, not pages.
+SELECT
+    (SELECT count(*) FROM users AS a WHERE a.state = 'pending' AND a.enrolled_at IS NOT NULL) AS signups,
+    (SELECT count(*) FROM fed_reports AS r WHERE r.state = 'open') AS open_reports,
+    (SELECT count(*) FROM users AS u) AS accounts,
+    (SELECT count(*) FROM blogs AS b) AS blogs,
+    (SELECT count(*) FROM posts AS p WHERE p.state = 'published' AND p.kind = 'post') AS published;
+
+-- name: PanelAccounts :many
+-- PanelAccounts returns at most batch of the accounts whose usernames
+-- come after after, in the order of their usernames: each one's
+-- username, role, state and when it was made. A role or state that is
+-- empty matches every account.
+SELECT username, role, state, created_at FROM users
+WHERE username > sqlc.arg(after)
+    AND (CAST(sqlc.arg(role) AS TEXT) = '' OR role = sqlc.arg(role))
+    AND (CAST(sqlc.arg(state) AS TEXT) = '' OR state = sqlc.arg(state))
+ORDER BY username
+LIMIT sqlc.arg(batch);
+
+-- name: PanelAccount :one
+-- PanelAccount returns the account named username as AccountByUsername
+-- does, with how it was made and its own block on new blogs.
+SELECT
+    u.id, u.public_id, u.username, u.role, u.state, u.created_at,
+    (SELECT count(*) FROM passkeys AS p WHERE p.user_id = u.id) AS passkeys,
+    (SELECT count(*) FROM oidc_identities AS o WHERE o.user_id = u.id AND o.issuer = sqlc.narg(issuer)) AS providers,
+    u.password_hash IS NOT NULL AS has_password,
+    u.totp_secret IS NOT NULL AS has_totp,
+    u.origin, u.blogs_held
+FROM users AS u
+WHERE u.username = sqlc.arg(username);
+
+-- name: PanelBlogs :many
+-- PanelBlogs returns at most batch of the blogs whose names come after
+-- after, in the order of their names: each one's name; its title, empty
+-- for a private blog; its visibility and standing; and how many of its
+-- posts, not pages, are published, drafts and scheduled.
+SELECT b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+WHERE b.name > sqlc.arg(after)
+ORDER BY b.name
+LIMIT sqlc.arg(batch);
+
+-- name: PanelBlogsOf :many
+-- PanelBlogsOf returns the blogs of the account user_id as PanelBlogs
+-- returns each, in the order of their names.
+SELECT b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+WHERE b.user_id = ?
+ORDER BY b.name;
+
+-- name: PanelBlog :one
+-- PanelBlog returns the blog named name as PanelBlogs returns each, with
+-- its row, the username of its writer, and the reason its writer is
+-- shown for its standing.
+SELECT b.id, b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing, b.standing_reason, u.username AS owner,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+JOIN users AS u ON u.id = b.user_id
+WHERE b.name = ?;
+
+-- name: PanelPublishedBefore :many
+-- PanelPublishedBefore returns at most batch of the published posts, not
+-- pages, of the blog blog_id whose rows come before before, the newest
+-- made first: each one's row, public ID, and the title and the title
+-- drawn from its text of the copy its readers see.
+SELECT p.id, p.public_id, v.title, v.display_title
+FROM posts AS p
+JOIN revisions AS v ON v.post_id = p.id AND v.role = 'public'
+WHERE p.blog_id = sqlc.arg(blog_id) AND p.id < sqlc.arg(before) AND p.kind = 'post' AND p.state = 'published'
+ORDER BY p.id DESC
+LIMIT sqlc.arg(batch);
+
+-- name: PanelPost :one
+-- PanelPost returns what decides whether an admin may read the post
+-- public_id, a post or a page: its row and state, and its blog's name,
+-- public ID, visibility and standing.
+SELECT p.id, p.state, b.name, b.public_id AS blog_public_id, b.visibility, b.standing
+FROM posts AS p
+JOIN blogs AS b ON b.id = p.blog_id
+WHERE p.public_id = ?;
+
+-- name: PanelBlockCount :one
+-- PanelBlockCount returns how many follows the accounts of a domain and
+-- its subdomains hold: the followers a block of the domain removes.
+-- key_from and key_to are as for RemoteActorIDsOfDomain.
+SELECT count(*) FROM remote_actors AS a
+JOIN followers AS f ON f.actor_id = a.id
+WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.
