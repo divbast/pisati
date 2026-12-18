@@ -5,6 +5,7 @@ package config_test
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -130,5 +131,24 @@ func TestGopherRefuses(t *testing.T) {
 	_, err := setup{env: e}.load(t.Context())
 	if parts := errorParts(err); len(parts) != 4 {
 		t.Errorf("one wrong, three missing: %d problems, want 4: %v", len(parts), err)
+	}
+}
+
+// TestGopherHostShown: a refused gopher.host is shown, as Gopher shows
+// the host to every reader, but not one with an @, which a URL holding
+// a password has.
+func TestGopherHostShown(t *testing.T) {
+	t.Parallel()
+
+	for value, shown := range map[string]bool{
+		"example.org:70":                 true,
+		"gopher://me:secret@example.org": false,
+	} {
+		e := withBase(gopherEnv())
+		e["PISATI_GOPHER_HOST"] = value
+		_, err := setup{env: e}.load(t.Context())
+		if got := strings.Contains(fmt.Sprint(err), value); got != shown {
+			t.Errorf("%q: shown %t, want %t: %v", value, got, shown, err)
+		}
 	}
 }
