@@ -55,7 +55,7 @@ const maxRate = Rate(time.Second) / networkFactor
 // SetupLimiterOptions, ResetLimiterOptions, SubscribeLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
 // ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
 // InboxLimiterOptions, InboxHostLimiterOptions, DocumentLimiterOptions,
-// WebFingerLimiterOptions, FollowLimiterOptions and FollowHostLimiterOptions return the values
+// WebFingerLimiterOptions, FollowLimiterOptions, FollowHostLimiterOptions and ImportLimiterOptions return the values
 // Pisati limits with.
 type LimiterOptions struct {
 	// Rate is how fast a client's bucket refills, in requests a second.
@@ -254,6 +254,14 @@ func APITokenLimiterOptions() LimiterOptions {
 // to 65,536 buckets, each forgotten after 10 minutes unused.
 func APIBadTokenLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// ImportLimiterOptions returns the LimiterOptions Pisati limits the
+// imports of files with, by the account that sends them (AdmitKey),
+// beside the page limiter: an import a minute, in bursts of up to 10, in
+// up to 65,536 buckets, each forgotten after 10 minutes unused.
+func ImportLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 60, Burst: 10, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
 // rule is how one kind of bucket fills: limit tokens a second, to as many

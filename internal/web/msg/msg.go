@@ -3630,3 +3630,87 @@ func AdminHistoryDetail(l Lang, e app.Entry) string { return l.text().adminHisto
 func AdminSettingRefused(l Lang, name, value string) string {
 	return l.text().adminSettingRefused(name, value)
 }
+
+// The import page's texts.
+
+// ImportFilesLink is the posts page's link to a blog's import page.
+func ImportFilesLink(l Lang) string { return l.text().importFilesLink() }
+
+// ImportTitle heads the import page of the blog titled blog, and names
+// it.
+func ImportTitle(l Lang, blog string) string { return l.text().importTitle(blog) }
+
+// ImportFilesLabel labels the field the files are chosen in.
+func ImportFilesLabel(l Lang) string { return l.text().importFilesLabel() }
+
+// ImportFilesHint says which files the field takes, and how many, most.
+func ImportFilesHint(l Lang, most int) string { return l.text().importFilesHint(most) }
+
+// ImportDraftsOnly says each file becomes a draft, and nothing is
+// published.
+func ImportDraftsOnly(l Lang) string { return l.text().importDraftsOnly() }
+
+// ImportButton is the button that imports the files chosen.
+func ImportButton(l Lang) string { return l.text().importButton() }
+
+// ImportResultTitle heads the result of an import into the blog titled
+// blog: how many files made a draft, made, and how many were refused.
+func ImportResultTitle(l Lang, blog string, made, refused int) string {
+	return l.text().importResultTitle(blog, made, refused)
+}
+
+// ImportMade says a file made a draft.
+func ImportMade(l Lang) string { return l.text().importMade() }
+
+// ImportRefused says a file made no draft.
+func ImportRefused(l Lang) string { return l.text().importRefused() }
+
+// ImportEditDraft links to the draft a file made, a post.
+func ImportEditDraft(l Lang) string { return l.text().importEditDraft() }
+
+// ImportEditPage links to the draft a file made, a page.
+func ImportEditPage(l Lang) string { return l.text().importEditPage() }
+
+// ImportKeysNotUsed names the keys of a file's front matter that nothing
+// read.
+func ImportKeysNotUsed(l Lang, keys []string) string { return l.text().importKeysNotUsed(keys) }
+
+// ImportTagsLeftOut names the tags of a file's front matter that are no
+// hashtag.
+func ImportTagsLeftOut(l Lang, tags []string) string { return l.text().importTagsLeftOut(tags) }
+
+// ImportFrontMatterUnread says a file's front matter could not be read,
+// so it is part of the draft's text.
+func ImportFrontMatterUnread(l Lang) string { return l.text().importFrontMatterUnread() }
+
+// ImportNotText says a file is not text.
+func ImportNotText(l Lang) string { return l.text().importNotText() }
+
+// ImportTooLarge says a file is too large.
+func ImportTooLarge(l Lang) string { return l.text().importTooLarge() }
+
+// ImportEnding says which endings an imported file's name may have.
+func ImportEnding(l Lang) string { return l.text().importEnding() }
+
+// ImportExtraCopy says a file is an export's extra copy of a published
+// or scheduled text.
+func ImportExtraCopy(l Lang) string { return l.text().importExtraCopy() }
+
+// ImportPostsLimit says the blog has as many posts as it may have.
+func ImportPostsLimit(l Lang) string { return l.text().importPostsLimit() }
+
+// ImportPagesLimit says the blog has as many pages as it may have.
+func ImportPagesLimit(l Lang) string { return l.text().importPagesLimit() }
+
+// ImportValueRefused says what the editor says of a refused value, line,
+// after the name of its front matter key, key.
+func ImportValueRefused(l Lang, key, line string) string {
+	return l.text().importValueRefused(key, line)
+}
+
+// ImportTooMuch refuses a form of more files than files, or more than mb
+// megabytes.
+func ImportTooMuch(l Lang, files, mb int) string { return l.text().importTooMuch(files, mb) }
+
+// ImportNoFile refuses a form with no file chosen.
+func ImportNoFile(l Lang) string { return l.text().importNoFile() }

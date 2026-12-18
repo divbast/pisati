@@ -2653,3 +2653,52 @@ func (english) problemTooMany() string {
 func (english) problemServer() string {
 	return "Something went wrong on the server"
 }
+
+func (english) importFilesLink() string        { return "Import files" }
+func (english) importTitle(blog string) string { return "Import into \"" + blog + "\"" }
+func (english) importFilesLabel() string       { return "Files" }
+func (english) importDraftsOnly() string       { return "Each file becomes a draft. Nothing is published." }
+func (english) importButton() string           { return "Import" }
+func (english) importMade() string             { return "made" }
+func (english) importRefused() string          { return "refused" }
+func (english) importEditDraft() string        { return "Edit draft" }
+func (english) importEditPage() string         { return "Edit draft (a page)" }
+func (english) importNotText() string          { return "This file is not text." }
+func (english) importTooLarge() string         { return "This file is too large." }
+func (english) importPostsLimit() string       { return "This blog has as many posts as it may have." }
+
+func (english) importPagesLimit() string                   { return "This blog has as many pages as it may have." }
+func (english) importNoFile() string                       { return "Choose at least one file." }
+func (english) importValueRefused(key, line string) string { return key + ": " + line }
+
+func (english) importFilesHint(most int) string {
+	return ".md, .markdown or .txt. Up to " + strconv.Itoa(most) + " files."
+}
+
+func (english) importResultTitle(blog string, made, refused int) string {
+	return "Import into \"" + blog + "\": " + strconv.Itoa(made) + " made, " + strconv.Itoa(refused) + " refused"
+}
+
+func (english) importKeysNotUsed(keys []string) string {
+	return "Not used: " + strings.Join(keys, ", ") + "."
+}
+
+func (english) importTagsLeftOut(tags []string) string {
+	return "Tags left out: " + strings.Join(tags, ", ") + "."
+}
+
+func (english) importFrontMatterUnread() string {
+	return "Its front matter couldn't be read, so it is part of the text."
+}
+
+func (english) importEnding() string { return "Only .md, .markdown and .txt files can be imported." }
+
+func (english) importExtraCopy() string {
+	return "This is an export's extra copy of a published or scheduled text. Import the file without " +
+		"\".published\" or \".scheduled\" in its name."
+}
+
+func (english) importTooMuch(files, mb int) string {
+	return "Too many files, or too much at once. Send up to " + strconv.Itoa(files) + " files and " +
+		strconv.Itoa(mb) + " MB."
+}

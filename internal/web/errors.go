@@ -110,6 +110,12 @@ func (s *Site) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusal)
 			s.refuseAutosave(w, r, why.Status(), app.FieldText, msg.PostTextTooLong(l))
 			return
 		}
+		if isImport(r) {
+			// Files are what make an import's form that large: it says
+			// how much it takes.
+			s.problem(w, r, why.Status(), msg.InvalidTitle(l), msg.ImportTooMuch(l, app.MaxImportFiles, importMB))
+			return
+		}
 		s.problem(w, r, why.Status(), msg.InvalidTitle(l), msg.InvalidReason(l, app.TooLong))
 	case httpx.RefusedTooMany:
 		s.problem(w, r, why.Status(), msg.TooManyTitle(l), msg.TooManyBody(l))

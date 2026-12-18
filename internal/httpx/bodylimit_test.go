@@ -133,6 +133,7 @@ func TestBodyLimitPresets(t *testing.T) {
 		{name: "PasskeyLimit", got: httpx.PasskeyLimit, want: 64 << 10},
 		{name: "PadLimit", got: httpx.PadLimit, want: 1 << 20},
 		{name: "CSSLimit", got: httpx.CSSLimit, want: 256 << 10},
+		{name: "ImportLimit", got: httpx.ImportLimit, want: 16 << 20},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s = %d, want %d", tt.name, tt.got, tt.want)

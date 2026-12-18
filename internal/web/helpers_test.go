@@ -117,6 +117,7 @@ type pisati struct {
 	followForm *app.FollowForm
 	shares     *app.Shares
 	posts      *app.Posts
+	imports    *app.Import
 	unlocks    *app.Unlocks
 	reading    *app.Reading
 	reader     *app.Reader
@@ -338,7 +339,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Tokens: p.tokens, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Invites: p.invites, Passkeys: p.passkeys, Tokens: p.tokens, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, Import: p.imports, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion, AdminReports: p.adminReports, AdminSearch: p.adminSearch,
 		AdminMail: p.adminMail, AdminHistory: p.adminHistory, AdminDigest: p.adminDigest, Jobs: queuedJobs{},
@@ -480,6 +481,9 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 		Rand: rand.Reader, Base: base, MailOn: o.mail,
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
+	}
+	if p.imports, err = app.NewImport(app.ImportDeps{Store: o.store, Posts: p.posts}); err != nil {
+		t.Fatalf("NewImport: %v", err)
 	}
 	table, err := throttle.NewTable(app.UnlockTableSize)
 	if err != nil {
@@ -720,6 +724,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		WebFinger:  made(httpx.WebFingerLimiterOptions()),
 		Follow:     made(httpx.FollowLimiterOptions()),
 		Subscribe:  made(httpx.SubscribeLimiterOptions()),
+		Import:     made(httpx.ImportLimiterOptions()),
 	}
 }
 

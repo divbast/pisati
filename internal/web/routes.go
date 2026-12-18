@@ -245,6 +245,8 @@ type Site struct {
 	inboxHosts                                             *httpx.Limiter
 	// subscribeLimit is the limiter of the subscribe form's posts.
 	subscribeLimit httpx.Middleware
+	// importLimit is the limiter of the imports of files, by account.
+	importLimit *httpx.Limiter
 	// fed says whether federation is on; docs builds the documents the
 	// federation's routes serve; verifier checks the signature of a
 	// request for one; and inbox receives activities, nil for a site that
@@ -284,6 +286,7 @@ type Site struct {
 	followForm  *app.FollowForm
 	posts       *app.Posts
 	shares      *app.Shares
+	imports     *app.Import
 	unlocks     *app.Unlocks
 	// addresses keeps the account's email address, resets resets a
 	// password by a mailed link, and mail is whether the site sends mail.
@@ -370,7 +373,7 @@ func NewSite(d Deps) (*Site, error) {
 		passkeys: d.Passkeys, tokens: d.Tokens, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
-		inboxHosts: d.Limiters.InboxHost,
+		inboxHosts: d.Limiters.InboxHost, imports: d.Import, importLimit: d.Limiters.Import,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -471,6 +474,7 @@ func newSiteMissingLimiters(l Limiters) []error {
 		{"Unlock", "the limiter of the tries at a password blog's password", l.Unlock},
 		{"Search", "the limiter of searches", l.Search},
 		{"Subscribe", "the limiter of the subscribe form", l.Subscribe},
+		{"Import", "the limiter of the imports of files", l.Import},
 	} {
 		if c.l == nil {
 			errs = append(errs, siteDepMissing("Limiters."+c.field, c.what))
@@ -528,6 +532,7 @@ func newSiteMissingUseCases(d Deps) []error {
 		{"Followers", "FollowerControls that app.NewFollowerControls made", d.Followers.Made()},
 		{"FollowForm", "FollowForm that app.NewFollowForm made", d.FollowForm.Made()},
 		{"Posts", "Posts that app.NewPosts made", d.Posts.Made()},
+		{"Import", "an Import that app.NewImport made", d.Import.Made()},
 		{"Shares", "Shares that app.NewShares made", d.Shares.Made()},
 		{"Unlocks", "Unlocks that app.NewUnlocks made", d.Unlocks.Made()},
 		{"Reading", "Reading that app.NewReading made", d.Reading.Made()},
@@ -905,6 +910,14 @@ func (s *Site) routes(mux *http.ServeMux) {
 	// limiter, by the reader's address, beside the page limiter.
 	s.Route(mux, "POST "+followPath, &Public{}, httpx.NotIsolated, httpx.FormLimit,
 		storeNothing(s.followLimit(http.HandlerFunc(s.followPost))))
+	// A blog's import page, and its form, which takes the files as a
+	// stream in parts up to ImportLimit, each import through the import
+	// limiter, by account; the form's answer is the page of what became
+	// of each file.
+	s.Route(mux, "GET "+blogImportPattern, &SignedIn{}, httpx.Isolated, noBody,
+		storeNothing(http.HandlerFunc(s.importPage)))
+	s.Route(mux, "POST "+blogImportPattern, &SignedIn{}, httpx.Isolated, httpx.ImportLimit,
+		storeNothing(s.importLimited(http.HandlerFunc(s.importPost))))
 	s.Route(mux, "GET "+blogDeletePattern, &SignedIn{}, httpx.Isolated, noBody,
 		storeNothing(http.HandlerFunc(s.blogDeletePage)))
 	s.Route(mux, "POST "+blogDeletePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,

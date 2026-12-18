@@ -31,6 +31,9 @@ const (
 	// CSSLimit is for the form that saves a blog's CSS: the CSS at its
 	// cap, form-encoded: 256 KiB.
 	CSSLimit ByteLimit = 256 << 10
+	// ImportLimit is for the form that imports files: up to 100 files,
+	// together at most this many bytes, with the form around them: 16 MiB.
+	ImportLimit ByteLimit = 16 << 20
 )
 
 // BodyLimit holds a request's body to n bytes. A request that declares a

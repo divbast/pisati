@@ -848,6 +848,9 @@ func startPublishing(ctx context.Context, h Host, cfg config.Config, st *state, 
 	if err != nil {
 		return err
 	}
+	if uc.imports, err = app.NewImport(app.ImportDeps{Store: st.db, Posts: uc.posts}); err != nil {
+		return err
+	}
 	if uc.reader, err = app.NewReader(app.ReaderDeps{Reading: uc.reading, Mode: cfg.Site.Mode}); err != nil {
 		return err
 	}
@@ -1144,6 +1147,7 @@ type accountUseCases struct {
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
 	posts       *app.Posts
+	imports     *app.Import
 	shares      *app.Shares
 	tokens      *app.Tokens
 	reading     *app.Reading
@@ -1266,7 +1270,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
@@ -1358,7 +1362,8 @@ func gopherOrigin(g config.Gopher) gophersite.Origin {
 // its own; the previews', the share links', the pad's saves', the
 // tries at a password blog's password and the searches'; and the
 // federation's: the inboxes', by address and by the signing server's
-// host, the documents', WebFinger's and NodeInfo's, and the follows'.
+// host, the documents', WebFinger's and NodeInfo's, and the follows';
+// and the imports', by account.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	var ls web.Limiters
 	var err error
@@ -1386,6 +1391,7 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		{&ls.WebFinger, httpx.WebFingerLimiterOptions()},
 		{&ls.Follow, httpx.FollowLimiterOptions()},
 		{&ls.Subscribe, httpx.SubscribeLimiterOptions()},
+		{&ls.Import, httpx.ImportLimiterOptions()},
 	} {
 		if *l.to, err = httpx.NewLimiter(l.opts, clock); err != nil {
 			return web.Limiters{}, err
