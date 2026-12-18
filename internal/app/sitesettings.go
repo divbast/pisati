@@ -107,13 +107,22 @@ func (s *Settings) EmbedHosts(ctx context.Context) (render.EmbedHosts, error) {
 	return loadEmbeds(ctx, s.store.Queries())
 }
 
+// The messages of the operator's records of a change to the embed hosts,
+// with the host.
+const (
+	hostAdded   = "a host was added to embed-hosts"
+	hostRemoved = "a host was removed from embed-hosts"
+)
+
 // AddEmbedHost adds h to the embed hosts, by by, as admin.ActSettings on
 // the site, draws the site's pages again in the same transaction (see
 // NewSitePages), and queues through j, in the
 // same transaction, the job that draws again every render the list is an
 // input of (RerenderEmbeds). It returns the list saved, and whether it
 // changed: a host the list holds already changes nothing, and queues
-// nothing. A list that holds render.MaxEmbedHosts hosts already is a
+// nothing. Once the transaction commits, a change is logged to the
+// operator's log as a warning, with the host, as it lets the posts of
+// users embed from one more site. A list that holds render.MaxEmbedHosts hosts already is a
 // *ConflictError wrapping render.ErrTooManyEmbedHosts, and changes nothing;
 // so do ByAdmin's refusals.
 func (s *Settings) AddEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts, bool,
@@ -127,7 +136,7 @@ func (s *Settings) AddEmbedHost(ctx context.Context, by Changer, j Jobs, h rende
 // RemoveEmbedHost removes h from the embed hosts, by by, and queues the
 // job as AddEmbedHost does. It returns the list saved, and whether it
 // changed: a host the list does not hold changes nothing, and queues
-// nothing.
+// nothing. A change is logged at info level, with the host.
 func (s *Settings) RemoveEmbedHost(ctx context.Context, by Changer, j Jobs, h render.EmbedHost) (render.EmbedHosts,
 	bool, error,
 ) {
@@ -179,6 +188,13 @@ func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h rende
 		}); err != nil {
 			return err
 		}
+		ops.add(func(ctx context.Context) {
+			if kind == admin.KindEmbedHostAdded {
+				s.logger.WarnContext(ctx, hostAdded, "host", h.String())
+				return
+			}
+			s.logger.InfoContext(ctx, hostRemoved, "host", h.String())
+		})
 		// The pages are drawn again here, not by the job, so that none
 		// shows a host that has left the list once the change is made.
 		if s.pages != nil {

@@ -295,10 +295,15 @@ func (f *Federation) Lists(ctx context.Context) (federation.Lists, error) {
 	return federation.NewLists(blocked, allowed), nil
 }
 
+// serverBlocked is the message of the operator's record of each Block,
+// with the domain and how many followers it removed.
+const serverBlocked = "a server was blocked"
+
 // Block puts d on the block list, and removes the follows, likes and
 // boosts of every account of d and of its subdomains, recording that the
 // counts of each post they liked or boosted changed, all in one write
-// transaction. It returns how many followers it removed. A domain that is
+// transaction. It returns how many followers it removed, which it logs to
+// the operator's log at info level, with d, once the transaction commits. A domain that is
 // blocked already is not put there again, and the removal runs once more.
 // A full list refuses a new domain with ErrListFull. It is done by by, as
 // admin.ActSettings on the site.
@@ -321,8 +326,14 @@ func (f *Federation) Block(ctx context.Context, by Changer, d federation.Domain)
 				return err
 			}
 		}
-		removed, err = f.dropDomain(ctx, q, d)
-		return err
+		if removed, err = f.dropDomain(ctx, q, d); err != nil {
+			return err
+		}
+		n := removed
+		ops.add(func(ctx context.Context) {
+			f.log.InfoContext(ctx, serverBlocked, "domain", d.String(), "followers", n)
+		})
+		return nil
 	})
 	if err != nil {
 		return 0, err

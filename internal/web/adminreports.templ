@@ -60,7 +60,7 @@ templ reportContent(l msg.Lang, v reportView) {
 	<dl>
 		<dt>{ msg.AdminBlogLabel(l) }</dt>
 		<dd>
-			if v.posts {
+			if v.blogPage {
 				<a href={ templ.SafeURL(adminBlogPath(v.item.Blog.Name)) }>{ v.item.Blog.Name.String() }</a>
 			} else {
 				{ v.item.Blog.Name.String() }
@@ -82,10 +82,8 @@ templ reportContent(l msg.Lang, v reportView) {
 		<ul class="admin-list">
 			for _, p := range v.item.Posts {
 				<li>
-					if p.Readable && v.posts {
+					if p.Readable {
 						<a href={ templ.SafeURL(adminPostPath(v.item.Blog.Name, p.ID)) }>{ p.Title }</a>
-					} else if p.Readable {
-						{ p.Title }
 					} else {
 						{ msg.AdminReportUnreadable(l) }
 					}

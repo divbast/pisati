@@ -4,6 +4,7 @@
 package web_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/logtest"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // TestSearchNeverInAddress: the search form posts; its results come in the
@@ -100,5 +102,34 @@ func TestSearchNeverInAddress(t *testing.T) {
 	}
 	if v, found, err := logtest.NameIn(p.logs.String(), "quixotic"); err != nil || found {
 		t.Errorf("a record holds the search text: %q, %v", v, err)
+	}
+}
+
+// TestSearchSaysWhenCut: a search of accounts that finds as many as it
+// shows says that only those are shown; one that finds fewer does not.
+func TestSearchSaysWhenCut(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	olive := p.signIn(p.account("olive", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
+	const cut = "Only the first 50 are shown. Type more of the name to narrow the search."
+	says := func() bool {
+		t.Helper()
+		w := p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {"accounts"}, "q": {"zeb"}}, olive)
+		if w.Code != http.StatusOK {
+			t.Fatalf("a search of accounts = %d, want 200", w.Code)
+		}
+		return strings.Contains(text(parse(t, w)), cut)
+	}
+	for i := range app.AccountsFound - 1 {
+		p.account(fmt.Sprintf("zeb%02d", i), account.RoleUser)
+	}
+	if says() {
+		t.Errorf("%d accounts found say they were cut", app.AccountsFound-1)
+	}
+	p.account("zebra", account.RoleUser)
+	if !says() {
+		t.Errorf("%d accounts found do not say they were cut", app.AccountsFound)
 	}
 }

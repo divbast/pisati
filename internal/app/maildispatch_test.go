@@ -1067,3 +1067,29 @@ func TestStandingMessageOfAnotherStanding(t *testing.T) {
 		t.Errorf("the outbox holds %d messages, want none", n)
 	}
 }
+
+// TestDispatchDropsSuspendedBlogs: a blog suspended while a message sent
+// in its name waits, a subscription's or a reply-to address's
+// confirmation or a test of a newsletter, has it deleted unsent, as a
+// blog that does not exist sends none.
+func TestDispatchDropsSuspendedBlogs(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []mail.Kind{mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest} {
+		t.Run(kind.String(), func(t *testing.T) {
+			t.Parallel()
+			w, _ := newMailWorldAt(t)
+			w.put(t, everyKind[slices.IndexFunc(everyKind, func(c kindCase) bool { return c.kind == kind })].setUp(t, w))
+			w.exec(t, `UPDATE blogs SET standing = 'suspended'`)
+			f := &fakeRelay{}
+			if err := dispatch(t, w.worker(t, f, "relay.example", 465)); err != nil {
+				t.Fatalf("Work: %v", err)
+			}
+			if len(f.sent) != 0 {
+				t.Errorf("sent %d messages, want none", len(f.sent))
+			}
+			if n := w.outbox(t); n != 0 {
+				t.Errorf("%d messages wait, want none", n)
+			}
+		})
+	}
+}

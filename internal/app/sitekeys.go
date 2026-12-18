@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -331,10 +332,17 @@ func (s *Settings) Values(ctx context.Context) (map[string]string, error) {
 	return out, nil
 }
 
+// settingChanged is the message of the operator's record of each setting
+// Apply changes, with the setting, and its value before and after.
+const settingChanged = "a site setting was changed"
+
 // Apply sets each of changes, by by, as admin.ActSettings on the site, in
 // one write transaction: all or none. It returns each setting it changed,
 // in the order of changes, and writes one entry of the panel's history for
-// each, with its old and new value. A setting set to the value it has is
+// each, with its old and new value; once the transaction commits, it logs
+// each to the operator's log, with the setting and its value before and
+// after: as a warning when it opens the site more (SiteKey.Opens), and at
+// info level otherwise. A setting set to the value it has is
 // not changed, and has no entry. Each value a setting refuses is a
 // *SettingRefusedError, and each rule of the site's mode or of federation
 // the new settings break is the error Change, ChangeSite and
@@ -388,6 +396,13 @@ func (s *Settings) Apply(ctx context.Context, by Changer, changes []SettingChang
 			}); err != nil {
 				return err
 			}
+			ops.add(func(ctx context.Context) {
+				level := slog.LevelInfo
+				if c.Opens {
+					level = slog.LevelWarn
+				}
+				s.logger.Log(ctx, level, settingChanged, "setting", c.Name, "old", c.Old, "new", c.New)
+			})
 		}
 		return nil
 	})

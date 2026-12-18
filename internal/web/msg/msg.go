@@ -2991,6 +2991,10 @@ func AdminSearchHintPosts(l Lang) string { return l.text().adminSearchHintPosts(
 // AdminNothingMatches says a search found nothing.
 func AdminNothingMatches(l Lang) string { return l.text().adminNothingMatches() }
 
+// AdminSearchCut says only the first n accounts or blogs a search found
+// are shown, and that more of the name finds fewer.
+func AdminSearchCut(l Lang, n int) string { return l.text().adminSearchCut(n) }
+
 // AdminReportsTitle is the reports page's name and heading.
 func AdminReportsTitle(l Lang) string { return l.text().adminReportsTitle() }
 

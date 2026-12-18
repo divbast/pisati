@@ -4,12 +4,16 @@
 package app_test
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/site"
 )
 
@@ -132,5 +136,36 @@ func TestApplyFederationWithMembersOnly(t *testing.T) {
 			t.Fatalf("Apply(%v): %v", step, err)
 		}
 		wantValues(t, h, map[string]string{step[0].Name: step[0].Value, step[1].Name: step[1].Value}, "after Apply")
+	}
+}
+
+// TestPanelSettingLogged: a setting an admin changes in the panel is
+// logged as the command line's change is, with its old and new value, as
+// a warning when it opens the site.
+func TestPanelSettingLogged(t *testing.T) {
+	t.Parallel()
+	h := newHistoryWorld(t)
+	ada := h.create(t, "ada", account.RoleAdmin, app.OriginCLI)
+	if _, err := h.settings.Apply(t.Context(), h.adminOf(t, ada, auth.MethodPasskey), []app.SettingChange{
+		{Name: "signup-mode", Value: "approval"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var lines []map[string]any
+	for line := range strings.Lines(h.accountLogs.String()) {
+		var r map[string]any
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("a record that is not JSON: %q", line)
+		}
+		if r["msg"] == "a site setting was changed" {
+			delete(r, "time")
+			lines = append(lines, r)
+		}
+	}
+	want := map[string]any{
+		"level": "WARN", "msg": "a site setting was changed", "setting": "signup-mode", "old": "closed", "new": "approval",
+	}
+	if len(lines) != 1 || !maps.Equal(lines[0], want) {
+		t.Errorf("the records of the setting are %v, want %v alone", lines, want)
 	}
 }

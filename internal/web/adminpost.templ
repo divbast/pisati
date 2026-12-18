@@ -11,10 +11,12 @@ import (
 )
 
 // adminPostContent is a published post in the panel: the link back to its
-// blog's page, its title, when it first went public, and its body, the
-// render its readers see.
-templ adminPostContent(l msg.Lang, p app.AdminPost) {
-	<p><a href={ templ.SafeURL(adminBlogPath(p.Blog.Name)) }>{ msg.AdminBackToBlog(l, p.Blog.Name.String()) }</a></p>
+// blog's page when back holds, its title, when it first went public, and
+// its body, the render its readers see.
+templ adminPostContent(l msg.Lang, p app.AdminPost, back bool) {
+	if back {
+		<p><a href={ templ.SafeURL(adminBlogPath(p.Blog.Name)) }>{ msg.AdminBackToBlog(l, p.Blog.Name.String()) }</a></p>
+	}
 	<article class="admin-post">
 		<header class="post-header">
 			<h1 class="post-title">{ p.Title }</h1>

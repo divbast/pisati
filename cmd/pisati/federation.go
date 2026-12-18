@@ -57,7 +57,6 @@ type federationRotateKeyCmd struct {
 
 // The records the commands log, with the domain they changed.
 const (
-	serverBlocked   = "a server was blocked with pisati federation block"
 	serverUnblocked = "a server was unblocked with pisati federation unblock"
 	serverAllowed   = "a server was allowed with pisati federation allow"
 	serverDisallow  = "a server was taken off the allow-list with pisati federation disallow"
@@ -115,8 +114,8 @@ func fullRefusal(err error) error {
 }
 
 // Run blocks the domain, which removes the followers, likes and boosts of
-// every server under it in one transaction, says how many followers went,
-// and logs the same at info level: a block closes the site to a server.
+// every server under it in one transaction, and says how many followers
+// went; Federation.Block logs the same.
 func (c federationBlockCmd) Run(ctx context.Context, h Host) error {
 	d, err := c.domainOf()
 	if err != nil {
@@ -127,7 +126,6 @@ func (c federationBlockCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return fullRefusal(err)
 		}
-		st.log.InfoContext(ctx, serverBlocked, "domain", d.String(), "followers", removed)
 		_, err = fmt.Fprintf(h.Stdout, blockedLine, d, removed)
 		return err
 	})

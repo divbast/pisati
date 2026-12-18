@@ -83,12 +83,12 @@ func (s *Site) adminReportsPage(w http.ResponseWriter, r *http.Request) {
 // standings its form offers, those that act on the blog but the one it
 // has, none when the admin may change none or the blog is gone; whether
 // the admin may close the report or open it again; and whether the page
-// links to the posts it names, as the site has pages for them.
+// links to the blog's page, as only a multi-user site has one.
 type reportView struct {
-	item    app.ReportItem
-	offered []blog.Standing
-	may     bool
-	posts   bool
+	item     app.ReportItem
+	offered  []blog.Standing
+	may      bool
+	blogPage bool
 }
 
 // adminReportPage serves the page of the report the path names: what the
@@ -113,7 +113,7 @@ func (s *Site) adminReportPage(w http.ResponseWriter, r *http.Request) {
 		s.adminFailed(w, r, err)
 		return
 	}
-	v := reportView{item: item, may: true, posts: s.mode == site.ModeMulti}
+	v := reportView{item: item, may: true, blogPage: s.mode == site.ModeMulti}
 	if s.mode == site.ModeMulti {
 		if v.offered, v.may, err = s.reportActions(r, item); err != nil {
 			s.adminFailed(w, r, err)

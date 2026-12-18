@@ -2049,9 +2049,12 @@ func (english) adminSearchNav() string                 { return "Search" }
 func (english) adminSearchHintAccounts() string {
 	return "Part of a username, or a whole email address"
 }
-func (english) adminSearchHintBlogs() string             { return "Part of a blog's name or title" }
-func (english) adminSearchHintPosts() string             { return "Words from published posts" }
-func (english) adminNothingMatches() string              { return "Nothing matches." }
+func (english) adminSearchHintBlogs() string { return "Part of a blog's name or title" }
+func (english) adminSearchHintPosts() string { return "Words from published posts" }
+func (english) adminNothingMatches() string  { return "Nothing matches." }
+func (english) adminSearchCut(n int) string {
+	return "Only the first " + grouped(n) + " are shown. Type more of the name to narrow the search."
+}
 func (english) adminReportsTitle() string                { return "Reports" }
 func (english) adminReportsClosedLink() string           { return "Closed reports" }
 func (english) adminReportsOpenLink() string             { return "Open reports" }

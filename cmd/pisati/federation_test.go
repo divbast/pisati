@@ -83,10 +83,10 @@ func TestFederationCommands(t *testing.T) {
 
 	wantSaidLogging(t, s.run(t, "federation", "block", "other.example"),
 		"other.example is blocked, with every server under it. Its 1 follower(s), and its likes and boosts, were removed.\n",
-		listed("INFO", "a server was blocked with pisati federation block", "other.example", "followers", "1"))
+		listed("INFO", "a server was blocked", "other.example", "followers", "1"))
 	wantSaidLogging(t, s.run(t, "federation", "block", "Bad.Example"),
 		"bad.example is blocked, with every server under it. Its 0 follower(s), and its likes and boosts, were removed.\n",
-		listed("INFO", "a server was blocked with pisati federation block", "bad.example", "followers", "0"))
+		listed("INFO", "a server was blocked", "bad.example", "followers", "0"))
 	if n := query(t, s.state, `SELECT count(*) FROM followers`); n != 1 {
 		t.Errorf("%d follows left, want the one of keep.example", n)
 	}
@@ -94,7 +94,7 @@ func TestFederationCommands(t *testing.T) {
 	addFollower(t, s, blog, "b.two.example", "example.two.b.")
 	wantSaidLogging(t, s.run(t, "federation", "block", "two.example"),
 		"two.example is blocked, with every server under it. Its 2 follower(s), and its likes and boosts, were removed.\n",
-		listed("INFO", "a server was blocked with pisati federation block", "two.example", "followers", "2"))
+		listed("INFO", "a server was blocked", "two.example", "followers", "2"))
 	wantSaidLogging(t, s.run(t, "federation", "unblock", "two.example"), "two.example is no longer blocked.\n",
 		listed("WARN", "a server was unblocked with pisati federation unblock", "two.example", "changed", "true"))
 	wantSaidLogging(t, s.run(t, "federation", "allow", "friend.example"),

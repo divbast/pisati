@@ -15,7 +15,7 @@ import (
 // settingSet returns the record pisati settings set logs, at level, of
 // setting set from old to now.
 func settingSet(level, setting, old, now string) logged {
-	return logged{level: level, msg: "a site setting was set with pisati settings set", fields: map[string]string{
+	return logged{level: level, msg: "a site setting was changed", fields: map[string]string{
 		"setting": setting, "old": old, "new": now,
 	}}
 }
@@ -55,9 +55,8 @@ func TestSettingsShowSet(t *testing.T) {
 	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n",
 		settingSet("WARN", "signup-mode", "approval", "open"))
 	wantSaid(t, s.run(t, "settings", "show"), shown("open", "everyone"))
-	// The same value again changes nothing, which is logged all the same.
-	wantSaidLogging(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n",
-		settingSet("INFO", "signup-mode", "open", "open"))
+	// The same value again changes nothing, and logs nothing.
+	wantSaid(t, s.run(t, "settings", "set", "signup-mode", "open"), "The setting signup-mode is now open.\n")
 	wantSaidLogging(t, s.run(t, "settings", "set", "invites", "admins"), "The setting invites is now admins.\n",
 		settingSet("INFO", "invites", "everyone", "admins"))
 	// Closing the site more is no warning.
@@ -123,7 +122,7 @@ func TestSettingsEmbedHosts(t *testing.T) {
 	wantSaidLogging(t, s.run(t, "settings", "add", "embed-hosts", "Player.Example.org"),
 		"The setting embed-hosts now holds: "+withPlayer+". Posts are drawn again with the new list.\n",
 		logged{
-			level: "WARN", msg: "a host was added to embed-hosts with pisati settings add",
+			level: "WARN", msg: "a host was added to embed-hosts",
 			fields: map[string]string{"host": "player.example.org"},
 		})
 	if n := jobs(); n != 1 {
@@ -144,7 +143,7 @@ func TestSettingsEmbedHosts(t *testing.T) {
 		"The setting embed-hosts now holds: open.spotify.com, player.vimeo.com, w.soundcloud.com, "+
 			"www.youtube-nocookie.com. Posts are drawn again with the new list.\n",
 		logged{
-			level: "INFO", msg: "a host was removed from embed-hosts with pisati settings remove",
+			level: "INFO", msg: "a host was removed from embed-hosts",
 			fields: map[string]string{"host": "player.example.org"},
 		})
 	wantSaid(t, s.run(t, "settings", "remove", "embed-hosts", "player.example.org"),

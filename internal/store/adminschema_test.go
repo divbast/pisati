@@ -4,6 +4,7 @@
 package store_test
 
 import (
+	"database/sql"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/store/storedb"
 )
 
 // TestAdminSchema: the admin panel's migration keeps every row of the two
@@ -253,4 +255,25 @@ func checkList(t *testing.T, s *store.Store, table, column string) []string {
 		out = append(out, strings.Trim(strings.TrimSpace(v), "'"))
 	}
 	return out
+}
+
+// TestClaimDigestRechecksRole: the daily email is claimed only for an
+// account that is still an active owner or admin, so that one demoted or
+// turned off after the sweep found it due is sent none.
+func TestClaimDigestRechecksRole(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, dbPath(t))
+	for id, role := range map[int64]string{1: "owner", 2: "admin", 3: "user", 4: "admin"} {
+		if err := insertUser(t, s, id, "u"+strconv.FormatInt(id, 10), role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(t, s, `UPDATE users SET state = 'disabled' WHERE id = 4`)
+	q := storedb.New(s.DB())
+	for id, want := range map[int64]int64{1: 1, 2: 1, 3: 0, 4: 0} {
+		n, err := q.ClaimDigest(t.Context(), storedb.ClaimDigestParams{SentAt: sql.NullInt64{Int64: 5, Valid: true}, ID: id})
+		if err != nil || n != want {
+			t.Errorf("ClaimDigest(%d) = %d, %v; want %d", id, n, err, want)
+		}
+	}
 }

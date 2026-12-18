@@ -25,11 +25,13 @@ SELECT
 
 -- name: ClaimDigest :execrows
 -- ClaimDigest sets when the account id was last sent the daily email to
--- sent_at, if it is still on and was last sent it at last, NULL for
--- never, and returns how many rows it set: 1, or 0 when another sweep
--- or the account got there first.
+-- sent_at, if it is still an active owner or admin, its email is still
+-- on and it was last sent it at last, NULL for never, and returns how
+-- many rows it set: 1, or 0 when another sweep or the account got there
+-- first, or the account was demoted or turned off.
 UPDATE users SET digest_at = sqlc.arg(sent_at)
-WHERE id = sqlc.arg(id) AND digest_on = 1 AND digest_at IS sqlc.narg(last);
+WHERE id = sqlc.arg(id) AND role IN ('owner', 'admin') AND state = 'active'
+    AND digest_on = 1 AND digest_at IS sqlc.narg(last);
 
 -- name: SetDigestOn :exec
 -- SetDigestOn turns the account id's daily email on or off, on being 1

@@ -5,6 +5,7 @@ package admin
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -13,7 +14,7 @@ import (
 // unwrapped, so its message is fixed and never holds the reason.
 var (
 	// ErrReasonLong is a reason of more than MaxReason characters.
-	ErrReasonLong = errors.New("the reason has more than 500 characters")
+	ErrReasonLong = errors.New("the reason has more than " + strconv.Itoa(MaxReason) + " characters")
 	// ErrReasonForm is a reason that is not one paragraph of plain text:
 	// it holds a character TextRune refuses, or bytes that are not UTF-8.
 	ErrReasonForm = errors.New("the reason is not one paragraph of plain text")

@@ -12,7 +12,8 @@ import (
 
 const claimDigest = `-- name: ClaimDigest :execrows
 UPDATE users SET digest_at = ?1
-WHERE id = ?2 AND digest_on = 1 AND digest_at IS ?3
+WHERE id = ?2 AND role IN ('owner', 'admin') AND state = 'active'
+    AND digest_on = 1 AND digest_at IS ?3
 `
 
 type ClaimDigestParams struct {
@@ -22,9 +23,10 @@ type ClaimDigestParams struct {
 }
 
 // ClaimDigest sets when the account id was last sent the daily email to
-// sent_at, if it is still on and was last sent it at last, NULL for
-// never, and returns how many rows it set: 1, or 0 when another sweep
-// or the account got there first.
+// sent_at, if it is still an active owner or admin, its email is still
+// on and it was last sent it at last, NULL for never, and returns how
+// many rows it set: 1, or 0 when another sweep or the account got there
+// first, or the account was demoted or turned off.
 func (q *Queries) ClaimDigest(ctx context.Context, arg ClaimDigestParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimDigest, arg.SentAt, arg.ID, arg.Last)
 	if err != nil {

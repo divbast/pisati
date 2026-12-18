@@ -27,8 +27,10 @@ const searchKindField app.Field = "kind"
 
 // adminSearchView is what the panel's search page shows: the form, with
 // the kind chosen and the text typed, which the box shows again; then what
-// the search found, as outcome says, of the kind asked; and, for the
-// posts, the pages next to the one shown, by number, 0 for none.
+// the search found, as outcome says, of the kind asked; for the accounts
+// and the blogs, the most a search shows when it found that many, else 0;
+// and, for the posts, the pages next to the one shown, by number, 0 for
+// none.
 type adminSearchView struct {
 	kind                string
 	kinds               []string
@@ -36,6 +38,7 @@ type adminSearchView struct {
 	outcome             searchOutcome
 	accounts            []app.AccountRow
 	blogs               []app.AdminBlogRow
+	cut                 int
 	posts               []searchResultView
 	before, after, here int
 }
@@ -92,10 +95,10 @@ func (s *Site) adminSearchResults(w http.ResponseWriter, r *http.Request) {
 	switch v.kind {
 	case kindAccounts:
 		v.accounts, err = s.adminSearch.Accounts(r.Context(), sess, v.typed)
-		v.outcome = foundOf(len(v.accounts))
+		v.outcome, v.cut = foundOf(len(v.accounts)), cutAt(len(v.accounts), app.AccountsFound)
 	case kindBlogs:
 		v.blogs, err = s.adminSearch.Blogs(r.Context(), sess, v.typed)
-		v.outcome = foundOf(len(v.blogs))
+		v.outcome, v.cut = foundOf(len(v.blogs)), cutAt(len(v.blogs), app.BlogsFound)
 	case kindPosts:
 		err = s.searchPosts(r, &v, page)
 	default:
@@ -122,6 +125,15 @@ func foundOf(n int) searchOutcome {
 		return searchNone
 	}
 	return searchFound
+}
+
+// cutAt returns most when a search that returns at most most found n of
+// them, so that there may be more it did not show, else 0.
+func cutAt(n, most int) int {
+	if n == most {
+		return most
+	}
+	return 0
 }
 
 // searchPosts searches the published posts for the text v holds, the page

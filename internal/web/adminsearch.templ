@@ -11,7 +11,8 @@ import (
 
 // adminSearchContent is the panel's search: its heading; the form, which
 // posts, with the box holding the text typed and a choice of accounts,
-// blogs and posts, each with what it takes; then what the search found.
+// blogs and posts, each with what it takes; then what the search found,
+// with a line when it found as many accounts or blogs as it shows.
 templ adminSearchContent(l msg.Lang, v adminSearchView) {
 	<h1>{ msg.AdminSearchNav(l) }</h1>
 	<form class="search-form" method="post" action={ templ.SafeURL(adminSearchPath) }>
@@ -64,6 +65,9 @@ templ adminSearchContent(l msg.Lang, v adminSearchView) {
 					@blogRows(l, v.blogs)
 				case kindPosts:
 					@postHits(l, v)
+			}
+			if v.cut > 0 {
+				<p>{ msg.AdminSearchCut(l, v.cut) }</p>
 			}
 	}
 }

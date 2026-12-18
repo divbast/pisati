@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"slices"
 	"strconv"
@@ -49,17 +48,6 @@ type settingsRemoveCmd struct {
 	Name string `arg:"" help:"The setting that holds a list: embed-hosts."`
 	Host string `arg:"" help:"The host to remove."`
 }
-
-// settingChanged is the message every pisati settings set logs, with the
-// setting, and its value before and after.
-const settingChanged = "a site setting was set with pisati settings set"
-
-// The messages pisati settings add and remove log, with the host, when
-// they change the list.
-const (
-	hostAdded   = "a host was added to embed-hosts with pisati settings add"
-	hostRemoved = "a host was removed from embed-hosts with pisati settings remove"
-)
 
 // embedHosts is the name of the one setting that holds a list.
 const embedHosts = "embed-hosts"
@@ -213,12 +201,7 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 
 // Run changes the setting c names to the value c gives, through
 // Settings.Apply, which reads and saves the settings in one transaction,
-// and says so. It logs the change to the operator's log, with the setting
-// and its value before and after, whatever they are: as a warning when it
-// opens the site more, sign-up from closed to approval or open, or from
-// approval to open, invites from admins to everyone, new blogs'
-// visibility towards public, the reader or Chorus on, or members-only
-// off; and at info level otherwise. The site's own settings are checked
+// and logs a change, and says so. The site's own settings are checked
 // against the site's mode: a change that breaks one of its rules is
 // refused, saying why and what to do. The command line acts as no
 // account, so no account's security log records it.
@@ -235,7 +218,7 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 		if err != nil {
 			return federationRefusal(siteRefusal(c.Name, err))
 		}
-		// A value the setting has already changes nothing, and is logged as
+		// A value the setting has already changes nothing, and is said as
 		// the setting it is.
 		change := app.Changed{Name: c.Name}
 		if len(changed) > 0 {
@@ -247,11 +230,6 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 			}
 			change.Old, change.New = values[c.Name], values[c.Name]
 		}
-		level := slog.LevelInfo
-		if change.Opens {
-			level = slog.LevelWarn
-		}
-		st.log.Log(ctx, level, settingChanged, "setting", change.Name, "old", change.Old, "new", change.New)
 		if change.Name == "federation" && change.New == coresite.On.String() {
 			_, err = fmt.Fprintln(h.Stdout, federationIsOn)
 			return err
@@ -266,11 +244,10 @@ func (c settingsSetCmd) Run(ctx context.Context, h Host) error {
 }
 
 // listChange is a change pisati settings add or remove makes to the embed
-// hosts: the use case that makes it, the record it logs when it changes
-// the list, and the line said when it changes nothing.
+// hosts: the use case that makes it, and the line said when it changes
+// nothing.
 type listChange struct {
 	change    func(context.Context, *app.Settings, app.Jobs, render.EmbedHost) (render.EmbedHosts, bool, error)
-	record    func(context.Context, *slog.Logger, render.EmbedHost)
 	unchanged string
 }
 
@@ -279,9 +256,6 @@ func (c settingsAddCmd) Run(ctx context.Context, h Host) error {
 	return changeHosts(ctx, h, c.Name, c.Host, listChange{
 		change: func(ctx context.Context, s *app.Settings, j app.Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
 			return s.AddEmbedHost(ctx, app.ByOperator{}, j, h)
-		},
-		record: func(ctx context.Context, log *slog.Logger, h render.EmbedHost) {
-			log.WarnContext(ctx, hostAdded, "host", h.String())
 		},
 		unchanged: "The setting embed-hosts holds %s already. Nothing changed.\n",
 	})
@@ -293,21 +267,16 @@ func (c settingsRemoveCmd) Run(ctx context.Context, h Host) error {
 		change: func(ctx context.Context, s *app.Settings, j app.Jobs, h render.EmbedHost) (render.EmbedHosts, bool, error) {
 			return s.RemoveEmbedHost(ctx, app.ByOperator{}, j, h)
 		},
-		record: func(ctx context.Context, log *slog.Logger, h render.EmbedHost) {
-			log.InfoContext(ctx, hostRemoved, "host", h.String())
-		},
 		unchanged: "The setting embed-hosts does not hold %s. Nothing changed.\n",
 	})
 }
 
 // changeHosts makes the change lc to the setting name, which must be
 // embed-hosts, with the host raw: in one transaction with the job that
-// draws posts again with the new list, which the jobs client queues. It
-// says the list it leaves, and logs the change, with the host, when the
-// list changed, and says so when it did not. A host that is not a host
-// name, and an add to a full list, are refused, saying what to give.
-// Adding a host lets the posts of users embed from one more site, so it
-// is logged as a warning, and a removal at info level.
+// draws posts again with the new list, which the jobs client queues, and
+// which logs the change. It says the list it leaves when the list
+// changed, and says so when it did not. A host that is not a host name,
+// and an add to a full list, are refused, saying what to give.
 func changeHosts(ctx context.Context, h Host, name, raw string, lc listChange) error {
 	if name != embedHosts {
 		return fmt.Errorf("there is no setting named %q that holds a list. The one that does is %s", name, embedHosts)
@@ -330,7 +299,6 @@ func changeHosts(ctx context.Context, h Host, name, raw string, lc listChange) e
 			_, err := fmt.Fprintf(h.Stdout, lc.unchanged, host)
 			return err
 		}
-		lc.record(ctx, st.log, host)
 		now := " no host"
 		if len(list.All()) > 0 {
 			now = ": " + hostList(list)

@@ -149,12 +149,15 @@ func TestAdminPostPage(t *testing.T) {
 // TestSingleUserHasNoBlogPages: a single-user site's panel has no list of
 // blogs and no blog page, which answer as missing pages do; its reports
 // have their page; its search stays, for posts alone: a search of accounts
-// or blogs, sent by hand, is not found.
+// or blogs, sent by hand, is not found, and a post it finds opens, with no
+// link to a blog page.
 func TestSingleUserHasNoBlogPages(t *testing.T) {
 	t.Parallel()
 
 	p := newPisati(t, options{mode: sitecfg.ModeSingle})
-	c := p.signIn(p.account("sol", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
+	sol := p.writer("sol", account.RoleOwner)
+	c := sol.cookie
+	p.indexed(p.publish(sol, "quixotic", app.Edit{Title: "Quixotic", Text: "A quixotic flower."}))
 	for _, target := range []string{"/admin/blogs", "/admin/blogs/sol"} {
 		if w := p.do(request{target: target, cookies: []*http.Cookie{c}}); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", target, w.Code)
@@ -174,8 +177,16 @@ func TestSingleUserHasNoBlogPages(t *testing.T) {
 			t.Errorf("a search of %s = %d, want 404", kind, w.Code)
 		}
 	}
-	w := p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {"posts"}, "q": {"sol"}}, c)
+	w := p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {"posts"}, "q": {"quixotic"}}, c)
 	if w.Code != http.StatusOK {
-		t.Errorf("a search of posts = %d, want 200", w.Code)
+		t.Fatalf("a search of posts = %d, want 200", w.Code)
+	}
+	result := one(t, byText(parse(t, w), "a", "Quixotic"), "the result's link")
+	href, _ := attr(result, "href")
+	_, doc = p.page(href, http.StatusOK, c)
+	for _, a := range all(doc, "a") {
+		if h, _ := attr(a, "href"); strings.HasPrefix(h, "/admin/blogs") {
+			t.Errorf("the post's page links to %q, which is no page here", h)
+		}
 	}
 }

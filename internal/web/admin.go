@@ -97,8 +97,9 @@ const missingPath = "/.missing"
 const usernameValue = "username"
 
 // adminRoutes registers the admin panel's routes on mux. Each is of
-// *Admin, cross-origin isolated, and its answers kept by no cache. The
-// pages of accounts, sign-ups and invites are a multi-user site's alone:
+// *Admin, cross-origin isolated but a post's page, and its answers kept by
+// no cache. The pages of accounts, sign-ups, invites and blogs are a
+// multi-user site's alone:
 // on a single-user site no route takes their paths, which answer as
 // every missing page does.
 func (s *Site) adminRoutes(mux *http.ServeMux) {
@@ -137,6 +138,9 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	page(adminReportPattern, s.adminReportPage)
 	form(adminReportClosePattern, s.adminReportChange(s.adminReports.Close, doneReportClosed))
 	form(adminReportReopenPattern, s.adminReportChange(s.adminReports.Reopen, doneReportReopened))
+	// The page of a post shows what its writer wrote, which may hold
+	// frames and media, so it is not cross-origin isolated.
+	s.Route(mux, "GET "+adminPostPattern, &Admin{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.adminPostPage)))
 	if s.mode != site.ModeMulti {
 		return
 	}
@@ -163,9 +167,6 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 	page(adminBlogsPath, s.adminBlogsPage)
 	page(adminBlogPattern, s.adminBlogPage)
 	form(adminStandingPattern, s.adminStanding)
-	// The page of a post shows what its writer wrote, which may hold
-	// frames and media, so it is not cross-origin isolated.
-	s.Route(mux, "GET "+adminPostPattern, &Admin{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.adminPostPage)))
 }
 
 // admittedKey marks a request's context once admitted has let it in, so

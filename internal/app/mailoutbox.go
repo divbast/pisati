@@ -323,6 +323,12 @@ func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 		if refs.post == 0 {
 			return recipient{}, false, unbuildablef("a test of a newsletter names no post, %s", bug)
 		}
+		// A test is sent in its blog's name, which a suspended blog
+		// sends nothing in.
+		f, ok, err := readNewsletterFacts(ctx, q, refs.post)
+		if err != nil || !ok || !f.standing.Reaches() {
+			return recipient{}, false, err
+		}
 		return accountRecipient(ctx, q, refs)
 	case mail.KindNewsletter, mail.KindAdminMessage:
 	}
@@ -408,7 +414,7 @@ func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (
 
 // subscriberRecipient returns the address of the subscriber
 // refs.subscriber, while it waits for its confirmation, with the state of
-// its blog's owner.
+// its blog's owner; or false while its blog is suspended.
 func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.subscriber == 0 {
 		return recipient{}, false, unbuildablef("a message of kind %q names no subscriber, %s", refs.kind, bug)
@@ -423,7 +429,7 @@ func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRef
 	if sub.ConfirmedAt.Valid || len(sub.Address) == 0 {
 		return recipient{}, false, nil
 	}
-	r, ok, err := blogOwner(ctx, q, sub.BlogID)
+	r, ok, err := reachingBlogOwner(ctx, q, sub.BlogID)
 	if err != nil || !ok {
 		return recipient{}, false, err
 	}
@@ -433,7 +439,8 @@ func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRef
 }
 
 // replyToRecipient returns the reply-to address of the blog refs.blog,
-// while it waits for its confirmation, with the state of its owner.
+// while it waits for its confirmation, with the state of its owner; or
+// false while the blog is suspended.
 func replyToRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.blog == 0 {
 		return recipient{}, false, unbuildablef("a message of kind %q names no blog, %s", refs.kind, bug)
@@ -448,7 +455,7 @@ func replyToRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 	if rt.ConfirmedAt.Valid {
 		return recipient{}, false, nil
 	}
-	r, ok, err := blogOwner(ctx, q, refs.blog)
+	r, ok, err := reachingBlogOwner(ctx, q, refs.blog)
 	if err != nil || !ok {
 		return recipient{}, false, err
 	}
@@ -473,6 +480,24 @@ func standingRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs)
 		return recipient{}, false, err
 	}
 	r.blog = owner.blog
+	return r, true, nil
+}
+
+// reachingBlogOwner returns, as blogOwner does, the blog id with its
+// owner's account, and true; or false when either is gone, or the blog's
+// standing reaches no one, so that nothing is sent in its name.
+func reachingBlogOwner(ctx context.Context, q *storedb.Queries, id int64) (recipient, bool, error) {
+	r, ok, err := blogOwner(ctx, q, id)
+	if err != nil || !ok {
+		return recipient{}, false, err
+	}
+	standing, err := standingIn(r.blog.Standing)
+	if err != nil {
+		return recipient{}, false, unbuildable{err: err}
+	}
+	if !standing.Reaches() {
+		return recipient{}, false, nil
+	}
 	return r, true, nil
 }
 

@@ -2022,6 +2022,7 @@ func TestAdminTextsApproved(t *testing.T) {
 		"AdminSearchHintBlogs":    {msg.AdminSearchHintBlogs(en), "Part of a blog's name or title"},
 		"AdminSearchHintPosts":    {msg.AdminSearchHintPosts(en), "Words from published posts"},
 		"AdminNothingMatches":     {msg.AdminNothingMatches(en), "Nothing matches."},
+		"AdminSearchCut(50)":      {msg.AdminSearchCut(en, 50), "Only the first 50 are shown. Type more of the name to narrow the search."},
 		"AdminSearchNav":          {msg.AdminSearchNav(en), "Search"},
 	} {
 		if c.got != c.want {
