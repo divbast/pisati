@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The rules api/openapi.yaml is linted by: vacuum's recommended OpenAPI
+# set, with none turned off. A rule that is turned off is named here with
+# its reason.
+extends: [[vacuum:oas, recommended]]
+rules: {}

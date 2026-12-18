@@ -247,12 +247,16 @@ fast:
     pnpm exec vp test
 
 # The checks that run no test: the compiler, Go lint and the front end's
-# checks, then reuse lint. reuse-lint comes from divbast/ci, so it is
+# checks, the document's lint, then reuse lint. reuse-lint comes from divbast/ci, so it is
 # called from the body, never as a dependency, and the justfile still
 # parses before .ci exists.
 
-# Run the compiler, Go lint, the front end's checks and reuse lint
-static: go-gates fe-static
+# Lint the OpenAPI document with vacuum's recommended rules, none turned off
+api-lint:
+    go tool -modfile=tools/vacuum/go.mod vacuum lint -r api/vacuum.yaml --fail-severity warn --no-update-check --no-banner api/openapi.yaml
+
+# Run the compiler, Go lint, the front end's checks, the document's lint and reuse lint
+static: go-gates fe-static api-lint
     {{ just_executable() }} reuse-lint
 
 # The acceptance and interop modules are all tests, so govulncheck sees
