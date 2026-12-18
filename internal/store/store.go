@@ -86,6 +86,11 @@ type Store struct {
 	dir     *os.Root
 	dirPath string
 	name    string
+	// writer holds a token while one of this process's write transactions
+	// runs. The others queue for it in the order they came, where
+	// SQLite's busy handler, which polls, would let a newer one take the
+	// lock first, and an unlucky one wait out the busy timeout.
+	writer chan struct{}
 }
 
 // Option changes how a Store that Open returns behaves.
@@ -202,6 +207,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		dir:        dir,
 		dirPath:    filepath.Clean(dirPath),
 		name:       name,
+		writer:     make(chan struct{}, 1),
 	}, nil
 }
 
@@ -365,7 +371,8 @@ func (s *Store) Queries() *storedb.Queries {
 //
 // The transaction takes the database's write lock as it begins, so
 // concurrent calls queue for the lock for up to the busy timeout, 5 s,
-// rather than fail with SQLITE_BUSY when fn reads before it writes.
+// rather than fail with SQLITE_BUSY when fn reads before it writes. The
+// calls of one process queue in the order they came.
 func (s *Store) InTx(ctx context.Context, fn func(*storedb.Queries) error) error {
 	return s.InSQLTx(ctx, func(_ *sql.Tx, q *storedb.Queries) error {
 		return fn(q)
@@ -418,6 +425,11 @@ func (s *Store) InSQLTx(ctx context.Context, fn func(tx *sql.Tx, q *storedb.Quer
 	if err := s.open(); err != nil {
 		return err
 	}
+	release, err := s.takeWriter(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return cannotChange(ctx, err, "Pisati cannot start a change to the database %s", s.path)
@@ -439,6 +451,24 @@ func (s *Store) InSQLTx(ctx context.Context, fn func(tx *sql.Tx, q *storedb.Quer
 		return cannotChange(ctx, err, "Pisati cannot save a change to the database %s", s.path)
 	}
 	return nil
+}
+
+// takeWriter waits for the writer token, for up to the busy timeout, as
+// a connection waits for SQLite's lock, and returns the func that gives it
+// back.
+func (s *Store) takeWriter(ctx context.Context) (func(), error) {
+	wait, cancel := context.WithTimeout(ctx, busyTimeoutMillis*time.Millisecond)
+	defer cancel()
+	select {
+	case s.writer <- struct{}{}:
+		return func() { <-s.writer }, nil
+	case <-wait.Done():
+		err := ctx.Err()
+		if err == nil {
+			err = sqlite3.BUSY
+		}
+		return nil, cannotChange(ctx, err, "Pisati cannot start a change to the database %s", s.path)
+	}
 }
 
 // rollback rolls tx back. A transaction whose context has ended is one
