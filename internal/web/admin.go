@@ -275,7 +275,8 @@ const (
 	doneSettings      adminDone = "settings"
 	doneEmbedAdded    adminDone = "embed-added"
 	doneEmbedRemoved  adminDone = "embed-removed"
-	doneEmbedSame     adminDone = "embed-same"
+	doneEmbedHeld     adminDone = "embed-held"
+	doneEmbedNotHeld  adminDone = "embed-not-held"
 	doneBlocked       adminDone = "blocked"
 	doneUnblocked     adminDone = "unblocked"
 	doneAllowed       adminDone = "allowed"
@@ -313,7 +314,8 @@ func doneLine(l msg.Lang, r *http.Request) string {
 		{doneSettings, msg.AdminSettingsSaved},
 		{doneEmbedAdded, msg.AdminDoneEmbedAdded},
 		{doneEmbedRemoved, msg.AdminDoneEmbedRemoved},
-		{doneEmbedSame, msg.AdminDoneEmbedSame},
+		{doneEmbedHeld, msg.AdminDoneEmbedHeld},
+		{doneEmbedNotHeld, msg.AdminDoneEmbedNotHeld},
 		{doneBlocked, msg.AdminDoneBlocked},
 		{doneUnblocked, msg.AdminDoneUnblocked},
 		{doneAllowed, msg.AdminDoneAllowed},

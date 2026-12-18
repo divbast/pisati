@@ -26,6 +26,15 @@ type settingRow struct {
 	problem string
 }
 
+// settingDescribedBy returns what describes the radio buttons of row:
+// what was wrong with it, then what it needs, each when it has one.
+func settingDescribedBy(row settingRow) string {
+	if row.key.Help == "" {
+		return describedBy(row.key.Name, row.problem)
+	}
+	return describedBy(row.key.Name, row.problem, row.key.Name+"-hint")
+}
+
 // adminSettingsView is what the settings page shows: each of the site's
 // settings, the lines about rules the last form broke, the embed hosts
 // listed, and the host typed in the form that adds one, with what was wrong
@@ -194,7 +203,7 @@ func (s *Site) adminAddEmbed(w http.ResponseWriter, r *http.Request) {
 	}
 	done := doneEmbedAdded
 	if !changed {
-		done = doneEmbedSame
+		done = doneEmbedHeld
 	}
 	redirectDone(w, adminSettingsPath, done)
 }
@@ -220,7 +229,7 @@ func (s *Site) adminRemoveEmbed(w http.ResponseWriter, r *http.Request) {
 	}
 	done := doneEmbedRemoved
 	if !changed {
-		done = doneEmbedSame
+		done = doneEmbedNotHeld
 	}
 	redirectDone(w, adminSettingsPath, done)
 }

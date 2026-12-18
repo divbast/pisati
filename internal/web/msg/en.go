@@ -16,6 +16,8 @@ import (
 	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/divbast/pisati/internal/core/site"
 )
 
 // english is the English catalogue: each message's text, as msg.go's
@@ -1366,13 +1368,35 @@ func (english) mailAddressReportedBody(username string) string {
 		"To look at the account, run: pisati user show " + username
 }
 
-func (english) mailAdminDigestSubject(site string, signups int, sf plural.Form, reports int, rf plural.Form) string {
-	return "Waiting on " + site + ": " + signupsCount(signups, sf) + ", " + reportsCount(reports, rf)
+// The digest leaves out a count of 0, but for both: it is never sent with
+// nothing waiting.
+func (english) mailAdminDigestSubject(name string, signups int, sf plural.Form, reports int, rf plural.Form) string {
+	switch {
+	case reports == 0 && signups != 0:
+		return "Waiting on " + name + ": " + signupsCount(signups, sf)
+	case signups == 0 && reports != 0:
+		return "Waiting on " + name + ": " + reportsCount(reports, rf)
+	}
+	return "Waiting on " + name + ": " + signupsCount(signups, sf) + ", " + reportsCount(reports, rf)
 }
 
 func (english) mailAdminDigestBody(signups int, sf plural.Form, reports int, rf plural.Form, base string) string {
-	return signupsCount(signups, sf) + " and " + reportsCount(reports, rf) + " are waiting.\n\n" + base + "/admin\n\n" +
-		"You can turn this email off on your email page."
+	line := signupsCount(signups, sf) + " and " + reportsCount(reports, rf) + " are waiting."
+	switch {
+	case reports == 0 && signups != 0:
+		line = signupsCount(signups, sf) + waitingVerb(sf)
+	case signups == 0 && reports != 0:
+		line = reportsCount(reports, rf) + waitingVerb(rf)
+	}
+	return line + "\n\n" + base + "/admin\n\n" + "You can turn this email off on your email page."
+}
+
+// waitingVerb ends the digest's line of one count, by its plural form f.
+func waitingVerb(f plural.Form) string {
+	if f == plural.One {
+		return " is waiting."
+	}
+	return " are waiting."
 }
 
 // signupsCount is a count of sign-ups, as "1 sign-up" or "2 sign-ups", by
@@ -2124,8 +2148,12 @@ func (english) adminDoneEmbedRemoved() string {
 	return "The host was removed. Posts are drawn again with the new list."
 }
 
-func (english) adminDoneEmbedSame() string {
-	return "The list holds that host already, or does not hold it. Nothing changed."
+func (english) adminDoneEmbedHeld() string {
+	return "Nothing changed: the list already holds that host."
+}
+
+func (english) adminDoneEmbedNotHeld() string {
+	return "Nothing changed: the list doesn't hold that host."
 }
 
 func (english) adminEmbedFull() string {
@@ -2207,12 +2235,68 @@ func (english) adminPageHint(path string) string {
 	return "Shown at " + path + ". Leave empty to have no page."
 }
 
-func (english) adminSettingHint(values, help string) string {
-	line := "Give " + values + "."
-	if help != "" {
-		line += " " + help
+// settingText is what the settings page shows of a setting of the site:
+// its label, then its choices, or the hint of what to type in.
+type settingText struct {
+	label   string
+	choices []SettingChoice
+	hint    string
+}
+
+// settingTexts returns the settingText of the site's setting named name,
+// and false for a name none is written for. Each choice sends the value
+// the setting's own type spells.
+func settingTexts(name string) (settingText, bool) {
+	onOff := []SettingChoice{{site.On.String(), "On"}, {site.Off.String(), "Off"}}
+	texts := map[string]settingText{
+		"signup-mode": {label: "Who can sign up", choices: []SettingChoice{
+			{account.SignupClosed.String(), "No one"},
+			{account.SignupApproval.String(), "Anyone, once an admin approves"},
+			{account.SignupOpen.String(), "Anyone"},
+		}},
+		"invites": {label: "Who can make invites", choices: []SettingChoice{
+			{account.InvitesByAdmins.String(), "Admins only"}, {account.InvitesByEveryone.String(), "Every account"},
+		}},
+		"blogs-per-account": {label: "Blogs per account", hint: "A whole number from 1 to " + strconv.Itoa(blog.MaxPerAccount) + "."},
+		"default-visibility": {label: "Who can read a new blog", choices: []SettingChoice{
+			{blog.VisibilityPublic.String(), "Anyone"},
+			{blog.VisibilityUnlisted.String(), "Anyone with the link"},
+			{blog.VisibilityPrivate.String(), "Only its writer"},
+		}},
+		"site-name": {label: "Site name", hint: "One line, " + strconv.Itoa(site.MinNameChars) + " to " +
+			strconv.Itoa(site.MaxNameChars) + " characters."},
+		"site-description": {label: "Site description", hint: "One line, at most " +
+			strconv.Itoa(site.MaxDescriptionChars) + " characters."},
+		"reader":        {label: "The reader: a page of the site's newest posts", choices: onOff},
+		"chorus":        {label: "Chorus: the reader as the site's front page", choices: onOff},
+		"members-only":  {label: "Only people with an account can read the site", choices: onOff},
+		"subscriptions": {label: "Readers can subscribe to blogs by email", choices: onOff},
+		"federation":    {label: "Blogs can be followed from the fediverse", choices: onOff},
+		"federation-mode": {label: "Which servers may connect", choices: []SettingChoice{
+			{federation.ModeOpen.String(), "Any server not blocked"},
+			{federation.ModeAllowList.String(), "Only the allowed servers"},
+		}},
+		"nodeinfo-usage": {label: "Tell other servers how many accounts and posts the site has", choices: onOff},
 	}
-	return line
+	t, ok := texts[name]
+	return t, ok
+}
+
+func (english) adminSettingLabel(name string) string {
+	if t, ok := settingTexts(name); ok {
+		return t.label
+	}
+	return name
+}
+
+func (english) adminSettingChoices(name string) []SettingChoice {
+	t, _ := settingTexts(name)
+	return t.choices
+}
+
+func (english) adminSettingTextHint(name string) string {
+	t, _ := settingTexts(name)
+	return t.hint
 }
 
 func (english) adminFedFailingSince(host string, since time.Time) string {
@@ -2275,8 +2359,9 @@ func adminHistoryPhrase(k admin.Kind) string {
 		admin.KindServerBlocked:     "blocked the server",
 		admin.KindServerUnblocked:   "lifted the block on the server",
 		admin.KindServerAllowed:     "allowed the server",
-		admin.KindServerDisallowed:  "took the server off the allowed servers",
-		admin.KindPageSaved:         "saved the page",
+		// The rest of the line follows the server's name: see adminHistoryDetail.
+		admin.KindServerDisallowed: "took",
+		admin.KindPageSaved:        "changed the page",
 	}
 	if k > 0 && int(k) < len(phrases) && phrases[k] != "" {
 		return phrases[k]
@@ -2304,6 +2389,10 @@ func (english) adminHistoryTarget(e app.Entry) string {
 	switch {
 	case e.Kind == admin.KindEveryoneSignedOut, e.Kind == admin.KindMessageSent && e.Target.Name == "":
 		return ""
+	case e.Target.Kind == app.TargetPage && e.Target.Name == app.PageAbout.String():
+		return english{}.adminPageAbout()
+	case e.Target.Kind == app.TargetPage && e.Target.Name == app.PagePrivacy.String():
+		return english{}.adminPagePrivacy()
 	case e.Target.Name != "":
 		return e.Target.Name
 	case e.Target.PublicID != "":
@@ -2314,7 +2403,11 @@ func (english) adminHistoryTarget(e app.Entry) string {
 
 func (english) adminHistoryDetail(e app.Entry) string {
 	detail := ""
-	if e.Kind == admin.KindSettingChanged || e.Kind == admin.KindRoleChanged || e.Kind == admin.KindPageSaved {
+	if e.Kind == admin.KindServerDisallowed {
+		detail = " off the allowed servers"
+	}
+	// A page's versions say nothing to the reader of the history.
+	if e.Kind == admin.KindSettingChanged || e.Kind == admin.KindRoleChanged {
 		detail = ` from "` + e.Old + `" to "` + e.New + `"`
 		if e.Old == "" {
 			detail = ` to "` + e.New + `"`
@@ -2331,5 +2424,12 @@ func (english) adminSettingRefused(name, value string) string {
 	if r := []rune(value); len(r) > shown {
 		value = string(r[:shown]) + "\u2026"
 	}
-	return "\u201c" + value + "\u201d is not a value of " + name + "."
+	t, ok := settingTexts(name)
+	if !ok {
+		t.label = name
+	}
+	if t.hint != "" {
+		return "\u201c" + value + "\u201d is not allowed for " + t.label + ". " + t.hint
+	}
+	return "\u201c" + value + "\u201d is not one of the choices for " + t.label + "."
 }

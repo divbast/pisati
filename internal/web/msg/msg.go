@@ -3128,8 +3128,13 @@ func AdminDoneEmbedAdded(l Lang) string { return l.text().adminDoneEmbedAdded() 
 // AdminDoneEmbedRemoved says a host was removed.
 func AdminDoneEmbedRemoved(l Lang) string { return l.text().adminDoneEmbedRemoved() }
 
-// AdminDoneEmbedSame says a change of the list changed nothing.
-func AdminDoneEmbedSame(l Lang) string { return l.text().adminDoneEmbedSame() }
+// AdminDoneEmbedHeld says a host was not added, as the list holds it
+// already.
+func AdminDoneEmbedHeld(l Lang) string { return l.text().adminDoneEmbedHeld() }
+
+// AdminDoneEmbedNotHeld says a host was not removed, as the list does not
+// hold it.
+func AdminDoneEmbedNotHeld(l Lang) string { return l.text().adminDoneEmbedNotHeld() }
 
 // AdminEmbedFull says the list is full.
 func AdminEmbedFull(l Lang) string { return l.text().adminEmbedFull() }
@@ -3274,11 +3279,28 @@ func AdminSendTo(l Lang, username string) string { return l.text().adminSendTo(u
 // page is not there.
 func AdminPageHint(l Lang, path string) string { return l.text().adminPageHint(path) }
 
-// AdminSettingHint says what the setting of the settings page takes, as
-// values completes "Give", and what it needs, help, "" for nothing.
-func AdminSettingHint(l Lang, values, help string) string {
-	return l.text().adminSettingHint(values, help)
+// SettingChoice is one of the values a setting of the site takes, as the
+// settings page offers it: Value, which the form sends, and Words, its
+// label.
+type SettingChoice struct {
+	Value, Words string
 }
+
+// AdminSettingLabel is the plain label of the site's setting named name,
+// which the settings page shows before the name: the name itself for a
+// name no label is written for.
+func AdminSettingLabel(l Lang, name string) string { return l.text().adminSettingLabel(name) }
+
+// AdminSettingChoices returns the values the setting named name takes, in
+// the order the settings page offers them, each with its words; none for a
+// setting typed in as text.
+func AdminSettingChoices(l Lang, name string) []SettingChoice {
+	return l.text().adminSettingChoices(name)
+}
+
+// AdminSettingTextHint says what the setting named name takes, for a
+// setting typed in as text; "" for one with choices.
+func AdminSettingTextHint(l Lang, name string) string { return l.text().adminSettingTextHint(name) }
 
 // AdminFedFailingSince names a server that has not accepted deliveries
 // since the day of since.
@@ -3315,18 +3337,20 @@ func AdminHistoryWho(l Lang, e app.Entry) string { return l.text().adminHistoryW
 // AdminHistoryDid says what e's change did, up to what it was done to.
 func AdminHistoryDid(l Lang, e app.Entry) string { return l.text().adminHistoryDid(e) }
 
-// AdminHistoryTarget names what e's change was made to: by its name, or
+// AdminHistoryTarget names what e's change was made to: a site page by
+// its title, anything else by its name, or
 // by the start of its public ID once it is gone; "" for a change that was
 // made to nothing in particular.
 func AdminHistoryTarget(l Lang, e app.Entry) string { return l.text().adminHistoryTarget(e) }
 
-// AdminHistoryDetail ends the line of e: the old and the new value of a
-// setting, a role or a page, then the reason, when it has one; "" for
-// neither.
+// AdminHistoryDetail ends the line of e: what follows the name of a
+// server taken off the allowed servers, or the old and the new value of a
+// setting or a role, then the reason, when it has one; "" for none.
 func AdminHistoryDetail(l Lang, e app.Entry) string { return l.text().adminHistoryDetail(e) }
 
-// AdminSettingRefused says the setting name refuses value, which the settings
-// page shows beside it; what it takes is said by AdminSettingHint.
+// AdminSettingRefused says the setting name refuses value, which the
+// settings page shows beside it, by the setting's label: for a setting
+// typed in as text, with what it takes.
 func AdminSettingRefused(l Lang, name, value string) string {
 	return l.text().adminSettingRefused(name, value)
 }

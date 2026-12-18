@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -40,17 +42,35 @@ func TestSettingsPageListsSiteKeys(t *testing.T) {
 
 	values := p.settingsOf()
 	form := one(t, byAttr(doc, "form", "action", "/admin/settings"), "the settings form")
-	texts := byAttr(form, "input", "type", "text")
-	if len(texts) != len(app.SiteKeys()) {
-		t.Errorf("the settings form has %d fields, want one for each of the %d settings", len(texts), len(app.SiteKeys()))
-	}
+	page := text(form)
+	texts := len(byAttr(form, "input", "type", "text"))
 	for _, k := range app.SiteKeys() {
-		if got := valueOf(t, doc, k.Name); got != values[k.Name] {
+		if got := settingValue(form, k.Name); got != values[k.Name] {
 			t.Errorf("the field %s holds %q, want %q", k.Name, got, values[k.Name])
 		}
-		if want := msg.AdminSettingHint(msg.English, k.Values, k.Help); !strings.Contains(text(doc), want) {
-			t.Errorf("the page does not say %q", want)
+		label := msg.AdminSettingLabel(msg.English, k.Name) + " " + k.Name
+		if !strings.Contains(page, label) {
+			t.Errorf("the form does not label %s as %q", k.Name, label)
 		}
+		choices := msg.AdminSettingChoices(msg.English, k.Name)
+		if len(choices) == 0 {
+			texts--
+			if want := msg.AdminSettingTextHint(msg.English, k.Name); !strings.Contains(page, want) {
+				t.Errorf("the form does not say %q", want)
+			}
+		}
+		for _, c := range choices {
+			radio := one(t, byAttr(form, "input", "id", k.Name+"-"+c.Value), "the radio button "+k.Name+"-"+c.Value)
+			if attrOr(radio, "type") != "radio" || attrOr(radio, "name") != k.Name || attrOr(radio, "value") != c.Value {
+				t.Errorf("%s-%s is not a radio button of %s sending %s", k.Name, c.Value, k.Name, c.Value)
+			}
+		}
+		if k.Help != "" && !strings.Contains(page, k.Help) {
+			t.Errorf("the form does not say %q", k.Help)
+		}
+	}
+	if texts != 0 {
+		t.Errorf("the settings form has %d text fields more than its settings typed as text", texts)
 	}
 	for _, fromFile := range []string{"site.mode", "smtp", "gopher", "server.base_url"} {
 		if strings.Contains(text(doc), fromFile) {
@@ -66,7 +86,7 @@ func TestSettingsPageListsSiteKeys(t *testing.T) {
 		t.Errorf("the list does not hold %s after it was added:\n%s", added, text(doc))
 	}
 	wantRedirect(t, p.adminPost("/admin/settings/embed-hosts/add", "/admin/settings", url.Values{"host": {added}}, olive),
-		"/admin/settings?done=embed-same", "adding it again")
+		"/admin/settings?done=embed-held", "adding it again")
 	bad := "https://nope.example/x"
 	w = p.adminPost("/admin/settings/embed-hosts/add", "/admin/settings", url.Values{"host": {bad}}, olive)
 	if w.Code != http.StatusOK {
@@ -81,6 +101,20 @@ func TestSettingsPageListsSiteKeys(t *testing.T) {
 	if strings.Contains(text(doc), added) {
 		t.Errorf("the list holds %s after it was removed", added)
 	}
+	wantRedirect(t, p.adminPost("/admin/settings/embed-hosts/remove", "/admin/settings", url.Values{"host": {added}}, olive),
+		"/admin/settings?done=embed-not-held", "removing it again")
+}
+
+// settingValue returns the value the settings form in doc holds for the
+// setting named name: its text field's, or its checked radio button's, ""
+// for none.
+func settingValue(doc *html.Node, name string) string {
+	for _, in := range byAttr(doc, "input", "name", name) {
+		if _, on := attr(in, "checked"); on || attrOr(in, "type") == "text" {
+			return attrOr(in, "value")
+		}
+	}
+	return ""
 }
 
 // TestSettingsRefusalsKeepValues: a value a setting does not take, and a
@@ -101,13 +135,13 @@ func TestSettingsRefusalsKeepValues(t *testing.T) {
 		t.Fatalf("a refused setting = %d, want the page again", w.Code)
 	}
 	doc := parse(t, w)
-	if got := valueOf(t, doc, "signup-mode"); got != "bogus" {
-		t.Errorf("signup-mode holds %q, want what was typed", got)
+	if got := settingValue(doc, "signup-mode"); got != "" {
+		t.Errorf("signup-mode has %q chosen, want none of its choices", got)
 	}
-	if got := valueOf(t, doc, "invites"); got != "everyone" {
+	if got := settingValue(doc, "invites"); got != "everyone" {
 		t.Errorf("invites holds %q, want what was typed", got)
 	}
-	want := "\u201cbogus\u201d is not a value of signup-mode."
+	want := "\u201cbogus\u201d is not one of the choices for Who can sign up."
 	if !strings.Contains(text(doc), want) {
 		t.Errorf("the page does not say %q:\n%s", want, text(doc))
 	}

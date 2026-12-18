@@ -1954,6 +1954,10 @@ func TestPostEmailTextsApproved(t *testing.T) {
 func TestAdminTextsApproved(t *testing.T) {
 	t.Parallel()
 	en := msg.English
+	mia, err := account.ParseUsername("mia")
+	if err != nil {
+		t.Fatal(err)
+	}
 	since := time.Date(2026, time.December, 14, 9, 0, 0, 0, time.UTC)
 	for name, c := range map[string]struct{ got, want string }{
 		"AdminStaleForm":             {msg.AdminStaleForm(en), "It's been more than 10 minutes since you confirmed it's you. Your text is kept below. Confirm it's you, then send it again."},
@@ -1996,37 +2000,122 @@ func TestAdminTextsApproved(t *testing.T) {
 		"AdminOwnershipIntro": {msg.AdminOwnershipIntro(en), "Type the username of the new owner. You'll become an admin."},
 		"AdminBlogsHeld": {msg.AdminBlogsHeld(en), "This account can't make new blogs, because one of its blogs was deleted while " +
 			"suspended."},
-		"AdminAllowBlogs":         {msg.AdminAllowBlogs(en), "Allow new blogs again"},
-		"AdminPrivateCounts":      {msg.AdminPrivateCounts(en, 12, 3), "Private: 12 posts, 3 drafts. Only its writer can read them."},
-		"AdminHiddenCounts":       {msg.AdminHiddenCounts(en, 3, 1), "3 drafts and 1 scheduled post. Only its writer can read them."},
-		"AdminHiddenCounts(0, 0)": {msg.AdminHiddenCounts(en, 0, 0), ""},
-		"StandingName(normal)":    {msg.StandingName(en, blog.StandingNormal), "Normal"},
-		"StandingName(hidden)":    {msg.StandingName(en, blog.StandingHidden), "Hidden"},
-		"StandingName(suspended)": {msg.StandingName(en, blog.StandingSuspended), "Suspended"},
-		"AdminHideText":           {msg.AdminHideText(en), "Hide from the reader, site-wide search, Gopher's list and search engines. Its address, feeds and followers keep working."},
-		"AdminSuspendText":        {msg.AdminSuspendText(en), "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."},
-		"AdminLift":               {msg.AdminLift(en), "Make normal again"},
-		"AdminReasonLabel":        {msg.AdminReasonLabel(en), "Reason for the writer (optional)"},
-		"AdminHideButton":         {msg.AdminHideButton(en), "Hide the blog"},
-		"AdminSuspendButton":      {msg.AdminSuspendButton(en), "Suspend the blog"},
-		"AdminReportSays":         {msg.AdminReportSays(en, "example.social"), "example.social says:"},
-		"AdminReportNoReason":     {msg.AdminReportNoReason(en, "example.social"), "example.social gave no reason."},
-		"AdminReportPosts":        {msg.AdminReportPosts(en), "Posts it names:"},
-		"AdminReportUnreadable":   {msg.AdminReportUnreadable(en), "a post you can't read"},
-		"AdminBlockButton":        {msg.AdminBlockButton(en, "example.social"), "Block example.social"},
-		"AdminReportClose":        {msg.AdminReportClose(en), "Close"},
-		"AdminReportReopen":       {msg.AdminReportReopen(en), "Open again"},
-		"AdminNoReports":          {msg.AdminNoReports(en), "There are no open reports."},
-		"AdminNavReports(1)":      {msg.AdminNavReports(en, 1), "Reports (1)"},
-		"AdminSearchHintAccounts": {msg.AdminSearchHintAccounts(en), "Part of a username, or a whole email address"},
-		"AdminSearchHintBlogs":    {msg.AdminSearchHintBlogs(en), "Part of a blog's name or title"},
-		"AdminSearchHintPosts":    {msg.AdminSearchHintPosts(en), "Words from published posts"},
-		"AdminNothingMatches":     {msg.AdminNothingMatches(en), "Nothing matches."},
-		"AdminSearchCut(50)":      {msg.AdminSearchCut(en, 50), "Only the first 50 are shown. Type more of the name to narrow the search."},
-		"AdminSearchNav":          {msg.AdminSearchNav(en), "Search"},
+		"AdminAllowBlogs":              {msg.AdminAllowBlogs(en), "Allow new blogs again"},
+		"AdminPrivateCounts":           {msg.AdminPrivateCounts(en, 12, 3), "Private: 12 posts, 3 drafts. Only its writer can read them."},
+		"AdminHiddenCounts":            {msg.AdminHiddenCounts(en, 3, 1), "3 drafts and 1 scheduled post. Only its writer can read them."},
+		"AdminHiddenCounts(0, 0)":      {msg.AdminHiddenCounts(en, 0, 0), ""},
+		"StandingName(normal)":         {msg.StandingName(en, blog.StandingNormal), "Normal"},
+		"StandingName(hidden)":         {msg.StandingName(en, blog.StandingHidden), "Hidden"},
+		"StandingName(suspended)":      {msg.StandingName(en, blog.StandingSuspended), "Suspended"},
+		"AdminHideText":                {msg.AdminHideText(en), "Hide from the reader, site-wide search, Gopher's list and search engines. Its address, feeds and followers keep working."},
+		"AdminSuspendText":             {msg.AdminSuspendText(en), "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."},
+		"AdminLift":                    {msg.AdminLift(en), "Make normal again"},
+		"AdminReasonLabel":             {msg.AdminReasonLabel(en), "Reason for the writer (optional)"},
+		"AdminHideButton":              {msg.AdminHideButton(en), "Hide the blog"},
+		"AdminSuspendButton":           {msg.AdminSuspendButton(en), "Suspend the blog"},
+		"AdminReportSays":              {msg.AdminReportSays(en, "example.social"), "example.social says:"},
+		"AdminReportNoReason":          {msg.AdminReportNoReason(en, "example.social"), "example.social gave no reason."},
+		"AdminReportPosts":             {msg.AdminReportPosts(en), "Posts it names:"},
+		"AdminReportUnreadable":        {msg.AdminReportUnreadable(en), "a post you can't read"},
+		"AdminBlockButton":             {msg.AdminBlockButton(en, "example.social"), "Block example.social"},
+		"AdminReportClose":             {msg.AdminReportClose(en), "Close"},
+		"AdminReportReopen":            {msg.AdminReportReopen(en), "Open again"},
+		"AdminNoReports":               {msg.AdminNoReports(en), "There are no open reports."},
+		"AdminNavReports(1)":           {msg.AdminNavReports(en, 1), "Reports (1)"},
+		"AdminSearchHintAccounts":      {msg.AdminSearchHintAccounts(en), "Part of a username, or a whole email address"},
+		"AdminSearchHintBlogs":         {msg.AdminSearchHintBlogs(en), "Part of a blog's name or title"},
+		"AdminSearchHintPosts":         {msg.AdminSearchHintPosts(en), "Words from published posts"},
+		"AdminNothingMatches":          {msg.AdminNothingMatches(en), "Nothing matches."},
+		"AdminSearchCut(50)":           {msg.AdminSearchCut(en, 50), "Only the first 50 are shown. Type more of the name to narrow the search."},
+		"AdminSearchNav":               {msg.AdminSearchNav(en), "Search"},
+		"AdminDoneEmbedHeld":           {msg.AdminDoneEmbedHeld(en), "Nothing changed: the list already holds that host."},
+		"AdminDoneEmbedNotHeld":        {msg.AdminDoneEmbedNotHeld(en), "Nothing changed: the list doesn't hold that host."},
+		"MailAdminDigestSubject(1, 0)": {msg.MailAdminDigestSubject(en, "Pisati", 1, 0), "Waiting on Pisati: 1 sign-up"},
+		"MailAdminDigestSubject(0, 1)": {msg.MailAdminDigestSubject(en, "Pisati", 0, 1), "Waiting on Pisati: 1 report"},
+		"MailAdminDigestSubject(2, 1)": {msg.MailAdminDigestSubject(en, "Pisati", 2, 1), "Waiting on Pisati: 2 sign-ups, 1 report"},
+		"MailAdminDigestBody(1, 0)":    {firstLine(msg.MailAdminDigestBody(en, 1, 0, "https://b.example")), "1 sign-up is waiting."},
+		"MailAdminDigestBody(0, 1)":    {firstLine(msg.MailAdminDigestBody(en, 0, 1, "https://b.example")), "1 report is waiting."},
+		"MailAdminDigestBody(0, 3)":    {firstLine(msg.MailAdminDigestBody(en, 0, 3, "https://b.example")), "3 reports are waiting."},
+		"MailAdminDigestBody(2, 1)":    {firstLine(msg.MailAdminDigestBody(en, 2, 1, "https://b.example")), "2 sign-ups and 1 report are waiting."},
+		"History(page)": {historyLine(app.Entry{
+			By: app.EntryBy{Username: mia}, Kind: admin.KindPageSaved,
+			Target: app.EntryTarget{Kind: app.TargetPage, Name: "about"}, Old: "1", New: "2",
+		}), "mia changed the page About"},
+		"History(disallowed)": {historyLine(app.Entry{
+			By: app.EntryBy{Username: mia}, Kind: admin.KindServerDisallowed,
+			Target: app.EntryTarget{Kind: app.TargetServer, Name: "example.social"},
+		}), "mia took example.social off the allowed servers"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// firstLine returns the first line of text.
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
+}
+
+// historyLine returns the line the history page shows for e, without its
+// time: who did what to what, then the detail.
+func historyLine(e app.Entry) string {
+	en := msg.English
+	return msg.AdminHistoryWho(en, e) + " " + msg.AdminHistoryDid(en, e) + " " + msg.AdminHistoryTarget(en, e) +
+		msg.AdminHistoryDetail(en, e)
+}
+
+// TestAdminSettingLabelsApproved: each of the site's settings has its
+// approved label on the settings page, and either its choices, in the
+// order shown, with the value each sends, or the hint of what to type;
+// a refused value is said with the label.
+func TestAdminSettingLabelsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	onOff := "on=On · off=Off"
+	want := map[string]struct{ label, choices, hint string }{
+		"signup-mode":        {"Who can sign up", "closed=No one · approval=Anyone, once an admin approves · open=Anyone", ""},
+		"invites":            {"Who can make invites", "admins=Admins only · everyone=Every account", ""},
+		"blogs-per-account":  {"Blogs per account", "", "A whole number from 1 to 10."},
+		"default-visibility": {"Who can read a new blog", "public=Anyone · unlisted=Anyone with the link · private=Only its writer", ""},
+		"site-name":          {"Site name", "", "One line, 1 to 60 characters."},
+		"site-description":   {"Site description", "", "One line, at most 200 characters."},
+		"reader":             {"The reader: a page of the site's newest posts", onOff, ""},
+		"chorus":             {"Chorus: the reader as the site's front page", onOff, ""},
+		"members-only":       {"Only people with an account can read the site", onOff, ""},
+		"subscriptions":      {"Readers can subscribe to blogs by email", onOff, ""},
+		"federation":         {"Blogs can be followed from the fediverse", onOff, ""},
+		"federation-mode":    {"Which servers may connect", "open=Any server not blocked · allow-list=Only the allowed servers", ""},
+		"nodeinfo-usage":     {"Tell other servers how many accounts and posts the site has", onOff, ""},
+	}
+	keys := app.SiteKeys()
+	if len(keys) != len(want) {
+		t.Errorf("the site has %d settings, want the %d with approved labels", len(keys), len(want))
+	}
+	for _, k := range keys {
+		w, ok := want[k.Name]
+		if !ok {
+			t.Errorf("the setting %s has no approved label", k.Name)
+			continue
+		}
+		var choices []string
+		for _, c := range msg.AdminSettingChoices(en, k.Name) {
+			choices = append(choices, c.Value+"="+c.Words)
+		}
+		got := struct{ label, choices, hint string }{
+			msg.AdminSettingLabel(en, k.Name), strings.Join(choices, " · "), msg.AdminSettingTextHint(en, k.Name),
+		}
+		if got != w {
+			t.Errorf("the setting %s shows %+v, want %+v", k.Name, got, w)
+		}
+	}
+	for name, c := range map[string]struct{ got, want string }{
+		"refused choice": {msg.AdminSettingRefused(en, "signup-mode", "maybe"), "\u201cmaybe\u201d is not one of the choices for Who can sign up."},
+		"refused text":   {msg.AdminSettingRefused(en, "blogs-per-account", "0"), "\u201c0\u201d is not allowed for Blogs per account. A whole number from 1 to 10."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
 		}
 	}
 }
