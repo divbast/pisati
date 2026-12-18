@@ -6,7 +6,6 @@ package web_test
 import (
 	"bytes"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -565,6 +564,8 @@ func TestEveryPanelChangeInHistory(t *testing.T) {
 		}
 		made[ch.kind.String()] = true
 	}
+	// The kinds are numbered from KindAccountCreated with no gap, and
+	// String spells none past the last.
 	cliOnly := []admin.Kind{admin.KindAccountCreated, admin.KindAccountReset, admin.KindEveryoneSignedOut}
 	for k := admin.KindAccountCreated; k.String() != ""; k++ {
 		if !slices.Contains(cliOnly, k) && !made[k.String()] {
@@ -626,18 +627,22 @@ func hiddenWorld(t *testing.T) (*pisati, *http.Cookie, []account.PublicID) {
 	return p, owner, ids
 }
 
-// wantNoHiddenWord fails the test unless w, the answer to what, holds
-// hiddenWord nowhere, in its headers or its body, in any case. A search's
-// answer keeps the words typed in its fields, as the owner typed them, and
-// those are not counted.
-func wantNoHiddenWord(t *testing.T, what string, w *httptest.ResponseRecorder) {
-	t.Helper()
+// hiddenWordsIn returns how many times w, an answer, holds hiddenWord, in
+// its headers or its body, in any case.
+func hiddenWordsIn(w *httptest.ResponseRecorder) int {
 	var answer strings.Builder
 	for k, vs := range w.Header() {
 		answer.WriteString(k + ": " + strings.Join(vs, ", ") + "\n")
 	}
-	answer.WriteString(strings.ReplaceAll(w.Body.String(), `value="`+hiddenWord+`"`, ""))
-	if n := strings.Count(strings.ToLower(answer.String()), hiddenWord); n != 0 {
+	answer.WriteString(w.Body.String())
+	return strings.Count(strings.ToLower(answer.String()), hiddenWord)
+}
+
+// wantNoHiddenWord fails the test unless w, the answer to what, holds
+// hiddenWord nowhere.
+func wantNoHiddenWord(t *testing.T, what string, w *httptest.ResponseRecorder) {
+	t.Helper()
+	if n := hiddenWordsIn(w); n != 0 {
 		t.Errorf("%s holds the hidden word %d times", what, n)
 	}
 }
@@ -645,12 +650,24 @@ func wantNoHiddenWord(t *testing.T, what string, w *httptest.ResponseRecorder) {
 // searchKinds are the kinds of the panel's search.
 var searchKinds = []string{"accounts", "blogs", "posts"}
 
-// searchFor returns the panel's search of kind for the hidden word, as c.
+// searchFor returns the panel's search of kind for the hidden word, as c,
+// failing the test unless the answer holds the word once, as the value of
+// the search field, which keeps what the owner typed, and nowhere else.
 func (p *pisati) searchFor(kind string, c *http.Cookie) *httptest.ResponseRecorder {
 	p.t.Helper()
 	w := p.adminPost("/admin/search", "/admin/search", url.Values{"kind": {kind}, "q": {hiddenWord}}, c)
 	if w.Code != http.StatusOK {
 		p.t.Fatalf("a search of %s = %d, want 200", kind, w.Code)
+	}
+	fields := byAttr(parse(p.t, w), "input", "id", "admin-search-text")
+	if len(fields) != 1 {
+		p.t.Fatalf("a search of %s has %d search fields, want 1", kind, len(fields))
+	}
+	if v, _ := attr(fields[0], "value"); v != hiddenWord {
+		p.t.Errorf("a search of %s: the search field holds %q, want what was typed", kind, v)
+	}
+	if n := hiddenWordsIn(w); n != 1 {
+		p.t.Errorf("a search of %s holds the hidden word %d times, want once, in the search field", kind, n)
 	}
 	return w
 }
@@ -666,7 +683,7 @@ func TestAdminNeverSeesHiddenWordFast(t *testing.T) {
 		w, _ := p.page(target, http.StatusOK, owner)
 		wantNoHiddenWord(t, "GET "+target, w)
 	}
-	wantNoHiddenWord(t, "a search of posts", p.searchFor("posts", owner))
+	p.searchFor("posts", owner)
 }
 
 // wildcard matches a wildcard of a route's pattern.
@@ -734,18 +751,35 @@ func TestAdminNeverSeesHiddenWord(t *testing.T) {
 	for _, id := range ids {
 		values["id"] = append(values["id"], id.String())
 	}
-	var queue []string
+	// The block's page with no server sends the browser back to the
+	// federation page; with one, it is the page that asks first.
+	queries := map[string]string{"/admin/federation/block": "?domain=social.example"}
+	var queue, routes []string
+	// routeOf is the route of each path tried, and served each route that
+	// gave a page.
+	routeOf, served := map[string]string{}, map[string]bool{}
 	for _, pat := range p.site.Patterns() {
-		if method, path := filled(pat); method == http.MethodGet && (path == "/admin" || strings.HasPrefix(path, "/admin/")) {
-			queue = append(queue, expanded(t, strings.TrimPrefix(pat, "GET "), values)...)
+		method, path := filled(pat)
+		if method != http.MethodGet || (path != "/admin" && !strings.HasPrefix(path, "/admin/")) {
+			continue
+		}
+		pattern := strings.TrimPrefix(pat, "GET ")
+		routes = append(routes, pattern)
+		for _, target := range expanded(t, pattern, values) {
+			targets := []string{target}
+			if q, ok := queries[pattern]; ok {
+				targets = append(targets, target+q)
+			}
+			for _, tg := range targets {
+				queue = append(queue, tg)
+				routeOf[tg] = pattern
+			}
 		}
 	}
 	for _, kind := range searchKinds {
-		w := p.searchFor(kind, owner)
-		wantNoHiddenWord(t, "a search of "+kind, w)
-		queue = append(queue, linksOf(t, w)...)
+		queue = append(queue, linksOf(t, p.searchFor(kind, owner))...)
 	}
-	seen := map[string]bool{}
+	seen, pages := map[string]bool{}, 0
 	for len(queue) > 0 {
 		target := queue[0]
 		queue = queue[1:]
@@ -758,17 +792,28 @@ func TestAdminNeverSeesHiddenWord(t *testing.T) {
 		}
 		w := p.do(request{target: target, cookies: []*http.Cookie{owner}})
 		wantNoHiddenWord(t, "GET "+target, w)
+		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			continue
+		}
+		pages++
+		served[routeOf[target]] = true
 		if target == "/admin" || strings.HasPrefix(target, "/admin/") || strings.HasPrefix(target, "/admin?") {
 			queue = append(queue, linksOf(t, w)...)
 		}
 	}
-	if len(seen) < 30 {
-		t.Errorf("%d pages read, want every page of the panel: %q", len(seen), slices.Sorted(maps.Keys(seen)))
+	for _, r := range routes {
+		if !served[r] {
+			t.Errorf("GET %s gave no page for any value tried, so none of it was read", r)
+		}
+	}
+	// Every route gave a page; and the router held the panel's pages.
+	if len(routes) < 16 {
+		t.Errorf("%d pages of the panel in the router, want all of them: %q (%d pages read)", len(routes), routes, pages)
 	}
 }
 
-// gopherOf returns a Gopher handler over p's use cases, as serve makes
-// one.
+// gopherOf returns a Gopher handler over p's use cases, wired as serve
+// wires its own in cmd/pisati, which has no constructor to share.
 func (p *pisati) gopherOf() *gopherview.Handler {
 	p.t.Helper()
 	lists, err := app.NewGopherLists(app.GopherListsDeps{Reading: p.reading})
@@ -840,6 +885,10 @@ func TestSuspendedEverywhere(t *testing.T) {
 		{target: "/ann/archive"},
 		{target: "/ann/search", rawQuery: "q=rain"},
 		{target: "/ann/unlock"},
+		{target: subscribePath(ann) + "/sent"},
+		{method: http.MethodPost, target: "/_/unlock", body: url.Values{
+			"blog": {"ann"}, "password": {"a long password for ann"}, "next": {"/ann/"},
+		}.Encode()},
 		{target: "/ann/feed/atom"},
 		{target: "/ann/feed/rss"},
 		{target: "/ann/tag/rain/feed/atom"},
