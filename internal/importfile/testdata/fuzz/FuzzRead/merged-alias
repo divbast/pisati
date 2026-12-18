@@ -1,0 +1,3 @@
+go test fuzz v1
+string("x.txt")
+[]byte("---\nbase: &b {title: A}\n<<: *b\n---\n")

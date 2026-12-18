@@ -1,0 +1,3 @@
+go test fuzz v1
+string("notes/My Trip.MD")
+[]byte("\xef\xbb\xbf---\r\ntitle: \"A\"\r\ndate: 2015-11-10 15:04:05 -0500\r\ntags: a, b\r\nfont: code\r\n---\r\n\r\nText.\r\n")

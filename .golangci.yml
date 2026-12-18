@@ -543,6 +543,34 @@ linters:
             - github.com/divbast/pisati/internal/gopher/gopherserver$
             - github.com/divbast/pisati/internal/gopher/gophertest$
             - go.uber.org/goleak
+        # internal/importfile, which reads one imported file, stands beside
+        # the core as internal/activitypub does: pure, it takes no context
+        # and does no I/O, and imports the standard library, the core, and
+        # go.yaml.in/yaml/v4 with its loader-limits plugin, which read a
+        # file's front matter within set limits. The shell rule leaves it
+        # out, as it would refuse the YAML parser; its tests are the tests
+        # rule's.
+        importfile:
+          list-mode: strict
+          files:
+            - "**/internal/importfile/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/core
+            - go.yaml.in/yaml/v4$ # the YAML parser, front matter into nodes
+            - go.yaml.in/yaml/v4/plugin/loaderlimits$ # the parser's limits on nesting and aliases
+          deny:
+            - pkg: context
+              desc: importfile takes no context
+            - pkg: log
+              desc: importfile does not log
+            - pkg: net$
+              desc: importfile does no I/O
+            - pkg: net/http
+              desc: importfile does no I/O
+            - pkg: os
+              desc: importfile does no I/O
         # The generated server, internal/api/apigen, is used by internal/api
         # alone. ogen's packages are imported by the generated code only,
         # which the shell rule below keeps from every other file by leaving
@@ -584,6 +612,7 @@ linters:
             - "!**/internal/activitypub/**"
             - "!**/internal/relay/relaytest/**"
             - "!**/internal/api/**"
+            - "!**/internal/importfile/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:
