@@ -325,6 +325,120 @@ func TestCallerRefusals(t *testing.T) {
 	}
 }
 
+// giveToken stores a live token of user, made by hand, as the recoveries
+// find it.
+func giveToken(t *testing.T, s *store.Store, user auth.UserID, now time.Time) {
+	t.Helper()
+	exec(t, s, `INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete,
+		all_blogs, created_at, expires_at) VALUES (?, ?, 'script', randomblob(32), 1, 0, 0, 0, 1, ?, ?)`,
+		newPublicID(t).String(), user, ms(now), ms(now.Add(24*time.Hour)))
+}
+
+// tokenCounts returns how many tokens of user are live, how many ended
+// by a reset, and how many tokens-ended events its log holds.
+func tokenCounts(t *testing.T, s *store.Store, user auth.UserID) [3]int {
+	t.Helper()
+	return [3]int{
+		count(t, s, `SELECT count(*) FROM api_tokens WHERE user_id = ? AND ended_at IS NULL`, user),
+		count(t, s, `SELECT count(*) FROM api_tokens WHERE user_id = ? AND ended_why = 'reset'`, user),
+		count(t, s, `SELECT count(*) FROM security_events WHERE user_id = ? AND kind = 'tokens-ended'`, user),
+	}
+}
+
+// wantTokensEnded fails the test unless both tokens giveToken gave user
+// ended by a reset, and one tokens-ended was recorded.
+func wantTokensEnded(t *testing.T, s *store.Store, user auth.UserID) {
+	t.Helper()
+	if got, want := tokenCounts(t, s, user), [3]int{0, 2, 1}; got != want {
+		t.Errorf("live, ended by a reset, tokens-ended events = %v, want %v", got, want)
+	}
+}
+
+// wantTokensKept fails the test unless both tokens giveToken gave user
+// are live, and no tokens-ended was recorded.
+func wantTokensKept(t *testing.T, s *store.Store, user auth.UserID) {
+	t.Helper()
+	if got, want := tokenCounts(t, s, user), [3]int{2, 0, 0}; got != want {
+		t.Errorf("live, ended by a reset, tokens-ended events = %v, want %v", got, want)
+	}
+}
+
+// TestRecoveriesEndTokens: a password reset by email, a recovery code
+// used at sign-in or to prove the app while setting up, and the
+// operator's reset each end every token of the account and record one
+// tokens-ended; a password change and a sign-out everywhere end none.
+func TestRecoveriesEndTokens(t *testing.T) {
+	t.Parallel()
+	t.Run("password reset by email", func(t *testing.T) {
+		t.Parallel()
+		w := newMailResetWorld(t)
+		alice, key, _ := w.alice(t)
+		giveToken(t, w.s, alice.ID, w.now())
+		giveToken(t, w.s, alice.ID, w.now())
+		w.mustReset(t, "the reset", w.link(t, alice.ID), codeAt(t, key, w.now()).Reveal())
+		wantTokensEnded(t, w.s, alice.ID)
+	})
+	t.Run("recovery code at sign-in", func(t *testing.T) {
+		t.Parallel()
+		w := newSignInWorld(t)
+		alice, _, codes := w.alice(t)
+		giveToken(t, w.s, alice.ID, w.now())
+		giveToken(t, w.s, alice.ID, w.now())
+		w.second(t, w.toSecondStep(t, "alice", auth.Token{}), &app.RecoveryCode{Code: codes[0]}, firefoxOnMac)
+		wantTokensEnded(t, w.s, alice.ID)
+	})
+	t.Run("recovery code proving the app while setting up", func(t *testing.T) {
+		t.Parallel()
+		w := newEnrolWorld(t)
+		alice, _, codes := w.alice(t)
+		exec(t, w.s, `UPDATE users SET password_hash = NULL WHERE id = ?`, alice.ID)
+		value := renewWith(t, w.sessions, alice.ID, auth.MethodEnrolment, firefoxOnMac).Value
+		w.setPassword(t, value)
+		giveToken(t, w.s, alice.ID, w.now())
+		giveToken(t, w.s, alice.ID, w.now())
+		if _, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), &app.RecoveryCode{Code: codes[0]},
+			app.DeviceCookie{}, auth.Token{}); err != nil {
+			t.Fatalf("ProveTOTP: %v", err)
+		}
+		wantTokensEnded(t, w.s, alice.ID)
+	})
+	t.Run("the operator's reset", func(t *testing.T) {
+		t.Parallel()
+		w := newSignInWorld(t)
+		alice, _, _ := w.alice(t)
+		giveToken(t, w.s, alice.ID, w.now())
+		giveToken(t, w.s, alice.ID, w.now())
+		if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, alice.Username, app.ResetPassword,
+			app.ResetAtOnce); err != nil {
+			t.Fatalf("Reset: %v", err)
+		}
+		wantTokensEnded(t, w.s, alice.ID)
+	})
+	t.Run("password change", func(t *testing.T) {
+		t.Parallel()
+		w := newManageWorld(t)
+		alice, _, _ := w.alice(t)
+		giveToken(t, w.s, alice.ID, w.now())
+		giveToken(t, w.s, alice.ID, w.now())
+		if _, err := w.manage.ChangePassword(t.Context(), loaded(t, w.sessions, w.signedIn(t, alice), "alice's session"),
+			aliceTyped, newPhrase, newPhrase, app.DeviceCookie{}); err != nil {
+			t.Fatalf("ChangePassword: %v", err)
+		}
+		wantTokensKept(t, w.s, alice.ID)
+	})
+	t.Run("sign out everywhere", func(t *testing.T) {
+		t.Parallel()
+		w := newSignInWorld(t)
+		alice, _, _ := w.alice(t)
+		giveToken(t, w.s, alice.ID, w.now())
+		giveToken(t, w.s, alice.ID, w.now())
+		if _, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, alice.Username); err != nil {
+			t.Fatalf("SignOutUser: %v", err)
+		}
+		wantTokensKept(t, w.s, alice.ID)
+	})
+}
+
 // TestRefusedUseLoggedOnceADay: each use of a revoked token is told to
 // the operator's log, naming the token by its public ID; two in a day
 // record one token-refused, with the token's name, and one a day later a
