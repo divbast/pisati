@@ -4,7 +4,6 @@
 package web
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -16,11 +15,15 @@ import (
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
+// stateField is the field, the query's key, of the accounts list's filter
+// by state.
+const stateField app.Field = "state"
+
 // The queries of the accounts list: the role and the state it is narrowed
 // to, and the username the page starts after.
 const (
 	roleQuery  = "role"
-	stateQuery = "state"
+	stateQuery = string(stateField)
 	afterQuery = "after"
 )
 
@@ -51,7 +54,7 @@ func (s *Site) adminAccountsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := q.Get(stateQuery); v != "" {
 		if f.State, err = account.ParseState(v); err != nil {
-			s.WriteError(w, r, &app.InvalidError{Field: stateQuery, Reason: app.Malformed})
+			s.WriteError(w, r, &app.InvalidError{Field: stateField, Reason: app.Malformed})
 			return
 		}
 	}
@@ -171,30 +174,6 @@ func (s *Site) adminSetRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectDone(w, adminAccountPath(u), doneRole)
-}
-
-// adminAccountAct returns the handler of a form of an account's page that
-// does what act does to the account the path names, and sends the
-// browser back to its page, saying done.
-func (s *Site) adminAccountAct(act func(context.Context, app.Changer, account.Username) error,
-	done adminDone,
-) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.readForm(w, r); !ok {
-			return
-		}
-		u, ok := usernameIn(r)
-		if !ok {
-			s.notFound(w, r)
-			return
-		}
-		sess, _ := SessionFrom(r.Context())
-		if err := act(r.Context(), app.ByAdmin{Session: sess}, u); err != nil {
-			s.adminFailed(w, r, err)
-			return
-		}
-		redirectDone(w, adminAccountPath(u), done)
-	}
 }
 
 // adminDeletePage serves the page that deletes the account the path

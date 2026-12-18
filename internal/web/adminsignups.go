@@ -4,7 +4,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -52,30 +51,6 @@ func (s *Site) adminSignupsPage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.renderAdmin(w, r, msg.AdminSignups(l), adminSignupsPath, o, signupsContent(l, v))
-}
-
-// adminSignupVerdict returns the handler of the form that approves or
-// declines, as verdict does, the application of the account the path
-// names, which sends the browser back to the sign-ups, saying done.
-func (s *Site) adminSignupVerdict(verdict func(context.Context, app.Changer, account.Username) error,
-	done adminDone,
-) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := s.readForm(w, r); !ok {
-			return
-		}
-		u, ok := usernameIn(r)
-		if !ok {
-			s.notFound(w, r)
-			return
-		}
-		sess, _ := SessionFrom(r.Context())
-		if err := verdict(r.Context(), app.ByAdmin{Session: sess}, u); err != nil {
-			s.adminFailed(w, r, err)
-			return
-		}
-		redirectDone(w, adminSignupsPath, done)
-	}
 }
 
 // signupFormPath returns the path of the form that gives the application

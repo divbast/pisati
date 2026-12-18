@@ -73,18 +73,19 @@ func (s *Site) adminRoutes(mux *http.ServeMux) {
 		return
 	}
 	page(adminSignupsPath, s.adminSignupsPage)
-	form(adminApprovePattern, s.adminSignupVerdict(s.signups.Approve, doneApproved))
-	form(adminDeclinePattern, s.adminSignupVerdict(s.signups.Decline, doneDeclined))
+	signups := func(account.Username) string { return adminSignupsPath }
+	form(adminApprovePattern, s.adminChange(s.signups.Approve, signups, doneApproved))
+	form(adminDeclinePattern, s.adminChange(s.signups.Decline, signups, doneDeclined))
 	page(adminAccountsPath, s.adminAccountsPage)
 	page(adminAccountPattern, s.adminAccountPage)
 	form(adminRolePattern, s.adminSetRole)
-	form(adminDisablePattern, s.adminAccountAct(s.accounts.Disable, doneOff))
-	form(adminEnablePattern, s.adminAccountAct(s.accounts.Enable, doneOn))
-	form(adminSignOutPattern, s.adminAccountAct(func(ctx context.Context, by app.Changer, u account.Username) error {
+	form(adminDisablePattern, s.adminChange(s.accounts.Disable, adminAccountPath, doneOff))
+	form(adminEnablePattern, s.adminChange(s.accounts.Enable, adminAccountPath, doneOn))
+	form(adminSignOutPattern, s.adminChange(func(ctx context.Context, by app.Changer, u account.Username) error {
 		_, err := s.accounts.SignOutUser(ctx, by, u)
 		return err
-	}, doneSignedOut))
-	form(adminAllowBlogsPattern, s.adminAccountAct(s.moderation.AllowNewBlogs, doneBlogs))
+	}, adminAccountPath, doneSignedOut))
+	form(adminAllowBlogsPattern, s.adminChange(s.moderation.AllowNewBlogs, adminAccountPath, doneBlogs))
 	page(adminDeletePattern, s.adminDeletePage)
 	form(adminDeletePattern, s.adminDelete)
 	page(adminInvitesPath, s.adminInvitesPage)
@@ -114,8 +115,10 @@ func (s *Site) adminGate(next http.Handler) http.Handler {
 
 // admitted serves next a request whose session may use the admin panel,
 // as app.Panel.Enter judges it, stepped up lately or not; sends a visitor
-// with no session to sign in; and answers any other as asMissing does. A
-// request it has let in already is served at once.
+// with no session to sign in; and answers any other as asMissing does,
+// once it has logged a warning naming the account and the method alone,
+// never the path, its query or its body. A request it has let in already
+// is served at once.
 func (s *Site) admitted(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Value(admittedKey{}) != nil {
@@ -134,6 +137,8 @@ func (s *Site) admitted(next http.Handler) http.Handler {
 		case err == nil, stale:
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), admittedKey{}, true)))
 		case missing:
+			s.log.WarnContext(r.Context(), "a non-admin asked for the admin panel",
+				"actor", sess.Account().PublicID.String(), "method", r.Method)
 			s.asMissing(w, r)
 		default:
 			s.serverError(w, r, err)
@@ -231,6 +236,32 @@ func adminAccountPath(u account.Username) string {
 // that does what, a pattern's last part.
 func adminAccountForm(u account.Username, what string) string {
 	return adminAccountPath(u) + "/" + what
+}
+
+// adminChange returns the handler of a form of the panel that makes, as
+// change does by the admin of the request's session, a change of the
+// account the path names, and sends the browser to back(u), a page of the
+// panel, saying done. A path that names no username could be is 404;
+// change's errors are answered as adminFailed answers them.
+func (s *Site) adminChange(change func(context.Context, app.Changer, account.Username) error,
+	back func(account.Username) string, done adminDone,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.readForm(w, r); !ok {
+			return
+		}
+		u, ok := usernameIn(r)
+		if !ok {
+			s.notFound(w, r)
+			return
+		}
+		sess, _ := SessionFrom(r.Context())
+		if err := change(r.Context(), app.ByAdmin{Session: sess}, u); err != nil {
+			s.adminFailed(w, r, err)
+			return
+		}
+		redirectDone(w, back(u), done)
+	}
 }
 
 // usernameIn returns the account r's path names, or false when it names

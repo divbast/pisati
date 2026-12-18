@@ -132,6 +132,67 @@ func TestNotAdminAnswersAsMissing(t *testing.T) {
 	}
 }
 
+// refusedLines returns how many warnings of the operator's log say a
+// non-admin asked for the panel, by the account a and the method method.
+func (p *pisati) refusedLines(a account.Account, method string) int {
+	p.t.Helper()
+	n := 0
+	for _, r := range p.records() {
+		if r["level"] == "WARN" && r["msg"] == "a non-admin asked for the admin panel" &&
+			r["actor"] == a.PublicID.String() && r["method"] == method {
+			n++
+		}
+	}
+	return n
+}
+
+// TestNotAdminAnswersAsMissingFast: a user's requests of the panel, to a
+// page, to a form with a body past the limit, with a GET to a form, to a
+// path no route takes and with HEAD, are answered exactly as the same
+// requests to a path no route takes; each is logged once, by the account
+// and the method alone, and a visitor with no session is logged not at
+// all.
+func TestNotAdminAnswersAsMissingFast(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.account("uma", account.RoleUser)
+	c := p.signIn(uma, auth.MethodPasskey, firefoxOnMac)
+	big := strings.Repeat("a", int(httpx.FormLimit)+1)
+	reqs := []request{
+		{method: http.MethodGet, target: "/admin/accounts/bob?role=admin"},
+		{method: http.MethodPost, target: "/admin/accounts/bob/disable", body: "username=" + big},
+		{method: http.MethodGet, target: "/admin/accounts/bob/disable"},
+		{method: http.MethodGet, target: "/admin/secret-page"},
+		{method: http.MethodHead, target: "/admin"},
+	}
+	for _, req := range reqs {
+		req.cookies = []*http.Cookie{c}
+		what := req.method + " " + req.target
+		got := p.do(req)
+		if i := strings.IndexByte(what, '?'); i >= 0 {
+			req.target = "/.missing" + what[i:]
+		} else {
+			req.target = "/.missing"
+		}
+		sameAnswer(t, what, unNonced(got), unNonced(p.do(req)))
+	}
+	for method, want := range map[string]int{http.MethodGet: 3, http.MethodPost: 1, http.MethodHead: 1} {
+		if n := p.refusedLines(uma, method); n != want {
+			t.Errorf("%d refusals of %s logged, want %d:\n%s", n, method, want, p.logs.String())
+		}
+	}
+	for _, leak := range []string{"bob", "secret-page", "role=admin", big[:64]} {
+		if strings.Contains(p.logs.String(), leak) {
+			t.Errorf("the log holds %q", leak)
+		}
+	}
+	p.do(request{target: "/admin"})
+	if strings.Count(p.logs.String(), "a non-admin asked for the admin panel") != 5 {
+		t.Errorf("a visitor with no session was logged:\n%s", p.logs.String())
+	}
+}
+
 // TestSignedOutGoesToSignIn: a visitor with no session is sent to sign in,
 // and back to the panel's page.
 func TestSignedOutGoesToSignIn(t *testing.T) {
@@ -260,6 +321,7 @@ func TestAccountPageShowsOnlyAllowedActions(t *testing.T) {
 		{"an admin", ada, "abe", nil, nil, false},
 		{"an admin", ada, "olive", nil, nil, false},
 		{"an admin", ada, "ada", nil, nil, false},
+		{"the owner", olive, "olive", nil, nil, false},
 	} {
 		what := c.who + " on " + c.of
 		_, doc := p.page("/admin/accounts/"+c.of, http.StatusOK, c.cookie)
