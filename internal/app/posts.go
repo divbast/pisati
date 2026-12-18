@@ -35,20 +35,37 @@ const (
 	FieldBlog Field = "blog"
 )
 
-// Edit is the pad's form as a request gives it: the title, text, slug,
-// date, language and menu place as typed, each parsed here by its rule,
-// and the font, direction, kind and blog as chosen. Slug "" makes one
-// from the title. Date "" is none; any other is a date and time as an
-// HTML datetime-local field sends it, read in the time zone of the blog
-// the post is in when the form is sent. Menu is read for a page alone.
-// Blog is the blog the post is in; the zero PublicID keeps it where it
-// is, and any other blog of the writer's moves it there.
+// Edit is a post as a writer saves it: the title, text, slug, language
+// and menu place as typed, each parsed here by its rule; the date as
+// given; and the font, direction, kind and blog as chosen. Slug "" makes
+// one from the title. Date is post.NoDate for none; a post.WallTime, read
+// in the time zone of the blog the post is in when it is saved, as
+// FormDate reads a form's; or a post.At. A nil Date is a bug. Menu is
+// read for a page alone. Blog is the blog the post is in; the zero
+// PublicID keeps it where it is, and any other blog of the writer's
+// moves it there.
 type Edit struct {
-	Title, Text, Slug, Date, Lang, Menu string
-	Font                                render.Font
-	Dir                                 render.Dir
-	Kind                                post.Kind
-	Blog                                account.PublicID
+	Title, Text, Slug, Lang, Menu string
+	Date                          post.DateGiven
+	Font                          render.Font
+	Dir                           render.Dir
+	Kind                          post.Kind
+	Blog                          account.PublicID
+}
+
+// FormDate returns the date a pad's form gives as s: post.NoDate for "",
+// and otherwise a post.WallTime, s being a date and time as an HTML
+// datetime-local field sends it. Any other s is an *InvalidError of
+// FieldDate, Malformed, wrapping post.ErrTimeForm.
+func FormDate(s string) (post.DateGiven, error) {
+	if s == "" {
+		return post.NoDate{}, nil
+	}
+	w, err := post.ParseWallTime(s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", &InvalidError{Field: FieldDate, Reason: Malformed}, err)
+	}
+	return w, nil
 }
 
 // How is what a save does beside writing the working copy. The zero How

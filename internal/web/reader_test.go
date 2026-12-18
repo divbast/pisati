@@ -14,6 +14,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -97,10 +98,10 @@ func publishedReader(t *testing.T) *pisati {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain. Use &lt;b&gt;x&lt;/b&gt; here.", Date: "2026-01-02T10:00"})
+	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain. Use &lt;b&gt;x&lt;/b&gt; here.", Date: formDate("2026-01-02T10:00")})
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob's log", nil)
-	p.publish(bob, "dry", app.Edit{Title: "Dry", Text: "Sunny days.", Date: "2026-01-03T10:00"})
+	p.publish(bob, "dry", app.Edit{Title: "Dry", Text: "Sunny days.", Date: formDate("2026-01-03T10:00")})
 	return p
 }
 
@@ -404,7 +405,7 @@ func TestChorusSecondPageLinksBackToRoot(t *testing.T) {
 	p.setBlog(uma, "Uma", nil)
 	for i := range 21 {
 		slug := "post-" + string(rune('a'+i))
-		p.publish(uma, slug, app.Edit{Title: slug, Text: "Words."})
+		p.publish(uma, slug, app.Edit{Date: post.NoDate{}, Title: slug, Text: "Words."})
 	}
 	p.chorusOn()
 	_, doc := p.page("/read/page/2", http.StatusOK)
@@ -435,7 +436,7 @@ func TestReaderLastModifiedMovesOnPublish(t *testing.T) {
 	}
 	later := start.Add(time.Minute)
 	clock.set(later)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Words."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Words."})
 	w, _ = p.page("/read", http.StatusOK)
 	if got := w.Header().Get("Last-Modified"); got != later.Format(http.TimeFormat) {
 		t.Errorf("after a publish Last-Modified %q, want %q", got, later.Format(http.TimeFormat))

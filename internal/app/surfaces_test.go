@@ -189,7 +189,7 @@ func (w *discoveryWorld) surfaceBlog(t *testing.T, name, vis, writer, standing s
 		case "draft":
 			p.id = w.create(t, b.bw, e, app.HowSave)
 		case "scheduled":
-			e.Date = "2099-01-01T10:00"
+			e.Date = formDate("2099-01-01T10:00")
 			p.id = w.create(t, b.bw, e, app.HowPublish)
 		}
 		p.slug = w.slugOf(t, p.id)

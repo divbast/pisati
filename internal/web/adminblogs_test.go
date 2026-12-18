@@ -13,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -117,12 +118,13 @@ func TestAdminPostPage(t *testing.T) {
 		f.Password = phraseFor(locked)
 	})
 	id := p.publish(locked, "hello", app.Edit{
+		Date:  post.NoDate{},
 		Title: "Hello", Text: "Rain on the *roof*.\n\n" + `<iframe src="https://player.vimeo.com/video/1"></iframe>` + "\n",
 	})
-	draft := p.newPost(locked, app.Edit{Title: "Secret", Text: "Not yet.", Lang: "en"}, app.HowSave)
+	draft := p.newPost(locked, app.Edit{Date: post.NoDate{}, Title: "Secret", Text: "Not yet.", Lang: "en"}, app.HowSave)
 	hidden := p.writer("pia", account.RoleUser)
 	p.setBlog(hidden, "Pia", func(f *app.SettingsForm) { f.Visibility = "private" })
-	inPrivate := p.publish(hidden, "mine", app.Edit{Title: "Mine", Text: "Private words."})
+	inPrivate := p.publish(hidden, "mine", app.Edit{Date: post.NoDate{}, Title: "Mine", Text: "Private words."})
 
 	w, doc := p.page("/admin/blogs/lola/"+id.String(), http.StatusOK, olive)
 	wantCache(t, w, noStore, "a post in the panel")
@@ -157,7 +159,7 @@ func TestSingleUserHasNoBlogPages(t *testing.T) {
 	p := newPisati(t, options{mode: sitecfg.ModeSingle})
 	sol := p.writer("sol", account.RoleOwner)
 	c := sol.cookie
-	p.indexed(p.publish(sol, "quixotic", app.Edit{Title: "Quixotic", Text: "A quixotic flower."}))
+	p.indexed(p.publish(sol, "quixotic", app.Edit{Date: post.NoDate{}, Title: "Quixotic", Text: "A quixotic flower."}))
 	for _, target := range []string{"/admin/blogs", "/admin/blogs/sol"} {
 		if w := p.do(request{target: target, cookies: []*http.Cookie{c}}); w.Code != http.StatusNotFound {
 			t.Errorf("%s = %d, want 404", target, w.Code)

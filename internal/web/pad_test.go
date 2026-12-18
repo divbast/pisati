@@ -188,7 +188,7 @@ func TestPadSaveShowsSaved(t *testing.T) {
 	clock := newTestClock(blogsAt)
 	p := newPisati(t, options{clock: clock.now})
 	uma := p.writer("uma", account.RoleUser)
-	id := p.newPost(uma, app.Edit{Title: "Plans", Text: "One.", Lang: "en"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Plans", Text: "One.", Lang: "en"}, app.HowSave)
 
 	w, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
 	wantWriterPage(t, w, plainPage, "the pad")
@@ -256,7 +256,7 @@ func TestPadPublishLabels(t *testing.T) {
 		t.Errorf("a draft's buttons: %q and %q, want %q alone", pub, un, msg.PublishButton(l))
 	}
 	future := edit("y")
-	future.Date = "2099-01-01T09:00"
+	future.Date = formDate("2099-01-01T09:00")
 	ahead := p.newPost(uma, future, app.HowSave)
 	if pub, _ := labels(ahead); pub != msg.ScheduleButton(l) {
 		t.Errorf("a draft dated 2099 has the button %q, want %q", pub, msg.ScheduleButton(l))
@@ -298,7 +298,7 @@ func TestPadErrorsBesideFields(t *testing.T) {
 		uma.cookie); w.Code != http.StatusOK {
 		t.Fatalf("the blog's settings = %d", w.Code)
 	}
-	p.newPost(uma, app.Edit{Title: "Taken", Text: "x", Lang: "en"}, app.HowSave)
+	p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Taken", Text: "x", Lang: "en"}, app.HowSave)
 	const kept = "Kept text\nover two lines."
 	for name, c := range map[string]struct {
 		set     map[string]string
@@ -325,7 +325,7 @@ func TestPadErrorsBesideFields(t *testing.T) {
 		"a place off the menu":     {map[string]string{"kind": "page", "menu": "51"}, "menu", msg.MenuPlaceRange(l)},
 	} {
 		func() {
-			id := p.newPost(uma, app.Edit{Title: "Mine", Text: "Before.", Lang: "en"}, app.HowSave)
+			id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Mine", Text: "Before.", Lang: "en"}, app.HowSave)
 			_, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
 			sent := padOf(t, doc, postPath(id))
 			sent.Set("text", kept)
@@ -377,7 +377,7 @@ func TestPadErrorsBesideFields(t *testing.T) {
 	p.allowBlogs("2")
 	full := blogWriter{acct: uma.acct, cookie: uma.cookie, blog: p.makeBlog(uma, "full")}
 	for range post.MaxPages {
-		p.newPost(full, app.Edit{Text: "p", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowSave)
+		p.newPost(full, app.Edit{Date: post.NoDate{}, Text: "p", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowSave)
 	}
 	id := p.newPost(full, edit("Not a page yet."), app.HowSave)
 	_, doc = p.page(padPath(id), http.StatusOK, uma.cookie)
@@ -422,7 +422,7 @@ func TestConflictPageKeepsBothTexts(t *testing.T) {
 	l := msg.English
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
-	id := p.newPost(uma, app.Edit{Title: "Shared", Text: "Original.", Lang: "en"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Shared", Text: "Original.", Lang: "en"}, app.HowSave)
 	_, tabA := p.page(padPath(id), http.StatusOK, uma.cookie)
 	_, tabB := p.page(padPath(id), http.StatusOK, uma.cookie)
 
@@ -611,7 +611,7 @@ func TestPadFields(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	p.allowBlogs("2")
 	diary := p.makeBlog(uma, "diary")
-	id := p.newPost(uma, app.Edit{Title: "T", Text: "x", Lang: "en", Slug: "my-words"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "T", Text: "x", Lang: "en", Slug: "my-words"}, app.HowSave)
 	_, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
 	for _, f := range []string{"post-title", "text", "menu", "lang", "slug", "date"} {
 		field(t, doc, f)
@@ -719,10 +719,11 @@ func TestConflictWhenBlogsCannotBeRead(t *testing.T) {
 	if _, err := p.blogs.Make(t.Context(), p.session(uma.cookie), "umas"); err != nil {
 		t.Fatalf("Make: %v", err)
 	}
-	id := p.newPost(uma, app.Edit{Title: "Plans", Text: "One.", Lang: "en"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Plans", Text: "One.", Lang: "en"}, app.HowSave)
 	_, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
 	sent := padOf(t, doc, postPath(id))
 	if _, err := p.posts.Save(t.Context(), p.session(uma.cookie), id, 1, app.Edit{
+		Date:  post.NoDate{},
 		Title: "Plans", Text: "Two.",
 		Lang: "en",
 	}, app.HowSave); err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web"
@@ -161,7 +162,7 @@ func TestNoCacheablePageCarriesANonce(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	id := p.newPost(uma, edit("A draft to share."), app.HowSave)
-	p.newPost(uma, app.Edit{Title: "Hello", Text: "About #rain.", Slug: "hello", Lang: "en"}, app.HowPublish)
+	p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain.", Slug: "hello", Lang: "en"}, app.HowPublish)
 	p.changeSite(func(s *sitecfg.Settings) { s.Reader = sitecfg.On })
 	reqs := []request{
 		// The landing page and the reader, whole and by tag and page.

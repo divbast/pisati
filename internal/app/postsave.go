@@ -72,8 +72,8 @@ func (e Edit) parseCopy(p *parsedEdit) []error {
 		refuse(FieldLang, Malformed, err)
 	}
 	p.copy.Font, p.copy.Dir = e.Font, e.Dir
-	if e.Font.String() == "" || e.Dir.String() == "" || e.Kind.String() == "" {
-		errs = append(errs, fmt.Errorf("app.Posts was given a font, direction or kind that is none, %s", bug))
+	if e.Font.String() == "" || e.Dir.String() == "" || e.Kind.String() == "" || e.Date == nil {
+		errs = append(errs, fmt.Errorf("app.Posts was given a font, direction, kind or date that is none, %s", bug))
 	}
 	return errs
 }
@@ -95,8 +95,10 @@ func (e Edit) parsePlace(loc *time.Location, p *parsedEdit) []error {
 			refuse(FieldSlug, reason, err)
 		}
 	}
-	if e.Date != "" {
-		at, err := post.ParseLocalTime(e.Date, loc)
+	switch d := e.Date.(type) {
+	case post.NoDate:
+	case post.WallTime:
+		at, err := d.In(loc)
 		switch {
 		case errors.Is(err, post.ErrTimeSkipped):
 			refuse(FieldDate, NotAllowed, err)
@@ -105,6 +107,10 @@ func (e Edit) parsePlace(loc *time.Location, p *parsedEdit) []error {
 		default:
 			p.date = post.NewWriterDate(at.UTC())
 		}
+	case post.At:
+		p.date = post.NewWriterDate(d.Time())
+	case nil:
+		// parseCopy refuses it as a bug.
 	}
 	p.kind = e.Kind
 	if e.Kind == post.KindPage {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -31,7 +32,7 @@ func aLockedBlog(p *pisati) blogWriter {
 		f.Password = phraseFor(uma)
 		f.Description = "Notes only for friends"
 	})
-	p.publish(uma, "hello", app.Edit{Title: "A secret hello", Text: "About #rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "A secret hello", Text: "About #rain."})
 	return uma
 }
 

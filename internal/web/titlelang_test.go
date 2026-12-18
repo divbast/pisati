@@ -70,10 +70,11 @@ func TestOtherPostsTitlesCarryTheirLanguage(t *testing.T) {
 	p.readerOn()
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Format = "novel" })
-	p.publish(uma, "one", app.Edit{Title: "One", Text: "Text."})
-	sea := p.publish(uma, "sea", app.Edit{Title: persian, Text: "موج " + persian, Lang: "fa", Dir: render.DirRTL})
-	p.publish(uma, "three", app.Edit{Title: "Three", Text: "Text."})
+	p.publish(uma, "one", app.Edit{Date: post.NoDate{}, Title: "One", Text: "Text."})
+	sea := p.publish(uma, "sea", app.Edit{Date: post.NoDate{}, Title: persian, Text: "موج " + persian, Lang: "fa", Dir: render.DirRTL})
+	p.publish(uma, "three", app.Edit{Date: post.NoDate{}, Title: "Three", Text: "Text."})
 	p.publish(uma, "about", app.Edit{
+		Date:  post.NoDate{},
 		Title: "درباره", Text: "من", Lang: "fa", Dir: render.DirRTL,
 		Kind: post.KindPage, Menu: "1",
 	})

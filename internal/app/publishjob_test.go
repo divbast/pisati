@@ -182,7 +182,7 @@ func (e *pubEnv) local(t *testing.T, blog account.PublicID, d time.Duration) str
 func (e *pubEnv) schedule(t *testing.T, blog account.PublicID, body string) account.PublicID {
 	t.Helper()
 	ed := text(body)
-	ed.Date = e.local(t, blog, due)
+	ed.Date = formDate(e.local(t, blog, due))
 	id, res, err := e.posts.Create(t.Context(), e.w.sess(t, e.alice), blog, newKey(t), ed, app.HowPublish)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -209,7 +209,7 @@ func (e *pubEnv) save(t *testing.T, id account.PublicID, base post.Version, ed a
 func (e *pubEnv) reschedule(t *testing.T, id account.PublicID, base post.Version, body string, d time.Duration) {
 	t.Helper()
 	ed := text(body)
-	ed.Date = e.local(t, e.alice.blog.PublicID, d)
+	ed.Date = formDate(e.local(t, e.alice.blog.PublicID, d))
 	e.save(t, id, base, ed, app.HowPublish)
 }
 
@@ -458,7 +458,7 @@ func TestPublishJobDecides(t *testing.T) {
 		) {
 			id := e.schedule(t, e.alice.blog.PublicID, "Embargoed")
 			ed := text("Embargoed, typed since")
-			ed.Date = e.local(t, e.alice.blog.PublicID, 2*due)
+			ed.Date = formDate(e.local(t, e.alice.blog.PublicID, 2*due))
 			e.save(t, id, 1, ed, app.HowSave)
 			if r := e.w.row(t, id); !r.scheduled.Valid || r.scheduled.Int64 != e.t0.Add(2*due).Truncate(time.Minute).UnixMilli() {
 				t.Errorf("the post is scheduled at %v, want t+1h", r.scheduled)
@@ -477,7 +477,7 @@ func TestPublishJobDecides(t *testing.T) {
 		) {
 			id := e.schedule(t, e.alice.blog.PublicID, "Kept")
 			ed := text("Kept")
-			ed.Date = e.local(t, e.alice.blog.PublicID, -due)
+			ed.Date = formDate(e.local(t, e.alice.blog.PublicID, -due))
 			e.save(t, id, 1, ed, app.HowSave)
 			e.around(t, due, func() { e.wantWaiting(t, "just before t", id, due) }, func() {
 				e.wantPublishedAt(t, "at t", id, due)
@@ -593,7 +593,7 @@ func TestPublishJobDecides(t *testing.T) {
 			run: func(t *testing.T, e *pubEnv, faraway account.PublicID) {
 				id := e.schedule(t, e.alice.blog.PublicID, "Travels")
 				move := text("Travels")
-				move.Date, move.Blog = e.local(t, e.alice.blog.PublicID, due), faraway
+				move.Date, move.Blog = formDate(e.local(t, e.alice.blog.PublicID, due)), faraway
 				e.save(t, id, 1, move, app.HowSave)
 				var blogID int64
 				if err := e.w.s.DB().QueryRowContext(t.Context(), `SELECT id FROM blogs WHERE public_id = ?`,
@@ -693,7 +693,7 @@ func TestPublishJobErrorNamesThePublicID(t *testing.T) {
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	later := text("Soon.")
-	later.Date = at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04")
+	later.Date = formDate(at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04"))
 	id := w.create(t, alice, later, app.HowPublish)
 	row := w.row(t, id)
 	exec(t, w.s, `DELETE FROM revisions WHERE post_id = ? AND role = 'scheduled'`, row.id)

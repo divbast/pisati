@@ -309,11 +309,11 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	issued := w.share(t, alice, draft)
 	// A published post, with a date its writer gave and two tags.
 	dated := titled("Published", "Out now #Go #birds")
-	dated.Date = "2026-01-02T03:04"
+	dated.Date = formDate("2026-01-02T03:04")
 	published := w.create(t, alice, dated, app.HowPublish)
 	// A post scheduled for later.
 	later := titled("Later", "Not yet")
-	later.Date = "2099-01-01T00:00"
+	later.Date = formDate("2099-01-01T00:00")
 	scheduled := w.create(t, alice, later, app.HowPublish)
 	// A page.
 	about := titled("About", "About me")
@@ -610,10 +610,10 @@ func TestExportKeepsThePublishedText(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 
 	changed := w.create(t, alice, titled("Out", "Out now #Go"), app.HowPublish)
-	w.saved(t, alice, changed, 1, app.Edit{Title: "Out, edited", Text: "Edited since #Moss", Lang: "fa", Dir: render.DirRTL},
+	w.saved(t, alice, changed, 1, app.Edit{Date: post.NoDate{}, Title: "Out, edited", Text: "Edited since #Moss", Lang: "fa", Dir: render.DirRTL},
 		app.HowAutosave)
 	later := titled("Later", "Not yet #Soon")
-	later.Date = "2099-01-01T00:00"
+	later.Date = formDate("2099-01-01T00:00")
 	scheduled := w.create(t, alice, later, app.HowPublish)
 	w.saved(t, alice, scheduled, 1, titled("Later", "Changed since"), app.HowAutosave)
 	same := w.create(t, alice, titled("Same", "As published"), app.HowPublish)

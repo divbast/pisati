@@ -33,10 +33,10 @@ func TestPostText(t *testing.T) {
 		f.Title, f.Zone, f.Signature = "Mia's Notes", "Australia/Sydney", "Yours, [Mia](/mia/about)"
 	})
 	w.publish(mia, app.Edit{
-		Title: "The Lighthouse Keeper", Slug: "keeper", Date: "2026-12-14T23:30",
+		Title: "The Lighthouse Keeper", Slug: "keeper", Date: formDate("2026-12-14T23:30"),
 		Text: "She wrote to the [harbour](https://harbour.example/) every night.",
 	})
-	w.publish(mia, app.Edit{Title: "About", Text: "About me.", Slug: "about", Kind: post.KindPage, Menu: "1"})
+	w.publish(mia, app.Edit{Date: post.NoDate{}, Title: "About", Text: "About me.", Slug: "about", Kind: post.KindPage, Menu: "1"})
 	got, err := gophertest.ReadText(w.ask("/mia/keeper"))
 	if err != nil {
 		t.Fatal(err)
@@ -61,8 +61,8 @@ func TestMovedPost(t *testing.T) {
 	w := newWorld(t)
 	w.perAccount("2")
 	mia := w.writer("mia", "Mia's Notes", "blog")
-	id := w.publish(mia, app.Edit{Title: "Keeper", Text: "Text.", Slug: "old"})
-	w.save(mia, id, app.Edit{Title: "Keeper", Text: "Text.", Slug: "new"}, app.HowPublish)
+	id := w.publish(mia, app.Edit{Date: post.NoDate{}, Title: "Keeper", Text: "Text.", Slug: "old"})
+	w.save(mia, id, app.Edit{Date: post.NoDate{}, Title: "Keeper", Text: "Text.", Slug: "new"}, app.HowPublish)
 	text, err := gophertest.ReadText(w.ask("/mia/old"))
 	if want := "This post has moved. Its new address is:\ngopher://gopher.example:7070/0/mia/new\n"; err != nil || text != want {
 		t.Errorf("plain old address = %q (%v), want %q", text, err, want)
@@ -85,8 +85,8 @@ func TestMovedPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.settle(mia, hidden, func(f *app.SettingsForm) { f.Gopher = blog.GopherOff })
-	id = w.publish(mia, app.Edit{Title: "Going", Text: "Text.", Slug: "going"})
-	w.save(mia, id, app.Edit{Title: "Going", Text: "Text.", Slug: "going", Blog: hidden.PublicID}, app.HowPublish)
+	id = w.publish(mia, app.Edit{Date: post.NoDate{}, Title: "Going", Text: "Text.", Slug: "going"})
+	w.save(mia, id, app.Edit{Date: post.NoDate{}, Title: "Going", Text: "Text.", Slug: "going", Blog: hidden.PublicID}, app.HowPublish)
 	for _, ask := range []string{"", "+", "!"} {
 		got, want := w.ask(selector("/mia/going", ask)), w.ask(selector("/mia/nothing", ask))
 		if !bytes.Equal(got, want) {
@@ -103,7 +103,7 @@ func TestViews(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	mia := w.writer("mia", "Mia's Notes", "blog")
-	w.publish(mia, app.Edit{Title: "Keeper", Text: "Text.", Slug: "keeper", Lang: "en-AU"})
+	w.publish(mia, app.Edit{Date: post.NoDate{}, Title: "Keeper", Text: "Text.", Slug: "keeper", Lang: "en-AU"})
 	set, err := gophertest.ReadPlus(w.ask("/mia/keeper\t!"))
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestPostSizeMatches(t *testing.T) {
 	mia := w.writer("mia", "Mia's Notes", "blog")
 	// Short paragraphs, so that the line breaks sent as CRLF add as much
 	// again as half the text.
-	w.publish(mia, app.Edit{Title: "Long", Slug: "long", Text: strings.Repeat("x\n\n", 600)})
+	w.publish(mia, app.Edit{Date: post.NoDate{}, Title: "Long", Slug: "long", Text: strings.Repeat("x\n\n", 600)})
 	p, err := gophertest.ReadPlus(w.ask("/mia/long\t+"))
 	if err != nil {
 		t.Fatal(err)

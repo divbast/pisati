@@ -36,9 +36,9 @@ func searchBlog(p *pisati) blogWriter {
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", nil)
 	p.publish(uma, "dawn", app.Edit{
-		Title: "At dawn", Text: "We watched the sanderlings run along the shore.", Date: "2026-01-02T10:00",
+		Title: "At dawn", Text: "We watched the sanderlings run along the shore.", Date: formDate("2026-01-02T10:00"),
 	})
-	p.publish(uma, "tide", app.Edit{Title: "Tide tables", Text: "High water at noon.", Date: "2026-01-03T10:00"})
+	p.publish(uma, "tide", app.Edit{Title: "Tide tables", Text: "High water at noon.", Date: formDate("2026-01-03T10:00")})
 	return uma
 }
 
@@ -176,7 +176,7 @@ func TestSearchEscapesTheQueryAndSnippets(t *testing.T) {
 
 	p := newPisati(t, options{})
 	uma := searchBlog(p)
-	p.publish(uma, "code", app.Edit{Title: "On <b>tags</b>", Text: "Write `<img src=x onerror=alert(1)>` for herons."})
+	p.publish(uma, "code", app.Edit{Date: post.NoDate{}, Title: "On <b>tags</b>", Text: "Write `<img src=x onerror=alert(1)>` for herons."})
 	p.readerOn()
 	typed := `<script>alert(1)</script> herons`
 	for _, path := range []string{"/uma/search", "/read/search"} {
@@ -398,7 +398,7 @@ func TestSearchOfAPrivateBlogIsTheSame404(t *testing.T) {
 	private := newPisati(t, options{})
 	uma := private.writer("uma", account.RoleUser)
 	private.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Visibility = "private" })
-	private.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	private.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	missing := newPisati(t, options{})
 	for _, target := range []string{searchFor("/uma/search", "hello"), "/uma/search", searchFor("/uma/search", strings.Repeat("a", 201))} {
 		a, b := private.do(request{target: target}), missing.do(request{target: target})
@@ -456,12 +456,12 @@ func TestWriterSearchNamesBlogKindAndState(t *testing.T) {
 	second := p.makeBlog(uma, "umasdrafts")
 	other := blogWriter{acct: uma.acct, cookie: uma.cookie, blog: second}
 	p.setBlog(other, "Uma's drafts", nil)
-	draft := p.newPost(other, app.Edit{Title: "Heron draft", Text: "Herons wait.", Lang: "en"}, app.HowSave)
-	untitled := p.newPost(other, app.Edit{Text: "A heron, untitled.", Lang: "en"}, app.HowAutosave)
-	page := p.newPost(uma, app.Edit{Title: "Heron page", Text: "About herons.", Lang: "en", Kind: post.KindPage, Menu: "1"},
+	draft := p.newPost(other, app.Edit{Date: post.NoDate{}, Title: "Heron draft", Text: "Herons wait.", Lang: "en"}, app.HowSave)
+	untitled := p.newPost(other, app.Edit{Date: post.NoDate{}, Text: "A heron, untitled.", Lang: "en"}, app.HowAutosave)
+	page := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Heron page", Text: "About herons.", Lang: "en", Kind: post.KindPage, Menu: "1"},
 		app.HowPublish)
 	bob := p.writer("bob", account.RoleUser)
-	bobs := p.newPost(bob, app.Edit{Title: "Bob's heron", Text: "Herons.", Lang: "en"}, app.HowSave)
+	bobs := p.newPost(bob, app.Edit{Date: post.NoDate{}, Title: "Bob's heron", Text: "Herons.", Lang: "en"}, app.HowSave)
 	for _, id := range []account.PublicID{draft, untitled, page, bobs} {
 		p.indexed(id)
 	}
@@ -574,7 +574,7 @@ func TestQueryStringNeverLogged(t *testing.T) {
 	h := httpx.Chain(p.h, httpx.RequestID(), httpx.Recover(p.log, httpx.PathMask{}), httpx.AccessLog(p.log, time.Now, httpx.PathMask{}))
 	uma := searchBlog(p)
 	const word = "zygomorphic"
-	id := p.publish(uma, "flowers", app.Edit{Title: "Flowers", Text: "A " + word + " flower."})
+	id := p.publish(uma, "flowers", app.Edit{Date: post.NoDate{}, Title: "Flowers", Text: "A " + word + " flower."})
 	p.indexed(id)
 	p.readerOn()
 	send := func(ctx context.Context, target string, cookies ...*http.Cookie) int {

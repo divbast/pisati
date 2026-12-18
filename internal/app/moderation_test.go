@@ -323,7 +323,7 @@ func TestSuspendedWriterMay(t *testing.T) {
 		}, true},
 		{"Posts.Save schedule", func() error {
 			e := titled("Draft", "Changed")
-			e.Date = "2099-01-01T10:00"
+			e.Date = formDate("2099-01-01T10:00")
 			return second(w.posts.Save(ctx, s, draft, 1, e, app.HowPublish))
 		}, true},
 		{"Posts.Save unpublish", func() error {

@@ -387,7 +387,7 @@ func TestOwnSearchCoversEveryBlogOfTheWriter(t *testing.T) {
 		w.create(t, alice, titled("Draft", "On grebes"), app.HowSave),
 		w.create(t, alice, dated("Scheduled", "On grebes", "2099-01-01T10:00"), app.HowPublish),
 		w.create(t, alice, titled("Published", "On grebes"), app.HowPublish),
-		w.create(t, alice, app.Edit{Title: "Page", Text: "On grebes", Lang: "en", Kind: post.KindPage, Menu: "1"},
+		w.create(t, alice, app.Edit{Date: post.NoDate{}, Title: "Page", Text: "On grebes", Lang: "en", Kind: post.KindPage, Menu: "1"},
 			app.HowPublish),
 	}
 	moved := titled("Elsewhere", "On grebes")
@@ -746,7 +746,7 @@ func ruleBlogMade(t *testing.T, w *searchWorld, rng *rand.Rand, name, vis string
 		case 1:
 			id = w.create(t, rb.bw, e, app.HowSave)
 		case 2:
-			e.Date = "2099-01-01T10:00"
+			e.Date = formDate("2099-01-01T10:00")
 			id = w.create(t, rb.bw, e, app.HowPublish)
 		case 3:
 			e.Kind, e.Menu = post.KindPage, strconv.Itoa(n+1)

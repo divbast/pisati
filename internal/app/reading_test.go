@@ -136,7 +136,7 @@ func (w *readingWorld) slugOf(t *testing.T, id account.PublicID) post.Slug {
 // date d, a datetime-local field.
 func dated(title, s, d string) app.Edit {
 	e := titled(title, s)
-	e.Date = d
+	e.Date = formDate(d)
 	return e
 }
 
@@ -224,7 +224,7 @@ func TestHomeFollowsTheFormat(t *testing.T) {
 			e := dated(title, "Text "+title, time.Date(2025, time.March, 1+i, 9, 0, 0, 0, time.UTC).Format("2006-01-02T15:04"))
 			if i == 5 {
 				// No writer's date: it sits where it first went public.
-				e.Date = ""
+				e.Date = post.NoDate{}
 				w.clock.set(time.Date(2025, time.March, 6, 12, 0, 0, 0, time.UTC))
 			}
 			w.publish(t, bw, e)

@@ -259,7 +259,7 @@ func TestMovePost(t *testing.T) {
 	before := w.row(t, pub)
 	from := before.blog
 	move := e2(titled("Hello", "Moving #along"), second.PublicID)
-	move.Date = "2027-01-10T10:00"
+	move.Date = formDate("2027-01-10T10:00")
 	w.saved(t, alice, pub, 1, move, app.HowPublish)
 	after := w.row(t, pub)
 	zagreb, err := time.LoadLocation("Europe/Zagreb")
@@ -329,13 +329,12 @@ func TestEditRefusals(t *testing.T) {
 		return err
 	}
 	bad := app.Edit{
-		Title: repeat("a", post.MaxTitleChars+1), Text: "x", Lang: "not a tag", Date: "24/12/2026",
+		Title: repeat("a", post.MaxTitleChars+1), Text: "x", Lang: "not a tag", Date: post.NoDate{},
 		Kind: post.KindPage, Menu: "51",
 	}
 	err := save(bad, app.HowSave)
 	wantInvalids(t, "a save of bad fields", err, map[app.Field]app.Reason{
-		app.FieldPostTitle: app.TooLong, app.FieldLang: app.Malformed, app.FieldDate: app.Malformed,
-		app.FieldMenu: app.Malformed,
+		app.FieldPostTitle: app.TooLong, app.FieldLang: app.Malformed, app.FieldMenu: app.Malformed,
 	})
 	for _, tc := range []struct {
 		name   string
@@ -347,36 +346,30 @@ func TestEditRefusals(t *testing.T) {
 	}{
 		{
 			"two lines of title",
-			app.Edit{Title: "a\u2028b", Text: "x", Lang: "en"},
+			app.Edit{Date: post.NoDate{}, Title: "a\u2028b", Text: "x", Lang: "en"},
 			app.HowAutosave,
 			app.FieldPostTitle, app.Malformed, post.ErrTitleForm,
 		},
 		{
 			"too long a text",
-			app.Edit{Text: repeat("a", post.MaxTextBytes+1), Lang: "en"},
+			app.Edit{Date: post.NoDate{}, Text: repeat("a", post.MaxTextBytes+1), Lang: "en"},
 			app.HowAutosave,
 			app.FieldText, app.TooLong, post.ErrTextLength,
 		},
 		{
 			"a text that is not UTF-8",
-			app.Edit{Text: "\xff", Lang: "en"},
+			app.Edit{Date: post.NoDate{}, Text: "\xff", Lang: "en"},
 			app.HowAutosave, app.FieldText,
 			app.Malformed, post.ErrTextForm,
 		},
 		{
 			"a text nested too deep",
-			app.Edit{Text: repeat("<div>", 600), Lang: "en"},
+			app.Edit{Date: post.NoDate{}, Text: repeat("<div>", 600), Lang: "en"},
 			app.HowSave, app.FieldText,
 			app.Malformed, render.ErrTooDeep,
 		},
-		{
-			"a skipped time",
-			app.Edit{Text: "x", Lang: "en", Date: "2027-03-28T02:30"},
-			app.HowSave, app.FieldDate,
-			app.NotAllowed, post.ErrTimeSkipped,
-		},
 		{"a scheduled page", app.Edit{
-			Text: "x", Lang: "en", Date: "2099-01-01T00:00", Kind: post.KindPage,
+			Text: "x", Lang: "en", Date: formDate("2099-01-01T00:00"), Kind: post.KindPage,
 			Menu: "1",
 		}, app.HowPublish, app.FieldDate, app.NotAllowed, post.ErrPageScheduled},
 	} {
@@ -388,10 +381,41 @@ func TestEditRefusals(t *testing.T) {
 	if err := save(text("x"), 0); err == nil || isAppError(err) {
 		t.Errorf("a save of no How: %v, want an error, a bug", err)
 	}
+	if err := save(app.Edit{Text: "x", Lang: "en"}, app.HowAutosave); err == nil || isAppError(err) {
+		t.Errorf("a save of no date: %v, want an error, a bug", err)
+	}
 	_, err = w.posts.Save(t.Context(), w.sess(t, alice), id, 1, text("y"), app.HowUnpublish)
 	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrIsDraft) {
 		t.Errorf("unpublishing a draft: %v, want *app.ConflictError wrapping post.ErrIsDraft", err)
 	}
+}
+
+// TestFormDateRefusalIsUnchanged: a date not in a datetime-local
+// field's form is refused by FormDate as a save refused it, and a time
+// the blog's zone skips is refused by the save, once it reads the date in
+// that zone; "" is no date.
+func TestFormDateRefusalIsUnchanged(t *testing.T) {
+	t.Parallel()
+	d, err := app.FormDate("soon")
+	wantPostInvalid(t, "FormDate(soon)", err, app.FieldDate, app.Malformed, post.ErrTimeForm)
+	if len(invalidsOf(err)) != 1 || d != nil {
+		t.Errorf("FormDate(soon) = %v, %v; want one refusal and no date", d, err)
+	}
+	if d, err := app.FormDate(""); d != (post.NoDate{}) || err != nil {
+		t.Errorf("FormDate(\"\") = %v, %v; want NoDate", d, err)
+	}
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	if err := w.blogs.SaveSettings(t.Context(), w.sess(t, alice), alice.blog.PublicID, validForm()); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	id := w.create(t, alice, text("x"), app.HowSave)
+	skipped := text("x")
+	if skipped.Date, err = app.FormDate("2026-03-29T02:30"); err != nil {
+		t.Fatalf("FormDate: %v", err)
+	}
+	_, err = w.posts.Save(t.Context(), w.sess(t, alice), id, 1, skipped, app.HowSave)
+	wantPostInvalid(t, "a time Zagreb skips", err, app.FieldDate, app.NotAllowed, post.ErrTimeSkipped)
 }
 
 // repeat returns s n times.
@@ -440,7 +464,7 @@ func TestSlugFromOneSource(t *testing.T) {
 			a, s)
 	}
 	e := text("x")
-	e.Date = "2099-01-01T00:00"
+	e.Date = formDate("2099-01-01T00:00")
 	sched := w.create(t, alice, e, app.HowPublish)
 	w.saved(t, alice, sched, 1, text("Fresh *words* [now](https://example.org/y)"), app.HowUnpublish)
 	if s := w.row(t, sched).slug; s != "fresh-words-now" {

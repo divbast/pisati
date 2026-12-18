@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 )
 
@@ -40,8 +41,8 @@ func feedsSite(t *testing.T) *pisati {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain.", Date: "2026-01-02T10:00"})
-	p.publish(uma, "dry", app.Edit{Title: "Dry", Text: "Sunny days.", Date: "2026-01-03T10:00"})
+	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain.", Date: formDate("2026-01-02T10:00")})
+	p.publish(uma, "dry", app.Edit{Title: "Dry", Text: "Sunny days.", Date: formDate("2026-01-03T10:00")})
 	p.readerOn()
 	return p
 }
@@ -137,10 +138,10 @@ func TestFeedOfAPasswordOrPrivateBlogIsTheSame404(t *testing.T) {
 		f.Visibility = "password"
 		f.Password = phraseFor(pw)
 	})
-	p.publish(pw, "x", app.Edit{Title: "X", Text: "About #rain."})
+	p.publish(pw, "x", app.Edit{Date: post.NoDate{}, Title: "X", Text: "About #rain."})
 	priv := p.writer("cy", account.RoleUser)
 	p.setBlog(priv, "Cy", func(f *app.SettingsForm) { f.Visibility = "private" })
-	p.publish(priv, "x", app.Edit{Title: "X", Text: "About #rain."})
+	p.publish(priv, "x", app.Edit{Date: post.NoDate{}, Title: "X", Text: "About #rain."})
 	missing := p.do(request{target: missingFeed})
 	if missing.Code != http.StatusNotFound {
 		t.Fatalf("a missing blog's feed = %d, want 404", missing.Code)
@@ -191,7 +192,7 @@ func TestUnlistedFeedIsHidden(t *testing.T) {
 	p := feedsSite(t)
 	un := p.writer("una", account.RoleUser)
 	p.setBlog(un, "Una", func(f *app.SettingsForm) { f.Visibility = "unlisted" })
-	p.publish(un, "x", app.Edit{Title: "X", Text: "About #rain."})
+	p.publish(un, "x", app.Edit{Date: post.NoDate{}, Title: "X", Text: "About #rain."})
 	for _, target := range []string{"/una/feed/atom", "/una/feed/rss", "/una/tag/rain/feed/atom"} {
 		w := p.do(request{target: target})
 		if w.Code != http.StatusOK {

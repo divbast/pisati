@@ -181,7 +181,13 @@ func (s *Site) readAutosave(w http.ResponseWriter, r *http.Request) (app.Edit, u
 		s.refuseAutosave(w, r, http.StatusBadRequest, doField, malformed)
 		return app.Edit{}, nil, false
 	}
-	e, field, ok := padValuesFrom(form).edit()
+	values := padValuesFrom(form)
+	// An autosave writes no date, so one app.FormDate refuses is none.
+	date, err := app.FormDate(values.date)
+	if err != nil {
+		date = post.NoDate{}
+	}
+	e, field, ok := values.edit(date)
 	if !ok {
 		s.refuseAutosave(w, r, http.StatusBadRequest, field, malformed)
 		return app.Edit{}, nil, false

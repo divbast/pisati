@@ -541,7 +541,7 @@ func TestDeletedPostLeavesNoIndexBytes(t *testing.T) {
 			p.setBlog(bw, "Notes", nil)
 			needles := erasedNeedles()
 			id := p.publish(bw, "words", app.Edit{
-				Title: erasedLatin, Text: erasedPersian + " " + erasedHan + " " + erasedCyrillic, Date: "2026-01-02T10:00",
+				Title: erasedLatin, Text: erasedPersian + " " + erasedHan + " " + erasedCyrillic, Date: formDate("2026-01-02T10:00"),
 			})
 			p.indexed(id)
 

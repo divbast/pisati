@@ -52,11 +52,11 @@ func historyWorld(t *testing.T) (*pisati, blogWriter, account.PublicID) {
 	p := newPisati(t, options{clock: clock.now})
 	uma := p.writer("uma", account.RoleUser)
 	clock.set(historyStart.Add(time.Minute))
-	id := p.newPost(uma, app.Edit{Title: "Notes", Text: "Draft one.", Lang: "en"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Draft one.", Lang: "en"}, app.HowSave)
 	clock.set(historyStart.Add(2 * time.Minute))
-	p.save(uma, id, 1, app.Edit{Title: "Notes", Text: "Public two.", Lang: "en"}, app.HowPublish)
+	p.save(uma, id, 1, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Public two.", Lang: "en"}, app.HowPublish)
 	clock.set(historyStart.Add(3 * time.Minute))
-	p.save(uma, id, 2, app.Edit{Title: "Notes", Text: "Saved three.", Lang: "en"}, app.HowSave)
+	p.save(uma, id, 2, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Saved three.", Lang: "en"}, app.HowSave)
 	return p, uma, id
 }
 
@@ -107,7 +107,7 @@ func TestHistoryPage(t *testing.T) {
 	one(t, byAttr(doc, "a", "href", padPath(id)), "links back to the pad")
 
 	// A scheduled post's scheduled version says so.
-	future := app.Edit{Title: "Later", Text: "Soon.", Lang: "en", Date: "2099-01-01T09:00"}
+	future := app.Edit{Title: "Later", Text: "Soon.", Lang: "en", Date: formDate("2099-01-01T09:00")}
 	later := p.newPost(uma, future, app.HowPublish)
 	_, doc = p.page(historyPath(later, ""), http.StatusOK, uma.cookie)
 	if got := text(one(t, all(doc, "li"), "versions of the scheduled post")); !strings.HasPrefix(got,
@@ -171,7 +171,7 @@ func TestComparePage(t *testing.T) {
 
 	l := msg.English
 	p, uma, id := historyWorld(t)
-	p.save(uma, id, 3, app.Edit{Title: "Notes", Text: "Saved three.\n\nAnd four.", Lang: "en"}, app.HowAutosave)
+	p.save(uma, id, 3, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Saved three.\n\nAnd four.", Lang: "en"}, app.HowAutosave)
 	w, doc := p.page(historyPath(id, "/2"), http.StatusOK, uma.cookie)
 	wantWriterPage(t, w, plainPage, "the comparison")
 	if got, want := heading(t, doc), msg.CompareTitle(l, msg.DateTime(l, historyStart.Add(2*time.Minute))); got != want {
@@ -196,14 +196,14 @@ func TestComparePage(t *testing.T) {
 	one(t, byAttr(doc, "a", "href", historyPath(id, "")), "links back to the history")
 
 	// One word changed in a paragraph is all that is marked.
-	p.save(uma, id, 4, app.Edit{Title: "Notes", Text: "Public too.", Lang: "en"}, app.HowAutosave)
+	p.save(uma, id, 4, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Public too.", Lang: "en"}, app.HowAutosave)
 	_, doc = p.page(historyPath(id, "/2"), http.StatusOK, uma.cookie)
 	if got, want := parts(t, doc), []string{"Public [-two.-][+too.+]"}; !slices.Equal(got, want) {
 		t.Errorf("the comparison reads %q, want %q", got, want)
 	}
 
 	// The same text says there is no change.
-	p.save(uma, id, 5, app.Edit{Title: "Notes", Text: "Public two.", Lang: "en"}, app.HowAutosave)
+	p.save(uma, id, 5, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Public two.", Lang: "en"}, app.HowAutosave)
 	_, doc = p.page(historyPath(id, "/2"), http.StatusOK, uma.cookie)
 	if !strings.Contains(text(doc), msg.NoChanges(l)) || len(all(doc, "del"))+len(all(doc, "ins")) != 0 {
 		t.Errorf("a comparison of the same text does not say %q alone", msg.NoChanges(l))
@@ -269,7 +269,7 @@ func TestRestoreStale(t *testing.T) {
 	p, uma, id := historyWorld(t)
 	_, doc := p.page(historyPath(id, "/1"), http.StatusOK, uma.cookie)
 	form := formValues(t, one(t, byAttr(doc, "form", "action", historyPath(id, "/1/restore")), "restore forms"))
-	p.save(uma, id, 3, app.Edit{Title: "Elsewhere", Text: "Typed elsewhere.", Lang: "en"}, app.HowAutosave)
+	p.save(uma, id, 3, app.Edit{Date: post.NoDate{}, Title: "Elsewhere", Text: "Typed elsewhere.", Lang: "en"}, app.HowAutosave)
 
 	w := p.post(historyPath(id, "/1/restore"), form, uma.cookie)
 	if w.Code != http.StatusConflict {
@@ -318,8 +318,8 @@ func TestCompareMarksTheTextsLanguage(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	for _, dir := range []render.Dir{render.DirRTL, render.DirAuto} {
-		id := p.newPost(uma, app.Edit{Text: "سلام دنیا", Lang: "fa", Dir: dir}, app.HowSave)
-		p.save(uma, id, 1, app.Edit{Text: "سلام دنیای زیبا", Lang: "fa", Dir: dir}, app.HowAutosave)
+		id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Text: "سلام دنیا", Lang: "fa", Dir: dir}, app.HowSave)
+		p.save(uma, id, 1, app.Edit{Date: post.NoDate{}, Text: "سلام دنیای زیبا", Lang: "fa", Dir: dir}, app.HowAutosave)
 		_, doc := p.page(historyPath(id, "/1"), http.StatusOK, uma.cookie)
 		box := one(t, byAttr(doc, "div", "class", "comparison"), "comparisons")
 		lang, _ := attr(box, "lang")

@@ -164,7 +164,7 @@ func TestNewsletterOncePerPost(t *testing.T) {
 
 	// A scheduled post, due.
 	later := titled("Later", "Later")
-	later.Date = at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04")
+	later.Date = formDate(at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04"))
 	sched := w.create(t, w.alice, later, app.HowPublish)
 	if n := w.mailings(t); n != 1 {
 		t.Fatalf("%d newsletters after a post was scheduled, want 1: none until it is public", n)

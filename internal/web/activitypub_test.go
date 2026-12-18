@@ -17,6 +17,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/fedtest"
 	"github.com/divbast/pisati/internal/web"
@@ -53,7 +54,7 @@ func newFedWorld(t *testing.T, o options) *fedWorld {
 	w := newEmptyFedWorld(t, o)
 	w.ann = w.writer("ann", account.RoleUser)
 	w.setBlog(w.ann, "Ann", nil)
-	w.post = w.publish(w.ann, "hello", app.Edit{Title: "Hello", Text: "Hello, world."})
+	w.post = w.publish(w.ann, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Hello, world."})
 	return w
 }
 

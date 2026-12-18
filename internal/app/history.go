@@ -209,6 +209,7 @@ func (p *Posts) Restore(ctx context.Context, s Session, id account.PublicID, rev
 		kept = c
 		e = Edit{
 			Title: c.Title.String(), Text: c.Text.String(), Lang: c.Lang.String(), Font: c.Font, Dir: c.Dir, Kind: kind,
+			Date: post.NoDate{},
 		}
 		return nil
 	})

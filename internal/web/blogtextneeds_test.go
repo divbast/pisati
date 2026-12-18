@@ -12,6 +12,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -119,7 +120,7 @@ func TestUntitledPreviewHasAHeading(t *testing.T) {
 	if text(h) != msg.Untitled(l) || !strings.Contains(attrOr(h, "class"), "visually-hidden") {
 		t.Errorf("the heading is %q, class %q; want %q, visually hidden", text(h), attrOr(h, "class"), msg.Untitled(l))
 	}
-	titled := p.newPost(uma, app.Edit{Title: "A title", Text: "x", Lang: "en"}, app.HowSave)
+	titled := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "A title", Text: "x", Lang: "en"}, app.HowSave)
 	_, doc = p.page(previewPath(titled), http.StatusOK, uma.cookie)
 	if h := one(t, all(doc, "h1"), "the preview's heading"); text(h) != "A title" ||
 		strings.Contains(attrOr(h, "class"), "visually-hidden") {

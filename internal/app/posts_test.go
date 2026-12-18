@@ -62,13 +62,23 @@ func (w *postWorld) newPosts(t *testing.T, j app.Jobs) *app.Posts {
 // text returns an Edit of a post in English with the text s, and no
 // title.
 func text(s string) app.Edit {
-	return app.Edit{Text: s, Lang: "en"}
+	return app.Edit{Date: post.NoDate{}, Text: s, Lang: "en"}
 }
 
 // titled returns an Edit of a post in English titled title, with the
 // text s.
 func titled(title, s string) app.Edit {
-	return app.Edit{Title: title, Text: s, Lang: "en"}
+	return app.Edit{Date: post.NoDate{}, Title: title, Text: s, Lang: "en"}
+}
+
+// formDate returns the date app.FormDate reads from s, and panics on one
+// it refuses: a test's own date is always one it reads.
+func formDate(s string) post.DateGiven {
+	d, err := app.FormDate(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
 }
 
 // newKey returns a fresh create key.
@@ -282,7 +292,7 @@ func TestAutosaveTouchesOnlyTheWorkingCopy(t *testing.T) {
 	before := w.row(t, id)
 	revs := w.revisions(t, id)
 	e := app.Edit{
-		Title: "Changed", Text: "New text with #two", Slug: "elsewhere", Date: "2020-01-02T03:04", Lang: "fa",
+		Title: "Changed", Text: "New text with #two", Slug: "elsewhere", Date: formDate("2020-01-02T03:04"), Lang: "fa",
 		Font: render.FontMono, Dir: render.DirRTL, Kind: post.KindPage, Menu: "3",
 	}
 	w.saved(t, alice, id, 1, e, app.HowAutosave)
@@ -389,7 +399,7 @@ func TestSaveKeepsARevision(t *testing.T) {
 	if n := len(w.revisions(t, id)); n != 1 {
 		t.Errorf("a save of the same copy kept a revision: %d", n)
 	}
-	w.saved(t, alice, id, 3, app.Edit{Text: "two", Lang: "en", Font: render.FontSans}, app.HowSave)
+	w.saved(t, alice, id, 3, app.Edit{Date: post.NoDate{}, Text: "two", Lang: "en", Font: render.FontSans}, app.HowSave)
 	if got := w.revisions(t, id); len(got) != 2 || got[1].number != 2 {
 		t.Errorf("a save of another font kept %+v, want a second revision", got)
 	}
@@ -414,7 +424,7 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 	dated := func(s string, d time.Time) app.Edit {
 		e := text(s)
 		if !d.IsZero() {
-			e.Date = d.UTC().Format("2006-01-02T15:04")
+			e.Date = formDate(d.UTC().Format("2006-01-02T15:04"))
 		}
 		return e
 	}
@@ -530,7 +540,7 @@ func TestPruneKeepsPublicAndScheduled(t *testing.T) {
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	future := text("kept")
-	future.Date = "2099-01-01T00:00"
+	future.Date = formDate("2099-01-01T00:00")
 	for _, tc := range []struct {
 		role string
 		edit app.Edit

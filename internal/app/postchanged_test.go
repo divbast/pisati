@@ -36,16 +36,16 @@ func TestSaveStampsTheBlogOnlyWhenReadersSeeIt(t *testing.T) {
 		{"a save of the working copy alone", titled("Hello", "Second words"), app.HowSave, false},
 		{"an autosave", titled("Hello", "Third words"), app.HowAutosave, false},
 		{"a save of a new date", app.Edit{
-			Title: "Hello", Text: "Third words", Lang: "en", Date: "2026-01-02T10:00",
+			Title: "Hello", Text: "Third words", Lang: "en", Date: formDate("2026-01-02T10:00"),
 		}, app.HowSave, true},
 		{"a save of a new slug", app.Edit{
-			Title: "Hello", Text: "Third words", Lang: "en", Date: "2026-01-02T10:00", Slug: "greeting",
+			Title: "Hello", Text: "Third words", Lang: "en", Date: formDate("2026-01-02T10:00"), Slug: "greeting",
 		}, app.HowSave, true},
 		{"an update", app.Edit{
-			Title: "Hello", Text: "Fourth words", Lang: "en", Date: "2026-01-02T10:00", Slug: "greeting",
+			Title: "Hello", Text: "Fourth words", Lang: "en", Date: formDate("2026-01-02T10:00"), Slug: "greeting",
 		}, app.HowPublish, true},
 		{"a save of the same settings", app.Edit{
-			Title: "Hello again", Text: "Fifth words", Lang: "en", Date: "2026-01-02T10:00", Slug: "greeting",
+			Title: "Hello again", Text: "Fifth words", Lang: "en", Date: formDate("2026-01-02T10:00"), Slug: "greeting",
 		}, app.HowSave, false},
 	}
 	version := post.Version(1)

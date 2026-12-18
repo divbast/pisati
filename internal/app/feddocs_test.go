@@ -408,7 +408,7 @@ func TestObjectNeedsTheCurrentNumber(t *testing.T) {
 	if _, err := w.docs.Object(ctx, ref(t, ann, draft, 1)); !isNotFound(err) {
 		t.Errorf("a draft: %v, want *app.NotFoundError", err)
 	}
-	pg := w.create(t, ann, app.Edit{Title: "About", Text: "About me.", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowPublish)
+	pg := w.create(t, ann, app.Edit{Date: post.NoDate{}, Title: "About", Text: "About me.", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowPublish)
 	w.numbered(t, pg, 1)
 	if _, err := w.docs.Object(ctx, ref(t, ann, pg, 1)); !isNotFound(err) {
 		t.Errorf("a page: %v, want *app.NotFoundError", err)
@@ -445,7 +445,7 @@ func TestObjectFollowsFeedContent(t *testing.T) {
 		strings.Contains(c, "love") {
 		t.Errorf("excerpt: content %q, want up to the mark and %s, with no signature", c, link)
 	}
-	note := w.published(t, ann, app.Edit{Text: "A short thought.", Lang: "en"})
+	note := w.published(t, ann, app.Edit{Date: post.NoDate{}, Text: "A short thought.", Lang: "en"})
 	n := fedDoc(t, must[[]byte](t)(w.docs.Object(ctx, ref(t, ann, note, 1))))
 	if fedMember(n, "type") != "Note" || fedMember(n, "name") != "" {
 		t.Errorf("an untitled post is %v, want a Note", n)
@@ -492,7 +492,7 @@ func TestCollectionsGiveCounts(t *testing.T) {
 	ann := w.blogOf(t, "ann", "blog")
 	w.published(t, ann, titled("One", "1"))
 	w.published(t, ann, titled("Two", "2"))
-	w.create(t, ann, app.Edit{Title: "About", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowPublish)
+	w.create(t, ann, app.Edit{Date: post.NoDate{}, Title: "About", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"}, app.HowPublish)
 	w.create(t, ann, titled("Draft", "d"), app.HowSave)
 	follow(t, w.s, int64(ann.blog.ID), remoteActor(t, w.s, "remote.example", "bob"))
 	ctx := t.Context()
