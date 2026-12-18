@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# Generated code: the code review shows it folded.
+internal/api/apigen/** linguist-generated=true
+**/*_templ.go linguist-generated=true
+internal/store/storedb/** linguist-generated=true

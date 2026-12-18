@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# ogen's settings: the server alone, with no client, no OpenTelemetry and
+# no stub that answers "not implemented".
+generator:
+  features:
+    enable:
+      - paths/server
+    disable:
+      - paths/client
+      - webhooks/client
+      - webhooks/server
+      - ogen/otel
+      - ogen/unimplemented
