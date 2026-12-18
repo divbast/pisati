@@ -12,6 +12,11 @@ import (
 
 const cspHeader = "Content-Security-Policy"
 
+// DataOnlyPolicy is the Content-Security-Policy of an answer that is data
+// and no page, as each of an API's is: it loads nothing, and nothing may
+// frame it, as OWASP's REST Security Cheat Sheet gives for an API.
+const DataOnlyPolicy = "default-src 'none'; frame-ancestors 'none'"
+
 // CSP is the Content-Security-Policy of one response. It starts as the
 // strict policy every response has,
 //
@@ -39,6 +44,8 @@ type CSP struct {
 	httpsMedia  bool
 	httpsImages bool
 	httpsFonts  bool
+	// dataOnly makes the policy DataOnlyPolicy, whatever else it holds.
+	dataOnly bool
 	// frames and media are the origins frame-src and media-src name,
 	// each once, sorted, while https: does not stand for them all.
 	frames, media []string
@@ -60,6 +67,14 @@ func (c *CSP) NoScript() {
 		return
 	}
 	c.nonce = ""
+}
+
+// DataOnly makes the policy DataOnlyPolicy, for an answer that is data
+// and no page: it narrows the policy, as NoScript does, and no other
+// method then changes what is sent, in dev mode too, as no page of Vite's
+// is served.
+func (c *CSP) DataOnly() {
+	c.dataOnly = true
 }
 
 // AllowStyleAttributes allows style attributes, as a rich post's HTML
@@ -108,6 +123,9 @@ func (c *CSP) AllowMediaSources(o []SourceOrigin) {
 
 // value returns the policy as Content-Security-Policy's value.
 func (c *CSP) value() string {
+	if c.dataOnly {
+		return DataOnlyPolicy
+	}
 	var b strings.Builder
 	b.WriteString("default-src 'none'; script-src")
 	if c.nonce != "" {

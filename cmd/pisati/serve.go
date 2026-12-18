@@ -25,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/divbast/pisati/internal/api"
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -1276,26 +1277,69 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
+	apiHandler, err := newAPI(h, cfg, clientIP, uc, site.Missing(), log)
+	if err != nil {
+		return nil, err
+	}
 	// A path that holds a token is logged as its route's pattern, whatever
-	// answers it, a refusal before the site's routes included.
+	// answers it, a refusal before the site's routes included. No path of
+	// the API holds one: its token comes in a header.
 	tokens, err := httpx.NewPathMask(web.TokenPaths()...)
 	if err != nil {
 		return nil, err
 	}
-	return httpx.Chain(site.Handler(),
+	// Under /api/v1 the outer refusals are problems, as every answer of
+	// the API is; anywhere else they are the site's pages.
+	refuse := api.Refusals(site)
+	// The API sits outside the session middleware: nothing under /api/v1
+	// reads, renews or sets the session's cookie.
+	website := web.SessionMiddleware(uc.sessions, uc.badCookies, log)(site.Handler())
+	split := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if api.Under(r) {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		website.ServeHTTP(w, r)
+	})
+	return httpx.Chain(split,
 		httpx.RequestID(),
 		httpx.Recover(log, tokens),
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
 		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		// Other servers post to the inboxes, and mail clients' servers to an
-		// unsubscribe link (RFC 8058), with neither Sec-Fetch-Site nor
-		// Origin. The federation's routes have limiters of their own; the
-		// unsubscribe link keeps the page limiter.
-		httpx.CrossOrigin(base, site, web.HeaderlessPost),
-		pages.MiddlewareSkipping(clientIP, site, web.FederationRoute),
-		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
+		httpx.CrossOrigin(base, refuse, headerless),
+		pages.MiddlewareSkipping(clientIP, refuse, web.FederationRoute),
 	), nil
+}
+
+// headerless reports whether r may come with neither Sec-Fetch-Site nor
+// Origin, as a program sends it: other servers' posts to the inboxes and
+// mail clients' servers' to an unsubscribe link (RFC 8058), by POST
+// alone, and every call of the API, by any method, whose token comes in
+// a header and never in a cookie. The federation's routes have limiters
+// of their own; the unsubscribe link and the API keep the page limiter.
+func headerless(r *http.Request) bool {
+	return (r.Method == http.MethodPost && web.HeaderlessPost(r)) || api.Under(r)
+}
+
+// newAPI returns the API's handler over uc's use cases, with its limiters
+// made from their presets, reading the time from h's clock, and missing,
+// which answers while the site has the API off.
+func newAPI(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler,
+	log *slog.Logger,
+) (http.Handler, error) {
+	byToken, err := httpx.NewLimiter(httpx.APITokenLimiterOptions(), h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	byAddress, err := httpx.NewLimiter(httpx.APIBadTokenLimiterOptions(), h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	return api.New(api.Deps{
+		Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
+		Mode: cfg.Site.Mode, ByToken: byToken, ByAddress: byAddress, ClientIP: clientIP, Log: log, Missing: missing,
+	})
 }
 
 // gopherOrigin returns where g has Pisati serve Gopher, as its items and

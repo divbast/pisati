@@ -125,14 +125,14 @@ func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		f.s.d.Log.ErrorContext(ctx, "the API could not read the site's settings", "request_id", requestID(ctx),
 			"error", err)
-		writeProblem(&apiWriter{ResponseWriter: w}, serverProblem())
+		writeProblem(newWriter(w, r), serverProblem())
 		return
 	}
 	if settings.API != site.On {
 		f.s.d.Missing.ServeHTTP(w, r)
 		return
 	}
-	aw := &apiWriter{ResponseWriter: w}
+	aw := newWriter(w, r)
 	sealHeader(aw.Header())
 	route := routeOf(f.gen, r)
 	telemetry.RecordRouteAs(r, route)

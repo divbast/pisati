@@ -30,8 +30,8 @@ func (f Refuser) Refuse(w http.ResponseWriter, r *http.Request, why httpx.Refusa
 		return
 	}
 	if why == httpx.RefusedCrossOrigin {
-		writeProblem(&apiWriter{ResponseWriter: w}, problem(why.Status(), msg.ProblemCrossSite(lang)))
+		writeProblem(newWriter(w, r), problem(why.Status(), msg.ProblemCrossSite(lang)))
 		return
 	}
-	writeProblem(&apiWriter{ResponseWriter: w}, titled(why.Status()))
+	writeProblem(newWriter(w, r), titled(why.Status()))
 }

@@ -594,6 +594,18 @@ func (s *Site) Handler() http.Handler {
 	return s.handler
 }
 
+// Missing returns the handler that answers every request as Handler
+// answers the same request to a path no route takes, its method, headers,
+// query and body kept: the site's missing page, for a part of the site
+// that is turned off, as the API is while the site has it off. Every call
+// returns a handler that serves the same.
+func (s *Site) Missing() http.Handler {
+	s.made()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.handler.ServeHTTP(w, asMissingPath(r))
+	})
+}
+
 // routes registers every route of the site on mux.
 func (s *Site) routes(mux *http.ServeMux) {
 	// The reading pages, the site's front page among them, go through
