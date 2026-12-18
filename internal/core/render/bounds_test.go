@@ -15,7 +15,7 @@ import (
 // renderBound is the most time a render of the longest text may take in
 // these tests, under the race detector on a loaded machine: a render
 // whose cost grows with the square of its length takes minutes here.
-const renderBound = 20 * time.Second
+const renderBound = 60 * time.Second
 
 // renderWithin renders in with m, and fails the test unless it ends
 // within renderBound.

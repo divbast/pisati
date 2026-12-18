@@ -569,6 +569,39 @@ func withStore(t *testing.T, state string, f func(db *store.Store)) {
 
 // overwrite writes b over every byte of the file at path from the offset
 // from on, in place: the file keeps its size, and stays the file a
+// readFile returns the file at path, read through its directory, as
+// overwrite opens it.
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := dir.ReadFile(filepath.Base(path))
+	if err := errors.Join(err, dir.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// putBack writes b over the file at path from its start, as overwrite
+// writes, to put back what readFile read before.
+func putBack(t *testing.T, path string, b []byte) {
+	t.Helper()
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := dir.OpenFile(filepath.Base(path), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(errors.Join(err, dir.Close()))
+	}
+	_, err = f.WriteAt(b, 0)
+	if err := errors.Join(err, f.Close(), dir.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // running Pisati has open.
 func overwrite(t *testing.T, path string, from int, b byte) {
 	t.Helper()
