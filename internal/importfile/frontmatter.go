@@ -102,7 +102,7 @@ func hasAlias(n *yaml.Node) bool {
 // apply returns d with the values keys gives it, and what the writer is
 // told: the keys nothing reads and the tags left out. A value its key
 // does not take is a *RefusedError.
-func apply(d Draft, keys map[string]yaml.Node, tagsIn func(string) ([]string, error)) (Draft, []Note, error) {
+func apply(d Draft, keys map[string]yaml.Node, tagsIn func(string, render.Font) ([]string, error)) (Draft, []Note, error) {
 	r := reading{d: d}
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		n := keys[k]
@@ -112,7 +112,7 @@ func apply(d Draft, keys map[string]yaml.Node, tagsIn func(string) ([]string, er
 	}
 	var leftOut []string
 	if r.tags != nil {
-		text, out, ok, err := addTags(r.d.Text, r.tags, tagsIn)
+		text, out, ok, err := addTags(r.d.Text, r.d.Font, r.tags, tagsIn)
 		if err != nil {
 			return Draft{}, nil, err
 		}

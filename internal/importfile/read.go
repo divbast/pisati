@@ -7,6 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 )
@@ -81,7 +83,8 @@ const (
 	// RefusedExtraCopy is a name the export gives its copy of a text that
 	// differs from the working copy.
 	RefusedExtraCopy
-	// RefusedTooLarge is a file of more than MaxFile bytes.
+	// RefusedTooLarge is a file of more than MaxFile bytes, or one whose
+	// text, after its front matter, holds more than render.MaxTextBytes.
 	RefusedTooLarge
 	// RefusedNotText is a file that is not UTF-8, or that holds a NUL.
 	RefusedNotText
@@ -123,10 +126,10 @@ func (e *RefusedError) Unwrap() error { return e.Err }
 
 // Read reads the file named name that holds data, and returns the draft
 // it makes with what the writer is told of it, or a *RefusedError. tagsIn
-// returns the hashtags a text holds; an error from it is returned as it
-// is. Only the last part of name after any / or \ is read, and only to
+// returns the hashtags a text holds in a font, and is given the draft's;
+// an error from it is returned as it is. Only the last part of name after any / or \ is read, and only to
 // check its ending and to make a slug.
-func Read(name string, data []byte, tagsIn func(text string) ([]string, error)) (Draft, []Note, error) {
+func Read(name string, data []byte, tagsIn func(text string, font render.Font) ([]string, error)) (Draft, []Note, error) {
 	slug, err := nameSlug(name)
 	if err != nil {
 		return Draft{}, nil, err
@@ -136,18 +139,28 @@ func Read(name string, data []byte, tagsIn func(text string) ([]string, error)) 
 		return Draft{}, nil, err
 	}
 	d := Draft{Text: text, Slug: slug, Date: post.NoDate{}}
-	block, body, opened, closed := split(text)
-	if !opened {
-		return d, nil, nil
+	var keys map[string]yaml.Node
+	var notes []Note
+	switch block, body, opened, closed := split(text); {
+	case !opened:
+	case !closed:
+		notes = []Note{FrontMatterUnread{}}
+	default:
+		var ok bool
+		if keys, ok = parse(block); ok {
+			d.Text = body
+		} else {
+			notes = []Note{FrontMatterUnread{}}
+		}
 	}
-	if !closed {
-		return d, []Note{FrontMatterUnread{}}, nil
+	// A text the renderer refuses could never be saved, and tagsIn could
+	// not read it.
+	if len(d.Text) > render.MaxTextBytes {
+		return Draft{}, nil, &RefusedError{Why: RefusedTooLarge}
 	}
-	keys, ok := parse(block)
-	if !ok {
-		return d, []Note{FrontMatterUnread{}}, nil
+	if keys == nil {
+		return d, notes, nil
 	}
-	d.Text = body
 	return apply(d, keys, tagsIn)
 }
 

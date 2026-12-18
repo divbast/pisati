@@ -11,8 +11,8 @@ import (
 
 func TestTagsBecomeHashtags(t *testing.T) {
 	for _, c := range []struct {
-		name, tags, body, text string
-		leftOut                []string
+		name, tags, body, text, font string
+		leftOut                      []string
 	}{
 		{name: "a list", tags: "[travel, \"#food\"]", body: "Text.\n", text: "Text.\n\n#travel #food"},
 		{name: "one text with commas", tags: "travel, food,drink", body: "Text.", text: "Text.\n\n#travel #food #drink"},
@@ -21,9 +21,10 @@ func TestTagsBecomeHashtags(t *testing.T) {
 		{name: "repeated", tags: "[food, Food, food]", body: "Text.\n", text: "Text.\n\n#food"},
 		{name: "no text", tags: "[food]", body: "", text: "#food"},
 		{name: "all held", tags: "[food]", body: "#food\n", text: "#food\n"},
+		{name: "the code font", tags: "[a]", body: "Text.\n", text: "Text.\n", leftOut: []string{"a"}, font: "code"},
 		{name: "no hashtag", tags: "[\"c++\", food, \"#\", \"--\"]", body: "Text.\n", text: "Text.\n\n#food", leftOut: []string{"c++", "--"}},
 	} {
-		file := "---\ntags: " + c.tags + "\n---\n" + c.body
+		file := "---\ntags: " + c.tags + "\nfont: " + c.font + "\n---\n" + c.body
 		d, notes, err := importfile.Read("f.md", []byte(file), tagsIn(t))
 		if err != nil {
 			t.Errorf("%s: Read: %v", c.name, err)

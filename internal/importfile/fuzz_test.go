@@ -9,12 +9,13 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/importfile"
 )
 
 // checkDraft fails unless a draft Read made holds valid UTF-8 and, but
 // for a last line of added hashtags and the blank line before it, at
-// most MaxFile bytes.
+// most render.MaxTextBytes bytes.
 func checkDraft(t *testing.T, d importfile.Draft, notes []importfile.Note, err error) {
 	t.Helper()
 	if err != nil {
@@ -27,8 +28,8 @@ func checkDraft(t *testing.T, d importfile.Draft, notes []importfile.Note, err e
 		t.Errorf("text %q is not UTF-8", d.Text)
 	}
 	last := d.Text[strings.LastIndexByte(d.Text, '\n')+1:]
-	if len(d.Text)-len(last) > importfile.MaxFile+2 {
-		t.Errorf("text holds %d bytes before its last line; want at most %d", len(d.Text)-len(last), importfile.MaxFile+2)
+	if len(d.Text)-len(last) > render.MaxTextBytes+2 {
+		t.Errorf("text holds %d bytes before its last line; want at most %d", len(d.Text)-len(last), render.MaxTextBytes+2)
 	}
 	if d.Date == nil {
 		t.Error("Date is nil; want post.NoDate for none")

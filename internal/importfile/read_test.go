@@ -18,16 +18,17 @@ import (
 	"github.com/divbast/pisati/internal/importfile"
 )
 
-// tagsIn returns the hashtags a text in the serif font holds, as the
-// import's use case reads them, with a real renderer.
-func tagsIn(tb testing.TB) func(string) ([]string, error) {
+// tagsIn returns the hashtags a text in a font holds, as the import's
+// use case reads them, with a real renderer, which finds none in the
+// code font.
+func tagsIn(tb testing.TB) func(string, render.Font) ([]string, error) {
 	tb.Helper()
 	r, err := render.New(render.Config{Clock: time.Now})
 	if err != nil {
 		tb.Fatalf("render.New: %v", err)
 	}
-	return func(text string) ([]string, error) {
-		tags, err := r.Tags(text, render.FontSerif, render.MathsOff)
+	return func(text string, f render.Font) ([]string, error) {
+		tags, err := r.Tags(text, f, render.MathsOff)
 		if err != nil {
 			return nil, err
 		}
@@ -200,8 +201,17 @@ func TestLineEndsAndBOM(t *testing.T) {
 		{name: "UTF-16 big-endian", data: []byte{0xFE, 0xFF, 0, 'h', 0, 'i'}, why: importfile.RefusedNotText},
 		{name: "a NUL", data: []byte("a\x00b"), why: importfile.RefusedNotText},
 		{name: "not UTF-8", data: []byte("caf\xe9"), why: importfile.RefusedNotText},
-		{name: "at the cap", data: []byte(strings.Repeat("a", importfile.MaxFile)), text: strings.Repeat("a", importfile.MaxFile)},
-		{name: "over the cap", data: []byte(strings.Repeat("a", importfile.MaxFile+1)), why: importfile.RefusedTooLarge},
+		{name: "over the file's cap", data: []byte(strings.Repeat("a", importfile.MaxFile+1)), why: importfile.RefusedTooLarge},
+		{name: "text at the cap", data: []byte(strings.Repeat("a", render.MaxTextBytes)), text: strings.Repeat("a", render.MaxTextBytes)},
+		{name: "text over the cap", data: []byte(strings.Repeat("a", render.MaxTextBytes+1)), why: importfile.RefusedTooLarge},
+		{
+			name: "text at the cap after front matter",
+			data: []byte("---\ntitle: A\n---\n" + strings.Repeat("a", render.MaxTextBytes)), text: strings.Repeat("a", render.MaxTextBytes),
+		},
+		{
+			name: "text over the cap after front matter",
+			data: []byte("---\ntitle: A\n---\n" + strings.Repeat("a", render.MaxTextBytes+1)), why: importfile.RefusedTooLarge,
+		},
 	} {
 		d, _, err := importfile.Read("f.md", c.data, tagsIn(t))
 		if got := refusal(err); got != c.why {

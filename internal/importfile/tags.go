@@ -17,9 +17,9 @@ import (
 // blank line, and the tags that are no hashtag. n is a list of text, or
 // one text split at commas and white space; each tag loses a leading #
 // and its white space. A tag that tagsIn does not give back as one
-// hashtag, the same by its key, is left out. ok is false for an n that
-// is neither.
-func addTags(text string, n *yaml.Node, tagsIn func(string) ([]string, error)) (_ string, leftOut []string, ok bool, _ error) {
+// hashtag in font, the same by its key, is left out, as every tag is in a
+// font that has no hashtags. ok is false for an n that is neither.
+func addTags(text string, font render.Font, n *yaml.Node, tagsIn func(string, render.Font) ([]string, error)) (_ string, leftOut []string, ok bool, _ error) {
 	words, ok := tagWords(n)
 	if !ok {
 		return text, nil, false, nil
@@ -30,7 +30,7 @@ func addTags(text string, n *yaml.Node, tagsIn func(string) ([]string, error)) (
 		if tag == "" {
 			continue
 		}
-		got, err := tagsIn("#" + tag)
+		got, err := tagsIn("#"+tag, font)
 		if err != nil {
 			return "", nil, false, err
 		}
@@ -43,7 +43,7 @@ func addTags(text string, n *yaml.Node, tagsIn func(string) ([]string, error)) (
 	if len(tags) == 0 {
 		return text, leftOut, true, nil
 	}
-	held, err := tagsIn(text)
+	held, err := tagsIn(text, font)
 	if err != nil {
 		return "", nil, false, err
 	}
