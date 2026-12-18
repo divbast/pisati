@@ -136,6 +136,13 @@ func TestAccountSearch(t *testing.T) {
 	if _, err := w.search.Accounts(t.Context(), user, "ali"); !isNotFound(err) {
 		t.Errorf("Accounts for a user who is no admin: %v, want *app.NotFoundError", err)
 	}
+	// Who is no admin learns nothing, not even that the text is too long.
+	if _, err := w.search.Accounts(t.Context(), user, long); !isNotFound(err) {
+		t.Errorf("Accounts of %d characters for a user who is no admin: %v, want *app.NotFoundError", len(long), err)
+	}
+	if _, err := w.search.Blogs(t.Context(), user, long); !isNotFound(err) {
+		t.Errorf("Blogs of %d characters for a user who is no admin: %v, want *app.NotFoundError", len(long), err)
+	}
 }
 
 func TestBlogSearchPrivateTitle(t *testing.T) {

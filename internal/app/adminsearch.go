@@ -86,15 +86,8 @@ func (a *AdminSearch) Accounts(ctx context.Context, s Session, text string) ([]A
 	if err := a.Made(); err != nil {
 		return nil, err
 	}
-	text, err := searchText(text)
-	if err != nil {
-		return nil, err
-	}
 	var out []AccountRow
-	err = a.panel.readMulti(ctx, s, func(q *storedb.Queries, _ auth.UserID, _ account.Role) error {
-		if text == "" {
-			return nil
-		}
+	err := a.readText(ctx, s, text, func(q *storedb.Queries, text string) error {
 		var rows []storedb.SearchAccountsByNameRow
 		if strings.Contains(text, "@") {
 			one, err := a.byAddress(ctx, q, text)
@@ -152,15 +145,8 @@ func (a *AdminSearch) Blogs(ctx context.Context, s Session, text string) ([]Admi
 	if err := a.Made(); err != nil {
 		return nil, err
 	}
-	text, err := searchText(text)
-	if err != nil {
-		return nil, err
-	}
 	var out []AdminBlogRow
-	err = a.panel.readMulti(ctx, s, func(q *storedb.Queries, _ auth.UserID, _ account.Role) error {
-		if text == "" {
-			return nil
-		}
+	err := a.readText(ctx, s, text, func(q *storedb.Queries, text string) error {
 		rows, err := q.SearchBlogsByName(ctx, storedb.SearchBlogsByNameParams{Pattern: likeAround(text), Batch: BlogsFound})
 		if err != nil {
 			return fmt.Errorf("the blogs cannot be searched in the database: %w", err)
@@ -210,6 +196,28 @@ func (a *AdminSearch) Posts(ctx context.Context, s Session, q search.Query, p ad
 		return Results{}, searchError(ctx, limit, err)
 	}
 	return res, nil
+}
+
+// readText runs fn, once the admin s is let in, with text trimmed, under
+// SearchLimit, on a multi-user site. The text is checked only after the
+// admin is, so that who is no admin learns nothing of it. Blank text runs
+// nothing.
+func (a *AdminSearch) readText(ctx context.Context, s Session, text string,
+	fn func(q *storedb.Queries, text string) error,
+) error {
+	limit, cancel := context.WithTimeoutCause(ctx, SearchLimit, ErrSearchSlow)
+	defer cancel()
+	err := a.panel.readMulti(limit, s, func(q *storedb.Queries, _ auth.UserID, _ account.Role) error {
+		text, err := searchText(text)
+		if err != nil || text == "" {
+			return err
+		}
+		return fn(q, text)
+	})
+	if err != nil {
+		return searchError(ctx, limit, err)
+	}
+	return nil
 }
 
 // searchText returns text trimmed, or search.ErrQueryTooLong when it is
