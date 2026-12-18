@@ -257,6 +257,19 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/core/account$
             - github.com/divbast/pisati/internal/core/closed$
+        # internal/core/apitoken, what an API token may do, imports the
+        # standard library, internal/core/auth, whose Token a token's
+        # secret is, and internal/core/closed, for its closed sets, and
+        # nothing else. It is held as core-admin holds internal/core/admin.
+        core-apitoken:
+          list-mode: strict
+          files:
+            - "**/internal/core/apitoken/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/core/auth$
+            - github.com/divbast/pisati/internal/core/closed$
         # internal/outbound becomes a library of its own, in a repository of
         # its own, so it imports the standard library and nothing else:
         # no Pisati package and no third-party module. These two rules hold
