@@ -56,6 +56,9 @@ func stylesheet(p mail.Palette) string {
 	rule("body", "margin:0", "padding:0", "background-color:"+l.Canvas, "color:"+l.Text, "font-family:"+fontSans)
 	rule("main,footer", "display:block", "max-width:640px", "margin:0 auto", "padding:16px")
 	rule(textElements, "font-family:"+fontSans, "color:"+l.Text)
+	// A long link, such as a confirmation's, breaks where it must, so it
+	// stays inside its paragraph.
+	rule("p,li,dt,dd", "word-wrap:break-word")
 	rule("p,li,dt,dd,td,th", "font-size:16px", "line-height:1.5")
 	rule("p,ul,ol,dl,table,figure", "margin:0 0 16px")
 	rule("h1", "font-size:28px", "line-height:1.25", "margin:0 0 16px")
