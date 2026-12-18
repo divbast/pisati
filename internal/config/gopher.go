@@ -53,9 +53,15 @@ const gopherHostFix = "Set it to the host name readers connect to, such as examp
 	"gopher:// before it and no port after it. Write a name with letters outside English in its xn-- form"
 
 // ParseGopherHost returns s as a GopherHost, or an error wrapping
-// ErrInvalid when s is neither an ASCII host name nor an IP address.
+// ErrInvalid when s is neither an ASCII host name nor an IP address. The
+// error shows a refused s, as Gopher shows the host to every reader,
+// unless s holds an @, as a URL holding a password does.
 func ParseGopherHost(s string) (GopherHost, error) {
-	name, err := parseHost(s, smtpHostHidden, gopherHostFix, "a Gopher reader's address", "gopher://")
+	hidden := ""
+	if strings.Contains(s, "@") {
+		hidden = smtpHostHidden
+	}
+	name, err := parseHost(s, hidden, gopherHostFix, "a Gopher reader's address", "gopher://")
 	return GopherHost{name: name}, err
 }
 
