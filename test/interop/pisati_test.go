@@ -44,6 +44,7 @@ var (
 	documentLink = regexp.MustCompile(`<link rel="alternate" type="application/activity\+json" href="([^"]+)"`)
 	likesShown   = regexp.MustCompile(`<span class="reactions-likes">([^<]*)</span>`)
 	boostsShown  = regexp.MustCompile(`<span class="reactions-boosts">([^<]*)</span>`)
+	reportListed = regexp.MustCompile(`href="(/admin/reports/[a-z2-7]{26})"`)
 )
 
 // writer is the owner of the lab's Pisati, signed in in a browser of its
@@ -408,4 +409,24 @@ func (w *writer) blocked(t *testing.T, b blog) map[string]string {
 		rows[html.UnescapeString(m[1])] = html.UnescapeString(m[2])
 	}
 	return rows
+}
+
+// reportWith returns the page of the open report, among those the admin's
+// list shows, whose text holds comment, or says by notYet that there is
+// none yet.
+func (w *writer) reportWith(ctx context.Context, comment string) ([]byte, error) {
+	list, err := w.pageAt(ctx, "/admin/reports")
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range reportListed.FindAllSubmatch(list, -1) {
+		page, err := w.pageAt(ctx, string(m[1]))
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(html.UnescapeString(string(page)), comment) {
+			return page, nil
+		}
+	}
+	return nil, notYet("the list of reports holds none with %q", comment)
 }
