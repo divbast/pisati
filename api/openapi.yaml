@@ -130,6 +130,7 @@ paths:
             pattern: "^[!-~]+$"
       requestBody:
         required: true
+        description: The post or page to make
         content:
           application/json:
             schema: { $ref: "#/components/schemas/PostCreate" }
@@ -190,6 +191,7 @@ paths:
         - bearerAuth: [update]
       requestBody:
         required: true
+        description: The whole post or page, with the version it was read at
         content:
           application/json:
             schema: { $ref: "#/components/schemas/PostSave" }
@@ -263,198 +265,368 @@ components:
   schemas:
     Id:
       type: string
+      description: An ID, as the site gives it; take it from an answer, never make one
       minLength: 1
       maxLength: 64
       pattern: "^[A-Za-z0-9_-]+$"
+      examples: [b7Kq2mXw9RtA]
     Kind:
       type: string
+      description: A post, or a page
       enum: [post, page]
+      examples: [post]
     State:
       type: string
+      description: Where a post is in its life
       enum: [draft, scheduled, published]
+      examples: [draft]
     Scope:
       type: string
+      description: One thing a token may do
       enum: [read, create, update, delete]
+      examples: [read]
     Font:
       type: string
+      description: The font a post is shown in
       enum: [serif, sans, mono, wrap, code]
+      examples: [serif]
     Dir:
       type: string
+      description: The direction a post's text runs
       enum: [auto, ltr, rtl]
+      examples: [auto]
     TokenInfo:
       type: object
+      description: A token's name, what it may do, which blogs it reaches, and when it ends
       additionalProperties: false
-      required: [name, scopes, all_blogs, blogs, made, expires]
+      required: [name, scopes, allBlogs, blogs, made, expires]
+      examples:
+        - name: laptop publishing script
+          scopes: [read, create]
+          allBlogs: true
+          blogs: []
+          made: "2026-12-18T09:00:00Z"
+          expires: "2027-03-18T09:00:00Z"
       properties:
-        name: { type: string }
+        name:
+          type: string
+          examples: [laptop publishing script]
         scopes:
           type: array
+          examples: [[read, create]]
           items: { $ref: "#/components/schemas/Scope" }
-        all_blogs:
+        allBlogs:
           type: boolean
           description: True when the token reaches every blog of its account, now and later
+          examples: [true]
         blogs:
           type: array
-          description: The blogs the token reaches, when all_blogs is false
+          description: The blogs the token reaches, when allBlogs is false
+          examples: [[]]
           items: { $ref: "#/components/schemas/Id" }
-        made: { type: string, format: date-time }
-        expires: { type: string, format: date-time }
+        made:
+          type: string
+          format: date-time
+          examples: ["2026-12-18T09:00:00Z"]
+        expires:
+          type: string
+          format: date-time
+          examples: ["2027-03-18T09:00:00Z"]
     Blog:
       type: object
+      description: A blog of the token's account
       additionalProperties: false
       required: [id, name, title, description, visibility, url, standing]
+      examples:
+        - id: b7Kq2mXw9RtA
+          name: notes
+          title: Notes
+          description: Short notes.
+          visibility: public
+          url: https://example.org/notes/
+          standing: normal
       properties:
         id: { $ref: "#/components/schemas/Id" }
-        name: { type: string }
-        title: { type: string }
-        description: { type: string }
+        name:
+          type: string
+          examples: [notes]
+        title:
+          type: string
+          examples: [Notes]
+        description:
+          type: string
+          examples: [Short notes.]
         visibility:
           type: string
           enum: [public, unlisted, private, password]
-        url: { type: string, format: uri }
+          examples: [public]
+        url:
+          type: string
+          format: uri
+          examples: ["https://example.org/notes/"]
         standing:
           type: string
           enum: [normal, hidden, suspended]
           description: A suspended blog can be read here but not written
+          examples: [normal]
     BlogList:
       type: object
+      description: A page of blogs
       additionalProperties: false
       required: [items, next]
+      examples:
+        - items: []
+          next: null
       properties:
         items:
           type: array
+          examples: [[]]
           items: { $ref: "#/components/schemas/Blog" }
         next:
           type: [string, "null"]
           description: The cursor of the next page; null on the last
+          examples: [null]
     Post:
       type: object
+      description: A post or page, as its writer's working copy
       additionalProperties: false
       required:
         [id, blog, kind, state, title, text, slug, date, published, saved, lang, dir, font, menu, version, changed, url]
+      examples:
+        - id: p3Zc8LmQ1VxY
+          blog: b7Kq2mXw9RtA
+          kind: post
+          state: draft
+          title: A first post
+          text: "Hello, #world."
+          slug: a-first-post
+          date: null
+          published: null
+          saved: "2026-12-18T09:00:00Z"
+          lang: ""
+          dir: auto
+          font: serif
+          menu: 0
+          version: 1
+          changed: false
+          url: null
       properties:
         id: { $ref: "#/components/schemas/Id" }
         blog: { $ref: "#/components/schemas/Id" }
         kind: { $ref: "#/components/schemas/Kind" }
         state: { $ref: "#/components/schemas/State" }
-        title: { type: string }
+        title:
+          type: string
+          examples: [A first post]
         text:
           type: string
           description: The Markdown source
-        slug: { type: string }
+          examples: ["Hello, #world."]
+        slug:
+          type: string
+          examples: [a-first-post]
         date:
           type: [string, "null"]
           format: date-time
           description: The date its writer gave it; for a scheduled post, when it goes live
+          examples: ["2026-12-18T09:00:00Z"]
         published:
           type: [string, "null"]
           format: date-time
           description: When it first went live
-        saved: { type: string, format: date-time }
+          examples: ["2026-12-18T09:00:00Z"]
+        saved:
+          type: string
+          format: date-time
+          examples: ["2026-12-18T09:00:00Z"]
         lang:
           type: string
           description: A language tag, or "" for the blog's
+          examples: [en]
         dir: { $ref: "#/components/schemas/Dir" }
         font: { $ref: "#/components/schemas/Font" }
         menu:
           type: integer
           description: A page's place in the blog's menu; 0 for none
+          examples: [0]
         version:
           type: integer
           minimum: 1
           description: Name this in a save
+          examples: [1]
         changed:
           type: boolean
           description: True when this working copy differs from what readers see
+          examples: [false]
         url:
           type: [string, "null"]
           format: uri
           description: Its public address, when published
+          examples: ["https://example.org/notes/a-first-post"]
     PostList:
       type: object
+      description: A page of posts and pages
       additionalProperties: false
       required: [items, next]
+      examples:
+        - items: []
+          next: null
       properties:
         items:
           type: array
+          examples: [[]]
           items: { $ref: "#/components/schemas/Post" }
         next:
           type: [string, "null"]
+          examples: [null]
     PostCreate:
       type: object
+      description: What a new post or page is made from
       additionalProperties: false
       required: [kind, title, text]
+      examples:
+        - kind: post
+          title: A first post
+          text: "Hello, #world."
+          action: save
       properties:
         kind: { $ref: "#/components/schemas/Kind" }
-        title: { type: string, maxLength: 200 }
-        text: { type: string, maxLength: 262144 }
+        title:
+          type: string
+          maxLength: 200
+          examples: [A first post]
+        text:
+          type: string
+          maxLength: 262144
+          examples: ["Hello, #world."]
         slug:
           type: string
           maxLength: 200
           description: Left out or "", one is made from the title
+          examples: [a-first-post]
         date:
           type: [string, "null"]
           format: date-time
-        lang: { type: string, maxLength: 35 }
+          examples: ["2026-12-18T09:00:00Z"]
+        lang:
+          type: string
+          maxLength: 35
+          examples: [en]
         dir: { $ref: "#/components/schemas/Dir" }
         font: { $ref: "#/components/schemas/Font" }
-        menu: { type: integer, minimum: 0, maximum: 255 }
+        menu:
+          type: integer
+          minimum: 0
+          maximum: 255
+          examples: [0]
         action:
           type: string
           enum: [save, publish]
           default: save
+          examples: [save]
     PostSave:
       type: object
+      description: The whole post, as it is to be saved
       additionalProperties: false
       required: [version, kind, title, text, action]
+      examples:
+        - version: 1
+          kind: post
+          title: A first post
+          text: "Hello, #world."
+          action: publish
       properties:
-        version: { type: integer, minimum: 1 }
+        version:
+          type: integer
+          minimum: 1
+          examples: [1]
         kind: { $ref: "#/components/schemas/Kind" }
-        title: { type: string, maxLength: 200 }
-        text: { type: string, maxLength: 262144 }
-        slug: { type: string, maxLength: 200 }
+        title:
+          type: string
+          maxLength: 200
+          examples: [A first post]
+        text:
+          type: string
+          maxLength: 262144
+          examples: ["Hello, #world."]
+        slug:
+          type: string
+          maxLength: 200
+          examples: [a-first-post]
         date:
           type: [string, "null"]
           format: date-time
-        lang: { type: string, maxLength: 35 }
+          examples: ["2026-12-18T09:00:00Z"]
+        lang:
+          type: string
+          maxLength: 35
+          examples: [en]
         dir: { $ref: "#/components/schemas/Dir" }
         font: { $ref: "#/components/schemas/Font" }
-        menu: { type: integer, minimum: 0, maximum: 255 }
+        menu:
+          type: integer
+          minimum: 0
+          maximum: 255
+          examples: [0]
         action:
           type: string
           enum: [save, publish, unpublish]
+          examples: [publish]
     Problem:
       type: object
       description: RFC 9457. `type` is always "about:blank"; `title` names the case.
       required: [type, title, status]
+      examples:
+        - type: "about:blank"
+          title: Not Found
+          status: 404
       properties:
-        type: { type: string }
-        title: { type: string }
-        status: { type: integer }
-        detail: { type: string }
+        type:
+          type: string
+          examples: ["about:blank"]
+        title:
+          type: string
+          examples: [Not Found]
+        status:
+          type: integer
+          examples: [404]
+        detail:
+          type: string
+          examples: [No such post.]
         version:
           type: integer
           description: On a stale save, the post's current version
+          examples: [2]
         errors:
           type: array
           description: On 422, each refused field
+          examples: [[{ field: title, message: Too long }]]
           items:
             type: object
             additionalProperties: false
             required: [field, message]
+            examples:
+              - field: title
+                message: Too long
             properties:
-              field: { type: string }
-              message: { type: string }
+              field:
+                type: string
+                examples: [title]
+              message:
+                type: string
+                examples: [Too long]
   examples:
     Token:
+      description: A token that reaches every blog of its account
       value:
         name: laptop publishing script
         scopes: [read, create]
-        all_blogs: true
+        allBlogs: true
         blogs: []
         made: "2026-12-18T09:00:00Z"
         expires: "2027-03-18T09:00:00Z"
     Blog:
+      description: A public blog
       value:
         id: b7Kq2mXw9RtA
         name: notes
@@ -464,6 +636,7 @@ components:
         url: https://example.org/notes/
         standing: normal
     Post:
+      description: A draft post, not yet published
       value:
         id: p3Zc8LmQ1VxY
         blog: b7Kq2mXw9RtA

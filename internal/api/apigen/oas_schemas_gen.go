@@ -39,6 +39,7 @@ func (s *BearerAuth) SetRoles(val []string) {
 	s.Roles = val
 }
 
+// A blog of the token's account.
 // Ref: #/components/schemas/Blog
 type Blog struct {
 	ID          ID             `json:"id"`
@@ -121,6 +122,7 @@ func (s *Blog) SetStanding(val BlogStanding) {
 	s.Standing = val
 }
 
+// A page of blogs.
 // Ref: #/components/schemas/BlogList
 type BlogList struct {
 	Items []Blog `json:"items"`
@@ -255,6 +257,7 @@ func (s *BlogVisibility) UnmarshalText(data []byte) error {
 // DeletePostNoContent is response for DeletePost operation.
 type DeletePostNoContent struct{}
 
+// The direction a post's text runs.
 // Ref: #/components/schemas/Dir
 type Dir string
 
@@ -304,6 +307,7 @@ func (s *Dir) UnmarshalText(data []byte) error {
 	}
 }
 
+// The font a post is shown in.
 // Ref: #/components/schemas/Font
 type Font string
 
@@ -369,6 +373,7 @@ func (s *Font) UnmarshalText(data []byte) error {
 
 type ID string
 
+// A post, or a page.
 // Ref: #/components/schemas/Kind
 type Kind string
 
@@ -936,6 +941,7 @@ func (o OptString) Or(d string) string {
 	return d
 }
 
+// A post or page, as its writer's working copy.
 // Ref: #/components/schemas/Post
 type Post struct {
 	ID    ID     `json:"id"`
@@ -1137,6 +1143,7 @@ func (s *Post) SetURL(val NilURI) {
 
 func (*Post) createPostRes() {}
 
+// What a new post or page is made from.
 // Ref: #/components/schemas/PostCreate
 type PostCreate struct {
 	Kind  Kind   `json:"kind"`
@@ -1321,6 +1328,7 @@ func (s *PostHeaders) SetResponse(val Post) {
 
 func (*PostHeaders) createPostRes() {}
 
+// A page of posts and pages.
 // Ref: #/components/schemas/PostList
 type PostList struct {
 	Items []Post    `json:"items"`
@@ -1347,6 +1355,7 @@ func (s *PostList) SetNext(val NilString) {
 	s.Next = val
 }
 
+// The whole post, as it is to be saved.
 // Ref: #/components/schemas/PostSave
 type PostSave struct {
 	Version int            `json:"version"`
@@ -1644,6 +1653,7 @@ func (s *ProblemStatusCode) SetResponse(val Problem) {
 	s.Response = val
 }
 
+// One thing a token may do.
 // Ref: #/components/schemas/Scope
 type Scope string
 
@@ -1700,6 +1710,7 @@ func (s *Scope) UnmarshalText(data []byte) error {
 	}
 }
 
+// Where a post is in its life.
 // Ref: #/components/schemas/State
 type State string
 
@@ -1749,13 +1760,14 @@ func (s *State) UnmarshalText(data []byte) error {
 	}
 }
 
+// A token's name, what it may do, which blogs it reaches, and when it ends.
 // Ref: #/components/schemas/TokenInfo
 type TokenInfo struct {
 	Name   string  `json:"name"`
 	Scopes []Scope `json:"scopes"`
 	// True when the token reaches every blog of its account, now and later.
-	AllBlogs bool `json:"all_blogs"`
-	// The blogs the token reaches, when all_blogs is false.
+	AllBlogs bool `json:"allBlogs"`
+	// The blogs the token reaches, when allBlogs is false.
 	Blogs   []ID      `json:"blogs"`
 	Made    time.Time `json:"made"`
 	Expires time.Time `json:"expires"`

@@ -2457,7 +2457,7 @@ func (s *TokenInfo) encodeFields(e *jx.Encoder) {
 		e.ArrEnd()
 	}
 	{
-		e.FieldStart("all_blogs")
+		e.FieldStart("allBlogs")
 		e.Bool(s.AllBlogs)
 	}
 	{
@@ -2481,7 +2481,7 @@ func (s *TokenInfo) encodeFields(e *jx.Encoder) {
 var jsonFieldsNameOfTokenInfo = [6]string{
 	0: "name",
 	1: "scopes",
-	2: "all_blogs",
+	2: "allBlogs",
 	3: "blogs",
 	4: "made",
 	5: "expires",
@@ -2526,7 +2526,7 @@ func (s *TokenInfo) Decode(d *jx.Decoder) error {
 			}(); err != nil {
 				return errors.Wrap(err, "decode field \"scopes\"")
 			}
-		case "all_blogs":
+		case "allBlogs":
 			requiredBitSet[0] |= 1 << 2
 			if err := func() error {
 				v, err := d.Bool()
@@ -2536,7 +2536,7 @@ func (s *TokenInfo) Decode(d *jx.Decoder) error {
 				}
 				return nil
 			}(); err != nil {
-				return errors.Wrap(err, "decode field \"all_blogs\"")
+				return errors.Wrap(err, "decode field \"allBlogs\"")
 			}
 		case "blogs":
 			requiredBitSet[0] |= 1 << 3
