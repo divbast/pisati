@@ -51,7 +51,7 @@ func (p *pisati) makeToken(bw blogWriter, name string) (string, apitoken.Secret)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	for _, info := range list {
+	for _, info := range list.Tokens {
 		if info.Name.String() == name {
 			return info.PublicID.String(), made.Secret
 		}
@@ -127,10 +127,21 @@ func TestTokenShownOnce(t *testing.T) {
 	if strings.Contains(w.Body.String(), shown) {
 		t.Error("the list holds the token")
 	}
-	want := []string{"laptop script | read, create | all blogs | made 18 December 2026, 09:00 UTC | never used | " +
-		"ends 18 March 2027, 09:00 UTC"}
+	want := []string{"laptop script | read, create | all blogs | made 18 Dec | never used | ends 18 Mar 2027"}
 	if got := tokenItems(t, doc); !slices.Equal(got, want) {
 		t.Errorf("the list: %q, want %q", got, want)
+	}
+	// Used, then read two hours later, by the site's clock.
+	c, err := p.tokens.Caller(t.Context(), shown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.tokens.Used(t.Context(), c)
+	clock.set(at.Add(2*time.Hour + time.Minute))
+	_, doc = p.page("/account/tokens", http.StatusOK, p.signIn(uma.acct, auth.MethodPasskey, firefoxOnMac))
+	want = []string{"laptop script | read, create | all blogs | made 18 Dec | last used 2 hours ago | ends 18 Mar 2027"}
+	if got := tokenItems(t, doc); !slices.Equal(got, want) {
+		t.Errorf("the list once used: %q, want %q", got, want)
 	}
 	if strings.Contains(p.logs.String(), shown) {
 		t.Error("the log holds the token")
@@ -282,8 +293,8 @@ func TestRevokeFromTheList(t *testing.T) {
 
 	_, doc = p.page("/account/tokens", http.StatusOK, uma.cookie)
 	want := []string{
-		"laptop | read | all blogs | made 18 December 2026, 09:00 UTC | never used | ends 17 January 2027, 09:00 UTC",
-		"phone | read | all blogs | made 18 December 2026, 09:01 UTC | never used | revoked 18 December 2026, 09:02 UTC",
+		"laptop | read | all blogs | made 18 Dec | never used | ends 17 Jan 2027",
+		"phone | read | all blogs | made 18 Dec | never used | revoked 18 Dec",
 	}
 	if got := tokenItems(t, doc); !slices.Equal(got, want) {
 		t.Errorf("the list: %q, want %q", got, want)

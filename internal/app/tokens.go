@@ -94,6 +94,14 @@ type TokenInfo struct {
 	EndedAt  time.Time
 }
 
+// TokenList is an account's tokens as List read them, live or ended, the
+// newest first, and At, when it read them, by the use case's clock: the
+// time the token pages say a last use was so long before.
+type TokenList struct {
+	Tokens []TokenInfo
+	At     time.Time
+}
+
 // TokensDeps is what NewTokens builds Tokens from, each required: the
 // store its transactions run in; Log, the security log a token's making,
 // revocation and refused use are recorded in, whose MailQueue queues the
@@ -341,16 +349,16 @@ func (f tokenForm) mayFlag(sc apitoken.Scope) int64 {
 }
 
 // List returns every token of the account of s the database still holds,
-// live or ended, the newest first, with a full session: writerOf's
-// errors otherwise. The sweep removes an ended token
+// live or ended, the newest first, and when it read them, with a full
+// session: writerOf's errors otherwise. The sweep removes an ended token
 // apitoken.KeptAfterEnd after it ended.
-func (t *Tokens) List(ctx context.Context, s Session) ([]TokenInfo, error) {
+func (t *Tokens) List(ctx context.Context, s Session) (TokenList, error) {
 	if err := t.Made(); err != nil {
-		return nil, err
+		return TokenList{}, err
 	}
 	acct, err := writerOf(s)
 	if err != nil {
-		return nil, err
+		return TokenList{}, err
 	}
 	now := t.clock()
 	var list []TokenInfo
@@ -370,9 +378,9 @@ func (t *Tokens) List(ctx context.Context, s Session) ([]TokenInfo, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return TokenList{}, err
 	}
-	return list, nil
+	return TokenList{Tokens: list, At: now.UTC()}, nil
 }
 
 // tokenInfoIn returns the TokenInfo of the token row r, at now, with its

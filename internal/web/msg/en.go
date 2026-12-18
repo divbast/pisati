@@ -1591,31 +1591,53 @@ func (english) tokensIntro() string {
 	return "A token lets a program read your blogs and write your posts through the API. It can't change your " +
 		"account, and it never signs anyone in."
 }
-func (english) tokensNone() string               { return "You have no tokens." }
-func (english) tokenAllBlogs() string            { return "all blogs" }
-func (english) tokenMade(date string) string     { return "made " + date }
-func (english) tokenLastUsed(date string) string { return "last used " + date }
-func (english) tokenNeverUsed() string           { return "never used" }
-func (english) tokenEnds(date string) string     { return "ends " + date }
-func (english) tokenRevoked(date string) string  { return "revoked " + date }
-func (english) tokenExpired(date string) string  { return "ended " + date }
-func (english) revokeButton() string             { return "Revoke" }
-func (english) newTokenTitle() string            { return "New token" }
-func (english) tokenMayLegend() string           { return "May" }
-func (english) tokenBlogsLegend() string         { return "Blogs" }
-func (english) tokenAllMyBlogs() string          { return "all my blogs, now and later" }
-func (english) tokenOnlyThese() string           { return "only these:" }
-func (english) tokenLifeLegend() string          { return "Ends in" }
-func (english) makeTokenButton() string          { return "Make token" }
-func (english) tokenShownTitle() string          { return "Your new token" }
-func (english) tokenShownOnce() string           { return "Copy it now. It won't be shown again." }
-func (english) backToTokens() string             { return "Back to tokens" }
-func (english) tokenNoScope() string             { return "Tick at least one thing the token may do." }
+func (english) tokensNone() string              { return "You have no tokens." }
+func (english) tokenAllBlogs() string           { return "all blogs" }
+func (english) tokenMade(date string) string    { return "made " + date }
+func (english) tokenNeverUsed() string          { return "never used" }
+func (english) tokenEnds(date string) string    { return "ends " + date }
+func (english) tokenRevoked(date string) string { return "revoked " + date }
+func (english) tokenExpired(date string) string { return "ended " + date }
+func (english) revokeButton() string            { return "Revoke" }
+func (english) newTokenTitle() string           { return "New token" }
+func (english) tokenMayLegend() string          { return "May" }
+func (english) tokenBlogsLegend() string        { return "Blogs" }
+func (english) tokenAllMyBlogs() string         { return "all my blogs, now and later" }
+func (english) tokenOnlyThese() string          { return "only these:" }
+func (english) tokenLifeLegend() string         { return "Ends in" }
+func (english) makeTokenButton() string         { return "Make token" }
+func (english) tokenShownTitle() string         { return "Your new token" }
+func (english) tokenShownOnce() string          { return "Copy it now. It won't be shown again." }
+func (english) backToTokens() string            { return "Back to tokens" }
+func (english) tokenNoScope() string            { return "Tick at least one thing the token may do." }
 
 func (english) tokenNoBlog() string               { return "Choose at least one blog, or all blogs." }
 func (e english) tokenEndsOn(at time.Time) string { return "Ends on " + e.adminDate(at) + "." }
 func (english) tokenEndedByReset(date string) string {
 	return "ended " + date + ", when the account was recovered or reset"
+}
+
+func (english) tokenLastUsedMinutes(n int, f plural.Form) string {
+	return "last used " + strconv.Itoa(n) + " " + countedWord(f, "minute", "minutes") + " ago"
+}
+
+func (english) tokenLastUsedHours(n int, f plural.Form) string {
+	return "last used " + strconv.Itoa(n) + " " + countedWord(f, "hour", "hours") + " ago"
+}
+
+func (english) tokenLastUsedDays(n int, f plural.Form) string {
+	return "last used " + strconv.Itoa(n) + " " + countedWord(f, "day", "days") + " ago"
+}
+
+// countedWord is one, for the plural form f of one, or other, for every
+// other form.
+func countedWord(f plural.Form, one, other string) string {
+	switch f {
+	case plural.One:
+		return one
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return other
 }
 
 func (english) tokenBadName(most int) string {

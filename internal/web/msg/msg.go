@@ -2411,31 +2411,59 @@ func TokenAllBlogs(l Lang) string { return l.text().tokenAllBlogs() }
 // that its blogs were deleted, for none.
 func TokenBlogNames(l Lang, blogs []app.TokenBlog) string { return l.text().tokenBlogNames(blogs) }
 
-// TokenMade says when a token was made, at, as DateTime shows it.
-func TokenMade(l Lang, at time.Time) string { return l.text().tokenMade(DateTime(l, at)) }
+// tokenDay is a day the token pages show, on a page read at now: its day
+// and month, in UTC, as the site's other times are, and its year too when
+// that is not now's, as in 18 Dec, or 18 Dec 2027.
+func tokenDay(at, now time.Time) string {
+	at, now = at.UTC(), now.UTC()
+	if at.Year() == now.Year() {
+		return at.Format("2 Jan")
+	}
+	return at.Format("2 Jan 2006")
+}
 
-// TokenLastUsed says when a token was last used, at, as DateTime shows
-// it.
-func TokenLastUsed(l Lang, at time.Time) string { return l.text().tokenLastUsed(DateTime(l, at)) }
+// TokenMade says when a token was made, at, as a day, on a page read at
+// now: the year only when it is not now's.
+func TokenMade(l Lang, at, now time.Time) string { return l.text().tokenMade(tokenDay(at, now)) }
+
+// TokenLastUsed says how long before now a token was last used, at: in
+// whole minutes under an hour, never less than one, whole hours under a
+// day, then whole days.
+func TokenLastUsed(l Lang, at, now time.Time) string {
+	switch ago := now.Sub(at); {
+	case ago < time.Hour:
+		n := max(int(ago/time.Minute), 1)
+		return l.text().tokenLastUsedMinutes(n, l.form(n))
+	case ago < 24*time.Hour:
+		n := int(ago / time.Hour)
+		return l.text().tokenLastUsedHours(n, l.form(n))
+	default:
+		n := int(ago / (24 * time.Hour))
+		return l.text().tokenLastUsedDays(n, l.form(n))
+	}
+}
 
 // TokenNeverUsed says a token was never used.
 func TokenNeverUsed(l Lang) string { return l.text().tokenNeverUsed() }
 
-// TokenEnds says when a live token ends, at, as DateTime shows it.
-func TokenEnds(l Lang, at time.Time) string { return l.text().tokenEnds(DateTime(l, at)) }
+// TokenEnds says when a live token ends, at, as a day, on a page read at
+// now: the year only when it is not now's.
+func TokenEnds(l Lang, at, now time.Time) string { return l.text().tokenEnds(tokenDay(at, now)) }
 
-// TokenRevoked says when a token was revoked, at, as DateTime shows it.
-func TokenRevoked(l Lang, at time.Time) string { return l.text().tokenRevoked(DateTime(l, at)) }
+// TokenRevoked says when a token was revoked, at, as a day, on a page
+// read at now: the year only when it is not now's.
+func TokenRevoked(l Lang, at, now time.Time) string { return l.text().tokenRevoked(tokenDay(at, now)) }
 
 // TokenEndedByReset says when a recovery or reset of the account ended a
-// token, at, as DateTime shows it.
-func TokenEndedByReset(l Lang, at time.Time) string {
-	return l.text().tokenEndedByReset(DateTime(l, at))
+// token, at, as a day, on a page read at now: the year only when it is
+// not now's.
+func TokenEndedByReset(l Lang, at, now time.Time) string {
+	return l.text().tokenEndedByReset(tokenDay(at, now))
 }
 
-// TokenExpired says when a token reached its end, at, as DateTime shows
-// it.
-func TokenExpired(l Lang, at time.Time) string { return l.text().tokenExpired(DateTime(l, at)) }
+// TokenExpired says when a token reached its end, at, as a day, on a page
+// read at now: the year only when it is not now's.
+func TokenExpired(l Lang, at, now time.Time) string { return l.text().tokenExpired(tokenDay(at, now)) }
 
 // RevokeButton labels the button that revokes a token.
 func RevokeButton(l Lang) string { return l.text().revokeButton() }

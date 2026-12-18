@@ -2159,6 +2159,8 @@ func TestTokenTextsApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	some := []app.TokenBlog{{Name: notes}, {Name: travel}}
+	later, nextYear := at.AddDate(0, 2, 0), at.AddDate(1, 0, 0)
+	newYearsEve := time.Date(2027, 12, 31, 23, 30, 0, 0, time.UTC)
 	all := app.TokenInfo{Name: name, Scopes: readCreate, AllBlogs: true, Ends: at}
 	none := app.TokenInfo{Name: name, Scopes: readCreate, Ends: at}
 	const tail = "\n\nIf this wasn't you, revoke it and change your password:\nhttps://blog.example/account/tokens"
@@ -2166,25 +2168,28 @@ func TestTokenTextsApproved(t *testing.T) {
 		"TokensTitle": {msg.TokensTitle(en), "Tokens"},
 		"TokensIntro": {msg.TokensIntro(en), "A token lets a program read your blogs and write your posts through " +
 			"the API. It can't change your account, and it never signs anyone in."},
-		"TokensNone":         {msg.TokensNone(en), "You have no tokens."},
-		"TokenScopes":        {msg.TokenScopes(en, readCreate), "read, create"},
-		"TokenAllBlogs":      {msg.TokenAllBlogs(en), "all blogs"},
-		"TokenBlogNames":     {msg.TokenBlogNames(en, some), "notes, travel"},
-		"TokenBlogNames(0)":  {msg.TokenBlogNames(en, nil), "no blogs: its blogs were deleted"},
-		"TokenMade":          {msg.TokenMade(en, at), "made 18 March 2027, 09:30 UTC"},
-		"TokenLastUsed":      {msg.TokenLastUsed(en, at), "last used 18 March 2027, 09:30 UTC"},
-		"TokenNeverUsed":     {msg.TokenNeverUsed(en), "never used"},
-		"TokenEnds":          {msg.TokenEnds(en, at), "ends 18 March 2027, 09:30 UTC"},
-		"TokenRevoked":       {msg.TokenRevoked(en, at), "revoked 18 March 2027, 09:30 UTC"},
-		"TokenEndedByReset":  {msg.TokenEndedByReset(en, at), "ended 18 March 2027, 09:30 UTC, when the account was recovered or reset"},
-		"TokenExpired":       {msg.TokenExpired(en, at), "ended 18 March 2027, 09:30 UTC"},
-		"RevokeButton":       {msg.RevokeButton(en), "Revoke"},
-		"NewTokenTitle":      {msg.NewTokenTitle(en), "New token"},
-		"TokenMayLegend":     {msg.TokenMayLegend(en), "May"},
-		"TokenScope(read)":   {msg.TokenScope(apitoken.ScopeRead), "read"},
-		"TokenScope(create)": {msg.TokenScope(apitoken.ScopeCreate), "create"},
-		"TokenScope(update)": {msg.TokenScope(apitoken.ScopeUpdate), "update"},
-		"TokenScope(delete)": {msg.TokenScope(apitoken.ScopeDelete), "delete"},
+		"TokensNone":             {msg.TokensNone(en), "You have no tokens."},
+		"TokenScopes":            {msg.TokenScopes(en, readCreate), "read, create"},
+		"TokenAllBlogs":          {msg.TokenAllBlogs(en), "all blogs"},
+		"TokenBlogNames":         {msg.TokenBlogNames(en, some), "notes, travel"},
+		"TokenBlogNames(0)":      {msg.TokenBlogNames(en, nil), "no blogs: its blogs were deleted"},
+		"TokenMade":              {msg.TokenMade(en, at, later), "made 18 Mar"},
+		"TokenMade(a year on)":   {msg.TokenMade(en, at, nextYear), "made 18 Mar 2027"},
+		"TokenMade(at new year)": {msg.TokenMade(en, newYearsEve, newYearsEve.Add(40*time.Minute)), "made 31 Dec 2027"},
+		"TokenMade(in the year)": {msg.TokenMade(en, newYearsEve, newYearsEve.Add(20*time.Minute)), "made 31 Dec"},
+		"TokenNeverUsed":         {msg.TokenNeverUsed(en), "never used"},
+		"TokenEnds":              {msg.TokenEnds(en, at, later), "ends 18 Mar"},
+		"TokenEnds(next year)":   {msg.TokenEnds(en, at, at.AddDate(0, -6, 0)), "ends 18 Mar 2027"},
+		"TokenRevoked":           {msg.TokenRevoked(en, at, later), "revoked 18 Mar"},
+		"TokenEndedByReset":      {msg.TokenEndedByReset(en, at, later), "ended 18 Mar, when the account was recovered or reset"},
+		"TokenExpired":           {msg.TokenExpired(en, at, later), "ended 18 Mar"},
+		"RevokeButton":           {msg.RevokeButton(en), "Revoke"},
+		"NewTokenTitle":          {msg.NewTokenTitle(en), "New token"},
+		"TokenMayLegend":         {msg.TokenMayLegend(en), "May"},
+		"TokenScope(read)":       {msg.TokenScope(apitoken.ScopeRead), "read"},
+		"TokenScope(create)":     {msg.TokenScope(apitoken.ScopeCreate), "create"},
+		"TokenScope(update)":     {msg.TokenScope(apitoken.ScopeUpdate), "update"},
+		"TokenScope(delete)":     {msg.TokenScope(apitoken.ScopeDelete), "delete"},
 		"TokenScopeHint(read)": {
 			msg.TokenScopeHint(en, apitoken.ScopeRead), "list and read blogs, posts, pages and drafts",
 		},
@@ -2222,6 +2227,33 @@ func TestTokenTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestTokenLastUsedApproved: a token's last use is said as so long ago,
+// in whole minutes under an hour, never less than one, whole hours under
+// a day, then whole days, each in its plural form.
+func TestTokenLastUsedApproved(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2027, 3, 18, 9, 30, 0, 0, time.UTC)
+	for ago, want := range map[time.Duration]string{
+		-time.Minute:                    "last used 1 minute ago",
+		0:                               "last used 1 minute ago",
+		59 * time.Second:                "last used 1 minute ago",
+		119 * time.Second:               "last used 1 minute ago",
+		2 * time.Minute:                 "last used 2 minutes ago",
+		59*time.Minute + 59*time.Second: "last used 59 minutes ago",
+		time.Hour:                       "last used 1 hour ago",
+		2*time.Hour + 59*time.Minute:    "last used 2 hours ago",
+		24*time.Hour - time.Second:      "last used 23 hours ago",
+		24 * time.Hour:                  "last used 1 day ago",
+		47 * time.Hour:                  "last used 1 day ago",
+		400 * 24 * time.Hour:            "last used 400 days ago",
+	} {
+		if got := msg.TokenLastUsed(msg.English, now.Add(-ago), now); got != want {
+			t.Errorf("TokenLastUsed(%s before) = %q, want %q", ago, got, want)
 		}
 	}
 }

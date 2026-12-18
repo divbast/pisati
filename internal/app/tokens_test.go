@@ -65,10 +65,10 @@ func (w *tokenWorld) make(t *testing.T, bw blogWriter, r app.TokenRequest) app.M
 func (w *tokenWorld) only(t *testing.T, bw blogWriter) app.TokenInfo {
 	t.Helper()
 	list, err := w.tokens.List(t.Context(), w.sess(t, bw))
-	if err != nil || len(list) != 1 {
-		t.Fatalf("List = %d tokens, %v; want 1", len(list), err)
+	if err != nil || len(list.Tokens) != 1 {
+		t.Fatalf("List = %d tokens, %v; want 1", len(list.Tokens), err)
 	}
-	return list[0]
+	return list.Tokens[0]
 }
 
 // tokenTrail is what making a token leaves: its rows, its events and its

@@ -137,8 +137,8 @@ func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := tokensView{apiOff: s.apiOff(r)}
-	for _, info := range list {
-		row, err := tokenRowOf(l, info)
+	for _, info := range list.Tokens {
+		row, err := tokenRowOf(l, info, list.At)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -153,28 +153,28 @@ func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, msg.TokensTitle(l), tokensContent(l, v))
 }
 
-// tokenRowOf returns info as the list shows it, or an error for a
-// standing web does not know, which is a bug.
-func tokenRowOf(l msg.Lang, info app.TokenInfo) (tokenRow, error) {
+// tokenRowOf returns info as the list shows it, read at now, or an error
+// for a standing web does not know, which is a bug.
+func tokenRowOf(l msg.Lang, info app.TokenInfo, now time.Time) (tokenRow, error) {
 	row := tokenRow{
 		id: info.PublicID.String(), name: info.Name.String(), scopes: msg.TokenScopes(l, info.Scopes),
-		reach: msg.TokenAllBlogs(l), made: msg.TokenMade(l, info.Made), used: msg.TokenNeverUsed(l),
+		reach: msg.TokenAllBlogs(l), made: msg.TokenMade(l, info.Made, now), used: msg.TokenNeverUsed(l),
 	}
 	if !info.AllBlogs {
 		row.reach = msg.TokenBlogNames(l, info.Blogs)
 	}
 	if !info.LastUsed.IsZero() {
-		row.used = msg.TokenLastUsed(l, info.LastUsed)
+		row.used = msg.TokenLastUsed(l, info.LastUsed, now)
 	}
 	switch info.Standing {
 	case apitoken.Live:
-		row.end, row.live = msg.TokenEnds(l, info.Ends), true
+		row.end, row.live = msg.TokenEnds(l, info.Ends, now), true
 	case apitoken.Expired:
-		row.end = msg.TokenExpired(l, info.EndedAt)
+		row.end = msg.TokenExpired(l, info.EndedAt, now)
 	case apitoken.Revoked:
-		row.end = msg.TokenRevoked(l, info.EndedAt)
+		row.end = msg.TokenRevoked(l, info.EndedAt, now)
 	case apitoken.EndedByReset:
-		row.end = msg.TokenEndedByReset(l, info.EndedAt)
+		row.end = msg.TokenEndedByReset(l, info.EndedAt, now)
 	default:
 		return tokenRow{}, fmt.Errorf("a token has the standing %d, which web does not know, which is a bug in Pisati",
 			info.Standing)
