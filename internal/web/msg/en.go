@@ -2271,6 +2271,7 @@ func settingTexts(name string) (settingText, bool) {
 		"chorus":        {label: "Chorus: the reader as the site's front page", choices: onOff},
 		"members-only":  {label: "Only people with an account can read the site", choices: onOff},
 		"subscriptions": {label: "Readers can subscribe to blogs by email", choices: onOff},
+		"api":           {label: "Programs can use the API with a token", choices: onOff},
 		"federation":    {label: "Blogs can be followed from the fediverse", choices: onOff},
 		"federation-mode": {label: "Which servers may connect", choices: []SettingChoice{
 			{federation.ModeOpen.String(), "Any server not blocked"},

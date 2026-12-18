@@ -48,6 +48,17 @@ func (q *Queries) SetBlogSiteSettings(ctx context.Context, arg SetBlogSiteSettin
 	return result.RowsAffected()
 }
 
+const setSiteAPI = `-- name: SetSiteAPI :exec
+UPDATE site_settings SET api = ? WHERE id = 1
+`
+
+// SetSiteAPI sets the site's switch for the API. No page lists what it
+// changes, so changed_at stays.
+func (q *Queries) SetSiteAPI(ctx context.Context, api int64) error {
+	_, err := q.db.ExecContext(ctx, setSiteAPI, api)
+	return err
+}
+
 const setSiteReading = `-- name: SetSiteReading :execrows
 UPDATE site_settings
 SET site_name = ?1, site_description = ?2, reader = ?3,
@@ -106,6 +117,18 @@ func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const siteAPI = `-- name: SiteAPI :one
+SELECT api FROM site_settings WHERE id = 1
+`
+
+// SiteAPI returns the site's switch for the API, 0 or 1.
+func (q *Queries) SiteAPI(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, siteAPI)
+	var api int64
+	err := row.Scan(&api)
+	return api, err
 }
 
 const siteChanged = `-- name: SiteChanged :exec

@@ -224,7 +224,7 @@ type TokenByDigestRow struct {
 	RefusedLoggedAt sql.NullInt64
 	UserRole        string
 	UserState       string
-	SiteApi         int64
+	SiteAPI         int64
 }
 
 // TokenByDigest returns the token whose SHA-256 is digest, with its
@@ -250,7 +250,7 @@ func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDige
 		&i.RefusedLoggedAt,
 		&i.UserRole,
 		&i.UserState,
-		&i.SiteApi,
+		&i.SiteAPI,
 	)
 	return i, err
 }

@@ -219,11 +219,11 @@ func (k *tokenQueries) mint(t *testing.T, user int64, name string, created, expi
 func (k *tokenQueries) byDigest(t *testing.T) {
 	got, err := k.q.TokenByDigest(t.Context(), digestOf("first"))
 	if err != nil || got.ID != k.first || got.UserID != 1 || got.UserRole != "user" || got.UserState != "active" ||
-		got.SiteApi != 1 || got.MayRead != 1 || got.MayCreate != 0 || got.EndedAt.Valid {
+		got.SiteAPI != 1 || got.MayRead != 1 || got.MayCreate != 0 || got.EndedAt.Valid {
 		t.Errorf("TokenByDigest = %+v, %v; want the first token of an active account, the switch on", got, err)
 	}
 	exec(t, k.s, `UPDATE site_settings SET api = 0`)
-	if got, err := k.q.TokenByDigest(t.Context(), digestOf("first")); err != nil || got.SiteApi != 0 {
+	if got, err := k.q.TokenByDigest(t.Context(), digestOf("first")); err != nil || got.SiteAPI != 0 {
 		t.Errorf("TokenByDigest with the switch off = %+v, %v; want the switch 0", got, err)
 	}
 	if _, err := k.q.TokenByDigest(t.Context(), digestOf("none")); !errors.Is(err, sql.ErrNoRows) {

@@ -266,9 +266,14 @@ func siteReadingIn(ctx context.Context, q *storedb.Queries) (site.Settings, time
 	if err != nil {
 		return site.Settings{}, time.Time{}, fmt.Errorf("the site's switch for subscriptions cannot be read from the database: %w", err)
 	}
+	api, err := q.SiteAPI(ctx)
+	if err != nil {
+		return site.Settings{}, time.Time{}, fmt.Errorf("the site's switch for the API cannot be read from the database: %w", err)
+	}
 	set := site.Settings{
 		Name: name, Description: desc, Reader: switchOf("reader", row.Reader), Chorus: switchOf("chorus", row.Chorus),
 		MembersOnly: switchOf("members-only", row.MembersOnly), Subscriptions: switchOf("subscriptions", subs),
+		API: switchOf("api", api),
 	}
 	if err := errors.Join(errs...); err != nil {
 		return site.Settings{}, time.Time{}, fmt.Errorf("the site's settings in the database cannot be read: %w", err)
@@ -334,7 +339,7 @@ func (s *Settings) changeSiteIn(ctx context.Context, q *storedb.Queries, m site.
 		return site.Settings{}, err
 	}
 	broken := checkIn(set, m, fed.Federation)
-	before := set.Subscriptions
+	before, apiBefore := set.Subscriptions, set.API
 	if err := change(&set); err != nil {
 		return site.Settings{}, err
 	}
@@ -363,12 +368,17 @@ func (s *Settings) changeSiteIn(ctx context.Context, q *storedb.Queries, m site.
 			return site.Settings{}, fmt.Errorf("the site's switch for subscriptions cannot be saved in the database: %w", err)
 		}
 	}
+	if set.API != apiBefore {
+		if err := q.SetSiteAPI(ctx, cols.api); err != nil {
+			return site.Settings{}, fmt.Errorf("the site's switch for the API cannot be saved in the database: %w", err)
+		}
+	}
 	return set, nil
 }
 
 // siteSwitchColumns are the site's switches as the database holds them.
 type siteSwitchColumns struct {
-	reader, chorus, members, subs int64
+	reader, chorus, members, subs, api int64
 }
 
 // siteSwitchColumnsOf returns the switches of set as the database holds
@@ -379,10 +389,11 @@ func siteSwitchColumnsOf(set site.Settings) (siteSwitchColumns, error) {
 	chorus, okC := switchColumn(set.Chorus)
 	members, okM := switchColumn(set.MembersOnly)
 	subs, okS := switchColumn(set.Subscriptions)
-	if !okR || !okC || !okM || !okS || set.Name == (site.Name{}) {
+	api, okA := switchColumn(set.API)
+	if !okR || !okC || !okM || !okS || !okA || set.Name == (site.Name{}) {
 		return siteSwitchColumns{}, fmt.Errorf("app.Settings was given a site setting that is none of its values, %s", bug)
 	}
-	return siteSwitchColumns{reader: reader, chorus: chorus, members: members, subs: subs}, nil
+	return siteSwitchColumns{reader: reader, chorus: chorus, members: members, subs: subs, api: api}, nil
 }
 
 // checkIn returns the rules set breaks in mode m, and those it breaks in

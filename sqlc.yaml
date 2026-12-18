@@ -16,4 +16,4 @@ sql:
       go:
         package: storedb
         out: internal/store/storedb
-        initialisms: ["id", "css", "html", "url"]
+        initialisms: ["id", "api", "css", "html", "url"]

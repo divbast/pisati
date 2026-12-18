@@ -2085,6 +2085,7 @@ func TestAdminSettingLabelsApproved(t *testing.T) {
 		"chorus":             {"Chorus: the reader as the site's front page", onOff, ""},
 		"members-only":       {"Only people with an account can read the site", onOff, ""},
 		"subscriptions":      {"Readers can subscribe to blogs by email", onOff, ""},
+		"api":                {"Programs can use the API with a token", onOff, ""},
 		"federation":         {"Blogs can be followed from the fediverse", onOff, ""},
 		"federation-mode":    {"Which servers may connect", "open=Any server not blocked · allow-list=Only the allowed servers", ""},
 		"nodeinfo-usage":     {"Tell other servers how many accounts and posts the site has", onOff, ""},
