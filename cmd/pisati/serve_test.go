@@ -676,8 +676,10 @@ func TestHealthzReadsTheDatabase(t *testing.T) {
 	// write-ahead log overwritten in place, as a fault of the disk would
 	// leave them: the files are still there, and still open, but hold no
 	// database past their first 100 bytes.
-	overwrite(t, filepath.Join(s.state, "pisati.db"), 100, 'x')
-	overwrite(t, filepath.Join(s.state, "pisati.db-wal"), 0, 'x')
+	db, wal := filepath.Join(s.state, "pisati.db"), filepath.Join(s.state, "pisati.db-wal")
+	keptDB, keptWAL := readFile(t, db), readFile(t, wal)
+	overwrite(t, db, 100, 'x')
+	overwrite(t, wal, 0, 'x')
 	if status, body := get(t, http.MethodGet, healthz); status != http.StatusServiceUnavailable || body != "unavailable" {
 		t.Errorf("GET /healthz on a database overwritten = %d %q, want 503 %q", status, body, "unavailable")
 	}
@@ -686,6 +688,14 @@ func TestHealthzReadsTheDatabase(t *testing.T) {
 		!strings.Contains(fmt.Sprint(found[0]["error"]), "file is not a database") {
 		t.Errorf("serve logged %v, want one error record of the check, naming SQLite's reason", found)
 	}
+	// As in TestHealthzSeesTheDatabaseZeroed, the files are put back, so
+	// that River's retries of an outcome succeed and serve stops cleanly.
+	putBack(t, db, keptDB)
+	putBack(t, wal, keptWAL)
+	within(t, "the health check answers again", func() bool {
+		status, _ := get(t, http.MethodGet, healthz)
+		return status == http.StatusOK
+	})
 }
 
 func TestServeWarnsWithoutTrustedProxies(t *testing.T) {
@@ -777,6 +787,7 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 	// through SQLite as if nothing had happened.
 	liveSession(t, s.state)
 	db := filepath.Join(s.state, "pisati.db")
+	kept := readFile(t, db)
 	overwrite(t, db, 0, 0)
 	if status, body := get(t, http.MethodGet, healthz); status != http.StatusServiceUnavailable || body != "unavailable" {
 		t.Errorf("GET /healthz with the database zeroed = %d %q, want 503 %q", status, body, "unavailable")
@@ -786,6 +797,15 @@ func TestHealthzSeesTheDatabaseZeroed(t *testing.T) {
 		!strings.Contains(fmt.Sprint(found[0]["error"]), "the database file "+db+" does not start as a SQLite database does") {
 		t.Errorf("serve logged %v, want one error record of the check, naming the database file", found)
 	}
+	// The jobs serve ran at start may be recording their outcome as the
+	// file is zeroed: River retries a write that fails for seconds, past
+	// serve's stop, and its goroutines would outlive the test. The file
+	// is put back, so that a retry succeeds and serve stops cleanly.
+	putBack(t, db, kept)
+	within(t, "the health check answers again", func() bool {
+		status, _ := get(t, http.MethodGet, healthz)
+		return status == http.StatusOK
+	})
 }
 
 func TestServeRunsTheAccountSweeps(t *testing.T) {
