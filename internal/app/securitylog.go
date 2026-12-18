@@ -18,6 +18,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/store"
@@ -118,6 +119,17 @@ const (
 	// EventNewBlogsAllowed is the account allowed to make new blogs
 	// again, after one of its blogs was deleted while suspended.
 	EventNewBlogsAllowed
+	// EventTokenMade is a personal token made, which its Detail names.
+	EventTokenMade
+	// EventTokenRevoked is a personal token revoked by the account,
+	// which its Detail names.
+	EventTokenRevoked
+	// EventTokensEnded is every personal token of the account ended, as
+	// a recovery or a reset of the account ends them.
+	EventTokensEnded
+	// EventTokenRefused is a personal token used after it ended, which
+	// its Detail names: recorded once in RefusedLogEvery for each token.
+	EventTokenRefused
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -182,6 +194,14 @@ func (k EventKind) String() string {
 		return "password-reset"
 	case EventNewBlogsAllowed:
 		return "new-blogs-allowed"
+	case EventTokenMade:
+		return "token-made"
+	case EventTokenRevoked:
+		return "token-revoked"
+	case EventTokensEnded:
+		return "tokens-ended"
+	case EventTokenRefused:
+		return "token-refused"
 	}
 	return ""
 }
@@ -202,7 +222,8 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 		return NoticeAddressChanged, true
 	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
-		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed:
+		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed,
+		EventTokenMade, EventTokenRevoked, EventTokensEnded, EventTokenRefused:
 	}
 	return 0, false
 }
@@ -281,14 +302,19 @@ func (n NoticeKind) namesAgent() bool {
 // EventDetail is what an event names beyond its kind, its Method and its
 // Factor: for role-changed, the role given; for reset, what was reset;
 // for an event of the provider, the name the operator gave the provider
-// when the event was written. It is built from the values of closed sets,
-// by DetailRole and DetailReset, or from the provider's name, which the
-// security log sets itself, so it never holds text that a request
-// carried, and names one thing at most. The zero EventDetail is none.
+// when the event was written; for token-made, token-revoked and
+// token-refused, the token's name. It is built from the values of closed
+// sets, by DetailRole and DetailReset, from the provider's name, which
+// the security log sets itself, or from a token's name, which
+// apitoken.NewName checked when the token was made, by DetailToken; so
+// the only text a request carried it holds is a token's name, one line
+// of no control characters, and it names one thing at most. The zero
+// EventDetail is none.
 type EventDetail struct {
 	role     account.Role
 	reset    ResetKind
 	provider string
+	token    apitoken.Name
 }
 
 // DetailRole is the detail of a role-changed event: the role r given.
@@ -299,6 +325,17 @@ func DetailRole(r account.Role) EventDetail {
 // DetailReset is the detail of a reset event: k, what was reset.
 func DetailReset(k ResetKind) EventDetail {
 	return EventDetail{reset: k}
+}
+
+// DetailToken is the detail of an event of one token: n, its name.
+func DetailToken(n apitoken.Name) EventDetail {
+	return EventDetail{token: n}
+}
+
+// Token returns the token's name the detail holds, or false when it holds
+// none.
+func (d EventDetail) Token() (apitoken.Name, bool) {
+	return d.token, d.token.String() != ""
 }
 
 // Role returns the role the detail names, or false when it names none.
@@ -318,13 +355,16 @@ func (d EventDetail) Provider() (string, bool) {
 }
 
 // String returns the detail as the database spells it, as in admin, in
-// methods, or the provider's name; "" for the zero EventDetail.
+// methods, the provider's name, or the token's; "" for the zero
+// EventDetail.
 func (d EventDetail) String() string {
 	switch {
 	case d.role != 0:
 		return d.role.String()
 	case d.provider != "":
 		return d.provider
+	case d.token.String() != "":
+		return d.token.String()
 	}
 	return d.reset.String()
 }
@@ -335,6 +375,11 @@ func (d EventDetail) String() string {
 func providerName(name string) bool {
 	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= config.MaxProviderNameChars &&
 		!strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// ofToken reports whether e is an event of one token, which names it.
+func (e Event) ofToken() bool {
+	return e.Kind == EventTokenMade || e.Kind == EventTokenRevoked || e.Kind == EventTokenRefused
 }
 
 // ofProvider reports whether e is an event of the provider, which names
@@ -412,8 +457,9 @@ func (e Event) checkMethodAndFactor() []error {
 }
 
 // checkDetail returns check's refusals of e's Detail: a role on
-// role-changed alone, a reset's kind on reset alone, and the provider's
-// name on an event of the provider alone.
+// role-changed alone, a reset's kind on reset alone, the provider's name
+// on an event of the provider alone, and a token's name on an event of
+// one token alone.
 func (e Event) checkDetail() []error {
 	var errs []error
 	role, named := e.Detail.Role()
@@ -438,7 +484,22 @@ func (e Event) checkDetail() []error {
 	case !e.ofProvider() && named:
 		errs = append(errs, fmt.Errorf("an event of the kind %s names no provider", e.Kind))
 	}
+	if err := e.checkToken(); err != nil {
+		errs = append(errs, err)
+	}
 	return errs
+}
+
+// checkToken returns checkDetail's refusal of e's token's name, which an
+// event of one token alone has.
+func (e Event) checkToken() error {
+	if _, named := e.Detail.Token(); named != e.ofToken() {
+		if named {
+			return fmt.Errorf("an event of the kind %s names no token", e.Kind)
+		}
+		return fmt.Errorf("an event of the kind %s is recorded with the token's name", e.Kind)
+	}
+	return nil
 }
 
 // SecurityLog keeps each account's security log, chained under the
@@ -846,8 +907,8 @@ func eventOf(r storedb.AllSecurityEventsRow) (Event, error) {
 // eventDetailOf returns the EventDetail that detail, a row's detail
 // column, holds for e, whose Kind and Method are read, or an error when
 // detail is not what the kind says it is: a role-changed's role, a
-// reset's kind, the provider's name of an event of the provider, and
-// nothing for any other kind.
+// reset's kind, the provider's name of an event of the provider, the
+// token's name of an event of one token, and nothing for any other kind.
 func eventDetailOf(e Event, detail sql.NullString) (EventDetail, error) {
 	switch {
 	case e.Kind == EventRoleChanged && detail.Valid:
@@ -865,11 +926,24 @@ func eventDetailOf(e Event, detail sql.NullString) (EventDetail, error) {
 	case e.ofProvider():
 		return EventDetail{}, fmt.Errorf("an event of the kind %s holds no provider's name of 1 to %d characters",
 			e.Kind, config.MaxProviderNameChars)
+	case e.ofToken():
+		return tokenDetailOf(e, detail)
 	case detail.Valid:
 		return EventDetail{}, fmt.Errorf("an event of the kind %s holds a detail, which that kind does not have",
 			e.Kind)
 	}
 	return EventDetail{}, nil
+}
+
+// tokenDetailOf returns the EventDetail that detail holds for e, an event
+// of one token: the token's name, as apitoken.NewName takes it, or an
+// error for none, or text that is not one.
+func tokenDetailOf(e Event, detail sql.NullString) (EventDetail, error) {
+	n, err := apitoken.NewName(detail.String)
+	if !detail.Valid || err != nil || n.String() != detail.String {
+		return EventDetail{}, fmt.Errorf("an event of the kind %s holds no token's name", e.Kind)
+	}
+	return DetailToken(n), nil
 }
 
 // Sweep deletes every event that is SecurityLogRetention old or older,

@@ -218,6 +218,12 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("address-reported", "", "", "", "Email change reported as not yours, and undone"),
 		you("password-reset", "", "", "", "Password reset with an emailed link"),
 		operator("new-blogs-allowed", "", "New blogs allowed again"),
+		you("token-made", "", "", "laptop script", `Made the token "laptop script"`),
+		you("token-revoked", "", "", "laptop script", `Revoked the token "laptop script"`),
+		you("tokens-ended", "", "", "", "Every token was ended, because the account was recovered or reset"),
+		operator("tokens-ended", "", "Every token was ended, because the account was recovered or reset"),
+		{"token-refused", "", "", "laptop script", by, "", "", `The token "laptop script" was used after it ended | ` +
+			"Unknown browser on an unknown system | by you"},
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)

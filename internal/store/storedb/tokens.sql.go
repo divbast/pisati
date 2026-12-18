@@ -30,7 +30,7 @@ func (q *Queries) CountLiveTokens(ctx context.Context, arg CountLiveTokensParams
 
 const endTokensOfUser = `-- name: EndTokensOfUser :execrows
 UPDATE api_tokens SET ended_at = CAST(?1 AS INTEGER), ended_why = CAST(?2 AS TEXT)
-WHERE user_id = ?3 AND ended_at IS NULL
+WHERE user_id = ?3 AND ended_at IS NULL AND expires_at > CAST(?1 AS INTEGER)
 `
 
 type EndTokensOfUserParams struct {
@@ -39,8 +39,9 @@ type EndTokensOfUserParams struct {
 	UserID int64
 }
 
-// EndTokensOfUser ends every token of user_id that has not ended, as why
-// at now, and returns how many it ended.
+// EndTokensOfUser ends every token of user_id that has not ended and is
+// not past its expiry at now, as why at now, and returns how many it
+// ended.
 func (q *Queries) EndTokensOfUser(ctx context.Context, arg EndTokensOfUserParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, endTokensOfUser, arg.Now, arg.Why, arg.UserID)
 	if err != nil {
@@ -169,24 +170,34 @@ func (q *Queries) SweepTokens(ctx context.Context, cutoff int64) (int64, error) 
 }
 
 const tokenBlogs = `-- name: TokenBlogs :many
-SELECT blog_id FROM api_token_blogs WHERE token_id = ? ORDER BY blog_id
+SELECT b.id, b.public_id, b.name
+FROM api_token_blogs AS tb
+JOIN blogs AS b ON b.id = tb.blog_id
+WHERE tb.token_id = ?
+ORDER BY tb.blog_id
 `
 
-// TokenBlogs returns the IDs of the blogs the token token_id is limited
-// to, the lowest first.
-func (q *Queries) TokenBlogs(ctx context.Context, tokenID int64) ([]int64, error) {
+type TokenBlogsRow struct {
+	ID       int64
+	PublicID string
+	Name     string
+}
+
+// TokenBlogs returns the ID, public ID and name of each blog the token
+// token_id is limited to, the lowest ID first.
+func (q *Queries) TokenBlogs(ctx context.Context, tokenID int64) ([]TokenBlogsRow, error) {
 	rows, err := q.db.QueryContext(ctx, tokenBlogs, tokenID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []int64
+	var items []TokenBlogsRow
 	for rows.Next() {
-		var blog_id int64
-		if err := rows.Scan(&blog_id); err != nil {
+		var i TokenBlogsRow
+		if err := rows.Scan(&i.ID, &i.PublicID, &i.Name); err != nil {
 			return nil, err
 		}
-		items = append(items, blog_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -198,9 +209,10 @@ func (q *Queries) TokenBlogs(ctx context.Context, tokenID int64) ([]int64, error
 }
 
 const tokenByDigest = `-- name: TokenByDigest :one
-SELECT t.id, t.public_id, t.user_id, t.may_read, t.may_create, t.may_update, t.may_delete, t.all_blogs,
+SELECT t.id, t.public_id, t.user_id, t.name, t.may_read, t.may_create, t.may_update, t.may_delete, t.all_blogs,
     t.created_at, t.expires_at, t.last_used_at, t.ended_at, t.ended_why, t.refused_logged_at,
-    u.role AS user_role, u.state AS user_state, s.api AS site_api
+    u.public_id AS user_public_id, u.username AS user_username, u.role AS user_role, u.state AS user_state,
+    u.created_at AS user_created_at, s.api AS site_api
 FROM api_tokens AS t
 JOIN users AS u ON u.id = t.user_id
 JOIN site_settings AS s ON s.id = 1
@@ -211,6 +223,7 @@ type TokenByDigestRow struct {
 	ID              int64
 	PublicID        string
 	UserID          int64
+	Name            string
 	MayRead         int64
 	MayCreate       int64
 	MayUpdate       int64
@@ -222,14 +235,18 @@ type TokenByDigestRow struct {
 	EndedAt         sql.NullInt64
 	EndedWhy        sql.NullString
 	RefusedLoggedAt sql.NullInt64
+	UserPublicID    string
+	UserUsername    string
 	UserRole        string
 	UserState       string
+	UserCreatedAt   int64
 	SiteAPI         int64
 }
 
 // TokenByDigest returns the token whose SHA-256 is digest, with its
-// account's role and state and the site's switch for the API, in one
-// read: no row when no token has the digest.
+// account's public ID, username, role, state and when it was made, and
+// the site's switch for the API, in one read: no row when no token has
+// the digest.
 func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDigestRow, error) {
 	row := q.db.QueryRowContext(ctx, tokenByDigest, digest)
 	var i TokenByDigestRow
@@ -237,6 +254,7 @@ func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDige
 		&i.ID,
 		&i.PublicID,
 		&i.UserID,
+		&i.Name,
 		&i.MayRead,
 		&i.MayCreate,
 		&i.MayUpdate,
@@ -248,9 +266,63 @@ func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDige
 		&i.EndedAt,
 		&i.EndedWhy,
 		&i.RefusedLoggedAt,
+		&i.UserPublicID,
+		&i.UserUsername,
 		&i.UserRole,
 		&i.UserState,
+		&i.UserCreatedAt,
 		&i.SiteAPI,
+	)
+	return i, err
+}
+
+const tokenOfUser = `-- name: TokenOfUser :one
+SELECT id, public_id, name, may_read, may_create, may_update, may_delete, all_blogs, created_at, expires_at,
+    last_used_at, ended_at, ended_why
+FROM api_tokens
+WHERE public_id = ? AND user_id = ?
+`
+
+type TokenOfUserParams struct {
+	PublicID string
+	UserID   int64
+}
+
+type TokenOfUserRow struct {
+	ID         int64
+	PublicID   string
+	Name       string
+	MayRead    int64
+	MayCreate  int64
+	MayUpdate  int64
+	MayDelete  int64
+	AllBlogs   int64
+	CreatedAt  int64
+	ExpiresAt  int64
+	LastUsedAt sql.NullInt64
+	EndedAt    sql.NullInt64
+	EndedWhy   sql.NullString
+}
+
+// TokenOfUser returns the token whose public ID is public_id when it is
+// one of user_id: no row for another account's token, or none.
+func (q *Queries) TokenOfUser(ctx context.Context, arg TokenOfUserParams) (TokenOfUserRow, error) {
+	row := q.db.QueryRowContext(ctx, tokenOfUser, arg.PublicID, arg.UserID)
+	var i TokenOfUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.PublicID,
+		&i.Name,
+		&i.MayRead,
+		&i.MayCreate,
+		&i.MayUpdate,
+		&i.MayDelete,
+		&i.AllBlogs,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.LastUsedAt,
+		&i.EndedAt,
+		&i.EndedWhy,
 	)
 	return i, err
 }

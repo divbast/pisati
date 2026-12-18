@@ -1,0 +1,16 @@
+From: "Pisati" <noreply@blog.example>
+To: <ana@example.org>
+Subject: A new token was made on Pisati
+Auto-Submitted: auto-generated
+MIME-Version: 1.0
+HTML part: false
+
+A token named "laptop script" was made on your account. It may: read, 
+update. It reaches: ana-writes. It ends on 10 March 2027.
+
+If this wasn't you, revoke it and change your password:
+https://blog.example/account/tokens
+
+-- 
+Pisati
+https://blog.example

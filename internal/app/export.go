@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/crypto"
@@ -38,8 +39,8 @@ const exportDate = "20060102"
 // it wrote as it applied, left out when it wrote none, its email address,
 // left out when it has none, the names and dates
 // of its passkeys, its link to the site's provider, left out when it has
-// none, the invites it made that still work, its live sessions, and its
-// security log within SecurityLogRetention, oldest first.
+// none, the invites it made that still work, its live sessions, its live
+// tokens, and its security log within SecurityLogRetention, oldest first.
 // SecurityLogIntact is false when the log's chain does not hold, as when
 // the database was changed outside Pisati. It holds no secret: no hash,
 // key, code, token, credential ID or public key, and no provider's
@@ -56,6 +57,7 @@ type exportDocument struct {
 	Provider          exportProvider  `json:"provider,omitzero"`
 	Invites           []exportInvite  `json:"invites"`
 	Sessions          []exportSession `json:"sessions"`
+	Tokens            []exportToken   `json:"tokens"`
 	SecurityLog       []exportEvent   `json:"security_log"`
 	SecurityLogIntact bool            `json:"security_log_intact"`
 }
@@ -104,6 +106,21 @@ type exportSession struct {
 	Created  time.Time `json:"created"`
 	LastSeen time.Time `json:"last_seen"`
 	Current  bool      `json:"current"`
+}
+
+// exportToken is one live token as the export shows it: its name, what
+// it may do, as apitoken.Scope spells it, whether it reaches every blog
+// of its account, the names of its blogs when it does not, when it was
+// made, when it was last used, left out when it never was, and when it
+// ends. Neither the token nor its digest is ever exported.
+type exportToken struct {
+	Name     string    `json:"name"`
+	Scopes   []string  `json:"scopes"`
+	AllBlogs bool      `json:"all_blogs"`
+	Blogs    []string  `json:"blogs"`
+	Made     time.Time `json:"made"`
+	LastUsed time.Time `json:"last_used,omitzero"`
+	Ends     time.Time `json:"ends"`
 }
 
 // exportEvent is one event of the security log as the export shows it,
@@ -274,7 +291,8 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	doc := exportDocument{
 		Username: acct.Username.String(), PublicID: acct.PublicID.String(), Role: acct.Role.String(),
 		State: acct.State.String(), Created: acct.Created.UTC(),
-		Passkeys: []exportPasskey{}, Invites: []exportInvite{}, Sessions: []exportSession{}, SecurityLog: []exportEvent{},
+		Passkeys: []exportPasskey{}, Invites: []exportInvite{}, Sessions: []exportSession{}, Tokens: []exportToken{},
+		SecurityLog: []exportEvent{},
 	}
 	note, err := q.ApplicationNote(ctx, int64(acct.ID))
 	if err != nil {
@@ -297,6 +315,9 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		return exportDocument{}, err
 	}
 	if err := gatherSessions(ctx, q, acct.ID, current, now, &doc); err != nil {
+		return exportDocument{}, err
+	}
+	if err := gatherTokens(ctx, q, acct.ID, now, &doc); err != nil {
 		return exportDocument{}, err
 	}
 	events, found, err := a.log.allIn(ctx, q, acct.ID)
@@ -417,6 +438,36 @@ func gatherSessions(ctx context.Context, q *storedb.Queries, user auth.UserID, c
 			Browser: browser.String(), System: system.String(), Created: time.UnixMilli(r.CreatedAt).UTC(),
 			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(), Current: r.PublicID == current.String(),
 		})
+	}
+	return nil
+}
+
+// gatherTokens adds to doc, through q, the tokens of the account user
+// live at now.
+func gatherTokens(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time, doc *exportDocument) error {
+	rows, err := q.TokensOfUser(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the account's tokens cannot be read from the database: %w", err)
+	}
+	for _, r := range rows {
+		info, err := tokenInfoIn(ctx, q, r, now)
+		if err != nil {
+			return err
+		}
+		if info.Standing != apitoken.Live {
+			continue
+		}
+		x := exportToken{
+			Name: info.Name.String(), Scopes: []string{}, AllBlogs: info.AllBlogs, Blogs: []string{}, Made: info.Made,
+			LastUsed: info.LastUsed, Ends: info.Ends,
+		}
+		for _, sc := range info.Scopes.List() {
+			x.Scopes = append(x.Scopes, sc.String())
+		}
+		for _, b := range info.Blogs {
+			x.Blogs = append(x.Blogs, b.Name.String())
+		}
+		doc.Tokens = append(doc.Tokens, x)
 	}
 	return nil
 }

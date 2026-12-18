@@ -17,6 +17,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/mailkit"
@@ -108,6 +109,24 @@ func accountValues() mailview.AccountValues {
 		What: msg.MailAdminResetWhat(msg.English, app.ResetPassword),
 		Link: "https://riverside.example/login/reset/CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", At: at, CodesLeft: 3,
 		Blog: "harbour", Standing: blog.StandingSuspended, Reason: "Spam links", Signups: 2, Reports: 1,
+		Token: madeToken(),
+	}
+}
+
+// madeToken is the token every token-made message tells of: the
+// approved text's example.
+func madeToken() app.TokenInfo {
+	name, err := apitoken.NewName("laptop publishing script")
+	if err != nil {
+		panic(err)
+	}
+	scopes, err := apitoken.NewScopes(apitoken.ScopeRead, apitoken.ScopeCreate)
+	if err != nil {
+		panic(err)
+	}
+	return app.TokenInfo{
+		Name: name, Scopes: scopes, AllBlogs: true, Made: at,
+		Ends: time.Date(2027, time.March, 18, 9, 0, 0, 0, time.UTC),
 	}
 }
 
@@ -116,7 +135,7 @@ var accountKinds = []mail.Kind{
 	mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 	mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging,
 	mail.KindAddressRemoved, mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding,
-	mail.KindAdminDigest,
+	mail.KindAdminDigest, mail.KindTokenMade,
 }
 
 // TestAccountGolden: every account message, as plain text alone, signed
@@ -187,6 +206,7 @@ func TestAccountRefusals(t *testing.T) {
 		{mail.KindBlogStanding, func(v *mailview.AccountValues) { v.Standing = 0 }},
 		{mail.KindBlogStanding, func(v *mailview.AccountValues) { v.At = time.Time{} }},
 		{mail.KindAdminDigest, func(v *mailview.AccountValues) { v.Signups, v.Reports = 0, 0 }},
+		{mail.KindTokenMade, func(v *mailview.AccountValues) { v.Token = app.TokenInfo{} }},
 	} {
 		v := accountValues()
 		c.drop(&v)

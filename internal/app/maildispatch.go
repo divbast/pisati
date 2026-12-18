@@ -108,6 +108,9 @@ type AccountMail struct {
 	// Signups and Reports are how many sign-ups and reports an admin
 	// digest tells are waiting.
 	Signups, Reports int
+	// Token is the token a token-made message tells of, as it is when
+	// the message is sent.
+	Token TokenInfo
 }
 
 // BlogMail are the values a blog's confirmation names.
@@ -659,6 +662,9 @@ func (w *DispatchWorker) accountDetail(ctx context.Context, q *storedb.Queries, 
 	case mail.KindAdminDigest:
 		v.Signups, v.Reports, err = digestCountsOf(row.Detail)
 		return builder{}, err
+	case mail.KindTokenMade:
+		v.Token, err = madeTokenOf(ctx, q, to.account.ID, row.Detail, now)
+		return builder{}, err
 	case mail.KindMethodChanged, mail.KindAddressTaken, mail.KindSubscribeConfirm, mail.KindReplyToConfirm,
 		mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage:
 	}
@@ -848,7 +854,7 @@ func (w *DispatchWorker) blogMessage(ctx context.Context, q *storedb.Queries, k 
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindReset, mail.KindAddressConfirm, mail.KindAddressChanging, mail.KindAddressRemoved,
 		mail.KindAddressTaken, mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter,
-		mail.KindAdminMessage, mail.KindAdminDigest:
+		mail.KindAdminMessage, mail.KindAdminDigest, mail.KindTokenMade:
 		return builder{}, unbuildablef("a message of kind %s is not a blog's confirmation, %s", k, bug)
 	}
 	if b.parts, err = w.d.Text.Blog(k, f, v); err != nil {

@@ -229,8 +229,8 @@ func (k *tokenQueries) byDigest(t *testing.T) {
 	if _, err := k.q.TokenByDigest(t.Context(), digestOf("none")); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("TokenByDigest of an unknown digest: %v, want no row", err)
 	}
-	if blogs, err := k.q.TokenBlogs(t.Context(), k.first); err != nil || !slices.Equal(blogs, []int64{1}) {
-		t.Errorf("TokenBlogs = %v, %v; want [1]", blogs, err)
+	if blogs, err := k.q.TokenBlogs(t.Context(), k.first); err != nil || len(blogs) != 1 || blogs[0].ID != 1 {
+		t.Errorf("TokenBlogs = %v, %v; want the blog 1", blogs, err)
 	}
 }
 
@@ -306,12 +306,12 @@ func (k *tokenQueries) ending(t *testing.T) {
 	if n := live(1, 150); n != 1 {
 		t.Errorf("live tokens after a revocation = %d, want 1", n)
 	}
-	ended, err := k.q.EndTokensOfUser(t.Context(), storedb.EndTokensOfUserParams{Now: 1200, Why: "reset", UserID: 1})
+	ended, err := k.q.EndTokensOfUser(t.Context(), storedb.EndTokensOfUserParams{Now: 900, Why: "reset", UserID: 1})
 	if err != nil || ended != 1 {
 		t.Errorf("EndTokensOfUser = %d, %v; want 1, the one not yet ended", ended, err)
 	}
-	if got := schemaRows(t, k.s, `SELECT ended_at || ended_why FROM api_tokens WHERE id = 1`); !slices.Equal(got, []string{"1200reset"}) {
-		t.Errorf("the reset token = %q, want 1200reset", got)
+	if got := schemaRows(t, k.s, `SELECT ended_at || ended_why FROM api_tokens WHERE id = 1`); !slices.Equal(got, []string{"900reset"}) {
+		t.Errorf("the reset token = %q, want 900reset", got)
 	}
 	if n := live(2, 150); n != 1 {
 		t.Errorf("another account's live tokens = %d, want 1", n)
@@ -323,9 +323,9 @@ func (k *tokenQueries) ending(t *testing.T) {
 }
 
 func (k *tokenQueries) sweep(t *testing.T) {
-	// first expires at 1000, second ended at 1100 (it expires at 2000),
+	// first ended at 900 (it expires at 1000), second ended at 1100 (it expires at 2000),
 	// other expires at 3000.
-	for _, c := range []struct{ cutoff, deleted int64 }{{999, 0}, {1001, 1}, {1100, 0}, {1150, 1}, {2999, 0}, {3001, 1}} {
+	for _, c := range []struct{ cutoff, deleted int64 }{{899, 0}, {901, 1}, {1100, 0}, {1150, 1}, {2999, 0}, {3001, 1}} {
 		if n, err := k.q.SweepTokens(t.Context(), c.cutoff); err != nil || n != c.deleted {
 			t.Errorf("SweepTokens(%d) = %d, %v; want %d", c.cutoff, n, err, c.deleted)
 		}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -41,6 +42,8 @@ type AccountValues struct {
 	// Signups and Reports are how many sign-ups and reports an admin
 	// digest tells are waiting.
 	Signups, Reports int
+	// Token is the token a token-made message tells of.
+	Token app.TokenInfo
 }
 
 // Account returns the account message of kind k, in l, from v: plain
@@ -65,8 +68,21 @@ func Account(l msg.Lang, k mail.Kind, v AccountValues) (Parts, error) {
 }
 
 // accountText returns the subject and the text of k's message, or the
-// error Account returns.
+// error Account returns, as securityText and serviceText write each
+// group's.
 func accountText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string, err error) {
+	switch k.Group() {
+	case mail.GroupSecurity:
+		return securityText(l, k, v)
+	case mail.GroupService:
+		return serviceText(l, k, v)
+	case mail.GroupBlog, mail.GroupBulk:
+	}
+	return "", "", fmt.Errorf("%w: %q is not an account message", ErrKind, k)
+}
+
+// securityText is accountText for a kind of mail.GroupSecurity.
+func securityText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string, err error) {
 	user, at, link := v.Username != "", !v.At.IsZero(), v.Link != ""
 	switch k {
 	case mail.KindMethodChanged:
@@ -86,11 +102,6 @@ func accountText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string
 	case mail.KindAdminReset:
 		return msg.MailAdminResetSubject(l, v.Site), msg.MailAdminResetBody(l, v.Site, v.What, v.Username, v.At),
 			need(k, user, at, v.What != "")
-	case mail.KindReset:
-		return msg.MailResetSubject(l, v.Site), msg.MailResetBody(l, v.Username, v.Link), need(k, user, link)
-	case mail.KindAddressConfirm:
-		return msg.MailAddressConfirmSubject(l, v.Site), msg.MailAddressConfirmBody(l, v.Username, v.Link),
-			need(k, user, link)
 	case mail.KindAddressChanging:
 		return msg.MailAddressChangingSubject(l, v.Site), msg.MailAddressChangingBody(l, v.Username, v.At, v.Link),
 			need(k, user, at, link)
@@ -99,19 +110,40 @@ func accountText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string
 			need(k, user, at, link)
 	case mail.KindAddressTaken:
 		return msg.MailAddressTakenSubject(l, v.Site), msg.MailAddressTakenBody(l, v.Site, v.At), need(k, at)
+	case mail.KindTokenMade:
+		return msg.MailTokenMadeSubject(l, v.Site), msg.MailTokenMadeBody(l, v.Token, v.Base),
+			need(k, v.Token.Name.String() != "", len(v.Token.Scopes.List()) > 0, !v.Token.Ends.IsZero())
+	case mail.KindReset, mail.KindAddressConfirm, mail.KindAddressReported, mail.KindBlogStanding,
+		mail.KindAdminDigest, mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
+		mail.KindAdminMessage:
+	}
+	return "", "", fmt.Errorf("%w: %q is not an account message about the account's security", ErrKind, k)
+}
+
+// serviceText is accountText for a kind of mail.GroupService.
+func serviceText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body string, err error) {
+	user, link := v.Username != "", v.Link != ""
+	switch k {
+	case mail.KindReset:
+		return msg.MailResetSubject(l, v.Site), msg.MailResetBody(l, v.Username, v.Link), need(k, user, link)
+	case mail.KindAddressConfirm:
+		return msg.MailAddressConfirmSubject(l, v.Site), msg.MailAddressConfirmBody(l, v.Username, v.Link),
+			need(k, user, link)
 	case mail.KindAddressReported:
 		return msg.MailAddressReportedSubject(l, v.Site), msg.MailAddressReportedBody(l, v.Username), need(k, user)
 	case mail.KindBlogStanding:
 		return msg.MailBlogStandingSubject(l, v.Blog, v.Standing),
 			msg.MailBlogStandingBody(l, v.Standing, v.Reason, v.At, v.Base),
-			need(k, v.Blog != "", v.Standing.String() != "", at)
+			need(k, v.Blog != "", v.Standing.String() != "", !v.At.IsZero())
 	case mail.KindAdminDigest:
 		return msg.MailAdminDigestSubject(l, v.Site, v.Signups, v.Reports),
 			msg.MailAdminDigestBody(l, v.Signups, v.Reports, v.Base), need(k, v.Signups+v.Reports > 0)
-	case mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
+	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
+		mail.KindAdminReset, mail.KindAddressChanging, mail.KindAddressRemoved, mail.KindAddressTaken,
+		mail.KindTokenMade, mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
 		mail.KindAdminMessage:
 	}
-	return "", "", fmt.Errorf("%w: %q is not an account message", ErrKind, k)
+	return "", "", fmt.Errorf("%w: %q is not an account service message", ErrKind, k)
 }
 
 // need returns ErrMissing, naming k, unless every one of have holds.

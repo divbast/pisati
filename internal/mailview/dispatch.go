@@ -24,6 +24,7 @@ func (t Texts) Account(k mail.Kind, v app.AccountMail) (app.MailParts, error) {
 	values := AccountValues{
 		Site: v.Site, Base: v.Base, Username: v.Username, Link: v.Link, At: v.At, CodesLeft: v.CodesLeft,
 		Blog: v.Blog, Standing: v.Standing, Reason: v.Reason, Signups: v.Signups, Reports: v.Reports,
+		Token: v.Token,
 	}
 	if v.Agent != (auth.Agent{}) {
 		values.Browser, values.System = msg.BrowserName(t.Lang, v.Agent.Browser), msg.SystemName(t.Lang, v.Agent.System)

@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
@@ -1462,6 +1463,44 @@ func (e english) mailBlogStandingBody(s blog.Standing, reason string, at time.Ti
 	return line + "\n\n" + base + "/blogs"
 }
 
+func (english) mailTokenMadeSubject(site string) string { return "A new token was made on " + site }
+
+func (english) mailTokenMadeBody(t app.TokenInfo, base string) string {
+	scopes := make([]string, 0, 4)
+	for _, sc := range t.Scopes.List() {
+		scopes = append(scopes, tokenScope(sc))
+	}
+	reach := "all your blogs"
+	if !t.AllBlogs {
+		names := make([]string, 0, len(t.Blogs))
+		for _, b := range t.Blogs {
+			names = append(names, b.Name.String())
+		}
+		reach = strings.Join(names, ", ")
+		if len(names) == 0 {
+			reach = "no blogs: its blogs were deleted"
+		}
+	}
+	return "A token named \"" + t.Name.String() + "\" was made on your account. It may: " + strings.Join(scopes, ", ") +
+		". It reaches: " + reach + ". It ends on " + t.Ends.UTC().Format("2 January 2006") + ".\n\n" +
+		"If this wasn't you, revoke it and change your password:\n" + base + "/account/tokens"
+}
+
+// tokenScope names the scope sc as the token pages do.
+func tokenScope(sc apitoken.Scope) string {
+	switch sc {
+	case apitoken.ScopeRead:
+		return "read"
+	case apitoken.ScopeCreate:
+		return "create"
+	case apitoken.ScopeUpdate:
+		return "update"
+	case apitoken.ScopeDelete:
+		return "delete"
+	}
+	return ""
+}
+
 func (english) mailSignature(site, base string) string { return "-- \n" + site + "\n" + base }
 
 func (english) mailSubscribeConfirmSubject(blog string) string {
@@ -1524,6 +1563,16 @@ func (english) eventAddressRemoved() string  { return "Email address removed" }
 func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
 func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" }
+
+func (english) eventTokenMade(name string) string    { return "Made the token \"" + name + "\"" }
+func (english) eventTokenRevoked(name string) string { return "Revoked the token \"" + name + "\"" }
+func (english) eventTokensEnded() string {
+	return "Every token was ended, because the account was recovered or reset"
+}
+
+func (english) eventTokenRefused(name string) string {
+	return "The token \"" + name + "\" was used after it ended"
+}
 
 func (english) emailHeading() string { return "Email" }
 func (english) emailNone() string {

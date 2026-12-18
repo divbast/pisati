@@ -9,7 +9,8 @@ import "github.com/divbast/pisati/internal/core/closed"
 // spells it "", and ParseKind never returns it.
 type Kind uint8
 
-// The kinds: account mail, then the blogs' mail, then bulk mail.
+// The kinds: account mail, then the blogs' mail, then bulk mail, then the
+// account mail added after them.
 const (
 	// KindMethodChanged tells an account a sign-in method changed.
 	KindMethodChanged Kind = iota + 1
@@ -57,6 +58,8 @@ const (
 	// KindAdminDigest tells an owner or an admin how many sign-ups and
 	// reports are waiting, at most once a day.
 	KindAdminDigest
+	// KindTokenMade tells an account a personal token was made on it.
+	KindTokenMade
 )
 
 // String returns k as the database spells it, as in new-browser; "" for
@@ -99,6 +102,8 @@ func (k Kind) String() string {
 		return "admin-message"
 	case KindAdminDigest:
 		return "admin-digest"
+	case KindTokenMade:
+		return "token-made"
 	}
 	return ""
 }
@@ -136,7 +141,7 @@ const (
 func (k Kind) Group() Group {
 	switch k {
 	case KindMethodChanged, KindRecoveryUsed, KindSecondStepFailed, KindNewBrowser, KindAdminReset,
-		KindAddressChanging, KindAddressRemoved, KindAddressTaken:
+		KindAddressChanging, KindAddressRemoved, KindAddressTaken, KindTokenMade:
 		return GroupSecurity
 	case KindReset, KindAddressConfirm, KindAddressReported, KindBlogStanding, KindAdminDigest:
 		return GroupService
@@ -156,7 +161,7 @@ func (k Kind) confirms() bool {
 		return true
 	case KindMethodChanged, KindRecoveryUsed, KindSecondStepFailed, KindNewBrowser, KindAdminReset,
 		KindReset, KindAddressChanging, KindAddressRemoved, KindAddressTaken, KindAddressReported,
-		KindBlogStanding, KindTest, KindNewsletter, KindAdminMessage, KindAdminDigest:
+		KindBlogStanding, KindTest, KindNewsletter, KindAdminMessage, KindAdminDigest, KindTokenMade:
 	}
 	return false
 }

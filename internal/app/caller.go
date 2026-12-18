@@ -28,14 +28,17 @@ func (TokenCaller) caller() {}
 
 // TokenCaller is a call made with a personal token: the token's account,
 // as the call's authentication read it, what the token may do and where,
-// and the token's row ID, public ID and name. The zero TokenCaller has no
-// account: every use case refuses it, as it refuses the zero Session.
+// and the token's row ID, public ID and name, and, for one Tokens.Caller
+// returned, the token as it read it, which Tokens.Info gives. The zero
+// TokenCaller has no account: every use case refuses it, as it refuses
+// the zero Session.
 type TokenCaller struct {
 	acct     account.Account
 	grant    apitoken.Grant
 	id       int64
 	publicID account.PublicID
 	name     apitoken.Name
+	info     TokenInfo
 }
 
 // newTokenCaller returns the TokenCaller of the token whose row ID is id,

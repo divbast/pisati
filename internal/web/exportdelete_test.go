@@ -61,6 +61,15 @@ type webExport struct {
 		LastSeen time.Time `json:"last_seen"`
 		Current  bool      `json:"current"`
 	} `json:"sessions"`
+	Tokens []struct {
+		Name     string    `json:"name"`
+		Scopes   []string  `json:"scopes"`
+		AllBlogs bool      `json:"all_blogs"`
+		Blogs    []string  `json:"blogs"`
+		Made     time.Time `json:"made"`
+		LastUsed time.Time `json:"last_used"`
+		Ends     time.Time `json:"ends"`
+	} `json:"tokens"`
 	SecurityLog []struct {
 		At      time.Time `json:"at"`
 		Kind    string    `json:"kind"`

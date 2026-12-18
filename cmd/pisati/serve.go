@@ -815,13 +815,19 @@ func startNewAccounts(h Host, cfg config.Config, token auth.SetupToken, st *stat
 	return err
 }
 
-// startPublishing makes, in order, into uc, the share links, the blogs
-// and posts, the reader, the search, the use cases that send mail, the
+// startPublishing makes, in order, into uc, the share links, the tokens,
+// the blogs and posts, the reader, the search, the use cases that send mail, the
 // feeds and the sitemaps.
 func startPublishing(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger,
 	uc *accountUseCases,
 ) (err error) {
 	uc.shares, err = app.NewShares(app.SharesDeps{Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return err
+	}
+	uc.tokens, err = app.NewTokens(app.TokensDeps{
+		Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
+	})
 	if err != nil {
 		return err
 	}
@@ -944,6 +950,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "expired notices", Run: uc.notices.Sweep},
 		{What: "invites ended 30 days ago", Run: uc.invites.Sweep},
 		{What: "expired share links", Run: uc.shares.Sweep},
+		{What: "tokens ended 30 days ago", Run: uc.tokens.Sweep},
 		{What: "expired unlocks of password blogs", Run: uc.unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},
 		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
@@ -1137,6 +1144,7 @@ type accountUseCases struct {
 	blogs       *app.Blogs
 	posts       *app.Posts
 	shares      *app.Shares
+	tokens      *app.Tokens
 	reading     *app.Reading
 	reader      *app.Reader
 	feeds       *app.Feeds

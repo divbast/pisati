@@ -116,6 +116,17 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 		text = msg.EventPasswordReset(l)
 	case app.EventNewBlogsAllowed:
 		text = msg.EventNewBlogsAllowed(l)
+	case app.EventTokenMade:
+		name, _ := e.Detail.Token()
+		text = msg.EventTokenMade(l, name.String())
+	case app.EventTokenRevoked:
+		name, _ := e.Detail.Token()
+		text = msg.EventTokenRevoked(l, name.String())
+	case app.EventTokensEnded:
+		text = msg.EventTokensEnded(l)
+	case app.EventTokenRefused:
+		name, _ := e.Detail.Token()
+		text = msg.EventTokenRefused(l, name.String())
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)

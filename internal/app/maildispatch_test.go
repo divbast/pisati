@@ -768,6 +768,16 @@ var everyKind = []kindCase{
 	{kind: mail.KindAdminDigest, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		return app.OutboxMessage{Kind: mail.KindAdminDigest, User: anaOf(t, w), Detail: "2,1"}
 	}},
+	{kind: mail.KindTokenMade, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
+		ana := anaOf(t, w)
+		blog := w.blog(t, ana, mail.FormatText)
+		public := newPublicID(t).String()
+		token := w.id(t, `INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update,
+			may_delete, all_blogs, created_at, expires_at) VALUES (?, ?, 'laptop script', randomblob(32), 1, 0, 1, 0, 0, ?, ?)
+			RETURNING id`, public, ana, w.clock().UnixMilli(), w.clock().Add(90*24*time.Hour).UnixMilli())
+		w.exec(t, `INSERT INTO api_token_blogs (token_id, blog_id) VALUES (?, ?)`, token, blog)
+		return app.OutboxMessage{Kind: mail.KindTokenMade, User: ana, Detail: public}
+	}},
 	{kind: mail.KindSubscribeConfirm, token: `SELECT confirm_token FROM subscribers`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		blog := w.blog(t, anaOf(t, w), mail.FormatHTML)
 		w.replyTo(t, blog, "ana.replies@example.org")

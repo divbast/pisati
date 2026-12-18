@@ -2159,6 +2159,17 @@ func MailBlogStandingBody(l Lang, s blog.Standing, reason string, at time.Time, 
 	return l.text().mailBlogStandingBody(s, reason, at, base)
 }
 
+// MailTokenMadeSubject is the subject of the message that tells an
+// account a token was made on it, on the site named site.
+func MailTokenMadeSubject(l Lang, site string) string { return l.text().mailTokenMadeSubject(site) }
+
+// MailTokenMadeBody is the text of that message: the token's name, what
+// it may do, which blogs it reaches, and when it ends, then the link to
+// the token pages under base, the site's address, to revoke it.
+func MailTokenMadeBody(l Lang, t app.TokenInfo, base string) string {
+	return l.text().mailTokenMadeBody(t, base)
+}
+
 // MailSignature ends every account message: the signature separator, a
 // line of its own, then the site's name, site, and its address, base.
 func MailSignature(l Lang, site, base string) string { return l.text().mailSignature(site, base) }
@@ -2256,6 +2267,20 @@ func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
 // EventNewBlogsAllowed tells of an admin of the site allowing the account
 // to make new blogs again.
 func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
+
+// EventTokenMade tells of the personal token named name made.
+func EventTokenMade(l Lang, name string) string { return l.text().eventTokenMade(name) }
+
+// EventTokenRevoked tells of the personal token named name revoked.
+func EventTokenRevoked(l Lang, name string) string { return l.text().eventTokenRevoked(name) }
+
+// EventTokensEnded tells of every personal token of the account ended by
+// a recovery or a reset of the account.
+func EventTokensEnded(l Lang) string { return l.text().eventTokensEnded() }
+
+// EventTokenRefused tells of the personal token named name used after it
+// ended.
+func EventTokenRefused(l Lang, name string) string { return l.text().eventTokenRefused(name) }
 
 // EmailHeading heads the account's email page, and its link.
 func EmailHeading(l Lang) string { return l.text().emailHeading() }
