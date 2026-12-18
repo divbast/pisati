@@ -55,38 +55,53 @@ func isFence(line, fence string) bool {
 	return strings.TrimRight(line, " \t") == fence
 }
 
-// parse returns the keys of the front matter block, and false for a block
-// that is not front matter Read reads: one of more than MaxFrontMatter
-// bytes, one that does not parse within the limits, one that is not a
-// mapping, and one whose keys repeat, in any case, or that holds an
-// alias. A block of white space alone holds no keys.
-func parse(block string) (map[string]yaml.Node, bool) {
+// parse returns the keys of the front matter block, as the file spelt
+// them, with their values, and false for a block that is not front
+// matter Read reads: one of more than MaxFrontMatter bytes, one that does
+// not parse within the limits, one that is not a mapping, and one with a
+// key that is not text, a key that repeats, in any case, or an alias. A
+// block of white space alone holds no keys.
+func parse(block string) (map[string]*yaml.Node, bool) {
 	if len(block) > MaxFrontMatter {
 		return nil, false
 	}
 	if strings.TrimSpace(block) == "" {
-		return map[string]yaml.Node{}, true
+		return map[string]*yaml.Node{}, true
 	}
-	var keys map[string]yaml.Node
+	// The block is loaded as nodes, never into a Go map: yaml's own check
+	// that a map's keys differ compares every pair of keys, so its cost
+	// grows with the square of their count. The keys are checked here in
+	// one pass instead.
+	var doc yaml.Node
 	limits := loaderlimits.New(loaderlimits.DepthValue(MaxDepth), loaderlimits.AliasFunc(noAlias))
-	if err := yaml.Load([]byte(block), &keys, yaml.WithPlugin(limits)); err != nil || keys == nil {
+	if err := yaml.Load([]byte(block), &doc, yaml.WithPlugin(limits)); err != nil || len(doc.Content) != 1 {
 		return nil, false
 	}
-	seen := make(map[string]bool, len(keys))
-	for k, n := range keys {
-		lower := strings.ToLower(k)
-		// A value is copied into the map as the parser composed it, with
-		// no alias expanded, so the limits' alias rule never sees one
-		// there: each is looked for here. The depth limit bounds the walk.
-		if seen[lower] || hasAlias(&n) {
+	m := doc.Content[0]
+	if m.Kind != yaml.MappingNode || len(m.Content)%2 != 0 {
+		return nil, false
+	}
+	keys := make(map[string]*yaml.Node, len(m.Content)/2)
+	seen := make(map[string]bool, len(m.Content)/2)
+	for i := 0; i < len(m.Content); i += 2 {
+		k, v := m.Content[i], m.Content[i+1]
+		// A key that is an alias, or a merge key, is no text key. Nodes
+		// hold aliases unexpanded, so the limits' alias rule, which
+		// judges expansions, never sees one: each value is walked for
+		// them here, a walk the depth limit bounds.
+		lower := strings.ToLower(k.Value)
+		if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" || seen[lower] || hasAlias(v) {
 			return nil, false
 		}
 		seen[lower] = true
+		keys[k.Value] = v
 	}
 	return keys, true
 }
 
-// noAlias refuses the first alias the parser expands.
+// noAlias refuses the first alias the parser expands. Loading into nodes
+// expands none, so parse's own walk is what refuses an alias; this rule
+// holds should the parser ever expand one.
 func noAlias(aliasCount, _ int) error {
 	if aliasCount > 0 {
 		return errAlias
@@ -102,11 +117,10 @@ func hasAlias(n *yaml.Node) bool {
 // apply returns d with the values keys gives it, and what the writer is
 // told: the keys nothing reads and the tags left out. A value its key
 // does not take is a *RefusedError.
-func apply(d Draft, keys map[string]yaml.Node, tagsIn func(string, render.Font) ([]string, error)) (Draft, []Note, error) {
+func apply(d Draft, keys map[string]*yaml.Node, tagsIn func(string, render.Font) ([]string, error)) (Draft, []Note, error) {
 	r := reading{d: d}
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
-		n := keys[k]
-		if err := r.key(k, &n); err != nil {
+		if err := r.key(k, keys[k]); err != nil {
 			return Draft{}, nil, err
 		}
 	}

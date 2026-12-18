@@ -127,8 +127,9 @@ func (e *RefusedError) Unwrap() error { return e.Err }
 // Read reads the file named name that holds data, and returns the draft
 // it makes with what the writer is told of it, or a *RefusedError. tagsIn
 // returns the hashtags a text holds in a font, and is given the draft's;
-// an error from it is returned as it is. Only the last part of name after any / or \ is read, and only to
-// check its ending and to make a slug.
+// an error from it is returned as it is. Only the last part of name
+// after any / or \ is read, and only to check its ending and to make a
+// slug.
 func Read(name string, data []byte, tagsIn func(text string, font render.Font) ([]string, error)) (Draft, []Note, error) {
 	slug, err := nameSlug(name)
 	if err != nil {
@@ -139,7 +140,7 @@ func Read(name string, data []byte, tagsIn func(text string, font render.Font) (
 		return Draft{}, nil, err
 	}
 	d := Draft{Text: text, Slug: slug, Date: post.NoDate{}}
-	var keys map[string]yaml.Node
+	var keys map[string]*yaml.Node
 	var notes []Note
 	switch block, body, opened, closed := split(text); {
 	case !opened:

@@ -563,11 +563,21 @@ linters:
           deny:
             - pkg: context
               desc: importfile takes no context
+            - pkg: crypto/rand
+              desc: randomness comes from the shell
+            - pkg: database/sql
+              desc: importfile does no I/O
             - pkg: log
               desc: importfile does not log
             - pkg: net$
               desc: importfile does no I/O
             - pkg: net/http
+              desc: importfile does no I/O
+            - pkg: net/rpc
+              desc: importfile does no I/O
+            - pkg: net/smtp
+              desc: importfile does no I/O
+            - pkg: net/textproto
               desc: importfile does no I/O
             - pkg: os
               desc: importfile does no I/O
