@@ -95,6 +95,9 @@ type settingsView struct {
 	// gopher is the blog's line about Gopher: its address, or why it has
 	// none.
 	gopher string
+	// suspended is whether the blog is suspended, whose settings say so and
+	// have no button that saves.
+	suspended bool
 }
 
 // fediverseView is a blog's settings about the fediverse: what it says of
@@ -190,6 +193,7 @@ func (s *Site) showSettings(w http.ResponseWriter, r *http.Request, change func(
 	v.mail = s.mail
 	v.fediverse = s.fediverseOf(l, b)
 	v.gopher = s.gopherLine(l, b)
+	v.suspended = b.Standing == blog.StandingSuspended
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusOK, msg.BlogSettingsTitle(l, v.heading), settingsContent(l, v))

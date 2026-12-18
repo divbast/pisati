@@ -734,6 +734,10 @@ func (s *Site) routes(mux *http.ServeMux) {
 			s.signInLimit(storeNothing(http.HandlerFunc(s.changeEmail))))
 		s.Route(mux, "POST "+accountEmailRemovePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 			s.signInLimit(storeNothing(http.HandlerFunc(s.removeEmail))))
+		// An owner's or admin's switch of the daily email checks no second
+		// factor.
+		s.Route(mux, "POST "+accountEmailDigestPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+			storeNothing(http.HandlerFunc(s.setDigest)))
 	}
 	// The page that asks for a password reset link is there only while
 	// the site sends mail and lets an account sign in with a password,

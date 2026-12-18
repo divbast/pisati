@@ -255,8 +255,8 @@ func blogOf(row storedb.Blog, zones Zones) (blog.Blog, error) {
 // BlogSummary is a blog as the list of a writer's blogs shows it: its
 // public ID, name, title and visibility, how many posts it has, not
 // counting its pages, how many accounts follow it, whether it is on the
-// fediverse, and if not, why; and Note, what an admin of the site did to
-// it, while it is hidden or suspended and for admin.LiftShown after it
+// fediverse, and if not, why; its Standing; and Note, what an admin of
+// the site did to it, while it is hidden or suspended and for admin.LiftShown after it
 // was made normal again, the zero StandingNote otherwise.
 type BlogSummary struct {
 	PublicID   account.PublicID
@@ -266,6 +266,7 @@ type BlogSummary struct {
 	Posts      int
 	Followers  int
 	Fediverse  FediverseState
+	Standing   blog.Standing
 	Note       StandingNote
 }
 
@@ -312,6 +313,7 @@ func (b *Blogs) List(ctx context.Context, s Session) ([]BlogSummary, error) {
 				return err
 			}
 			sum.Fediverse = fediverseOf(set, own, sum.Visibility, standing, acct.State)
+			sum.Standing = standing
 			sum.Note = noteOf(standing, row.StandingReason, row.StandingAt, now)
 			list = append(list, sum)
 		}
@@ -541,8 +543,9 @@ func roleOf(ctx context.Context, q *storedb.Queries, user auth.UserID) (account.
 // trust the writer's CSS is rewritten for now; how many posts and pages
 // it has, together and the pages alone; whether it is the blog named
 // after its account, which goes only with the account; how many accounts
-// follow it; whether it is on the fediverse, and if not, why; and
-// whether the read rule lets Gopher serve it with its switch on.
+// follow it; whether it is on the fediverse, and if not, why; its
+// Standing; and whether the read rule lets Gopher serve it with its
+// switch on.
 type BlogView struct {
 	Blog        blog.Blog
 	PasswordSet bool
@@ -553,6 +556,7 @@ type BlogView struct {
 	AccountBlog bool
 	Followers   int
 	Fediverse   FediverseState
+	Standing    blog.Standing
 	Gopher      GopherReach
 }
 
@@ -638,6 +642,7 @@ func (b *Blogs) Get(ctx context.Context, s Session, id account.PublicID) (BlogVi
 		if err != nil {
 			return err
 		}
+		v.Standing = standing
 		v.Fediverse = fediverseOf(set, own, v.Blog.Settings.Visibility, standing, acct.State)
 		v.Gopher = gopherReachOf(own, v.Blog, standing, acct.State)
 		return nil

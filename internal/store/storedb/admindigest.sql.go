@@ -82,6 +82,19 @@ func (q *Queries) DigestDue(ctx context.Context, arg DigestDueParams) ([]DigestD
 	return items, nil
 }
 
+const digestIsOn = `-- name: DigestIsOn :one
+SELECT digest_on FROM users WHERE id = ?1
+`
+
+// DigestIsOn returns 1 when the account id has the daily email on, else
+// 0.
+func (q *Queries) DigestIsOn(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, digestIsOn, id)
+	var digest_on int64
+	err := row.Scan(&digest_on)
+	return digest_on, err
+}
+
 const digestWaiting = `-- name: DigestWaiting :one
 SELECT
     (SELECT count(*) FROM users AS a WHERE a.state = 'pending' AND a.enrolled_at IS NOT NULL) AS signups,

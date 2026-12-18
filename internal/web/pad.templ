@@ -41,7 +41,14 @@ templ padContent(l msg.Lang, v padView) {
 	}
 	<section hidden data-pad-conflict></section>
 	<section hidden data-pad-kept></section>
-	<form method="post" action={ templ.SafeURL(v.action) } data-pad { padScriptData(l, v)... }>
+	<form
+		method="post"
+		action={ templ.SafeURL(v.action) }
+		if !v.suspended {
+			data-pad
+		}
+		{ padScriptData(l, v)... }
+	>
 		if v.version != "" {
 			<input type="hidden" name={ string(versionField) } value={ v.version }/>
 		}
@@ -100,11 +107,13 @@ templ padContent(l msg.Lang, v padView) {
 				problem: v.fieldProblem(app.FieldDate), hints: hints("date-hint", v.dateHint),
 			}, templ.Attributes{"type": "datetime-local"})
 		</fieldset>
-		<button type="submit" name={ string(doField) } value={ actSave.String() }>{ msg.SaveButton(l) }</button>
-		<button type="submit" name={ string(doField) } value={ actPreview.String() }>{ msg.PreviewButton(l) }</button>
-		<button type="submit" name={ string(doField) } value={ actPublish.String() }>{ v.publish }</button>
-		if v.unpublish != "" {
-			<button type="submit" name={ string(doField) } value={ actUnpublish.String() }>{ v.unpublish }</button>
+		if !v.suspended {
+			<button type="submit" name={ string(doField) } value={ actSave.String() }>{ msg.SaveButton(l) }</button>
+			<button type="submit" name={ string(doField) } value={ actPreview.String() }>{ msg.PreviewButton(l) }</button>
+			<button type="submit" name={ string(doField) } value={ actPublish.String() }>{ v.publish }</button>
+			if v.unpublish != "" {
+				<button type="submit" name={ string(doField) } value={ actUnpublish.String() }>{ v.unpublish }</button>
+			}
 		}
 	</form>
 	if v.post != "" {

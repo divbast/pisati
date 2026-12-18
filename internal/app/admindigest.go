@@ -197,3 +197,34 @@ func (d *AdminDigest) SetOn(ctx context.Context, s Session, to DigestSwitch) err
 		return nil
 	})
 }
+
+// Choice returns what the account of s chose for its daily email, and
+// true; or the zero DigestSwitch and false for a session that may not use
+// the admin panel, whose email page offers no such choice. It asks for no
+// step-up, as SetOn asks for none.
+func (d *AdminDigest) Choice(ctx context.Context, s Session) (DigestSwitch, bool, error) {
+	if err := d.Made(); err != nil {
+		return 0, false, err
+	}
+	var on int64
+	err := d.db.InReadTx(ctx, func(q *storedb.Queries) error {
+		user, _, err := adminSession(ctx, q, s)
+		if err != nil {
+			return err
+		}
+		if on, err = q.DigestIsOn(ctx, int64(user)); err != nil {
+			return fmt.Errorf("an admin's daily email cannot be read from the database: %w", err)
+		}
+		return nil
+	})
+	if _, none := errors.AsType[*NotFoundError](err); none {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if on == 1 {
+		return DigestOn, true, nil
+	}
+	return DigestOff, true, nil
+}

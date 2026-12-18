@@ -68,6 +68,9 @@ type blogItem struct {
 	// newsletter is the address of the blog's newsletter page, "" when the
 	// site sends no mail.
 	newsletter string
+	// note is what an admin of the site did to the blog, which its writer
+	// is told, a line each: none for a blog no admin acted on.
+	note []string
 }
 
 // blogsView is what the blogs page shows: the account's blogs, and the
@@ -142,9 +145,35 @@ func (s *Site) renderBlogs(w http.ResponseWriter, r *http.Request, list []app.Bl
 		if s.mail {
 			item.newsletter = blogHref(b.PublicID, "/newsletter")
 		}
+		item.note = standingLines(l, b.Note)
 		v.blogs = append(v.blogs, item)
 	}
 	s.render(w, r, http.StatusOK, msg.BlogsTitle(l), blogsContent(l, v))
+}
+
+// standingLines returns what the writer is told of what an admin did to a
+// blog, n: that it is hidden or suspended, with the reason when one was
+// given, or that it was made normal again, on the day it was, with none.
+func standingLines(l msg.Lang, n app.StandingNote) []string {
+	var line string
+	switch n.Standing {
+	case blog.StandingHidden:
+		line = msg.BlogHiddenNote(l)
+	case blog.StandingSuspended:
+		line = msg.BlogSuspendedNote(l)
+	case blog.StandingNormal:
+		if n.At.IsZero() {
+			return nil
+		}
+		return []string{msg.BlogLiftedNote(l, n.At)}
+	default:
+		return nil
+	}
+	lines := []string{line}
+	if n.Reason != "" {
+		lines = append(lines, msg.StandingReason(l, n.Reason))
+	}
+	return lines
 }
 
 // makeBlog answers the blogs page's form: the name typed goes to
@@ -178,6 +207,11 @@ func (s *Site) makeBlog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if v.problem != "" {
+		s.showBlogs(w, r, v)
+		return
+	}
+	if errors.Is(err, app.ErrBlogsHeld) {
+		v.problem = msg.NewBlogRefused(l)
 		s.showBlogs(w, r, v)
 		return
 	}

@@ -24,6 +24,9 @@ templ blogsContent(l msg.Lang, v blogsView) {
 				<li>
 					<p id={ "blog-" + b.id }><strong>{ b.title }</strong> ({ b.name })</p>
 					<p>{ b.count }</p>
+					for _, line := range b.note {
+						<p>{ line }</p>
+					}
 					<p>
 						<a href={ templ.SafeURL(b.posts) } aria-describedby={ "blog-" + b.id }>{ msg.PostsLink(l) }</a>
 						<a href={ templ.SafeURL(b.settings) } aria-describedby={ "blog-" + b.id }>{ msg.SettingsLink(l) }</a>

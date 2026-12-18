@@ -640,11 +640,13 @@ func (english) visibilityPublic() string {
 }
 
 func (english) visibilityUnlisted() string {
-	return "Unlisted: anyone with the address can read it. It isn't listed, and search engines are asked not to " +
-		"index it."
+	return "Unlisted: anyone with the link, and the site's admins, can read it. It isn't listed, and search engines are " +
+		"asked not to index it."
 }
-func (english) visibilityPrivate() string  { return "Private: only you, when you're signed in." }
-func (english) visibilityPassword() string { return "Password: readers type a password you choose." }
+func (english) visibilityPrivate() string { return "Private: only you, when you're signed in." }
+func (english) visibilityPassword() string {
+	return "Password: anyone with the password, and the site's admins, can read it. Readers type a password you choose."
+}
 
 func (english) feedContentLabel() string   { return "What feeds hold" }
 func (english) feedContentFull() string    { return "Whole posts" }

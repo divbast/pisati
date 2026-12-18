@@ -17,6 +17,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -184,6 +185,9 @@ type padView struct {
 	autosave                        string
 	// email is whether the pad links to the post's email page.
 	email bool
+	// suspended is whether the blog is suspended, whose pad says so and
+	// has no button that saves.
+	suspended bool
 	// account is the writer's public ID, which a new post's offline copy
 	// is kept under; "" on a post's pad.
 	account string
@@ -340,6 +344,9 @@ func (s *Site) showNewPad(w http.ResponseWriter, r *http.Request, status int, ch
 		dateHint: msg.DateHint(l, settings.Zone.Name()), zone: settings.Zone.Name(), publish: msg.PublishButton(l),
 		autosave: newAutosavePath(id), account: sess.Account().PublicID.String(),
 	}
+	if v.suspended = b.Standing == blog.StandingSuspended; v.suspended {
+		v.problem = msg.EditingRefused(l)
+	}
 	change(&v)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.renderPad(w, r, status, v.heading, padContent(l, v))
@@ -383,9 +390,22 @@ func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, chang
 		v.slugHint = msg.SlugHint(l, s.slugBase(list, pv.Copy.Blog))
 	}
 	v.publish, v.unpublish = publishLabels(l, pv)
+	if v.suspended = suspendedIn(list, pv.Copy.Blog); v.suspended {
+		v.problem = msg.EditingRefused(l)
+	}
 	change(&v, pv)
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.renderPad(w, r, status, v.heading, padContent(l, v))
+}
+
+// suspendedIn reports whether the blog id, one of list, is suspended.
+func suspendedIn(list []app.BlogSummary, id account.PublicID) bool {
+	for _, b := range list {
+		if b.PublicID == id {
+			return b.Standing == blog.StandingSuspended
+		}
+	}
+	return false
 }
 
 // titleOf returns the title the pad gives the post pv: its own, else its
@@ -569,6 +589,8 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 		limit = msg.PagesLimit(l, post.MaxPages)
 	case errors.Is(err, post.ErrPostLimit):
 		limit = msg.PostsLimit(l, post.MaxPosts)
+	case errors.Is(err, app.ErrBlogSuspended):
+		limit = msg.EditingRefused(l)
 	}
 	_, conflict := errors.AsType[*app.ConflictError](err)
 	switch {

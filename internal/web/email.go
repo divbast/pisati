@@ -19,6 +19,9 @@ import (
 const (
 	accountEmailPath       = "/account/email"
 	accountEmailRemovePath = accountEmailPath + "/remove"
+	// accountEmailDigestPath is where the form that turns the daily email
+	// of an owner or an admin on or off posts.
+	accountEmailDigestPath = accountEmailPath + "/digest"
 )
 
 // The queries the email page is sent back to after its forms: the same
@@ -27,6 +30,14 @@ const (
 const (
 	emailSentQuery    = "sent"
 	emailRemovedQuery = "removed"
+	emailDigestQuery  = "digest"
+)
+
+// digestField is the checkbox of the daily email's switch, and digestOn
+// the value it sends when it is checked.
+const (
+	digestField app.Field = "digest"
+	digestOn    string    = "on"
 )
 
 // The forms of the email page, which name its fields' ids.
@@ -47,6 +58,14 @@ type emailView struct {
 	ask                          app.FactorAsk
 	address, addressProblem      string
 	factorProblem, removeProblem string
+	// digest is the daily email's switch, shown to an owner or an admin.
+	digest digestView
+}
+
+// digestView is the switch of the daily email: whether the page shows it,
+// which only an owner or an admin gets, and whether it is on.
+type digestView struct {
+	shown, on bool
 }
 
 // changeLabel is the label of the change form's button: it adds an
@@ -65,7 +84,14 @@ func (s *Site) emailOf(r *http.Request, sess app.Session) (emailView, error) {
 	if err != nil {
 		return emailView{}, err
 	}
-	return emailView{current: shown.Current, pending: shown.Pending, ask: shown.Ask}, nil
+	choice, shownTo, err := s.adminDigest.Choice(r.Context(), sess)
+	if err != nil {
+		return emailView{}, err
+	}
+	return emailView{
+		current: shown.Current, pending: shown.Pending, ask: shown.Ask,
+		digest: digestView{shown: shownTo, on: choice == app.DigestOn},
+	}, nil
 }
 
 // emailPage serves the email page of the signed-in account, saying what
@@ -84,6 +110,8 @@ func (s *Site) emailPage(w http.ResponseWriter, r *http.Request) {
 		v.notice = msg.EmailSent(l)
 	case q.Has(emailRemovedQuery):
 		v.notice = msg.EmailRemoved(l)
+	case q.Has(emailDigestQuery):
+		v.notice = msg.EmailDigestSaved(l)
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.showEmail(w, r, http.StatusOK, v)
@@ -214,4 +242,32 @@ func (s *Site) emailAgain(w http.ResponseWriter, r *http.Request, status int, se
 	v.problem, v.address, v.addressProblem = posted.problem, posted.address, posted.addressProblem
 	v.factorProblem, v.removeProblem = posted.factorProblem, posted.removeProblem
 	s.showEmail(w, r, status, v)
+}
+
+// setDigest answers the form of the daily email's switch: the account of
+// the session, if it is the owner's or an admin's, has the email on when
+// the box is checked and off when it is not, through
+// app.AdminDigest.SetOn, and the browser goes back to the email page,
+// which says it is saved. Any other value of the box is 400; any other
+// account is 404, as for the panel's pages.
+func (s *Site) setDigest(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, digestField)
+	if !ok {
+		return
+	}
+	to := app.DigestOff
+	switch form.Get(string(digestField)) {
+	case "":
+	case digestOn:
+		to = app.DigestOn
+	default:
+		s.WriteError(w, r, &app.InvalidError{Field: digestField, Reason: app.Malformed})
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	if err := s.adminDigest.SetOn(r.Context(), sess, to); err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	redirectTo(w, accountEmailPath+"?"+emailDigestQuery)
 }

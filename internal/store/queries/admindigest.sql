@@ -36,5 +36,10 @@ WHERE id = sqlc.arg(id) AND digest_on = 1 AND digest_at IS sqlc.narg(last);
 -- or 0.
 UPDATE users SET digest_on = sqlc.arg(on) WHERE id = sqlc.arg(id);
 
+-- name: DigestIsOn :one
+-- DigestIsOn returns 1 when the account id has the daily email on, else
+-- 0.
+SELECT digest_on FROM users WHERE id = sqlc.arg(id);
+
 -- SPDX-License-Identifier: AGPL-3.0-only
 -- SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
