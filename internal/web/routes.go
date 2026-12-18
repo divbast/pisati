@@ -294,6 +294,8 @@ type Site struct {
 	reader *app.Reader
 	// search searches a blog, the site and a writer's own posts.
 	search *app.Search
+	// sitePages reads the site's About and Privacy pages.
+	sitePages *app.SitePages
 	// feeds writes the feeds, and sitemaps the sitemap and robots.txt.
 	feeds    *app.Feeds
 	sitemaps *app.Sitemaps
@@ -326,7 +328,7 @@ func NewSite(d Deps) (*Site, error) {
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
-		search: d.Search, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
+		search: d.Search, sitePages: d.SitePages, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost,
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -485,6 +487,7 @@ func newSiteMissingUseCases(d Deps) []error {
 		{"Feeds", "Feeds that app.NewFeeds made", d.Feeds.Made()},
 		{"Sitemaps", "Sitemaps that app.NewSitemaps made", d.Sitemaps.Made()},
 		{"Search", "Search that app.NewSearch made", d.Search.Made()},
+		{"SitePages", "SitePages that app.NewSitePages made", d.SitePages.Made()},
 	})...)
 }
 
@@ -1025,6 +1028,9 @@ type page struct {
 	// notices are the notices the page shows at the top of its content,
 	// as withNotices gives them: none on a page that is not the account's.
 	notices []noticeItem
+	// footer are the links the footer of the site's own pages holds, to
+	// each of the site's pages that exists: none on a blog's page.
+	footer []footerLink
 }
 
 // asset is one tag the layout writes for the front end. Its url is empty
@@ -1089,5 +1095,6 @@ func (s *Site) page(r *http.Request, heading string) page {
 		devClient: assetOf(s.assets.DevClient),
 		siteName:  set.Name.String(),
 		chorus:    set.Chorus == site.On,
+		footer:    s.footerLinks(r),
 	}
 }

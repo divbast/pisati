@@ -32,6 +32,9 @@ type Settings struct {
 	// Apply keeps are checked against.
 	mode   site.Mode
 	origin string
+	// pages are the site's pages, which a change to the embed hosts draws
+	// again: nil until NewSitePages sets it, while the site is wired up.
+	pages *SitePages
 }
 
 // NewSettings returns the Settings kept in s, which read the time from

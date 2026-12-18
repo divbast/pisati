@@ -18,7 +18,8 @@ import (
 // rel="me" link; then a link to skip to the content, the header, with the
 // site's name, the theme form and, for a request with a session, the
 // form that signs it out, and main, holding the notices of an account
-// page, then the content. Its scripts carry the response's nonce and,
+// page, then the content, and a footer with links to the site's pages when
+// any exist. Its scripts carry the response's nonce and,
 // outside dev mode, the integrity of what they load. It holds no inline
 // script or style.
 templ layout(p page) {
@@ -94,6 +95,11 @@ templ layout(p page) {
 				@noticesBlock(p.lang, p.notices)
 				{ children... }
 			</main>
+			if len(p.footer) > 0 && !p.blogPage {
+				<footer class="site-footer">
+					@footerLinkLine(p.footer)
+				</footer>
+			}
 		</body>
 	</html>
 }

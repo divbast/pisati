@@ -1474,6 +1474,14 @@ func LandingSignUp(l Lang) string { return l.text().landingSignUp() }
 // LandingReader is the landing page's link to the reader.
 func LandingReader(l Lang) string { return l.text().landingReader() }
 
+// SitePageAbout names the site's About page: its title, and its link in
+// the footer of the site's own pages.
+func SitePageAbout(l Lang) string { return l.text().sitePageAbout() }
+
+// SitePagePrivacy names the site's Privacy page, as SitePageAbout names
+// the About page.
+func SitePagePrivacy(l Lang) string { return l.text().sitePagePrivacy() }
+
 // ReaderTitle is the reader's heading, and its page's title.
 func ReaderTitle(l Lang) string { return l.text().readerTitle() }
 

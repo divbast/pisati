@@ -981,6 +981,8 @@ func (english) landingSignIn() string            { return "Sign in" }
 func (english) landingSignUp() string            { return "Sign up" }
 func (english) landingReader() string            { return "Read what people here publish" }
 func (english) readerTitle() string              { return "Reader" }
+func (english) sitePageAbout() string            { return "About" }
+func (english) sitePagePrivacy() string          { return "Privacy" }
 func (english) readerEmpty() string              { return "No one has published anything yet." }
 func (english) readerIn(blog string) string      { return "in " + blog }
 func (english) readerBy(username string) string  { return "by " + username }

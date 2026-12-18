@@ -94,6 +94,7 @@ type pisati struct {
 	invites   *app.Invites
 	passkeys  *app.Passkeys
 	renderer  *app.Renderer
+	sitePages *app.SitePages
 	blogs     *app.Blogs
 	followers *app.FollowerControls
 	// followForm is the Follow form's use case, made by newFederation.
@@ -316,7 +317,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, SitePages: p.sitePages, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 		Gopher: o.gopher,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
@@ -432,6 +433,11 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 		Clock: o.clock, Rand: rand.Reader, Log: log, Mode: o.mode,
 	}); err != nil {
 		t.Fatalf("NewBlogs: %v", err)
+	}
+	if p.sitePages, err = app.NewSitePages(app.SitePagesDeps{
+		Store: o.store, Clock: o.clock, Renderer: p.renderer, Settings: p.settings, Logger: log, Mode: o.mode,
+	}); err != nil {
+		t.Fatalf("NewSitePages: %v", err)
 	}
 	if p.shares, err = app.NewShares(app.SharesDeps{Store: o.store, Log: securityLog, Clock: o.clock, Rand: rand.Reader}); err != nil {
 		t.Fatalf("NewShares: %v", err)

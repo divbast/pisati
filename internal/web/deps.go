@@ -110,9 +110,12 @@ type Deps struct {
 	Sitemaps    *app.Sitemaps
 	Unlocks     *app.Unlocks
 	Search      *app.Search
-	Addresses   *app.Addresses
-	Resets      *app.Resets
-	Newsletter  *app.Newsletter
+	// SitePages reads the site's About and Privacy pages, which the
+	// footer of the site's own pages links to and /about and /privacy show.
+	SitePages  *app.SitePages
+	Addresses  *app.Addresses
+	Resets     *app.Resets
+	Newsletter *app.Newsletter
 	// PostEmail shows a post's email page to its writer.
 	PostEmail  *app.PostEmail
 	ReplyTo    *app.ReplyTo

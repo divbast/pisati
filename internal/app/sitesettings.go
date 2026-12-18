@@ -108,7 +108,8 @@ func (s *Settings) EmbedHosts(ctx context.Context) (render.EmbedHosts, error) {
 }
 
 // AddEmbedHost adds h to the embed hosts, by by, as admin.ActSettings on
-// the site, and queues through j, in the
+// the site, draws the site's pages again in the same transaction (see
+// NewSitePages), and queues through j, in the
 // same transaction, the job that draws again every render the list is an
 // input of (RerenderEmbeds). It returns the list saved, and whether it
 // changed: a host the list holds already changes nothing, and queues
@@ -177,6 +178,13 @@ func (s *Settings) changeEmbeds(ctx context.Context, by Changer, j Jobs, h rende
 			Kind: kind, Target: EntryTarget{Kind: TargetServer, Name: h.String()},
 		}); err != nil {
 			return err
+		}
+		// The pages are drawn again here, not by the job, so that none
+		// shows a host that has left the list once the change is made.
+		if s.pages != nil {
+			if err := s.pages.redrawIn(ctx, q, saved); err != nil {
+				return err
+			}
 		}
 		return queueRerender(ctx, tx, j, RerenderArgs{Scope: RerenderEmbeds})
 	})

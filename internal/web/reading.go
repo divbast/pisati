@@ -41,10 +41,17 @@ const (
 // the path, and serves the address's page. A path that is no address is
 // the 404 page.
 //
+// On a site with many accounts, /about and /privacy are the site's own
+// pages once they have text (servedSitePage); without, they are
+// addresses like any other.
+//
 // In single mode before the owner has a blog, the site's root is the
 // site's own front page, as in multi mode, and every other path is
 // missing.
 func (s *Site) reading(w http.ResponseWriter, r *http.Request) {
+	if s.servedSitePage(w, r) {
+		return
+	}
 	var own blog.Name
 	if s.mode == site.ModeSingle {
 		name, ok, err := s.blogs.Single(r.Context())
