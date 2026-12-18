@@ -22,14 +22,15 @@ import (
 // own types refuse: the document and the core disagree, which is a bug.
 var errNotOurs = errors.New("the document and the core disagree on a value")
 
-// idOf returns the public ID a path names, or a NotFoundError for one
-// that is none, as no such thing is.
-func idOf(id apigen.ID) (account.PublicID, error) {
+// idOf returns the public ID a path names, or the zero PublicID for one
+// that is none: no blog or post has it, so the use case answers it as no
+// such thing, after it has checked the token's scope as for any other.
+func idOf(id apigen.ID) account.PublicID {
 	p, ok := account.ParsePublicID(string(id))
 	if !ok {
-		return account.PublicID{}, &app.NotFoundError{}
+		return account.PublicID{}
 	}
-	return p, nil
+	return p
 }
 
 // fields are the fields of a post a create and a save both send.

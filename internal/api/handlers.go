@@ -49,10 +49,7 @@ func (s *service) GetBlog(ctx context.Context, params apigen.GetBlogParams) (*ap
 	if err != nil {
 		return nil, err
 	}
-	id, err := idOf(params.Blog)
-	if err != nil {
-		return nil, err
-	}
+	id := idOf(params.Blog)
 	v, err := s.d.Blogs.Get(ctx, c, id)
 	if err != nil {
 		return nil, err
@@ -70,10 +67,7 @@ func (s *service) ListPosts(ctx context.Context, params apigen.ListPostsParams) 
 	if err != nil {
 		return nil, err
 	}
-	id, err := idOf(params.Blog)
-	if err != nil {
-		return nil, err
-	}
+	id := idOf(params.Blog)
 	f, err := filterOf(params.Kind, params.State)
 	if err != nil {
 		return nil, err
@@ -99,10 +93,7 @@ func (s *service) GetPost(ctx context.Context, params apigen.GetPostParams) (*ap
 	if err != nil {
 		return nil, err
 	}
-	id, err := idOf(params.Post)
-	if err != nil {
-		return nil, err
-	}
+	id := idOf(params.Post)
 	v, err := s.d.Posts.Get(ctx, c, id)
 	if err != nil {
 		return nil, err
@@ -120,10 +111,7 @@ func (s *service) CreatePost(ctx context.Context, req *apigen.PostCreate, params
 	if err != nil {
 		return nil, err
 	}
-	blogID, err := idOf(params.Blog)
-	if err != nil {
-		return nil, err
-	}
+	blogID := idOf(params.Blog)
 	e, err := createFields(req).edit()
 	if err != nil {
 		return nil, err
@@ -134,7 +122,7 @@ func (s *service) CreatePost(ctx context.Context, req *apigen.PostCreate, params
 	}
 	var key app.CreateKey
 	if k, ok := params.IdempotencyKey.Get(); ok {
-		key = app.CreateKeyOf(k)
+		key = app.CreateKeyOf(s.d.Tokens.Info(c).PublicID, k)
 	}
 	made, err := s.d.Posts.Create(ctx, c, blogID, key, e, how)
 	if err != nil {
@@ -164,10 +152,7 @@ func (s *service) SavePost(ctx context.Context, req *apigen.PostSave, params api
 	if err != nil {
 		return nil, err
 	}
-	id, err := idOf(params.Post)
-	if err != nil {
-		return nil, err
-	}
+	id := idOf(params.Post)
 	e, err := saveFields(req).edit()
 	if err != nil {
 		return nil, err
@@ -203,9 +188,6 @@ func (s *service) DeletePost(ctx context.Context, params apigen.DeletePostParams
 	if err != nil {
 		return err
 	}
-	id, err := idOf(params.Post)
-	if err != nil {
-		return err
-	}
+	id := idOf(params.Post)
 	return s.d.Posts.Delete(ctx, c, id)
 }

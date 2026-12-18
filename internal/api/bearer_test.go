@@ -15,7 +15,6 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/telemetry"
-	"github.com/divbast/pisati/internal/testtier"
 )
 
 // bearerShapes are the shapes of an Authorization header, built around
@@ -43,9 +42,8 @@ func bearerShapes(tok string) map[string]http.Header {
 // token; every other shape gets the same answer, byte for byte, as no
 // header at all.
 func TestBearerShapes(t *testing.T) {
-	testtier.Slow(t)
 	t.Parallel()
-	w := newWorld(t)
+	w := newLightWorld(t)
 	alice := w.writer("alice")
 	tok := w.token(alice, "read")
 	if rec := w.do(request{method: http.MethodGet, target: "/api/v1/token", token: tok}); rec.Code != http.StatusOK {
@@ -65,8 +63,7 @@ func TestBearerShapes(t *testing.T) {
 // FuzzBearer: an Authorization header that is not the one well-formed
 // header of a token gets the same answer, byte for byte, as none.
 func FuzzBearer(f *testing.F) {
-	testtier.Slow(f)
-	w := newWorld(f)
+	w := newLightWorld(f)
 	alice := w.writer("alice")
 	tok := w.token(alice, "read")
 	for _, h := range bearerShapes(tok) {
@@ -93,10 +90,9 @@ func FuzzBearer(f *testing.F) {
 // Retry-After, while another token is not slowed; the 26th call from one
 // address with no usable token is 429.
 func TestLimits(t *testing.T) {
-	testtier.Slow(t)
 	t.Parallel()
 	still := func() time.Time { return worldStart }
-	w := newWorldLimited(t, httpx.APITokenLimiterOptions(), httpx.APIBadTokenLimiterOptions(), still)
+	w := newLightWorldLimited(t, httpx.APITokenLimiterOptions(), httpx.APIBadTokenLimiterOptions(), still)
 	alice := w.writer("alice")
 	one, other := w.token(alice, "read"), w.token(alice, "read")
 	for i := range 100 {
@@ -129,9 +125,8 @@ func TestLimits(t *testing.T) {
 // TestRouteNameInTelemetry: a call is recorded by its operation's route
 // under the API's prefix, and a path no operation takes as the prefix's.
 func TestRouteNameInTelemetry(t *testing.T) {
-	testtier.Slow(t)
 	t.Parallel()
-	w := newWorld(t)
+	w := newLightWorld(t)
 	p, err := telemetry.NewProviders(t.Context(), config.Telemetry{}, "test", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)

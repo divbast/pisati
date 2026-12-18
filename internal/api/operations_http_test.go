@@ -168,7 +168,8 @@ func TestStaleSaveCarriesTheVersion(t *testing.T) {
 
 // TestIdempotencyKey: without a key each call makes a post; with one
 // key, the first call makes a post (201) and the second answers it as it
-// is (200), whatever its body says.
+// is (200), whatever its body says; another token's call with the same
+// key makes a post of its own.
 func TestIdempotencyKey(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -202,9 +203,19 @@ func TestIdempotencyKey(t *testing.T) {
 	if same.ID != first.ID {
 		t.Errorf("again with the key and the same body = %s, want %s", same.ID, first.ID)
 	}
+	// Another token of the same account, sending the same key, makes a
+	// post of its own and never sees the first one.
+	var theirs apigen.Post
+	wantDecoded(t, "another token with the key", w.do(request{
+		method: http.MethodPost, target: target, token: w.token(alice, "create"),
+		body: `{"kind": "post", "title": "Theirs", "text": "z"}`, header: key,
+	}), http.StatusCreated, &theirs)
+	if theirs.ID == first.ID || theirs.Title != "Theirs" {
+		t.Errorf("another token with the key = %s %q, want a new post titled Theirs", theirs.ID, theirs.Title)
+	}
 	var n int
-	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM posts`).Scan(&n); err != nil || n != 3 {
-		t.Errorf("posts made: %d, %v; want 3", n, err)
+	if err := w.s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM posts`).Scan(&n); err != nil || n != 4 {
+		t.Errorf("posts made: %d, %v; want 4", n, err)
 	}
 }
 
@@ -302,9 +313,8 @@ func TestBodyTooLarge(t *testing.T) {
 // TestOpenAPIServedWithoutToken: the document is served as it is
 // embedded, with no token; with the API off, it is the missing page.
 func TestOpenAPIServedWithoutToken(t *testing.T) {
-	testtier.Slow(t)
 	t.Parallel()
-	w := newWorld(t)
+	w := newLightWorld(t)
 	rec := w.do(request{method: http.MethodGet, target: "/api/v1/openapi.yaml"})
 	wantAPIHeaders(t, "openapi.yaml", rec)
 	if rec.Code != http.StatusOK || rec.Body.String() != string(apidoc.Document()) {

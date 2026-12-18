@@ -86,6 +86,8 @@ type world struct {
 	tokens   *app.Tokens
 	deps     api.Deps
 	h        http.Handler
+	// light is a world with no maths engine, posts or blogs.
+	light bool
 }
 
 // roomy are limiter options no test reaches.
@@ -96,13 +98,42 @@ func roomy() httpx.LimiterOptions {
 // newWorld returns a world whose limits no test reaches.
 func newWorld(t testing.TB) *world {
 	t.Helper()
-	return newWorldLimited(t, roomy(), roomy(), time.Now)
+	return buildWorld(t, roomy(), roomy(), time.Now, fullWorld)
 }
 
-// newWorldLimited returns a world whose API limits calls with a token by
-// byToken and calls without a usable one by byAddress, both on limit's
-// clock.
-func newWorldLimited(t testing.TB, byToken, byAddress httpx.LimiterOptions, limit func() time.Time) *world {
+// newLightWorld returns a world whose limits no test reaches, light as
+// newLightWorldLimited's.
+func newLightWorld(t testing.TB) *world {
+	t.Helper()
+	return newLightWorldLimited(t, roomy(), roomy(), time.Now)
+}
+
+// newLightWorldLimited returns a world whose API limits calls with a
+// token by byToken and calls without a usable one by byAddress, both on
+// limit's clock. It is light: it has no maths engine, whose compile is
+// the slow part of a world, and so no posts or blogs. Its Posts and Blogs
+// are never made, so a call that reaches either is a bug in the test, and
+// its writers have no blog. It is for the tests of what the API answers
+// before any use case runs.
+func newLightWorldLimited(t testing.TB, byToken, byAddress httpx.LimiterOptions, limit func() time.Time) *world {
+	t.Helper()
+	return buildWorld(t, byToken, byAddress, limit, lightWorld)
+}
+
+// weight is how much of a site a world builds.
+type weight uint8
+
+const (
+	// fullWorld builds every use case the API calls.
+	fullWorld weight = iota + 1
+	// lightWorld builds no maths engine, and so no posts or blogs.
+	lightWorld
+)
+
+// buildWorld returns a world of weight k whose API limits calls with a
+// token by byToken and calls without a usable one by byAddress, both on
+// limit's clock.
+func buildWorld(t testing.TB, byToken, byAddress httpx.LimiterOptions, limit func() time.Time, k weight) *world {
 	t.Helper()
 	must := func(what string, err error) {
 		t.Helper()
@@ -111,7 +142,7 @@ func newWorldLimited(t testing.TB, byToken, byAddress httpx.LimiterOptions, limi
 		}
 	}
 	s, _ := templateDB.Store(t)
-	w := &world{t: t, s: s, clock: &clock{now: worldStart}}
+	w := &world{t: t, s: s, clock: &clock{now: worldStart}, light: k == lightWorld}
 	log := slog.New(slog.DiscardHandler)
 	base, err := config.ParseBaseURL(webBase)
 	must("ParseBaseURL", err)
@@ -136,6 +167,37 @@ func newWorldLimited(t testing.TB, byToken, byAddress httpx.LimiterOptions, limi
 	must("NewAccounts", err)
 	w.settings, err = app.NewSettings(s, w.clock.read, log, site.ModeMulti, base)
 	must("NewSettings", err)
+	w.tokens, err = app.NewTokens(app.TokensDeps{
+		Store: s, Log: securityLog, Clock: w.clock.read, Rand: rand.Reader, Logger: log,
+	})
+	must("NewTokens", err)
+	w.posts, w.blogs = &app.Posts{}, &app.Blogs{}
+	if k == fullWorld {
+		w.makeUseCases(core, securityLog, base)
+	}
+	byTokenL, err := httpx.NewLimiter(byToken, limit)
+	must("NewLimiter", err)
+	byAddressL, err := httpx.NewLimiter(byAddress, limit)
+	must("NewLimiter", err)
+	w.deps = api.Deps{
+		Posts: w.posts, Blogs: w.blogs, Tokens: w.tokens, Settings: w.settings, Base: base, Mode: site.ModeMulti,
+		ByToken: byTokenL, ByAddress: byAddressL, ClientIP: httpx.NewClientIP(nil), Log: log, Missing: missing,
+	}
+	w.h, err = api.New(w.deps)
+	must("api.New", err)
+	return w
+}
+
+// makeUseCases makes w's Blogs and Posts, over a maths engine.
+func (w *world) makeUseCases(core *render.Renderer, securityLog *app.SecurityLog, base config.BaseURL) {
+	w.t.Helper()
+	must := func(what string, err error) {
+		w.t.Helper()
+		if err != nil {
+			w.t.Fatalf("%s: %v", what, err)
+		}
+	}
+	s, log := w.s, slog.New(slog.DiscardHandler)
 	engine, err := testEngine()
 	must("NewEngine", err)
 	renderer, err := app.NewRenderer(app.RendererDeps{
@@ -154,25 +216,10 @@ func newWorldLimited(t testing.TB, byToken, byAddress httpx.LimiterOptions, limi
 		Rand: rand.Reader, Base: base,
 	})
 	must("NewPosts", err)
-	w.tokens, err = app.NewTokens(app.TokensDeps{
-		Store: s, Log: securityLog, Clock: w.clock.read, Rand: rand.Reader, Logger: log,
-	})
-	must("NewTokens", err)
-	byTokenL, err := httpx.NewLimiter(byToken, limit)
-	must("NewLimiter", err)
-	byAddressL, err := httpx.NewLimiter(byAddress, limit)
-	must("NewLimiter", err)
-	w.deps = api.Deps{
-		Posts: w.posts, Blogs: w.blogs, Tokens: w.tokens, Settings: w.settings, Base: base, Mode: site.ModeMulti,
-		ByToken: byTokenL, ByAddress: byAddressL, ClientIP: httpx.NewClientIP(nil), Log: log, Missing: missing,
-	}
-	w.h, err = api.New(w.deps)
-	must("api.New", err)
-	return w
 }
 
 // writer is an account the tests call the API for: its account, its
-// session's cookie value, and its first blog.
+// session's cookie value, and its first blog, none in a light world.
 type writer struct {
 	acct  account.Account
 	value string
@@ -180,7 +227,7 @@ type writer struct {
 }
 
 // writer makes the active account name, signed in with a passkey just
-// now, and its first blog, named after it.
+// now, and, but in a light world, its first blog, named after it.
 func (w *world) writer(name string) writer {
 	w.t.Helper()
 	u, err := account.ParseUsername(name)
@@ -199,6 +246,9 @@ func (w *world) writer(name string) writer {
 		w.t.Fatalf("Renew: %v", err)
 	}
 	wr := writer{acct: a, value: c.Value}
+	if w.light {
+		return wr
+	}
 	if wr.blog, err = w.blogs.Make(w.t.Context(), w.session(wr), name); err != nil {
 		w.t.Fatalf("Make(%s): %v", name, err)
 	}

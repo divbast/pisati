@@ -112,11 +112,13 @@ func (h How) String() string {
 type CreateKey [16]byte
 
 // CreateKeyOf returns the CreateKey of a key a program sends with a new
-// post through the API: the first 16 bytes of the SHA-256 of "api", a
-// zero byte and clientKey. The prefix keeps it apart from any key a pad
-// page draws.
-func CreateKeyOf(clientKey string) CreateKey {
-	sum := sha256.Sum256([]byte("api\x00" + clientKey))
+// post through the API, with the token whose public ID is token: the
+// first 16 bytes of the SHA-256 of "api", a zero byte, token, a zero byte
+// and clientKey. The prefix keeps it apart from any key a pad page draws,
+// and the token keeps one program's keys apart from another's, so that
+// no token finds a post another made by sending its key.
+func CreateKeyOf(token account.PublicID, clientKey string) CreateKey {
+	sum := sha256.Sum256([]byte("api\x00" + token.String() + "\x00" + clientKey))
 	return CreateKey(sum[:16])
 }
 

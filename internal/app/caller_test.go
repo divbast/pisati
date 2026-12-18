@@ -207,8 +207,9 @@ func TestCreateAgain(t *testing.T) {
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	tok := w.tokenOf(t, alice, apitoken.AllBlogs(), apitoken.ScopeCreate)
-	key := app.CreateKeyOf("sync-1")
-	if key == (app.CreateKey{}) || key == app.CreateKeyOf("sync-2") {
+	id := newPublicID(t)
+	key := app.CreateKeyOf(id, "sync-1")
+	if key == (app.CreateKey{}) || key == app.CreateKeyOf(id, "sync-2") {
 		t.Fatalf("CreateKeyOf gives %x, want a key of its own for each text", key)
 	}
 	var made []app.Created
