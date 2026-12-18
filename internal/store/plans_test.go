@@ -158,6 +158,11 @@ var scansAllowed = map[string][]string{
 		"SCAN a USING INDEX users_applications", "SCAN users USING COVERING INDEX users_by_invite",
 		"SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
+	// An admin's search by part of a username or of a blog's name or title
+	// reads each name once, in the order of its index: an admin's search,
+	// rare, bounded by its limit.
+	"SearchAccountsByName": {"SCAN users USING INDEX sqlite_autoindex_users_2"},
+	"SearchBlogsByName":    {"SCAN b USING INDEX sqlite_autoindex_blogs_2"},
 	// pisati federation status counts every follow once, as the operator
 	// asks: a count reads the whole of the smallest index, once.
 	"CountFollowers": {"SCAN followers USING COVERING INDEX followers_by_actor"},

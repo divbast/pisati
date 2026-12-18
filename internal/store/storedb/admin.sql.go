@@ -599,6 +599,149 @@ func (q *Queries) PanelPublishedBefore(ctx context.Context, arg PanelPublishedBe
 	return items, nil
 }
 
+const searchAccountByAddress = `-- name: SearchAccountByAddress :one
+SELECT u.username, u.role, u.state, u.created_at FROM account_addresses AS a
+JOIN users AS u ON u.id = a.user_id
+WHERE a.lookup = ?
+`
+
+type SearchAccountByAddressRow struct {
+	Username  string
+	Role      string
+	State     string
+	CreatedAt int64
+}
+
+// SearchAccountByAddress returns the account whose confirmed address has
+// the keyed hash lookup, as PanelAccounts returns each: no row for none.
+func (q *Queries) SearchAccountByAddress(ctx context.Context, lookup []byte) (SearchAccountByAddressRow, error) {
+	row := q.db.QueryRowContext(ctx, searchAccountByAddress, lookup)
+	var i SearchAccountByAddressRow
+	err := row.Scan(
+		&i.Username,
+		&i.Role,
+		&i.State,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const searchAccountsByName = `-- name: SearchAccountsByName :many
+SELECT username, role, state, created_at FROM users
+WHERE like(?1, username, '\')
+ORDER BY username
+LIMIT ?2
+`
+
+type SearchAccountsByNameParams struct {
+	Pattern string
+	Batch   int64
+}
+
+type SearchAccountsByNameRow struct {
+	Username  string
+	Role      string
+	State     string
+	CreatedAt int64
+}
+
+// SearchAccountsByName returns at most batch of the accounts whose
+// usernames match the LIKE pattern pattern, in the order of their
+// usernames, as PanelAccounts returns each. The caller escapes what it
+// searches for with a backslash and puts a % at each end; LIKE is blind
+// to case in ASCII, as usernames are. like() is LIKE's function form,
+// which sqlc reads where it refuses a second ESCAPE.
+func (q *Queries) SearchAccountsByName(ctx context.Context, arg SearchAccountsByNameParams) ([]SearchAccountsByNameRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchAccountsByName, arg.Pattern, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchAccountsByNameRow
+	for rows.Next() {
+		var i SearchAccountsByNameRow
+		if err := rows.Scan(
+			&i.Username,
+			&i.Role,
+			&i.State,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchBlogsByName = `-- name: SearchBlogsByName :many
+SELECT b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+WHERE like(?1, b.name, '\')
+    OR b.visibility <> 'private' AND like(?1, b.title, '\')
+ORDER BY b.name
+LIMIT ?2
+`
+
+type SearchBlogsByNameParams struct {
+	Pattern string
+	Batch   int64
+}
+
+type SearchBlogsByNameRow struct {
+	Name       string
+	Title      string
+	Visibility string
+	Standing   string
+	Published  int64
+	Drafts     int64
+	Scheduled  int64
+}
+
+// SearchBlogsByName returns at most batch of the blogs whose names match
+// the LIKE pattern pattern, or whose titles do when the blog is not
+// private, in the order of their names, as PanelBlogs returns each.
+// pattern is made as for SearchAccountsByName.
+func (q *Queries) SearchBlogsByName(ctx context.Context, arg SearchBlogsByNameParams) ([]SearchBlogsByNameRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchBlogsByName, arg.Pattern, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchBlogsByNameRow
+	for rows.Next() {
+		var i SearchBlogsByNameRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.Title,
+			&i.Visibility,
+			&i.Standing,
+			&i.Published,
+			&i.Drafts,
+			&i.Scheduled,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setBlogStanding = `-- name: SetBlogStanding :execrows
 UPDATE blogs SET standing = ?1, standing_reason = ?2, standing_at = ?3
 WHERE id = ?4

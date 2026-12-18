@@ -167,6 +167,41 @@ SELECT count(*) FROM remote_actors AS a
 JOIN followers AS f ON f.actor_id = a.id
 WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to);
 
+-- name: SearchAccountsByName :many
+-- SearchAccountsByName returns at most batch of the accounts whose
+-- usernames match the LIKE pattern pattern, in the order of their
+-- usernames, as PanelAccounts returns each. The caller escapes what it
+-- searches for with a backslash and puts a % at each end; LIKE is blind
+-- to case in ASCII, as usernames are. like() is LIKE's function form,
+-- which sqlc reads where it refuses a second ESCAPE.
+SELECT username, role, state, created_at FROM users
+WHERE like(sqlc.arg(pattern), username, '\')
+ORDER BY username
+LIMIT sqlc.arg(batch);
+
+-- name: SearchAccountByAddress :one
+-- SearchAccountByAddress returns the account whose confirmed address has
+-- the keyed hash lookup, as PanelAccounts returns each: no row for none.
+SELECT u.username, u.role, u.state, u.created_at FROM account_addresses AS a
+JOIN users AS u ON u.id = a.user_id
+WHERE a.lookup = ?;
+
+-- name: SearchBlogsByName :many
+-- SearchBlogsByName returns at most batch of the blogs whose names match
+-- the LIKE pattern pattern, or whose titles do when the blog is not
+-- private, in the order of their names, as PanelBlogs returns each.
+-- pattern is made as for SearchAccountsByName.
+SELECT b.name, CAST(CASE WHEN b.visibility = 'private' THEN '' ELSE b.title END AS TEXT) AS title, b.visibility,
+    b.standing,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'published') AS published,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'draft') AS drafts,
+    (SELECT count(*) FROM posts AS p WHERE p.blog_id = b.id AND p.kind = 'post' AND p.state = 'scheduled') AS scheduled
+FROM blogs AS b
+WHERE like(sqlc.arg(pattern), b.name, '\')
+    OR b.visibility <> 'private' AND like(sqlc.arg(pattern), b.title, '\')
+ORDER BY b.name
+LIMIT sqlc.arg(batch);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

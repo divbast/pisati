@@ -327,46 +327,38 @@ func TestHitsOfAReadersSearchHoldNoUnpublishedTitle(t *testing.T) {
 	}
 }
 
-// TestSearchEverythingFindsDraftsAndPrivateBlogs: the search of every
-// document, which names no account and no blog, finds a draft's writer's
-// document and a private blog's public one, and reads only the documents
-// that match.
-func TestSearchEverythingFindsDraftsAndPrivateBlogs(t *testing.T) {
+// TestSearchAdminFindsPublicDocumentsOfAnyBlog: the admins' search names
+// no account and no blog, and finds the public documents of a blog of
+// each visibility but private, whatever its standing and its writer's
+// state, and no writer's document.
+func TestSearchAdminFindsPublicDocumentsOfAnyBlog(t *testing.T) {
 	t.Parallel()
 	s := migratedStore(t, dbPath(t))
-	addAuthor(t, s, 1, 1, "public")
-	addAuthor(t, s, 2, 2, "private")
-	mustInsert(t, s, "posts", postRow(1, 1, "draft"))
-	mustInsert(t, s, "posts", postRow(2, 2, "private"))
-	addDoc(t, s, 1, 1, "writer", "Unfinished", "", "a draft about saffron")
-	addDoc(t, s, 2, 2, "public", "Kept close", "", "a private note about saffron")
+	for i, visibility := range []string{"public", "unlisted", "password", "private"} {
+		id := int64(i + 1)
+		addAuthor(t, s, id, id, visibility)
+		mustInsert(t, s, "posts", postRow(id, id, "p"+visibility))
+		addDoc(t, s, id, id, "public", "", "", "a note about saffron")
+	}
+	exec(t, s, `UPDATE blogs SET standing = 'suspended' WHERE id = 1`)
+	exec(t, s, `UPDATE users SET state = 'disabled' WHERE id = 2`)
+	mustInsert(t, s, "posts", postRow(5, 1, "pdraft"))
+	addDoc(t, s, 5, 1, "writer", "", "", "a draft about saffron")
 	ctx := t.Context()
 	q := parsed(t, "saffron")
-	words, err := s.Searches().SearchWordsEverything(ctx, q, 20)
+	words, err := s.Searches().SearchWordsAdmin(ctx, q, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, err := s.Searches().SearchSubstringsEverything(ctx, q, 20)
+	parts, err := s.Searches().SearchSubstringsAdmin(ctx, q, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for kind, hits := range map[string][]store.SearchHit{"words": words, "substrings": parts} {
-		got := map[int64]string{}
-		for _, h := range hits {
-			got[h.PostID] = h.Audience
-		}
-		if len(got) != 2 || got[1] != "writer" || got[2] != "public" {
-			t.Errorf("%s found %v, want the draft's writer document and the private blog's public one", kind, got)
-		}
-	}
-	queries := searchQueries(t)
-	for _, name := range []string{"SearchWordsEverything", "SearchSubstringsEverything"} {
-		query, ok := queries[name]
-		if !ok {
-			t.Fatalf("search.go holds no %s", name)
-		}
-		if refused := refusedScans(name, planOf(t, s, name, query)); len(refused) > 0 {
-			t.Errorf("%s scans: %q", name, refused)
+		got := hitPosts(hits)
+		slices.Sort(got)
+		if !slices.Equal(got, []int64{1, 2, 3}) {
+			t.Errorf("%s found the posts %v, want those of the public, unlisted and password blogs", kind, got)
 		}
 	}
 }
@@ -468,7 +460,7 @@ func TestHostileQueriesRunInFTS5(t *testing.T) {
 			continue
 		}
 		searched++
-		words, err := s.Searches().SearchWordsEverything(ctx, q, 20)
+		words, err := s.Searches().SearchWordsAdmin(ctx, q, 20)
 		if err != nil {
 			t.Errorf("%q, as %s: %v", text, q.Words(), err)
 		}
@@ -484,7 +476,7 @@ func TestHostileQueriesRunInFTS5(t *testing.T) {
 				}
 			}
 		}
-		parts, err := s.Searches().SearchSubstringsEverything(ctx, q, 20)
+		parts, err := s.Searches().SearchSubstringsAdmin(ctx, q, 20)
 		if err != nil {
 			t.Errorf("%q, by its parts: %v", text, err)
 		}
