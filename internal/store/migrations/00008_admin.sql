@@ -153,8 +153,9 @@ CREATE TABLE fed_reports (
     CHECK ((state = 'closed') = (closed_at IS NOT NULL))
 ) STRICT;
 
--- For the panel's list, open reports first, oldest first.
-CREATE INDEX fed_reports_by_state ON fed_reports (state, made_at);
+-- For the panel's lists, the reports of one state in the order they
+-- arrived, a page at a time from the last one shown.
+CREATE INDEX fed_reports_by_state ON fed_reports (state, id);
 
 -- For the count of a server's open reports, which a limit caps.
 CREATE INDEX fed_reports_by_host ON fed_reports (host, state);

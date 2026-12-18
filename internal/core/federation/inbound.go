@@ -95,9 +95,9 @@ type AccountChanged struct{}
 // posts of this site it names, each once, in its order, at most
 // admin.MaxReportPosts; the rest are left out. Comment is the comment it
 // came with, as plain text: HTML is reduced to its text; line breaks,
-// tabs and runs of spaces are one space; control characters, and format
-// characters but the zero width joiner and non-joiner, are removed; and
-// it is cut to admin.MaxComment characters, never inside one.
+// tabs and runs of spaces are one space; every other character
+// admin.TextRune refuses is removed; and it is cut to admin.MaxComment
+// characters, never inside one.
 type Report struct {
 	Blogs   []account.PublicID
 	Posts   []ObjectRef
@@ -506,15 +506,15 @@ func (c *commentText) gap(name string) {
 }
 
 // write adds the text s, each line break, tab and run of spaces as one
-// space, without control characters or format characters but the zero
-// width joiner and non-joiner, until c is full.
+// space, without any other character admin.TextRune refuses, until c is
+// full.
 func (c *commentText) write(s string) {
 	for _, r := range s {
 		switch {
 		case unicode.IsSpace(r), unicode.In(r, unicode.Zl, unicode.Zp):
 			c.space = true
 			continue
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d':
+		case !admin.TextRune(r):
 			continue
 		}
 		if c.space && c.n > 0 {

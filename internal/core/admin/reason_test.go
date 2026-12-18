@@ -35,6 +35,9 @@ func TestNewReason(t *testing.T) {
 		{"a tab", "Spam\tlinks", admin.ErrReasonForm},
 		{"an order mark", "Spam \u202elinks", admin.ErrReasonForm},
 		{"bytes that are not UTF-8", "Spam \xff", admin.ErrReasonForm},
+		{"a no-break space", "Spam\u00a0links", nil},
+		{"a private-use character", "Spam \ue000", admin.ErrReasonForm},
+		{"an unassigned code point", "Spam \u0378", admin.ErrReasonForm},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, err := admin.NewReason(tc.in)

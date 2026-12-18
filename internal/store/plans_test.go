@@ -197,6 +197,20 @@ func TestCursorQueriesNeverSort(t *testing.T) {
 	}
 }
 
+// TestReportPagesNeverSort: a page of the panel's reports reads the
+// reports of one state in the order of fed_reports_by_state, from the
+// page's cursor, so that no page sorts every report in that state.
+func TestReportPagesNeverSort(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, filepath.Join(t.TempDir(), "pisati.db"))
+	plan := planOf(t, s, "ReportsAfter", queriesIn(t, "reports.sql")["ReportsAfter"])
+	if !slices.ContainsFunc(plan, func(step string) bool {
+		return strings.HasPrefix(step, "SEARCH r USING INDEX fed_reports_by_state (state=? AND id>?)")
+	}) || slices.ContainsFunc(plan, func(step string) bool { return strings.Contains(step, "TEMP B-TREE") }) {
+		t.Errorf("ReportsAfter's plan: %q", plan)
+	}
+}
+
 // TestBlogOrderNeverSorts: a blog's home, archive and a novel's
 // neighbours walk its posts in the blog's order, by posts_by_blog_order,
 // so that a page reads its own rows and sorts none, however many posts the

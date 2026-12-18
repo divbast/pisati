@@ -81,6 +81,7 @@ func TestReportComment(t *testing.T) {
 		{"line breaks and tabs", " one\n\ttwo\r\n\u2028three ", "one two three"},
 		{"controls", "a\x00b\x1bc\u007f\u0085d", "abc d"},
 		{"format characters", "a\u202eb\u2066c\u200bd\ufeffe", "abcde"},
+		{"private use and unassigned", "a\ue000b\U000F0000c\u0378d", "abcd"},
 		{"joiners kept", "\U0001F469\u200d\U0001F4BB", "\U0001F469\u200d\U0001F4BB"},
 		{"cut by characters", long, long[:2*admin.MaxComment]},
 		{"no space at the cut", strings.Repeat("a", admin.MaxComment-1) + " b", strings.Repeat("a", admin.MaxComment-1)},
@@ -131,7 +132,7 @@ func FuzzReportComment(f *testing.F) {
 			t.Fatalf("Comment of %q is %q", content, c)
 		}
 		for _, r := range c {
-			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d' {
+			if !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Zs) && r != '\u200c' && r != '\u200d' {
 				t.Fatalf("Comment of %q holds %U", content, r)
 			}
 		}
