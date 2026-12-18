@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// adminInvitesContent is a page of every invite: each, the newest first,
+// with who made it, when it stops working or that it no longer works,
+// and how many accounts it has made, and, while it works, a button that
+// withdraws it, described by all three; then the link to the next page,
+// when there is one.
+templ adminInvitesContent(l msg.Lang, v adminInvitesView) {
+	<h1>{ msg.InvitesTitle(l) }</h1>
+	if len(v.invites) == 0 {
+		<p>{ msg.AdminInvitesNone(l) }</p>
+	} else {
+		<ul class="invites">
+			for _, i := range v.invites {
+				<li>
+					<p id={ inviteID(i, "maker") }>{ msg.AdminInviteMaker(l, i.Maker.String()) }</p>
+					<p id={ inviteID(i, "ends") }>
+						if i.Ended {
+							{ msg.InviteEnded(l) }
+						} else {
+							{ msg.InviteExpires(l, i.Expires) }
+						}
+					</p>
+					<p id={ inviteID(i, "made") }>{ msg.InviteMade(l, i.Uses) }</p>
+					if !i.Ended {
+						<form method="post" action={ templ.SafeURL(adminWithdrawPath(i.ID)) }>
+							<button
+								type="submit"
+								aria-describedby={ inviteID(i, "maker") + " " + inviteID(i, "ends") + " " + inviteID(i, "made") }
+							>
+								{ msg.WithdrawButton(l) }
+							</button>
+						</form>
+					}
+				</li>
+			}
+		</ul>
+	}
+	if v.next != "" {
+		<p><a href={ templ.SafeURL(v.next) }>{ msg.NextPage(l) }</a></p>
+	}
+}

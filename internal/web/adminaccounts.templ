@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// accountsContent is a page of the accounts list: the filter, a plain
+// form that asks for the page again with the role and the state chosen;
+// the accounts, in a table of their usernames, each linked to its page,
+// roles, states and the days they were made, or a line when none
+// matches; the link to the next page, when there is one; and, for the
+// owner, the link to the page that moves the site's ownership.
+templ accountsContent(l msg.Lang, v accountsView) {
+	<h1>{ msg.AdminAccounts(l) }</h1>
+	<form method="get" action={ templ.SafeURL(adminAccountsPath) }>
+		<div>
+			<label for="filter-role">{ msg.RoleLabel(l) }</label>
+			<select id="filter-role" name={ roleQuery }>
+				<option value="" selected?={ v.filter.Role == 0 }>{ msg.AnyChoice(l) }</option>
+				for _, r := range account.Roles() {
+					<option value={ r.String() } selected?={ v.filter.Role == r }>{ msg.RoleName(l, r) }</option>
+				}
+			</select>
+		</div>
+		<div>
+			<label for="filter-state">{ msg.StateLabel(l) }</label>
+			<select id="filter-state" name={ stateQuery }>
+				<option value="" selected?={ v.filter.State == 0 }>{ msg.AnyChoice(l) }</option>
+				for _, st := range []account.State{account.StatePending, account.StateActive, account.StateDisabled} {
+					<option value={ st.String() } selected?={ v.filter.State == st }>{ msg.StateName(l, st) }</option>
+				}
+			</select>
+		</div>
+		<button type="submit">{ msg.FilterButton(l) }</button>
+	</form>
+	if len(v.accounts) == 0 {
+		<p>{ msg.AdminNoAccounts(l) }</p>
+	} else {
+		<table>
+			<thead>
+				<tr>
+					<th scope="col">{ msg.UsernameLabel(l) }</th>
+					<th scope="col">{ msg.RoleLabel(l) }</th>
+					<th scope="col">{ msg.StateLabel(l) }</th>
+					<th scope="col">{ msg.MadeLabel(l) }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, a := range v.accounts {
+					<tr>
+						<td><a href={ templ.SafeURL(adminAccountPath(a.Username)) }>{ a.Username.String() }</a></td>
+						<td>{ msg.RoleName(l, a.Role) }</td>
+						<td>{ msg.StateName(l, a.State) }</td>
+						<td>{ msg.AdminDate(l, a.Made) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+	if v.next != "" {
+		<p><a href={ templ.SafeURL(v.next) }>{ msg.NextPage(l) }</a></p>
+	}
+	if v.owner {
+		<p><a href={ templ.SafeURL(adminOwnershipPath) }>{ msg.AdminOwnership(l) }</a></p>
+	}
+}
+
+// adminAccountContent is an account's page in the panel: its username,
+// role and state; its email address and whether it is confirmed; when
+// and how it was made; how it signs in; that the panel resets no
+// sign-in, and the two ways there are; its blogs, each with its
+// visibility, standing and published posts, and of what an admin may not
+// read, counts alone; while a deleted blog keeps it from new blogs, a line
+// that says so; then the forms of the changes the admin may make to it,
+// and nothing of those they may not.
+templ adminAccountContent(l msg.Lang, v adminAccountView) {
+	<h1>{ v.a.Username.String() }</h1>
+	<dl>
+		<dt>{ msg.RoleLabel(l) }</dt>
+		<dd>{ msg.RoleName(l, v.a.Role) }</dd>
+		<dt>{ msg.StateLabel(l) }</dt>
+		<dd>{ msg.StateName(l, v.a.State) }</dd>
+	</dl>
+	if v.a.Address != "" && v.a.Confirmed {
+		<p>{ msg.AdminAddress(l, v.a.Address) }</p>
+	} else if v.a.Address != "" {
+		<p>{ msg.AdminAddressUnconfirmed(l, v.a.Address) }</p>
+	} else {
+		<p>{ msg.AdminNoAddress(l) }</p>
+	}
+	<p>{ msg.AdminMadeBy(l, v.a.Made, v.a.Origin, v.provider) }</p>
+	<p>{ msg.AdminWays(l, v.a.Ways, v.provider) }</p>
+	<p>{ msg.AdminNoReset(l) }</p>
+	if len(v.a.Blogs) > 0 {
+		<section aria-labelledby="blogs-heading">
+			<h2 id="blogs-heading">{ msg.AdminBlogsHeading(l) }</h2>
+			<ul class="admin-list">
+				for _, b := range v.a.Blogs {
+					<li>
+						<p>
+							<strong>{ b.Name.String() }</strong>
+							if b.Title != "" {
+								{ " " + b.Title }
+							}
+						</p>
+						<p>{ msg.VisibilityName(l, b.Visibility) }</p>
+						<p>{ msg.StandingName(l, b.Standing) }</p>
+						if b.Visibility == blog.VisibilityPrivate {
+							<p>{ msg.AdminPrivateCounts(l, b.Published+b.Scheduled, b.Drafts) }</p>
+						} else {
+							<p>{ msg.BlogPostCount(l, b.Published) }</p>
+							if line := msg.AdminHiddenCounts(l, b.Drafts, b.Scheduled); line != "" {
+								<p>{ line }</p>
+							}
+						}
+					</li>
+				}
+			</ul>
+		</section>
+	}
+	if v.a.BlogsHeld {
+		<p id="blogs-held">{ msg.AdminBlogsHeld(l) }</p>
+		if v.may(admin.ActAccount) {
+			<form method="post" action={ templ.SafeURL(adminAccountForm(v.a.Username, "allow-blogs")) }>
+				<button type="submit" aria-describedby="blogs-held">{ msg.AdminAllowBlogs(l) }</button>
+			</form>
+		}
+	}
+	if len(v.roles) > 0 {
+		<form method="post" action={ templ.SafeURL(adminAccountForm(v.a.Username, "role")) }>
+			<label for="account-role">{ msg.RoleLabel(l) }</label>
+			<select id="account-role" name="role">
+				for _, r := range v.roles {
+					<option value={ r.String() } selected?={ r == v.a.Role }>{ msg.RoleName(l, r) }</option>
+				}
+			</select>
+			<button type="submit">{ msg.AdminChangeRole(l) }</button>
+		</form>
+	}
+	if v.may(admin.ActAccount) {
+		switch v.a.State {
+			case account.StateActive:
+				<form method="post" action={ templ.SafeURL(adminAccountForm(v.a.Username, "disable")) }>
+					<button type="submit">{ msg.AdminTurnOff(l) }</button>
+				</form>
+			case account.StateDisabled:
+				<form method="post" action={ templ.SafeURL(adminAccountForm(v.a.Username, "enable")) }>
+					<button type="submit">{ msg.AdminTurnOn(l) }</button>
+				</form>
+		}
+		<form method="post" action={ templ.SafeURL(adminAccountForm(v.a.Username, "signout")) }>
+			<button type="submit">{ msg.AdminSignOut(l) }</button>
+		</form>
+		<p><a href={ templ.SafeURL(adminAccountForm(v.a.Username, "delete")) }>{ msg.AdminDeleteAccount(l) }</a></p>
+	}
+}
+
+// adminDeleteContent is the page that deletes the account u: what typing
+// its username does, the field to type it in, and the button.
+templ adminDeleteContent(l msg.Lang, u account.Username) {
+	<h1>{ msg.AdminDeleteTitle(l, u.String()) }</h1>
+	<form method="post" action={ templ.SafeURL(adminAccountForm(u, "delete")) }>
+		<p id="delete-intro">{ msg.AdminDeleteIntro(l) }</p>
+		<label for="delete-username">{ msg.UsernameLabel(l) }</label>
+		<input
+			id="delete-username"
+			name="username"
+			type="text"
+			autocomplete="off"
+			autocapitalize="none"
+			spellcheck="false"
+			required
+			aria-describedby="delete-intro"
+		/>
+		<button type="submit">{ msg.AdminDeleteAccount(l) }</button>
+	</form>
+}
+
+// ownershipContent is the page that moves the site's ownership: what it
+// does, the field to type the new owner's username in, and the button.
+templ ownershipContent(l msg.Lang) {
+	<h1>{ msg.AdminOwnership(l) }</h1>
+	<form method="post" action={ templ.SafeURL(adminOwnershipPath) }>
+		<p id="ownership-intro">{ msg.AdminOwnershipIntro(l) }</p>
+		<label for="ownership-username">{ msg.UsernameLabel(l) }</label>
+		<input
+			id="ownership-username"
+			name="username"
+			type="text"
+			autocomplete="off"
+			autocapitalize="none"
+			spellcheck="false"
+			required
+			aria-describedby="ownership-intro"
+		/>
+		<button type="submit">{ msg.AdminOwnershipButton(l) }</button>
+	</form>
+}

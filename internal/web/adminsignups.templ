@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+// signupsContent is the sign-ups page: each application waiting, the
+// oldest first, with its username, when it applied and its note, and the
+// buttons that approve and decline it, each described by its username;
+// a line when none waits, and one when more wait than the page shows.
+templ signupsContent(l msg.Lang, v signupsView) {
+	<h1>{ msg.AdminSignups(l) }</h1>
+	if len(v.apps) == 0 {
+		<p>{ msg.AdminNoSignups(l) }</p>
+	} else {
+		<ul class="admin-list">
+			for _, a := range v.apps {
+				<li>
+					<p id={ "signup-" + a.Username.String() }><strong>{ a.Username.String() }</strong></p>
+					<p>{ msg.AdminApplied(l, a.Applied) }</p>
+					if a.Note.String() != "" {
+						<p>{ a.Note.String() }</p>
+					}
+					<form method="post" action={ templ.SafeURL(signupFormPath(a.Username, "approve")) }>
+						<button type="submit" aria-describedby={ "signup-" + a.Username.String() }>{ msg.AdminApprove(l) }</button>
+					</form>
+					<form method="post" action={ templ.SafeURL(signupFormPath(a.Username, "decline")) }>
+						<button type="submit" aria-describedby={ "signup-" + a.Username.String() }>{ msg.AdminDecline(l) }</button>
+					</form>
+				</li>
+			}
+		</ul>
+		if v.more {
+			<p>{ msg.AdminSignupsMore(l, signupsShown) }</p>
+		}
+	}
+}

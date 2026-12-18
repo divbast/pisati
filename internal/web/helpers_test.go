@@ -55,6 +55,9 @@ const (
 	host   = "blog.example.org"
 )
 
+// testVersion is the version of Pisati the tests' sites run.
+const testVersion = "0.9.0"
+
 // The answers the cache policy gives.
 const (
 	publicPage = "public, max-age=300"
@@ -95,8 +98,11 @@ type pisati struct {
 	passkeys  *app.Passkeys
 	renderer  *app.Renderer
 	sitePages *app.SitePages
-	blogs     *app.Blogs
-	followers *app.FollowerControls
+	// panel reads the admin panel, and moderation allows new blogs again.
+	panel      *app.Panel
+	moderation *app.Moderation
+	blogs      *app.Blogs
+	followers  *app.FollowerControls
 	// followForm is the Follow form's use case, made by newFederation.
 	followForm *app.FollowForm
 	shares     *app.Shares
@@ -317,7 +323,8 @@ func newPisati(t testing.TB, o options) *pisati {
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
 		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
-		Search: p.search, SitePages: p.sitePages, Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
+		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion,
+		Addresses: p.addresses, Resets: p.resets, Newsletter: p.news, PostEmail: p.postEmail, ReplyTo: p.replyTo, Subscriptions: p.subs, Subscribers: p.owner, Unsubscribe: p.unsub, Mail: o.mail, Federation: p.fed, FedDocs: p.docs, Verifier: p.verifier, Inbox: p.inbox,
 		Gopher: o.gopher,
 	}
 	if p.site, err = web.NewSite(p.deps); err != nil {
@@ -415,6 +422,14 @@ func (p *pisati) newPisatiAccounts(t testing.TB, o options, base config.BaseURL,
 		Throttle: p.throttle, SignIn: p.steps, Base: base, Clock: o.clock, Rand: rand.Reader, Ways: ways,
 	}); err != nil {
 		t.Fatalf("NewPasskeys: %v", err)
+	}
+	if p.panel, err = app.NewPanel(app.PanelDeps{
+		Store: o.store, Clock: o.clock, Keyring: p.keys, Ways: ways, Mode: o.mode,
+	}); err != nil {
+		t.Fatalf("NewPanel: %v", err)
+	}
+	if p.moderation, err = app.NewModeration(app.ModerationDeps{Accounts: p.accounts}); err != nil {
+		t.Fatalf("NewModeration: %v", err)
 	}
 }
 

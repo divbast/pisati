@@ -2703,3 +2703,233 @@ func DropRelayFailing(l Lang) string { return l.text().dropRelayFailing() }
 // DropNoSMTPUTF8 says n subscribers got nothing as the mail server takes
 // no address with letters outside English, in the plural form n takes.
 func DropNoSMTPUTF8(l Lang, n int) string { return l.text().dropNoSMTPUTF8(n, l.form(n)) }
+
+// AdminLink is the link to the admin panel, which the account page shows
+// the owner and the admins, and the name of the panel's own links.
+func AdminLink(l Lang) string { return l.text().adminLink() }
+
+// AdminOverview is the panel's first page's link, name and heading.
+func AdminOverview(l Lang) string { return l.text().adminOverview() }
+
+// AdminNavSignups is the panel's link to the sign-ups, with how many wait,
+// n, when any do.
+func AdminNavSignups(l Lang, n int) string { return l.text().adminNavSignups(n) }
+
+// AdminAccounts is the panel's link to the accounts, and their page's
+// name and heading.
+func AdminAccounts(l Lang) string { return l.text().adminAccounts() }
+
+// AdminWaiting is the overview's heading of what waits for the admins.
+func AdminWaiting(l Lang) string { return l.text().adminWaiting() }
+
+// AdminAttention is the overview's heading of what needs attention.
+func AdminAttention(l Lang) string { return l.text().adminAttention() }
+
+// AdminThisSite is the overview's heading of the site's counts.
+func AdminThisSite(l Lang) string { return l.text().adminThisSite() }
+
+// AdminSignupsWaiting says n sign-ups wait to be reviewed, in the plural
+// form n takes.
+func AdminSignupsWaiting(l Lang, n int) string { return l.text().adminSignupsWaiting(n, l.form(n)) }
+
+// AdminReportsOpen says n reports are open, in the plural form n takes.
+func AdminReportsOpen(l Lang, n int) string { return l.text().adminReportsOpen(n, l.form(n)) }
+
+// AdminNothingWaiting says nothing waits for the admins.
+func AdminNothingWaiting(l Lang) string { return l.text().adminNothingWaiting() }
+
+// AdminServersFailing says n servers have accepted no delivery since
+// since, in the plural form n takes.
+func AdminServersFailing(l Lang, n int, since time.Time) string {
+	return l.text().adminServersFailing(n, l.form(n), since)
+}
+
+// AdminNothingNeedsAttention says nothing needs the admins' attention.
+func AdminNothingNeedsAttention(l Lang) string { return l.text().adminNothingNeedsAttention() }
+
+// AdminSiteCounts gives the site's accounts, blogs and published posts,
+// each in the plural form its count takes, and the version of Pisati it
+// runs.
+func AdminSiteCounts(l Lang, accounts, blogs, published int, version string) string {
+	return l.text().adminSiteCounts(accounts, l.form(accounts), blogs, l.form(blogs), published, l.form(published), version)
+}
+
+// AdminOwnership is the link to the page that moves the site's ownership,
+// and that page's name and heading.
+func AdminOwnership(l Lang) string { return l.text().adminOwnership() }
+
+// AdminOwnershipIntro says what the ownership page's form does.
+func AdminOwnershipIntro(l Lang) string { return l.text().adminOwnershipIntro() }
+
+// AdminOwnershipButton is the button that moves the site's ownership.
+func AdminOwnershipButton(l Lang) string { return l.text().adminOwnershipButton() }
+
+// AdminSignups is the sign-ups page's name and heading.
+func AdminSignups(l Lang) string { return l.text().adminSignups() }
+
+// AdminNoSignups says no sign-up waits.
+func AdminNoSignups(l Lang) string { return l.text().adminNoSignups() }
+
+// AdminSignupsMore says only the oldest n sign-ups are shown.
+func AdminSignupsMore(l Lang, n int) string { return l.text().adminSignupsMore(n) }
+
+// AdminApplied says when a sign-up was sent, at.
+func AdminApplied(l Lang, at time.Time) string { return l.text().adminApplied(DateTime(l, at)) }
+
+// AdminApprove is the button that approves a sign-up.
+func AdminApprove(l Lang) string { return l.text().adminApprove() }
+
+// AdminDecline is the button that declines a sign-up.
+func AdminDecline(l Lang) string { return l.text().adminDecline() }
+
+// RoleLabel names an account's role.
+func RoleLabel(l Lang) string { return l.text().roleLabel() }
+
+// StateLabel names an account's state.
+func StateLabel(l Lang) string { return l.text().stateLabel() }
+
+// MadeLabel names when an account was made.
+func MadeLabel(l Lang) string { return l.text().madeLabel() }
+
+// RoleName names the role r: "" for one that is none of the roles.
+func RoleName(l Lang, r account.Role) string { return l.text().roleName(r) }
+
+// StateName names the state st: "" for one that is none of the states.
+func StateName(l Lang, st account.State) string { return l.text().stateName(st) }
+
+// AnyChoice is the choice of a filter that narrows nothing.
+func AnyChoice(l Lang) string { return l.text().anyChoice() }
+
+// FilterButton is the button that shows what a filter's choices match.
+func FilterButton(l Lang) string { return l.text().filterButton() }
+
+// NextPage is the link to a list's next page.
+func NextPage(l Lang) string { return l.text().nextPage() }
+
+// AdminNoAccounts says no account matches the filter.
+func AdminNoAccounts(l Lang) string { return l.text().adminNoAccounts() }
+
+// AdminDate is a date the panel shows, as at.
+func AdminDate(l Lang, at time.Time) string { return l.text().adminDate(at) }
+
+// AdminAddress says an account's email address, address, which is
+// confirmed.
+func AdminAddress(l Lang, address string) string { return l.text().adminAddress(address) }
+
+// AdminAddressUnconfirmed says an account's email address, address, which
+// is not confirmed yet.
+func AdminAddressUnconfirmed(l Lang, address string) string {
+	return l.text().adminAddressUnconfirmed(address)
+}
+
+// AdminNoAddress says an account has no email address.
+func AdminNoAddress(l Lang) string { return l.text().adminNoAddress() }
+
+// AdminMadeBy says when an account was made, at, and how, o; provider
+// is the name of the site's OIDC provider, for an account made with it.
+func AdminMadeBy(l Lang, at time.Time, o app.Origin, provider string) string {
+	return l.text().adminMadeBy(DateTime(l, at), o, provider)
+}
+
+// AdminWays says how an account signs in, ways; provider is the name of
+// the site's OIDC provider.
+func AdminWays(l Lang, ways []app.SignInWay, provider string) string {
+	return l.text().adminWays(ways, provider)
+}
+
+// AdminNoReset says the panel does not reset how an account signs in,
+// and names the two ways there are.
+func AdminNoReset(l Lang) string { return l.text().adminNoReset() }
+
+// AdminBlogsHeading is the heading of an account's blogs on its page.
+func AdminBlogsHeading(l Lang) string { return l.text().adminBlogsHeading() }
+
+// VisibilityName names a blog's visibility v in a word: "" for none.
+func VisibilityName(l Lang, v blog.Visibility) string { return l.text().visibilityName(v) }
+
+// StandingName names a blog's standing st: "" for none.
+func StandingName(l Lang, st blog.Standing) string { return l.text().standingName(st) }
+
+// AdminPrivateCounts says how many posts, and how many drafts, a private
+// blog holds, which only its writer can read.
+func AdminPrivateCounts(l Lang, posts, drafts int) string {
+	return l.text().adminPrivateCounts(posts, l.form(posts), drafts, l.form(drafts))
+}
+
+// AdminHiddenCounts says how many drafts and scheduled posts a blog
+// holds, which only its writer can read; "" when it holds none.
+func AdminHiddenCounts(l Lang, drafts, scheduled int) string {
+	return l.text().adminHiddenCounts(drafts, l.form(drafts), scheduled, l.form(scheduled))
+}
+
+// AdminBlogsHeld says an account can't make new blogs, as one of its
+// blogs was deleted while suspended.
+func AdminBlogsHeld(l Lang) string { return l.text().adminBlogsHeld() }
+
+// AdminAllowBlogs is the button that allows the account new blogs again.
+func AdminAllowBlogs(l Lang) string { return l.text().adminAllowBlogs() }
+
+// AdminChangeRole is the button that changes an account's role.
+func AdminChangeRole(l Lang) string { return l.text().adminChangeRole() }
+
+// AdminTurnOff is the button that turns an account off.
+func AdminTurnOff(l Lang) string { return l.text().adminTurnOff() }
+
+// AdminTurnOn is the button that turns an account on again.
+func AdminTurnOn(l Lang) string { return l.text().adminTurnOn() }
+
+// AdminSignOut is the button that signs an account out everywhere.
+func AdminSignOut(l Lang) string { return l.text().adminSignOut() }
+
+// AdminDeleteAccount is the link to the page that deletes an account,
+// and that page's button.
+func AdminDeleteAccount(l Lang) string { return l.text().adminDeleteAccount() }
+
+// AdminDeleteTitle is the name and heading of the page that deletes the
+// account username.
+func AdminDeleteTitle(l Lang, username string) string { return l.text().adminDeleteTitle(username) }
+
+// AdminDeleteIntro says what typing the username to delete an account
+// does.
+func AdminDeleteIntro(l Lang) string { return l.text().adminDeleteIntro() }
+
+// AdminInvitesNone says there is no invite.
+func AdminInvitesNone(l Lang) string { return l.text().adminInvitesNone() }
+
+// AdminInviteMaker says who made an invite: maker, or the command line
+// for "".
+func AdminInviteMaker(l Lang, maker string) string { return l.text().adminInviteMaker(maker) }
+
+// The lines a page of the panel shows once a change it sent has been
+// made.
+
+// AdminDoneRole says the account's role was changed.
+func AdminDoneRole(l Lang) string { return l.text().adminDoneRole() }
+
+// AdminDoneOff says the account was turned off.
+func AdminDoneOff(l Lang) string { return l.text().adminDoneOff() }
+
+// AdminDoneOn says the account was turned on again.
+func AdminDoneOn(l Lang) string { return l.text().adminDoneOn() }
+
+// AdminDoneSignedOut says the account was signed out everywhere.
+func AdminDoneSignedOut(l Lang) string { return l.text().adminDoneSignedOut() }
+
+// AdminDoneBlogs says the account may make new blogs again.
+func AdminDoneBlogs(l Lang) string { return l.text().adminDoneBlogs() }
+
+// AdminDoneDeleted says the account was deleted.
+func AdminDoneDeleted(l Lang) string { return l.text().adminDoneDeleted() }
+
+// AdminDoneOwnership says the site's ownership moved, and the admin is
+// now an admin.
+func AdminDoneOwnership(l Lang) string { return l.text().adminDoneOwnership() }
+
+// AdminDoneApproved says the sign-up was approved.
+func AdminDoneApproved(l Lang) string { return l.text().adminDoneApproved() }
+
+// AdminDoneDeclined says the sign-up was declined.
+func AdminDoneDeclined(l Lang) string { return l.text().adminDoneDeclined() }
+
+// AdminDoneWithdrawn says the invite was withdrawn.
+func AdminDoneWithdrawn(l Lang) string { return l.text().adminDoneWithdrawn() }

@@ -662,6 +662,16 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 	if uc.settings, err = app.NewSettings(st.db, h.Clock, log, cfg.Site.Mode, cfg.Server.BaseURL); err != nil {
 		return err
 	}
+	// The admin panel's reads, and its changes of blogs' standing.
+	uc.panel, err = app.NewPanel(app.PanelDeps{
+		Store: st.db, Clock: h.Clock, Keyring: b.keyring, Ways: uc.ways, Mode: cfg.Site.Mode,
+	})
+	if err != nil {
+		return err
+	}
+	if uc.moderation, err = app.NewModeration(app.ModerationDeps{Accounts: uc.accounts, Mail: b.mailQueue}); err != nil {
+		return err
+	}
 	// The site's pages, drawn again by any change to the embed hosts the
 	// settings make.
 	uc.sitePages, err = app.NewSitePages(app.SitePagesDeps{
@@ -1085,6 +1095,8 @@ type accountUseCases struct {
 	accounts    *app.Accounts
 	settings    *app.Settings
 	sitePages   *app.SitePages
+	panel       *app.Panel
+	moderation  *app.Moderation
 	securityLog *app.SecurityLog
 	flows       *app.Flows
 	credentials *app.Credentials
@@ -1225,7 +1237,8 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
-		Search: uc.search, SitePages: uc.sitePages, Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
+		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version,
+		Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
 		Gopher: gopherOrigin(cfg.Gopher),
 	})
 	if err != nil {

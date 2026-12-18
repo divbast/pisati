@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// The admin panel's pages and forms.
+const (
+	// adminPath is the panel's overview.
+	adminPath = "/admin"
+	// adminSignupsPath lists the sign-ups waiting; adminApprovePattern
+	// and adminDeclinePattern approve and decline the one of the account
+	// whose username is {username}.
+	adminSignupsPath    = "/admin/signups"
+	adminApprovePattern = "/admin/signups/{username}/approve"
+	adminDeclinePattern = "/admin/signups/{username}/decline"
+	// adminAccountsPath lists the accounts; adminAccountPattern is the
+	// page of the account whose username is {username}, and the patterns
+	// after it its forms.
+	adminAccountsPath      = "/admin/accounts"
+	adminAccountPattern    = "/admin/accounts/{username}"
+	adminRolePattern       = adminAccountPattern + "/role"
+	adminDisablePattern    = adminAccountPattern + "/disable"
+	adminEnablePattern     = adminAccountPattern + "/enable"
+	adminSignOutPattern    = adminAccountPattern + "/signout"
+	adminAllowBlogsPattern = adminAccountPattern + "/allow-blogs"
+	adminDeletePattern     = adminAccountPattern + "/delete"
+	// adminOwnershipPath moves the site's ownership.
+	adminOwnershipPath = "/admin/ownership"
+	// adminInvitesPath lists every invite; adminWithdrawPattern withdraws
+	// the one whose public ID is {id}.
+	adminInvitesPath     = "/admin/invites"
+	adminWithdrawPattern = "/admin/invites/{id}/withdraw"
+)
+
+// missingPath is a path no route takes, which a request the admin check
+// refuses is answered as.
+const missingPath = "/.missing"
+
+// usernameValue is the wildcard of the panel's paths that names an
+// account.
+const usernameValue = "username"
+
+// adminRoutes registers the admin panel's routes on mux. Each is of
+// *Admin, cross-origin isolated, and its answers kept by no cache. The
+// pages of accounts, sign-ups and invites are a multi-user site's alone:
+// on a single-user site no route takes their paths, which answer as
+// every missing page does.
+func (s *Site) adminRoutes(mux *http.ServeMux) {
+	page := func(pattern string, h http.HandlerFunc) {
+		s.Route(mux, "GET "+pattern, &Admin{}, httpx.Isolated, noBody, storeNothing(h))
+	}
+	form := func(pattern string, h http.HandlerFunc) {
+		s.Route(mux, "POST "+pattern, &Admin{}, httpx.Isolated, httpx.FormLimit, storeNothing(h))
+	}
+	page(adminPath, s.adminOverviewPage)
+	page(adminOwnershipPath, s.adminOwnershipPage)
+	form(adminOwnershipPath, s.adminMoveOwnership)
+	if s.mode != site.ModeMulti {
+		return
+	}
+	page(adminSignupsPath, s.adminSignupsPage)
+	form(adminApprovePattern, s.adminSignupVerdict(s.signups.Approve, doneApproved))
+	form(adminDeclinePattern, s.adminSignupVerdict(s.signups.Decline, doneDeclined))
+	page(adminAccountsPath, s.adminAccountsPage)
+	page(adminAccountPattern, s.adminAccountPage)
+	form(adminRolePattern, s.adminSetRole)
+	form(adminDisablePattern, s.adminAccountAct(s.accounts.Disable, doneOff))
+	form(adminEnablePattern, s.adminAccountAct(s.accounts.Enable, doneOn))
+	form(adminSignOutPattern, s.adminAccountAct(func(ctx context.Context, by app.Changer, u account.Username) error {
+		_, err := s.accounts.SignOutUser(ctx, by, u)
+		return err
+	}, doneSignedOut))
+	form(adminAllowBlogsPattern, s.adminAccountAct(s.moderation.AllowNewBlogs, doneBlogs))
+	page(adminDeletePattern, s.adminDeletePage)
+	form(adminDeletePattern, s.adminDelete)
+	page(adminInvitesPath, s.adminInvitesPage)
+	form(adminWithdrawPattern, s.adminWithdraw)
+}
+
+// admittedKey marks a request's context once admitted has let it in, so
+// that a route of *Admin does not check it again.
+type admittedKey struct{}
+
+// adminGate sends every request for a path of the admin panel, /admin or
+// one under /admin/, through admitted before mux, next, sees it, whatever
+// its method and whether or not a route takes it: so that a request a
+// visitor who is not an admin sends there, to a page, to a form, with
+// another method or to a path no route takes, is answered as asMissing
+// answers it, and tells nothing of which of the panel's paths exist.
+func (s *Site) adminGate(next http.Handler) http.Handler {
+	checked := s.admitted(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == adminPath || strings.HasPrefix(r.URL.Path, adminPath+"/") {
+			checked.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// admitted serves next a request whose session may use the admin panel,
+// as app.Panel.Enter judges it, stepped up lately or not; sends a visitor
+// with no session to sign in; and answers any other as asMissing does. A
+// request it has let in already is served at once.
+func (s *Site) admitted(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Context().Value(admittedKey{}) != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		sess, ok := SessionFrom(r.Context())
+		if !ok {
+			s.redirectToSignIn(w, r)
+			return
+		}
+		_, err := s.panel.Enter(r.Context(), sess)
+		_, missing := errors.AsType[*app.NotFoundError](err)
+		_, stale := errors.AsType[*app.StepUpRequiredError](err)
+		switch {
+		case err == nil, stale:
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), admittedKey{}, true)))
+		case missing:
+			s.asMissing(w, r)
+		default:
+			s.serverError(w, r, err)
+		}
+	})
+}
+
+// asMissing answers r as the site's own routes answer the same request
+// to missingPath, a path no route takes: its method, headers, query and
+// body kept.
+func (s *Site) asMissing(w http.ResponseWriter, r *http.Request) {
+	m := r.Clone(r.Context())
+	m.URL.Path, m.URL.RawPath, m.Pattern = missingPath, "", ""
+	m.RequestURI = m.URL.RequestURI()
+	s.mux.ServeHTTP(w, m)
+}
+
+// adminFailed answers r, a request of the admin panel, as WriteError
+// answers err; a refusal, as one sent by hand by an admin for what the
+// pages do not offer them, is told to the operator's log first, by the
+// route and the admin's public ID alone.
+func (s *Site) adminFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if _, refused := errors.AsType[*app.ForbiddenError](err); refused {
+		actor := ""
+		if sess, ok := SessionFrom(r.Context()); ok {
+			actor = sess.Account().PublicID.String()
+		}
+		s.log.WarnContext(r.Context(), "an admin panel request was refused, as the admin may not do what it asks",
+			"route", r.Pattern, "actor", actor)
+	}
+	s.WriteError(w, r, err)
+}
+
+// adminDone is a change the panel has made, which the page it sends the
+// browser back to says in one line, named in its query's done.
+type adminDone string
+
+// The changes, as the query names them.
+const (
+	doneRole      adminDone = "role"
+	doneOff       adminDone = "off"
+	doneOn        adminDone = "on"
+	doneSignedOut adminDone = "signed-out"
+	doneBlogs     adminDone = "blogs"
+	doneDeleted   adminDone = "deleted"
+	doneOwnership adminDone = "ownership"
+	doneApproved  adminDone = "approved"
+	doneDeclined  adminDone = "declined"
+	doneWithdrawn adminDone = "withdrawn"
+)
+
+// doneQuery is the query's key of the change a page says was made.
+const doneQuery = "done"
+
+// doneLine returns the line r's page shows for the change its query
+// names: "" for none, and for a name that is no change's.
+func doneLine(l msg.Lang, r *http.Request) string {
+	switch adminDone(r.URL.Query().Get(doneQuery)) {
+	case doneRole:
+		return msg.AdminDoneRole(l)
+	case doneOff:
+		return msg.AdminDoneOff(l)
+	case doneOn:
+		return msg.AdminDoneOn(l)
+	case doneSignedOut:
+		return msg.AdminDoneSignedOut(l)
+	case doneBlogs:
+		return msg.AdminDoneBlogs(l)
+	case doneDeleted:
+		return msg.AdminDoneDeleted(l)
+	case doneOwnership:
+		return msg.AdminDoneOwnership(l)
+	case doneApproved:
+		return msg.AdminDoneApproved(l)
+	case doneDeclined:
+		return msg.AdminDoneDeclined(l)
+	case doneWithdrawn:
+		return msg.AdminDoneWithdrawn(l)
+	}
+	return ""
+}
+
+// redirectDone sends the browser to path, a page of the panel, which then
+// says done was made.
+func redirectDone(w http.ResponseWriter, path string, done adminDone) {
+	redirectTo(w, path+"?"+url.Values{doneQuery: {string(done)}}.Encode())
+}
+
+// adminAccountPath returns the path of the panel's page of the account u.
+func adminAccountPath(u account.Username) string {
+	return adminAccountsPath + "/" + url.PathEscape(u.String())
+}
+
+// adminAccountForm returns the path of the form of the account u's page
+// that does what, a pattern's last part.
+func adminAccountForm(u account.Username, what string) string {
+	return adminAccountPath(u) + "/" + what
+}
+
+// usernameIn returns the account r's path names, or false when it names
+// none a username could be.
+func usernameIn(r *http.Request) (account.Username, bool) {
+	u, err := account.ParseUsername(r.PathValue(usernameValue))
+	return u, err == nil
+}

@@ -13,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -240,21 +241,65 @@ var messages = map[string]func(msg.Lang) string{
 	"Unsubscribed":      msg.Unsubscribed,
 
 	// A post's email page.
-	"PostEmailLink":          msg.PostEmailLink,
-	"PostEmailNotYet":        msg.PostEmailNotYet,
-	"PostEmailNever":         msg.PostEmailNever,
-	"PostEmailSkip":          msg.PostEmailSkip,
-	"PostEmailSkipSave":      msg.PostEmailSkipSave,
-	"PostEmailTest":          msg.PostEmailTest,
-	"PostEmailTestNoAddress": msg.PostEmailTestNoAddress,
-	"PostEmailTestTooMany":   msg.PostEmailTestTooMany,
-	"DropMailOff":            msg.DropMailOff,
-	"DropSiteOff":            msg.DropSiteOff,
-	"DropBlogOff":            msg.DropBlogOff,
-	"DropNotPublic":          msg.DropNotPublic,
-	"DropWriterOff":          msg.DropWriterOff,
-	"DropSkipped":            msg.DropSkipped,
-	"DropRelayFailing":       msg.DropRelayFailing,
+	"PostEmailLink":              msg.PostEmailLink,
+	"PostEmailNotYet":            msg.PostEmailNotYet,
+	"PostEmailNever":             msg.PostEmailNever,
+	"PostEmailSkip":              msg.PostEmailSkip,
+	"PostEmailSkipSave":          msg.PostEmailSkipSave,
+	"PostEmailTest":              msg.PostEmailTest,
+	"PostEmailTestNoAddress":     msg.PostEmailTestNoAddress,
+	"PostEmailTestTooMany":       msg.PostEmailTestTooMany,
+	"DropMailOff":                msg.DropMailOff,
+	"DropSiteOff":                msg.DropSiteOff,
+	"DropBlogOff":                msg.DropBlogOff,
+	"DropNotPublic":              msg.DropNotPublic,
+	"DropWriterOff":              msg.DropWriterOff,
+	"DropSkipped":                msg.DropSkipped,
+	"DropRelayFailing":           msg.DropRelayFailing,
+	"AdminLink":                  msg.AdminLink,
+	"AdminOverview":              msg.AdminOverview,
+	"AdminAccounts":              msg.AdminAccounts,
+	"AdminWaiting":               msg.AdminWaiting,
+	"AdminAttention":             msg.AdminAttention,
+	"AdminThisSite":              msg.AdminThisSite,
+	"AdminNothingWaiting":        msg.AdminNothingWaiting,
+	"AdminNothingNeedsAttention": msg.AdminNothingNeedsAttention,
+	"AdminOwnership":             msg.AdminOwnership,
+	"AdminOwnershipIntro":        msg.AdminOwnershipIntro,
+	"AdminOwnershipButton":       msg.AdminOwnershipButton,
+	"AdminSignups":               msg.AdminSignups,
+	"AdminNoSignups":             msg.AdminNoSignups,
+	"AdminApprove":               msg.AdminApprove,
+	"AdminDecline":               msg.AdminDecline,
+	"RoleLabel":                  msg.RoleLabel,
+	"StateLabel":                 msg.StateLabel,
+	"MadeLabel":                  msg.MadeLabel,
+	"AnyChoice":                  msg.AnyChoice,
+	"FilterButton":               msg.FilterButton,
+	"NextPage":                   msg.NextPage,
+	"AdminNoAccounts":            msg.AdminNoAccounts,
+	"AdminNoAddress":             msg.AdminNoAddress,
+	"AdminNoReset":               msg.AdminNoReset,
+	"AdminBlogsHeading":          msg.AdminBlogsHeading,
+	"AdminBlogsHeld":             msg.AdminBlogsHeld,
+	"AdminAllowBlogs":            msg.AdminAllowBlogs,
+	"AdminChangeRole":            msg.AdminChangeRole,
+	"AdminTurnOff":               msg.AdminTurnOff,
+	"AdminTurnOn":                msg.AdminTurnOn,
+	"AdminSignOut":               msg.AdminSignOut,
+	"AdminDeleteAccount":         msg.AdminDeleteAccount,
+	"AdminDeleteIntro":           msg.AdminDeleteIntro,
+	"AdminInvitesNone":           msg.AdminInvitesNone,
+	"AdminDoneRole":              msg.AdminDoneRole,
+	"AdminDoneOff":               msg.AdminDoneOff,
+	"AdminDoneOn":                msg.AdminDoneOn,
+	"AdminDoneSignedOut":         msg.AdminDoneSignedOut,
+	"AdminDoneBlogs":             msg.AdminDoneBlogs,
+	"AdminDoneDeleted":           msg.AdminDoneDeleted,
+	"AdminDoneOwnership":         msg.AdminDoneOwnership,
+	"AdminDoneApproved":          msg.AdminDoneApproved,
+	"AdminDoneDeclined":          msg.AdminDoneDeclined,
+	"AdminDoneWithdrawn":         msg.AdminDoneWithdrawn,
 }
 
 func TestEveryMessageHasText(t *testing.T) {
@@ -1856,6 +1901,51 @@ func TestPostEmailTextsApproved(t *testing.T) {
 		"DropRelayFailing":       {msg.DropRelayFailing(en), "The mail server kept failing for a day, so the rest was not sent."},
 		"DropNoSMTPUTF8(1)":      {msg.DropNoSMTPUTF8(en, 1), "The mail server can't take addresses with letters outside English, so 1 subscriber got nothing."},
 		"DropNoSMTPUTF8(2)":      {msg.DropNoSMTPUTF8(en, 2), "The mail server can't take addresses with letters outside English, so 2 subscribers got nothing."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestAdminTextsApproved: the admin panel's texts are the approved ones,
+// each count in its plural forms.
+func TestAdminTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	since := time.Date(2026, time.December, 14, 9, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct{ got, want string }{
+		"AdminLink":                  {msg.AdminLink(en), "Admin"},
+		"AdminOverview":              {msg.AdminOverview(en), "Overview"},
+		"AdminNavSignups(2)":         {msg.AdminNavSignups(en, 2), "Sign-ups (2)"},
+		"AdminAccounts":              {msg.AdminAccounts(en), "Accounts"},
+		"AdminWaiting":               {msg.AdminWaiting(en), "Waiting for you"},
+		"AdminAttention":             {msg.AdminAttention(en), "Needs attention"},
+		"AdminThisSite":              {msg.AdminThisSite(en), "This site"},
+		"AdminSignupsWaiting(1)":     {msg.AdminSignupsWaiting(en, 1), "1 sign-up to review"},
+		"AdminSignupsWaiting(2)":     {msg.AdminSignupsWaiting(en, 2), "2 sign-ups to review"},
+		"AdminReportsOpen(1)":        {msg.AdminReportsOpen(en, 1), "1 open report"},
+		"AdminReportsOpen(2)":        {msg.AdminReportsOpen(en, 2), "2 open reports"},
+		"AdminNothingWaiting":        {msg.AdminNothingWaiting(en), "Nothing is waiting."},
+		"AdminServersFailing(3)":     {msg.AdminServersFailing(en, 3, since), "3 servers haven't accepted deliveries since 14 December"},
+		"AdminServersFailing(1)":     {msg.AdminServersFailing(en, 1, since), "1 server hasn't accepted deliveries since 14 December"},
+		"AdminNothingNeedsAttention": {msg.AdminNothingNeedsAttention(en), "Nothing needs attention."},
+		"AdminSiteCounts":            {msg.AdminSiteCounts(en, 41, 38, 1204, "0.9.0"), "41 accounts \u00b7 38 blogs \u00b7 1,204 published posts \u00b7 Pisati v0.9.0"},
+		"AdminSiteCounts(1)":         {msg.AdminSiteCounts(en, 1, 1, 1, "dev"), "1 account \u00b7 1 blog \u00b7 1 published post \u00b7 Pisati dev"},
+		"AdminNoReset": {msg.AdminNoReset(en), "Sign-ins can't be reset here. The person can reset a forgotten password from the sign-in page, " +
+			"by email. If they lost their second factor, the server's operator can run pisati user reset."},
+		"AdminDeleteIntro": {msg.AdminDeleteIntro(en), "Type the username to delete this account, its blogs and everything in them. " +
+			"This can't be undone."},
+		"AdminOwnershipIntro": {msg.AdminOwnershipIntro(en), "Type the username of the new owner. You'll become an admin."},
+		"AdminBlogsHeld": {msg.AdminBlogsHeld(en), "This account can't make new blogs, because one of its blogs was deleted while " +
+			"suspended."},
+		"AdminAllowBlogs":         {msg.AdminAllowBlogs(en), "Allow new blogs again"},
+		"AdminPrivateCounts":      {msg.AdminPrivateCounts(en, 12, 3), "Private: 12 posts, 3 drafts. Only its writer can read them."},
+		"AdminHiddenCounts":       {msg.AdminHiddenCounts(en, 3, 1), "3 drafts and 1 scheduled post. Only its writer can read them."},
+		"AdminHiddenCounts(0, 0)": {msg.AdminHiddenCounts(en, 0, 0), ""},
+		"StandingName(normal)":    {msg.StandingName(en, blog.StandingNormal), "Normal"},
+		"StandingName(hidden)":    {msg.StandingName(en, blog.StandingHidden), "Hidden"},
+		"StandingName(suspended)": {msg.StandingName(en, blog.StandingSuspended), "Suspended"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

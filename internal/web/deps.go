@@ -72,8 +72,8 @@ import (
 //     at a host name, whose inboxes then answer as a route that is not
 //     there.
 //
-// OIDC and Inbox are the ones that may be left empty. Started is required
-// as well.
+// OIDC and Inbox are the ones that may be left empty. Started and Version
+// are required as well.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -112,7 +112,13 @@ type Deps struct {
 	Search      *app.Search
 	// SitePages reads the site's About and Privacy pages, which the
 	// footer of the site's own pages links to and /about and /privacy show.
-	SitePages  *app.SitePages
+	SitePages *app.SitePages
+	// Panel reads what the admin panel at /admin shows, and checks who may
+	// use it; Moderation allows an account new blogs again from its page
+	// there. Version is this Pisati's, which the panel's overview names.
+	Panel      *app.Panel
+	Moderation *app.Moderation
+	Version    string
 	Addresses  *app.Addresses
 	Resets     *app.Resets
 	Newsletter *app.Newsletter

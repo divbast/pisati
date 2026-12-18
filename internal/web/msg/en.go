@@ -1774,3 +1774,250 @@ func subscriberWord(f plural.Form) string {
 	}
 	return "subscribers"
 }
+
+func (english) adminLink() string     { return "Admin" }
+func (english) adminOverview() string { return "Overview" }
+func (english) adminNavSignups(n int) string {
+	if n == 0 {
+		return "Sign-ups"
+	}
+	return "Sign-ups (" + grouped(n) + ")"
+}
+func (english) adminAccounts() string  { return "Accounts" }
+func (english) adminWaiting() string   { return "Waiting for you" }
+func (english) adminAttention() string { return "Needs attention" }
+func (english) adminThisSite() string  { return "This site" }
+
+func (english) adminSignupsWaiting(n int, f plural.Form) string {
+	if f == plural.One {
+		return grouped(n) + " sign-up to review"
+	}
+	return grouped(n) + " sign-ups to review"
+}
+
+func (english) adminReportsOpen(n int, f plural.Form) string {
+	if f == plural.One {
+		return grouped(n) + " open report"
+	}
+	return grouped(n) + " open reports"
+}
+func (english) adminNothingWaiting() string { return "Nothing is waiting." }
+
+func (english) adminServersFailing(n int, f plural.Form, since time.Time) string {
+	day := since.UTC().Format("2 January")
+	if f == plural.One {
+		return grouped(n) + " server hasn't accepted deliveries since " + day
+	}
+	return grouped(n) + " servers haven't accepted deliveries since " + day
+}
+func (english) adminNothingNeedsAttention() string { return "Nothing needs attention." }
+
+func (english) adminSiteCounts(accounts int, af plural.Form, blogs int, bf plural.Form, published int, pf plural.Form,
+	version string,
+) string {
+	accountsWord, blogsWord, postsWord := "accounts", "blogs", "published posts"
+	if af == plural.One {
+		accountsWord = "account"
+	}
+	if bf == plural.One {
+		blogsWord = "blog"
+	}
+	if pf == plural.One {
+		postsWord = "published post"
+	}
+	// A release's version is its number, as 0.9.0, which reads as v0.9.0;
+	// a build's own name, as dev, is shown as it is.
+	if version != "" && version[0] >= '0' && version[0] <= '9' {
+		version = "v" + version
+	}
+	return grouped(accounts) + " " + accountsWord + " · " + grouped(blogs) + " " + blogsWord + " · " +
+		grouped(published) + " " + postsWord + " · Pisati " + version
+}
+func (english) adminOwnership() string { return "Move the site's ownership" }
+func (english) adminOwnershipIntro() string {
+	return "Type the username of the new owner. You'll become an admin."
+}
+func (english) adminOwnershipButton() string { return "Move ownership" }
+func (english) adminSignups() string         { return "Sign-ups" }
+func (english) adminNoSignups() string       { return "No one is waiting for approval." }
+func (english) adminSignupsMore(n int) string {
+	return "Only the oldest " + grouped(n) + " are shown."
+}
+func (english) adminApplied(date string) string { return "Applied " + date }
+func (english) adminApprove() string            { return "Approve" }
+func (english) adminDecline() string            { return "Decline" }
+func (english) roleLabel() string               { return "Role" }
+func (english) stateLabel() string              { return "State" }
+func (english) madeLabel() string               { return "Made" }
+
+func (english) roleName(r account.Role) string {
+	switch r {
+	case account.RoleOwner:
+		return "Owner"
+	case account.RoleAdmin:
+		return "Admin"
+	case account.RoleTrusted:
+		return "Trusted"
+	case account.RoleUser:
+		return "User"
+	}
+	return ""
+}
+
+func (english) stateName(st account.State) string {
+	switch st {
+	case account.StatePending:
+		return "Waiting for approval"
+	case account.StateActive:
+		return "Active"
+	case account.StateDisabled:
+		return "Turned off"
+	}
+	return ""
+}
+func (english) anyChoice() string                { return "Any" }
+func (english) filterButton() string             { return "Show" }
+func (english) nextPage() string                 { return "Next page" }
+func (english) adminNoAccounts() string          { return "No account matches." }
+func (english) adminDate(at time.Time) string    { return at.UTC().Format("2 January 2006") }
+func (english) adminNoAddress() string           { return "No email address" }
+func (english) adminBlogsHeading() string        { return "Blogs" }
+func (english) adminAllowBlogs() string          { return "Allow new blogs again" }
+func (english) adminChangeRole() string          { return "Change role" }
+func (english) adminTurnOff() string             { return "Turn off" }
+func (english) adminTurnOn() string              { return "Turn on" }
+func (english) adminSignOut() string             { return "Sign out everywhere" }
+func (english) adminDeleteAccount() string       { return "Delete this account" }
+func (english) adminInvitesNone() string         { return "There are no invites." }
+func (english) adminDeleteTitle(u string) string { return "Delete the account " + u }
+
+func (english) adminAddress(address string) string { return "Email: " + address }
+func (english) adminAddressUnconfirmed(address string) string {
+	return "Email: " + address + " (not confirmed)"
+}
+
+func (english) adminMadeBy(date string, o app.Origin, provider string) string {
+	how := ""
+	switch o {
+	case app.OriginCLI:
+		how = "with the command line"
+	case app.OriginSetup:
+		how = "with the setup page"
+	case app.OriginSignup:
+		how = "by signing up"
+	case app.OriginInvite:
+		how = "with an invite"
+	case app.OriginProvider:
+		how = "by signing in with " + provider
+	}
+	if how == "" {
+		return "Made " + date
+	}
+	return "Made " + date + ", " + how
+}
+
+func (english) adminWays(ways []app.SignInWay, provider string) string {
+	if len(ways) == 0 {
+		return "It hasn't set up how it signs in."
+	}
+	names := make([]string, 0, len(ways))
+	for _, w := range ways {
+		switch w {
+		case app.WayPasskey:
+			names = append(names, "a passkey")
+		case app.WayPassword:
+			names = append(names, "a password")
+		case app.WayAuthenticator:
+			names = append(names, "an authenticator app")
+		case app.WayProvider:
+			names = append(names, provider)
+		}
+	}
+	return "Signs in with " + strings.Join(names, ", ")
+}
+
+func (english) adminNoReset() string {
+	return "Sign-ins can't be reset here. The person can reset a forgotten password from the sign-in page, by " +
+		"email. If they lost their second factor, the server's operator can run pisati user reset."
+}
+
+func (english) visibilityName(v blog.Visibility) string {
+	switch v {
+	case blog.VisibilityPublic:
+		return "Public"
+	case blog.VisibilityUnlisted:
+		return "Unlisted"
+	case blog.VisibilityPrivate:
+		return "Private"
+	case blog.VisibilityPassword:
+		return "Password"
+	}
+	return ""
+}
+
+func (english) standingName(st blog.Standing) string {
+	switch st {
+	case blog.StandingNormal:
+		return "Normal"
+	case blog.StandingHidden:
+		return "Hidden"
+	case blog.StandingSuspended:
+		return "Suspended"
+	}
+	return ""
+}
+
+func (english) adminPrivateCounts(posts int, pf plural.Form, drafts int, df plural.Form) string {
+	return "Private: " + countOf(posts, pf, "post", "posts") + ", " + countOf(drafts, df, "draft", "drafts") +
+		". Only its writer can read them."
+}
+
+func (english) adminHiddenCounts(drafts int, df plural.Form, scheduled int, sf plural.Form) string {
+	var parts []string
+	if drafts > 0 {
+		parts = append(parts, countOf(drafts, df, "draft", "drafts"))
+	}
+	if scheduled > 0 {
+		parts = append(parts, countOf(scheduled, sf, "scheduled post", "scheduled posts"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, " and ") + ". Only its writer can read them."
+}
+
+// countOf is n, grouped, then one when f is the plural form one, else
+// other.
+func countOf(n int, f plural.Form, one, other string) string {
+	if f == plural.One {
+		return grouped(n) + " " + one
+	}
+	return grouped(n) + " " + other
+}
+
+func (english) adminBlogsHeld() string {
+	return "This account can't make new blogs, because one of its blogs was deleted while suspended."
+}
+
+func (english) adminDeleteIntro() string {
+	return "Type the username to delete this account, its blogs and everything in them. This can't be undone."
+}
+
+func (english) adminInviteMaker(maker string) string {
+	if maker == "" {
+		return "Made with the command line"
+	}
+	return "Made by " + maker
+}
+func (english) adminDoneRole() string      { return "The account's role was changed." }
+func (english) adminDoneOff() string       { return "The account was turned off." }
+func (english) adminDoneOn() string        { return "The account was turned on." }
+func (english) adminDoneSignedOut() string { return "The account was signed out everywhere." }
+func (english) adminDoneBlogs() string     { return "The account can make new blogs again." }
+func (english) adminDoneDeleted() string   { return "The account was deleted." }
+func (english) adminDoneOwnership() string {
+	return "The site's ownership moved. You're an admin now."
+}
+func (english) adminDoneApproved() string  { return "The sign-up was approved." }
+func (english) adminDoneDeclined() string  { return "The sign-up was declined." }
+func (english) adminDoneWithdrawn() string { return "The invite was withdrawn." }
