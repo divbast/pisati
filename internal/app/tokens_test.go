@@ -498,6 +498,33 @@ func TestRefusedUseLoggedOnceADay(t *testing.T) {
 	}
 }
 
+// TestRefusedUseUnmarkedIsStillOneAnswer: when a refused use cannot be
+// marked in the database, the call is still refused as every other
+// unusable token is, and the operator's log says the mark failed,
+// naming the token by its public ID alone.
+func TestRefusedUseUnmarkedIsStillOneAnswer(t *testing.T) {
+	t.Parallel()
+	w := newTokenWorld(t)
+	made := w.make(t, w.alice, readAll("script")).Secret.Reveal()
+	id := w.only(t, w.alice).PublicID
+	if err := w.tokens.Revoke(t.Context(), w.sess(t, w.alice), id); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, w.s, `CREATE TRIGGER refuse_mark BEFORE UPDATE OF refused_logged_at ON api_tokens
+		BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	_, err := w.tokens.Caller(t.Context(), made)
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok || err.Error() != (&app.UnauthenticatedError{}).Error() {
+		t.Errorf("Caller = %v, want the one *app.UnauthenticatedError, saying nothing more", err)
+	}
+	logged := w.logs.String()
+	if n := strings.Count(logged, `"msg":"a token's refused use cannot be recorded","token":"`+id.String()+`"`); n != 1 {
+		t.Errorf("the operator's log tells of %d failed marks of the token, want 1:\n%s", n, logged)
+	}
+	if strings.Contains(logged, strings.TrimPrefix(made, apitoken.Prefix)) {
+		t.Errorf("the operator's log holds the token: %s", logged)
+	}
+}
+
 // TestLastUseWrittenRarely: a token's last use is stored at its first
 // use, kept through a use 5 minutes later, and moved by one 11 minutes on.
 func TestLastUseWrittenRarely(t *testing.T) {

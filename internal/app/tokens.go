@@ -544,6 +544,7 @@ const (
 	tokenEndedMsg   = "a call was refused, as the token it gave has ended"
 	tokenHeldMsg    = "a call was refused, as the token it gave is held back"
 	tokenUsedMsg    = "the last use of a token cannot be stored"
+	tokenMarkMsg    = "a token's refused use cannot be recorded"
 )
 
 // Caller returns the TokenCaller of the token presented, as the
@@ -635,8 +636,10 @@ func tokenRowOf(r storedb.TokenByDigestRow) storedb.TokensOfUserRow {
 // refused tells the operator's log of a use, at now, of the token row,
 // which info says has ended, and records token-refused in its account's
 // security log unless that log has had one of the token's within
-// apitoken.RefusedLogEvery. It returns the *UnauthenticatedError the use
-// gets, or the error that kept it from being recorded.
+// apitoken.RefusedLogEvery. It returns the *UnauthenticatedError every
+// unusable token gets, even when the use cannot be recorded: that error
+// is the operator's log's, so that a caller is never told more of a
+// token than that it is not usable.
 func (t *Tokens) refused(ctx context.Context, row storedb.TokenByDigestRow, info TokenInfo, now time.Time) error {
 	why := "expired"
 	switch info.Standing {
@@ -662,7 +665,7 @@ func (t *Tokens) refused(ctx context.Context, row storedb.TokenByDigestRow, info
 		})
 	})
 	if err != nil {
-		return err
+		t.logger.ErrorContext(ctx, tokenMarkMsg, "token", info.PublicID.String(), "error", err)
 	}
 	return &UnauthenticatedError{}
 }
