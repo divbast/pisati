@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -18,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/indieauth"
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/throttle"
@@ -370,4 +372,9 @@ func NewTokenCaller(acct account.Account, g apitoken.Grant, id int64, publicID a
 	name apitoken.Name,
 ) TokenCaller {
 	return newTokenCaller(acct, g, id, publicID, name)
+}
+
+// AppLookup exposes the lookup used by the consent flow for tests.
+func AppLookup(d appTransport, log *slog.Logger) func(context.Context, indieauth.ClientID) ClientDetails {
+	return newAppClients(d, time.Now, log, "1.0").details
 }
