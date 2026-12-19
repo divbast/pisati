@@ -218,9 +218,10 @@ func TestImportExportRoundTrip(t *testing.T) {
 		t.Fatalf("Export: %v", err)
 	}
 	var files []app.ImportFile
-	for _, name := range unzip(t, e).names {
+	zipped := unzip(t, e)
+	for _, name := range zipped.names {
 		if strings.HasPrefix(name, "blogs/alice/") && strings.HasSuffix(name, ".md") {
-			files = append(files, app.ImportFile{Name: name[strings.LastIndexByte(name, '/')+1:], Data: unzip(t, e).files[name]})
+			files = append(files, app.ImportFile{Name: name[strings.LastIndexByte(name, '/')+1:], Data: zipped.files[name]})
 		}
 	}
 	got := w.importFiles(t, alice, notes.PublicID, files...)
