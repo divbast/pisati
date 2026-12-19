@@ -2376,6 +2376,15 @@ func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
 // to make new blogs again.
 func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
 
+// EventAppApproved describes the app's security event.
+func EventAppApproved(l Lang, name string) string { return l.text().eventAppApproved(name) }
+
+// EventAppSignedIn describes the app's security event.
+func EventAppSignedIn(l Lang, name string) string { return l.text().eventAppSignedIn(name) }
+
+// EventTokenCodeReused describes the app's security event.
+func EventTokenCodeReused(l Lang, name string) string { return l.text().eventTokenCodeReused(name) }
+
 // EventTokenMade tells of the personal token named name made.
 func EventTokenMade(l Lang, name string) string { return l.text().eventTokenMade(name) }
 

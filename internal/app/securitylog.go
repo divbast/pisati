@@ -130,6 +130,12 @@ const (
 	// EventTokenRefused is a personal token used after it ended, which
 	// its Detail names: recorded once in RefusedLogEvery for each token.
 	EventTokenRefused
+	// EventAppApproved records an exchange that made an app token.
+	EventAppApproved
+	// EventAppSignedIn records consent without granting token scopes.
+	EventAppSignedIn
+	// EventTokenCodeReused records an app token ended by code reuse.
+	EventTokenCodeReused
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -200,6 +206,12 @@ func (k EventKind) String() string {
 		return "token-revoked"
 	case EventTokensEnded:
 		return "tokens-ended"
+	case EventAppApproved:
+		return "app-approved"
+	case EventAppSignedIn:
+		return "app-signed-in"
+	case EventTokenCodeReused:
+		return "token-code-reused"
 	case EventTokenRefused:
 		return "token-refused"
 	}
@@ -223,7 +235,8 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 	case EventAccountCreated, EventSignedIn, EventSessionRevoked, EventOtherSessionsRevoked, EventSignedOutEverywhere,
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
 		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed,
-		EventTokenMade, EventTokenRevoked, EventTokensEnded, EventTokenRefused:
+		EventTokenMade, EventTokenRevoked, EventTokensEnded, EventTokenRefused,
+		EventAppApproved, EventAppSignedIn, EventTokenCodeReused:
 	}
 	return 0, false
 }
@@ -379,7 +392,8 @@ func providerName(name string) bool {
 
 // ofToken reports whether e is an event of one token, which names it.
 func (e Event) ofToken() bool {
-	return e.Kind == EventTokenMade || e.Kind == EventTokenRevoked || e.Kind == EventTokenRefused
+	return e.Kind == EventTokenMade || e.Kind == EventTokenRevoked || e.Kind == EventTokenRefused ||
+		e.Kind == EventAppApproved || e.Kind == EventAppSignedIn || e.Kind == EventTokenCodeReused
 }
 
 // ofProvider reports whether e is an event of the provider, which names

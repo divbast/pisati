@@ -501,6 +501,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err := startPublishing(ctx, h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
+	if err := startApps(h, cfg, st, log, l, &uc); err != nil {
+		return nil, err
+	}
 	if err := startFederation(h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
@@ -812,6 +815,23 @@ func startNewAccounts(h Host, cfg config.Config, token auth.SetupToken, st *stat
 	}
 	uc.invites, err = app.NewInvites(app.InvitesDeps{
 		Store: st.db, Logger: log, Clock: h.Clock, Rand: h.Rand, Flows: uc.flows, Mode: cfg.Site.Mode,
+	})
+	return err
+}
+
+// startApps shares a guarded client with no exempt hosts across consent requests.
+func startApps(h Host, cfg config.Config, st *state, log *slog.Logger, l *life, uc *accountUseCases) error {
+	client, err := outbound.New(app.IndieAuthClientOptions())
+	if err != nil {
+		return err
+	}
+	l.opened(func() error {
+		client.CloseIdleConnections()
+		return nil
+	})
+	uc.apps, err = app.NewApps(app.AppsDeps{
+		Store: st.db, Tokens: uc.tokens, Settings: uc.settings, Log: uc.securityLog, Clients: client,
+		Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode, Clock: h.Clock, Rand: h.Rand, Logger: log, Version: version,
 	})
 	return err
 }
@@ -1153,6 +1173,7 @@ type accountUseCases struct {
 	imports     *app.Import
 	shares      *app.Shares
 	tokens      *app.Tokens
+	apps        *app.Apps
 	reading     *app.Reading
 	reader      *app.Reader
 	feeds       *app.Feeds
