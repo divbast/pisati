@@ -300,7 +300,7 @@ func scopeSets() []scopeSet {
 	names := []string{"read", "create", "update", "delete"}
 	var sets []scopeSet
 	for mask := 1; mask < 1<<len(names); mask++ {
-		letters := []byte("----")
+		letters := []byte("-----")
 		var scopes []string
 		for i, n := range names {
 			if mask&(1<<i) != 0 {

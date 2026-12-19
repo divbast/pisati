@@ -11,10 +11,8 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 )
 
-// TestScopes: each scope is spelt as the token pages and the database
-// spell it and read back; a set holds what it was given, once each, in
-// the scopes' order; and a set of none is refused.
-func TestScopes(t *testing.T) {
+// TestScopeStrings checks the spelling used by token pages and the database.
+func TestScopeStrings(t *testing.T) {
 	for _, tc := range []struct {
 		s    apitoken.Scope
 		word string
@@ -23,6 +21,7 @@ func TestScopes(t *testing.T) {
 		{apitoken.ScopeCreate, "create"},
 		{apitoken.ScopeUpdate, "update"},
 		{apitoken.ScopeDelete, "delete"},
+		{apitoken.ScopeDraft, "draft"},
 	} {
 		if got := tc.s.String(); got != tc.word {
 			t.Errorf("Scope(%d).String() = %q, want %q", tc.s, got, tc.word)
@@ -36,12 +35,14 @@ func TestScopes(t *testing.T) {
 			t.Errorf("ParseScope(%q) = %d, true; want false", w, got)
 		}
 	}
+}
 
-	s, err := apitoken.NewScopes(apitoken.ScopeDelete, apitoken.ScopeRead, apitoken.ScopeDelete)
+func TestScopes(t *testing.T) {
+	s, err := apitoken.NewScopes(apitoken.ScopeDraft, apitoken.ScopeDelete, apitoken.ScopeRead, apitoken.ScopeDelete)
 	if err != nil {
 		t.Fatalf("NewScopes: %v", err)
 	}
-	if want := []apitoken.Scope{apitoken.ScopeRead, apitoken.ScopeDelete}; !slices.Equal(s.List(), want) {
+	if want := []apitoken.Scope{apitoken.ScopeRead, apitoken.ScopeDelete, apitoken.ScopeDraft}; !slices.Equal(s.List(), want) {
 		t.Errorf("List() = %v, want %v", s.List(), want)
 	}
 	if !s.Has(apitoken.ScopeDelete) || s.Has(apitoken.ScopeCreate) {
@@ -51,7 +52,7 @@ func TestScopes(t *testing.T) {
 	if _, err := apitoken.NewScopes(); !errors.Is(err, apitoken.ErrNoScope) {
 		t.Errorf("NewScopes() = %v, want ErrNoScope", err)
 	}
-	for _, bad := range []apitoken.Scope{0, apitoken.ScopeDelete + 1} {
+	for _, bad := range []apitoken.Scope{0, apitoken.ScopeDraft + 1} {
 		if _, err := apitoken.NewScopes(apitoken.ScopeRead, bad); err == nil {
 			t.Errorf("NewScopes(read, %d) = nil error, want one", bad)
 		}
@@ -79,5 +80,16 @@ func TestReach(t *testing.T) {
 	none := apitoken.Grant{Scopes: all, Reach: apitoken.OnlyBlogs()}
 	if got := apitoken.May(none, apitoken.ActRead, apitoken.Blog{ID: 4}); got != apitoken.OutOfReach {
 		t.Errorf("May(read, blog 4) with no blogs = %d, want OutOfReach", got)
+	}
+}
+
+func TestReachOne(t *testing.T) {
+	for _, r := range []apitoken.Reach{apitoken.AllBlogs(), apitoken.OnlyBlogs(), apitoken.OnlyBlogs(1, 2)} {
+		if id, ok := r.One(); ok {
+			t.Errorf("One() = %d, true; want false", id)
+		}
+	}
+	if id, ok := apitoken.OnlyBlogs(7).One(); !ok || id != 7 {
+		t.Errorf("One() = %d, %t; want 7, true", id, ok)
 	}
 }

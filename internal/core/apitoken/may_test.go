@@ -21,6 +21,7 @@ const (
 
 var (
 	actions = map[string]apitoken.Action{
+		"draft":  apitoken.ActDraft,
 		"self":   apitoken.ActSelf,
 		"read":   apitoken.ActRead,
 		"create": apitoken.ActCreate,
@@ -44,7 +45,7 @@ var (
 		"all": {apitoken.AllBlogs(), apitoken.Blog{ID: blogOut}},
 	}
 	// letters spells each scope in the table's scopes field, in the order
-	// of the field's four places.
+	// of the field's five places.
 	letters = []struct {
 		letter byte
 		scope  apitoken.Scope
@@ -53,6 +54,7 @@ var (
 		{'c', apitoken.ScopeCreate},
 		{'u', apitoken.ScopeUpdate},
 		{'d', apitoken.ScopeDelete},
+		{'f', apitoken.ScopeDraft},
 	}
 )
 
@@ -114,15 +116,15 @@ func readMay(t *testing.T) []mayRow {
 	if err := sc.Err(); err != nil {
 		t.Fatalf("read the table: %v", err)
 	}
-	// Every action, with each of the 16 sets of the four scopes, on each
+	// Every action, with each of the 32 sets of the five scopes, on each
 	// of the four things.
-	if want := len(actions) * 16 * len(targets); len(rows) != want {
+	if want := len(actions) * (1 << len(letters)) * len(targets); len(rows) != want {
 		t.Fatalf("the table has %d cases, want every one of the %d", len(rows), want)
 	}
 	return rows
 }
 
-// scopes returns the set of scopes a line's scopes field spells, four
+// scopes returns the set of scopes a line's scopes field spells, five
 // places each holding its scope's letter or -, or fails the test. The
 // empty set is the zero Scopes, which NewScopes never makes.
 func scopes(t *testing.T, line int, field string) apitoken.Scopes {
@@ -210,7 +212,7 @@ func TestMayPanicsOnBugs(t *testing.T) {
 		on   apitoken.On
 	}{
 		{"the zero action", 0, apitoken.AnyBlog{}},
-		{"an action past the last", apitoken.ActDelete + 1, apitoken.AnyBlog{}},
+		{"an action past the last", apitoken.ActDraft + 1, apitoken.AnyBlog{}},
 		{"nothing acted on", apitoken.ActRead, nil},
 		{"nothing acted on by self", apitoken.ActSelf, nil},
 	} {
@@ -228,4 +230,31 @@ func may(g apitoken.Grant, act apitoken.Action, on apitoken.On) (got apitoken.Ve
 		}
 	}()
 	return apitoken.May(g, act, on), false
+}
+
+func TestDraftAloneNeverPublishes(t *testing.T) {
+	scopes, err := apitoken.NewScopes(apitoken.ScopeDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := apitoken.Grant{Scopes: scopes, Reach: apitoken.AllBlogs()}
+	for _, act := range []apitoken.Action{apitoken.ActCreate, apitoken.ActRead, apitoken.ActDelete, apitoken.ActUpdate} {
+		if got := apitoken.May(grant, act, apitoken.Blog{ID: 1}); got != apitoken.NoScope {
+			t.Errorf("May(%d) = %d, want NoScope", act, got)
+		}
+	}
+	if got := apitoken.May(grant, apitoken.ActDraft, apitoken.Blog{ID: 1}); got != apitoken.Allowed {
+		t.Errorf("May(ActDraft) = %d, want Allowed", got)
+	}
+}
+
+func TestCreateCoversDraft(t *testing.T) {
+	scopes, err := apitoken.NewScopes(apitoken.ScopeCreate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := apitoken.Grant{Scopes: scopes, Reach: apitoken.AllBlogs()}
+	if got := apitoken.May(grant, apitoken.ActDraft, apitoken.Blog{ID: 1}); got != apitoken.Allowed {
+		t.Errorf("May(ActDraft) = %d, want Allowed", got)
+	}
 }

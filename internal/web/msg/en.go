@@ -1509,6 +1509,8 @@ func tokenScope(sc apitoken.Scope) string {
 		return "update"
 	case apitoken.ScopeDelete:
 		return "delete"
+	case apitoken.ScopeDraft:
+		return "draft"
 	}
 	return ""
 }
@@ -1663,6 +1665,8 @@ func (english) tokenScopeHint(sc apitoken.Scope) string {
 		return "change, publish and unpublish posts and pages"
 	case apitoken.ScopeDelete:
 		return "delete posts and pages"
+	case apitoken.ScopeDraft:
+		return "make new posts and pages as drafts only"
 	}
 	return ""
 }
