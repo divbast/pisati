@@ -33,6 +33,7 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // The proofs here run every operation of the API through the whole chain
@@ -275,7 +276,7 @@ func (p *proof) create(token, blog string) string {
 	return made.ID
 }
 
-// publicIDOf returns id, the text of a public ID, as one.
+// publicIDOfText returns id, the text of a public ID, as one.
 func publicIDOfText(t *testing.T, id string) account.PublicID {
 	t.Helper()
 	p, ok := account.ParsePublicID(id)
@@ -351,13 +352,16 @@ func statusOf(t *testing.T, op apiOperation, verdict string) int {
 	return 0
 }
 
-// writtenQueries read every row a write of a post can change.
+// writtenQueries read every row a write of a post can change, and the
+// jobs it can queue.
 var writtenQueries = []string{
 	`SELECT * FROM blogs ORDER BY id`,
 	`SELECT * FROM posts ORDER BY id`,
 	`SELECT * FROM revisions ORDER BY id`,
 	`SELECT * FROM post_slugs ORDER BY blog_id, slug`,
 	`SELECT * FROM post_tags ORDER BY post_id, tag_key`,
+	// A job's state moves as it runs, so only what was queued.
+	`SELECT kind, args FROM river_job ORDER BY id`,
 }
 
 // written returns, as text, every row of db a write of a post can change.
@@ -449,6 +453,10 @@ func TestScopeTable(t *testing.T) {
 		"in": aliceBlogs["alice-in"], "out": aliceBlogs["alice-out"],
 		"other": p.makeBlogs(bobCookie, bobAll, "bob-blog")["bob-blog"],
 	}
+	// A token of every blog of alice's lists hers alone.
+	if listed := p.makeBlogs(aliceCookie, aliceAll); len(listed) != 2 || listed["bob-blog"] != "" {
+		t.Errorf("alice's token of every blog lists %v, want her two blogs alone", listed)
+	}
 	tokens := map[string]string{}
 	withTokenDesk(t, p.s, alice, func(d tokenDesk) {
 		for _, set := range scopeSets() {
@@ -508,9 +516,24 @@ func TestScopeTable(t *testing.T) {
 					t.Errorf("%s: refused, but the database changed", what)
 				}
 				if a.status == http.StatusOK {
-					wantOnlyReached(t, what, op, a, blogs["in"])
+					wantOnlyReached(t, what, op, a, blogs["in"], posts["in"])
 				}
 			}
+		}
+		if op.names == "" {
+			continue
+		}
+		// A token of every blog of alice's reaches none of bob's: only the
+		// account's own blogs and posts are looked at.
+		id := blogs["other"]
+		if op.names == "post" {
+			id = posts["other"]
+		}
+		what := op.name + " with a token of every blog on another account's"
+		before := written(t, db)
+		wantProblemAnswer(t, what, p.api(op, aliceAll, id), http.StatusNotFound)
+		if written(t, db) != before {
+			t.Errorf("%s: refused, but the database changed", what)
 		}
 	}
 	if calls == 0 {
@@ -519,8 +542,8 @@ func TestScopeTable(t *testing.T) {
 }
 
 // wantOnlyReached fails the test unless a, op's answer, lists only the
-// blog in and its posts, when op is a list.
-func wantOnlyReached(t *testing.T, what string, op apiOperation, a answer, in string) {
+// blog in and its posts, the post post among them, when op is a list.
+func wantOnlyReached(t *testing.T, what string, op apiOperation, a answer, in, post string) {
 	t.Helper()
 	switch op.name {
 	case "listBlogs":
@@ -535,6 +558,9 @@ func wantOnlyReached(t *testing.T, what string, op apiOperation, a answer, in st
 		var list apiList[apiPost]
 		if err := json.Unmarshal([]byte(a.body), &list); err != nil {
 			t.Fatalf("%s: %v", what, err)
+		}
+		if !slices.ContainsFunc(list.Items, func(p apiPost) bool { return p.ID == post }) {
+			t.Errorf("%s: lists %+v, without the post %s", what, list.Items, post)
 		}
 		for _, item := range list.Items {
 			if item.Blog != in {
@@ -628,7 +654,9 @@ func TestTokenLife(t *testing.T) {
 				t.Errorf("%s: %d %s, want 204", what, a.status, a.body)
 			}
 		default:
-			wantProblemAnswer(t, what, p.api(op, live, id), http.StatusConflict)
+			a := p.api(op, live, id)
+			wantProblemAnswer(t, what, a, http.StatusConflict)
+			wantTitle(t, what, a, msg.ProblemSuspended(msg.English))
 		}
 	}
 
@@ -645,9 +673,21 @@ func TestTokenLife(t *testing.T) {
 	}
 }
 
+// wantTitle fails the test unless a is a problem titled title.
+func wantTitle(t *testing.T, what string, a answer, title string) {
+	t.Helper()
+	var p struct {
+		Title string `json:"title"`
+	}
+	if err := json.Unmarshal([]byte(a.body), &p); err != nil || p.Title != title {
+		t.Errorf("%s: titled %q (%v), want %q", what, p.Title, err, title)
+	}
+}
+
 // TestOneNotFound: every operation that names a blog or a post answers
 // another account's, one out of the token's reach and one that does not
-// exist with the same bytes.
+// exist with the same bytes; and so does a token of every blog, on
+// another account's and on none.
 func TestOneNotFound(t *testing.T) {
 	testtier.Slow(t)
 	p := newProof(t)
@@ -675,9 +715,12 @@ func TestOneNotFound(t *testing.T) {
 			continue
 		}
 		var first answer
-		for i, id := range targets[op.names] {
+		ids := targets[op.names]
+		for i, c := range []struct{ token, id string }{
+			{reaching, ids[0]}, {reaching, ids[1]}, {reaching, ids[2]}, {aliceAll, ids[0]}, {aliceAll, ids[2]},
+		} {
 			what := fmt.Sprintf("%s on %s %d", op.name, op.names, i)
-			a := p.api(op, reaching, id)
+			a := p.api(op, c.token, c.id)
 			wantProblemAnswer(t, what, a, http.StatusNotFound)
 			if i == 0 {
 				first = a
@@ -858,8 +901,8 @@ func found(text string, needles map[string]string) []string {
 // panelLink is a link to a page of the account or the admin panel.
 var panelLink = regexp.MustCompile(`href="(/(?:account|admin)(?:[/?][^"#]*)?)"`)
 
-// TestTokenNeverShown: a token made and used on every operation, once
-// refused and once in a call that panics, is in no log line, the access
+// TestTokenNeverShown: a token made and used on every operation, and once
+// refused, is in no log line, the access
 // log among them, in no trace or metric, in no file of the account's
 // export, and on no page of the account or the admin panel: neither the
 // token, nor its 43 characters, nor its digest in hex or base64.
@@ -897,16 +940,6 @@ func TestTokenNeverShown(t *testing.T) {
 	wantProblemAnswer(t, "a token in a header of another shape", p.do(apiCall{
 		method: http.MethodGet, path: api.Prefix + "/token", header: map[string]string{"Authorization": "bearer " + token},
 	}), http.StatusUnauthorized)
-	// A row no Pisati writes, an end at the zero time, makes the call's
-	// reading of the token panic.
-	execIn(t, p.s.state, `UPDATE api_tokens SET ended_at = ?, ended_why = 'revoked'`, zeroTimeMillis)
-	wantProblemAnswer(t, "a call that panics", p.do(apiCall{
-		method: http.MethodGet, path: api.Prefix + "/token", header: map[string]string{"Authorization": "Bearer " + token},
-	}), http.StatusInternalServerError)
-	execIn(t, p.s.state, `UPDATE api_tokens SET ended_at = NULL, ended_why = NULL`)
-	if len(p.v.stdout.logged(t, "request handler crashed with a panic")) != 1 {
-		t.Error("the call that panics is not logged as one, so the test proves nothing of a panic")
-	}
 
 	where := map[string]string{"/metrics": scrapeMetrics(t, p.s)}
 	exported := p.page(http.MethodPost, "/account/export", cookie, url.Values{})
@@ -935,16 +968,19 @@ func TestTokenNeverShown(t *testing.T) {
 		t.Fatal("serve sent no traces, so the test proves nothing of them")
 	}
 	where["the traces"] = traces
+	// Each holds the calls, so a 0 below is not of a record of something
+	// else.
+	for _, name := range []string{"the log", "the traces"} {
+		if !strings.Contains(where[name], api.Prefix+"/token") {
+			t.Fatalf("%s holds no call of %s/token, so the test proves nothing of it", name, api.Prefix)
+		}
+	}
 	for name, text := range where {
 		if in := found(text, look); len(in) != 0 {
 			t.Errorf("%s holds %s", name, strings.Join(in, ", "))
 		}
 	}
 }
-
-// zeroTimeMillis is the zero time.Time, January 1st of the year 1, in
-// Unix milliseconds.
-const zeroTimeMillis = -62135596800000
 
 // readZipped returns the text of f.
 func readZipped(t *testing.T, f *zip.File) string {
@@ -975,6 +1011,9 @@ func crawl(p *proof, cookie *http.Cookie) map[string]string {
 			continue
 		}
 		a := p.page(http.MethodGet, path, cookie, nil)
+		if a.status != http.StatusOK {
+			p.t.Errorf("GET %s: %d, want the page", path, a.status)
+		}
 		var head strings.Builder
 		if err := a.header.Write(&head); err != nil {
 			p.t.Fatal(err)

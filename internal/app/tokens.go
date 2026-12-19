@@ -473,12 +473,14 @@ func scopesOf(read, create, update, del int64) (apitoken.Scopes, error) {
 }
 
 // endedWhyOf returns why a token ended, as its row's ended_at and
-// ended_why hold it: apitoken.NotEnded for neither.
+// ended_why hold it: apitoken.NotEnded for neither, and an error for one
+// without the other, or an end at the zero time, which apitoken reads as
+// no end.
 func endedWhyOf(at sql.NullInt64, why sql.NullString) (apitoken.EndedWhy, error) {
 	switch {
 	case !at.Valid && !why.Valid:
 		return apitoken.NotEnded, nil
-	case at.Valid != why.Valid:
+	case at.Valid != why.Valid, time.UnixMilli(at.Int64).IsZero():
 		return 0, errors.New("it ended at a time with no reason, or for a reason at no time")
 	}
 	w, ok := apitoken.ParseEndedWhy(why.String)
@@ -565,6 +567,7 @@ const (
 	tokenHeldMsg    = "a call was refused, as the token it gave is held back"
 	tokenUsedMsg    = "the last use of a token cannot be stored"
 	tokenMarkMsg    = "a token's refused use cannot be recorded"
+	tokenBadRowMsg  = "a call was refused, as the database holds its token in a form this Pisati does not write"
 )
 
 // Caller returns the TokenCaller of the token presented, as the
@@ -574,7 +577,9 @@ const (
 // is on. Every other token is the same *UnauthenticatedError, which says
 // nothing of why; the operator's log tells why each time, naming the
 // token by its public ID, never the token, and nothing of a token the
-// site does not know. A use of a token that has ended, by its end, its
+// site does not know. A token whose row holds a value this Pisati does
+// not write is refused the same way, and the operator's log tells the
+// error. A use of a token that has ended, by its end, its
 // revocation or a reset, is also recorded in its account's security log,
 // once in apitoken.RefusedLogEvery for each token.
 func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, error) {
@@ -609,7 +614,8 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 	}
 	info, err := tokenInfoOf(tokenRowOf(row), blogs, now)
 	if err != nil {
-		return TokenCaller{}, err
+		t.logger.ErrorContext(ctx, tokenBadRowMsg, "token", row.PublicID, "error", err)
+		return TokenCaller{}, &UnauthenticatedError{}
 	}
 	acct, err := accountOf(storedb.ListAccountsRow{
 		ID: row.UserID, PublicID: row.UserPublicID, Username: row.UserUsername, Role: row.UserRole,

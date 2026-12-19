@@ -4,12 +4,18 @@
 package api_test
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/hex"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/api"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/testtier"
@@ -99,12 +105,56 @@ func TestProblemBeforeUseCase(t *testing.T) {
 		"GET" {
 		t.Errorf("405: Allow %q, want GET", got)
 	}
-	h, err := api.NewPanicking(w.deps)
+	var logged bytes.Buffer
+	d := w.deps
+	d.Log = slog.New(slog.NewJSONHandler(&logged, nil))
+	h, err := api.NewPanicking(d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantProblem(t, "a panic", serveTo(t, h, request{method: http.MethodGet, target: "/api/v1/token", token: all}),
 		500, "Something went wrong on the server")
+	wantNeverLogged(t, logged.String(), all)
+}
+
+// wantNeverLogged fails the test unless log, which tells of a panic,
+// holds none of the spellings of token: the token, its 43 characters
+// alone, and its digest in hex and in each base64. The search is proved
+// on a planted line first, so that finding none means none is there.
+func wantNeverLogged(t *testing.T, log, token string) {
+	t.Helper()
+	secret, ok := apitoken.ParseSecret(token)
+	if !ok {
+		t.Fatal("the token does not read back")
+	}
+	d := secret.Digest()
+	spellings := map[string]string{
+		"the token":                   token,
+		"its 43 characters":           strings.TrimPrefix(token, apitoken.Prefix),
+		"its digest in hex":           hex.EncodeToString(d[:]),
+		"its digest in base64":        base64.StdEncoding.EncodeToString(d[:]),
+		"its digest in raw base64url": base64.RawURLEncoding.EncodeToString(d[:]),
+	}
+	holds := func(text string) []string {
+		var in []string
+		for name, s := range spellings {
+			if strings.Contains(text, s) {
+				in = append(in, name)
+			}
+		}
+		return in
+	}
+	for name, s := range spellings {
+		if got := holds("planted: " + s + "\n"); !slices.Contains(got, name) {
+			t.Fatalf("the search does not find %s on a planted line", name)
+		}
+	}
+	if !strings.Contains(log, "request handler crashed with a panic") {
+		t.Fatalf("the panic is not logged, so the search proves nothing: %s", log)
+	}
+	if in := holds(log); len(in) != 0 {
+		t.Errorf("the log of the panic holds %v", in)
+	}
 }
 
 // TestProblemForEveryCase: each row of the design's table of errors that

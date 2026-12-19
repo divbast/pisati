@@ -289,6 +289,10 @@ func TestCallerRefusals(t *testing.T) {
 			exec(t, w.s, `UPDATE api_tokens SET ended_at = ?, ended_why = 'reset'`, ms(at))
 			return made
 		}},
+		{"ended for a reason at no time", func(t *testing.T, w *tokenWorld, made string) string {
+			exec(t, w.s, `UPDATE api_tokens SET ended_at = ?, ended_why = 'revoked'`, ms(time.Time{}))
+			return made
+		}},
 		{"account off", func(t *testing.T, w *tokenWorld, made string) string {
 			exec(t, w.s, `UPDATE users SET state = 'disabled' WHERE id = ?`, w.alice.acct.ID)
 			return made
@@ -322,6 +326,19 @@ func TestCallerRefusals(t *testing.T) {
 				t.Errorf("the operator's log holds the token: %s", w.logs.String())
 			}
 		})
+	}
+}
+
+// TestListRefusesAnUnreadableToken: a token whose row says it ended for
+// a reason, at the zero time, which no Pisati writes, makes List an
+// error, never a panic.
+func TestListRefusesAnUnreadableToken(t *testing.T) {
+	t.Parallel()
+	w := newTokenWorld(t)
+	w.make(t, w.alice, readAll("script"))
+	exec(t, w.s, `UPDATE api_tokens SET ended_at = ?, ended_why = 'revoked'`, ms(time.Time{}))
+	if list, err := w.tokens.List(t.Context(), w.sess(t, w.alice)); err == nil {
+		t.Errorf("List = %+v, nil; want an error", list)
 	}
 }
 
