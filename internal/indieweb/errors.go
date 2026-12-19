@@ -53,7 +53,11 @@ func refusal(w http.ResponseWriter, r *http.Request, status int) {
 	if status == http.StatusForbidden {
 		code = micropub.ErrForbidden
 	}
-	data, err := (micropub.Error{Code: code, Description: e.Description}).JSON()
+	mpError(w, status, code, e.Description)
+}
+
+func mpError(w http.ResponseWriter, status int, code micropub.ErrorCode, line string) {
+	data, err := (micropub.Error{Code: code, Description: line}).JSON()
 	if err != nil {
 		panic("cannot encode a Micropub error")
 	}

@@ -220,7 +220,7 @@ func TestNoCookieNoCORS(t *testing.T) {
 				}
 			}
 			if p == indieweb.MicropubPath && m != "OPTIONS" {
-				wantError(t, a, 404, "invalid_request")
+				wantError(t, a, 401, "unauthorized")
 			}
 		}
 	}

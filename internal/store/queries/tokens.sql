@@ -30,7 +30,7 @@ WHERE t.digest = ?;
 -- name: TokenBlogs :many
 -- TokenBlogs returns the ID, public ID and name of each blog the token
 -- token_id is limited to, the lowest ID first.
-SELECT b.id, b.public_id, b.name
+SELECT b.id, b.public_id, b.name, b.lang, b.dir, b.maths, b.time_zone
 FROM api_token_blogs AS tb
 JOIN blogs AS b ON b.id = tb.blog_id
 WHERE tb.token_id = ?

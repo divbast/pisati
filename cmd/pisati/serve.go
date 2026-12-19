@@ -31,6 +31,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/divbast/pisati/internal/core/render"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
 	"github.com/divbast/pisati/internal/explain"
@@ -656,6 +657,7 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 	if err != nil {
 		return err
 	}
+	uc.core = core
 	uc.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: uc.sessions, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
 		Provider: cfg.OIDC, Ways: uc.ways, Jobs: b.queue, Core: core, Keyring: b.keyring, Mode: cfg.Site.Mode,
@@ -1143,6 +1145,7 @@ func listen(ctx context.Context, lc *net.ListenConfig, l listener, others []list
 // accountUseCases are the use cases of the accounts that serve's site
 // serves.
 type accountUseCases struct {
+	core        *render.Renderer
 	sessions    *app.Sessions
 	accounts    *app.Accounts
 	settings    *app.Settings
@@ -1382,7 +1385,7 @@ func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc a
 		return programHandlers{}, err
 	}
 	apps, err := indieweb.New(indieweb.Deps{
-		Apps: uc.apps, Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
+		Tags: uc.core.Tags, Apps: uc.apps, Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
 		Mode: cfg.Site.Mode, ByToken: byToken, ByBadToken: byBadToken, ByAddress: byAddress,
 		ClientIP: clientIP, Log: log, Missing: missing,
 	})

@@ -11,6 +11,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
@@ -39,6 +40,7 @@ type TokenCaller struct {
 	publicID account.PublicID
 	name     apitoken.Name
 	info     TokenInfo
+	surface  TokenSurface
 }
 
 // newTokenCaller returns the TokenCaller of the token whose row ID is id,
@@ -155,6 +157,11 @@ func ownedPostAs(ctx context.Context, q *storedb.Queries, c Caller, act apitoken
 	}
 	if err != nil {
 		return storedb.OwnedPostRow{}, fmt.Errorf("a post cannot be read from the database: %w", err)
+	}
+	// Check the kind in the same transaction as the change. A writer can
+	// turn a post into a page after the client has read its address.
+	if token, ok := c.(TokenCaller); ok && token.surface == SurfaceMicropub && row.Kind != post.KindPost.String() {
+		return storedb.OwnedPostRow{}, &NotFoundError{}
 	}
 	if err := reaches(c, act, row.BlogID); err != nil {
 		return storedb.OwnedPostRow{}, err

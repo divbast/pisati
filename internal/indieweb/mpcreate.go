@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package indieweb
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/micropub"
+)
+
+const noContent = "The post has no title and no text"
+
+func first(p micropub.Properties, k string) string {
+	if len(p[k]) == 0 {
+		return ""
+	}
+	v := p[k][0]
+	if k == "content" && v.IsHTML {
+		return v.HTML
+	}
+	return v.Text
+}
+
+func categories(p micropub.Properties) []string {
+	var out []string
+	for _, v := range p["category"] {
+		if !v.IsHTML {
+			out = append(out, v.Text)
+		}
+	}
+	return out
+}
+
+func (c mpCall) tags(text string, font render.Font) ([]string, error) {
+	tags, err := c.d.Tags(text, font, c.blog.Maths)
+	if errors.Is(err, render.ErrTextTooLong) {
+		return nil, &app.InvalidError{Field: app.FieldText, Reason: app.TooLong}
+	}
+	if errors.Is(err, render.ErrTooDeep) {
+		return nil, fmt.Errorf("%w: %w", &app.InvalidError{Field: app.FieldText, Reason: app.Malformed}, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(tags))
+	for i, t := range tags {
+		out[i] = t.Written()
+	}
+	return out, nil
+}
+
+func setDate(e *app.Edit, value string) error {
+	if at, err := time.Parse(time.RFC3339, value); err == nil {
+		e.Date = post.NewAt(at)
+		return nil
+	}
+	if len(value) == len(time.DateOnly) {
+		value += "T00:00"
+	}
+	date, err := app.FormDate(value)
+	if err == nil {
+		e.Date = date
+	}
+	return err
+}
+
+func empty(e app.Edit) bool {
+	return strings.TrimSpace(e.Title) == "" && strings.TrimSpace(e.Text) == ""
+}
+
+func (c mpCall) create(ctx context.Context, w http.ResponseWriter, op micropub.Create) error {
+	dropUnsupported(op.Props)
+	if op.Type != "h-entry" {
+		return invalid("Only h-entry posts can be made")
+	}
+	h := app.HowPublish
+	if first(op.Props, "post-status") == "draft" || !c.may(apitoken.ActCreate) {
+		h = app.HowSave
+	}
+	if !c.may(h.CreateAction()) {
+		return &app.ForbiddenError{}
+	}
+	e := app.Edit{Title: first(op.Props, "name"), Text: first(op.Props, "content"), Font: render.FontSerif, Lang: c.blog.Lang, Dir: c.blog.Dir, Kind: post.KindPost}
+	if empty(e) {
+		return invalid(noContent)
+	}
+	if slugs := op.Commands["mp-slug"]; len(slugs) > 0 {
+		e.Slug = slugs[0]
+	}
+	if err := setDate(&e, first(op.Props, "published")); err != nil {
+		return err
+	}
+	text, _, err := render.AddTags(e.Text, e.Font, categories(op.Props), c.tags)
+	if err != nil {
+		return err
+	}
+	e.Text = text
+	made, err := c.d.Posts.Create(ctx, c.caller, c.blog.PublicID, app.CreateKey{}, e, h)
+	if err != nil {
+		return err
+	}
+	return c.written(ctx, w, made.ID, h.CreateAction(), "")
+}

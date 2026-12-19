@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -69,10 +70,15 @@ type MadeToken struct {
 
 // TokenBlog is one blog a token is limited to: its public ID, which the
 // API names it by, and its name, which the token pages and the export
-// show.
+// show. The editing defaults let a writing app make posts without
+// permission to read the blog.
 type TokenBlog struct {
 	PublicID account.PublicID
 	Name     blog.Name
+	Lang     string             `json:"-"`
+	Dir      render.Dir         `json:"-"`
+	Maths    render.MathsSwitch `json:"-"`
+	Zone     string             `json:"-"`
 }
 
 // TokenInfo is a token as its account sees it, never its secret or its
@@ -557,7 +563,15 @@ func tokenBlogsOf(rows []storedb.TokenBlogsRow) ([]TokenBlog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("a token's blog has a name this version of Pisati does not write: %w", err)
 		}
-		out = append(out, TokenBlog{PublicID: id, Name: name})
+		dir, ok := render.ParseDir(r.Dir)
+		if !ok {
+			return nil, errors.New("a token blog has an unknown direction")
+		}
+		maths := render.MathsOff
+		if r.Maths != 0 {
+			maths = render.MathsOn
+		}
+		out = append(out, TokenBlog{PublicID: id, Name: name, Lang: r.Lang, Dir: dir, Maths: maths, Zone: r.TimeZone})
 	}
 	return out, nil
 }
@@ -760,6 +774,7 @@ func (t *Tokens) CallerFor(ctx context.Context, presented string, on TokenSurfac
 	}
 	c := newTokenCaller(acct, apitoken.Grant{Scopes: info.Scopes, Reach: reach}, row.ID, info.PublicID, info.Name)
 	c.info = info
+	c.surface = on
 	return c, nil
 }
 

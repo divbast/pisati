@@ -23,6 +23,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/indieweb"
@@ -35,12 +36,14 @@ const (
 )
 
 type world struct {
-	t       *testing.T
-	h       http.Handler
-	d       indieweb.Deps
-	logs    bytes.Buffer
-	now     time.Time
-	session func() app.Session
+	db       *store.Store
+	security *app.SecurityLog
+	t        testing.TB
+	h        http.Handler
+	d        indieweb.Deps
+	logs     bytes.Buffer
+	now      time.Time
+	session  func() app.Session
 }
 
 func (*world) Do(context.Context, *http.Request) (*http.Response, error) {
@@ -51,14 +54,14 @@ func (*world) Do(context.Context, *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-func must(t *testing.T, err error) {
+func must(t testing.TB, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
 }
 
-func newWorld(t *testing.T, on site.Switch) *world {
+func newWorld(t testing.TB, on site.Switch) *world {
 	t.Helper()
 	w := &world{t: t, now: time.Now()}
 	clock := func() time.Time { return w.now }
@@ -87,9 +90,13 @@ func newWorld(t *testing.T, on site.Switch) *world {
 	must(t, err)
 	limit, err := httpx.NewLimiter(httpx.AppEndpointLimiterOptions(), time.Now)
 	must(t, err)
+	w.db, w.security = s, security
+	core, err := render.New(render.Config{Clock: clock})
+	must(t, err)
 	w.d = indieweb.Deps{
+		Posts: &app.Posts{}, Tags: core.Tags,
 		Apps: apps, Tokens: tokens, Settings: settings, Base: base, Mode: site.ModeMulti,
-		ByAddress: limit, ClientIP: httpx.NewClientIP(nil), Log: log,
+		ByAddress: limit, ByBadToken: limit, ByToken: limit, ClientIP: httpx.NewClientIP(nil), Log: log,
 		Missing: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Cookie") != "" {
 				t.Error("cookie reached missing page")
@@ -103,7 +110,7 @@ func newWorld(t *testing.T, on site.Switch) *world {
 	return w
 }
 
-func publicID(t *testing.T) string {
+func publicID(t testing.TB) string {
 	var b [16]byte
 	_, err := rand.Read(b[:])
 	must(t, err)
@@ -112,7 +119,7 @@ func publicID(t *testing.T) string {
 	return id.String()
 }
 
-func writer(t *testing.T, s *store.Store, base config.BaseURL, clock func() time.Time, log *slog.Logger) app.Session {
+func writer(t testing.TB, s *store.Store, base config.BaseURL, clock func() time.Time, log *slog.Logger) app.Session {
 	ctx := t.Context()
 	var user auth.UserID
 	err := s.DB().QueryRowContext(ctx, `INSERT INTO users (public_id, username, role, state, origin, webauthn_handle, created_at)
@@ -138,7 +145,7 @@ func writer(t *testing.T, s *store.Store, base config.BaseURL, clock func() time
 	return sess
 }
 
-func fresh(t *testing.T) string {
+func fresh(t testing.TB) string {
 	var b [32]byte
 	_, err := rand.Read(b[:])
 	must(t, err)

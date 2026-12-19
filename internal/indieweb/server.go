@@ -27,14 +27,15 @@ type Deps struct {
 	Mode                           site.Mode
 	ByToken, ByBadToken, ByAddress *httpx.Limiter
 	ClientIP                       httpx.ClientIP
-	Tags                           func(text string, font render.Font) ([]string, error)
+	Tags                           func(string, render.Font, render.MathsSwitch) ([]render.Tag, error)
 	Log                            *slog.Logger
 	Missing                        http.Handler
 }
 
 // New serves app requests while the site allows them and the missing page otherwise.
 func New(d Deps) (http.Handler, error) {
-	if d.Apps == nil || d.Tokens == nil || d.ByAddress == nil || d.ClientIP == nil || d.Log == nil || d.Missing == nil {
+	if d.Posts == nil || d.Tags == nil || d.ByToken == nil || d.ByBadToken == nil ||
+		d.Apps == nil || d.Tokens == nil || d.ByAddress == nil || d.ClientIP == nil || d.Log == nil || d.Missing == nil {
 		return nil, errors.New("missing writing app dependency")
 	}
 	return &server{d: d}, nil
@@ -66,7 +67,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case MicropubPath:
 		if allow(out, r, http.MethodGet, http.MethodPost) {
-			refusal(out, r, http.StatusNotFound)
+			s.micropub(out, r)
 		}
 	default:
 		if allow(out, r, http.MethodPost) {

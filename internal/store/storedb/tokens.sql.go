@@ -176,7 +176,7 @@ func (q *Queries) SweepTokens(ctx context.Context, cutoff int64) (int64, error) 
 }
 
 const tokenBlogs = `-- name: TokenBlogs :many
-SELECT b.id, b.public_id, b.name
+SELECT b.id, b.public_id, b.name, b.lang, b.dir, b.maths, b.time_zone
 FROM api_token_blogs AS tb
 JOIN blogs AS b ON b.id = tb.blog_id
 WHERE tb.token_id = ?
@@ -187,6 +187,10 @@ type TokenBlogsRow struct {
 	ID       int64
 	PublicID string
 	Name     string
+	Lang     string
+	Dir      string
+	Maths    int64
+	TimeZone string
 }
 
 // TokenBlogs returns the ID, public ID and name of each blog the token
@@ -200,7 +204,15 @@ func (q *Queries) TokenBlogs(ctx context.Context, tokenID int64) ([]TokenBlogsRo
 	var items []TokenBlogsRow
 	for rows.Next() {
 		var i TokenBlogsRow
-		if err := rows.Scan(&i.ID, &i.PublicID, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.PublicID,
+			&i.Name,
+			&i.Lang,
+			&i.Dir,
+			&i.Maths,
+			&i.TimeZone,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
