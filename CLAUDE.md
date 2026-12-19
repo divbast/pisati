@@ -75,7 +75,7 @@ breaking change.
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
 | Volume | **one**, which the operator mounts at `/var/lib/pisati` for Pisati's state, `noexec,nosuid,nodev`; the image declares **no** `VOLUME` |
 | Required setting | `PISATI_SERVER_BASE_URL`, the site's address: `https://`, or `http://` on localhost, 127.0.0.1 or [::1] alone. It has no default |
-| Outbound network | **none** with the default settings |
+| Outbound network | **none** with the default settings. Federation, mail and writing apps can open outbound connections when enabled |
 | Shell, package manager | **none** |
 | Processes | **one**, the app as PID 1: `pisati serve` |
 | Healthy | the shipped probe, `pisati health`: `GET /healthz` on 8081 answers **200** within 4 s, as it does while Pisati can read its database |
@@ -135,7 +135,8 @@ breaking change.
   value. `TestRefusesReadOnlyState`, `TestRefusesWithoutBaseURL` and
   `TestRefusesPlainHTTPBaseURL` fail on any other outcome
 - **Zero egress.** With its default settings, the app opens no connection
-  out. The contract suite proves the image serves and is healthy on a
+  out. With writing apps enabled, Pisati fetches an app's address when a
+  writer is asked to approve it. The contract suite proves the image serves and is healthy on a
   genuinely `--internal` network, and cannot connect out
 - **Nothing may add a shell or a package manager to the final image.** The
   base is Docker Hardened Images' `static`; that is the point, and the
