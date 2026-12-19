@@ -55,7 +55,10 @@ func tokenRevokePath(id string) string {
 
 // tokenScopes returns the scopes the form offers, in their order.
 func tokenScopes() []apitoken.Scope {
-	return []apitoken.Scope{apitoken.ScopeRead, apitoken.ScopeCreate, apitoken.ScopeUpdate, apitoken.ScopeDelete}
+	return []apitoken.Scope{
+		apitoken.ScopeRead, apitoken.ScopeCreate,
+		apitoken.ScopeUpdate, apitoken.ScopeDelete, apitoken.ScopeDraft,
+	}
 }
 
 // tokenLives returns the lives the form offers, the shortest first.

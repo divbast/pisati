@@ -258,6 +258,7 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 			PublicID: public.String(), UserID: int64(user), Name: f.name.String(), Digest: digest[:],
 			MayRead: f.mayFlag(apitoken.ScopeRead), MayCreate: f.mayFlag(apitoken.ScopeCreate),
 			MayUpdate: f.mayFlag(apitoken.ScopeUpdate), MayDelete: f.mayFlag(apitoken.ScopeDelete),
+			MayDraft:  f.mayFlag(apitoken.ScopeDraft),
 			CreatedAt: now.UnixMilli(), ExpiresAt: ends.UnixMilli(),
 		}
 		if f.all {
@@ -428,7 +429,7 @@ func tokenInfoOf(r storedb.TokensOfUserRow, blogs []storedb.TokenBlogsRow, now t
 	if err != nil {
 		errs = append(errs, err)
 	}
-	scopes, err := scopesOf(r.MayRead, r.MayCreate, r.MayUpdate, r.MayDelete)
+	scopes, err := scopesOf(r)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -468,14 +469,20 @@ func tokenInfoOf(r storedb.TokensOfUserRow, blogs []storedb.TokenBlogsRow, now t
 	return info, nil
 }
 
-// scopesOf returns the scopes the four may_ flags of a token's row say
+// scopesOf returns the scopes the may_ flags of a token's row say
 // it has, or an error for none, or a flag that is not 0 or 1.
-func scopesOf(read, create, update, del int64) (apitoken.Scopes, error) {
+func scopesOf(r storedb.TokensOfUserRow) (apitoken.Scopes, error) {
 	var set []apitoken.Scope
 	for _, f := range []struct {
 		flag  int64
 		scope apitoken.Scope
-	}{{read, apitoken.ScopeRead}, {create, apitoken.ScopeCreate}, {update, apitoken.ScopeUpdate}, {del, apitoken.ScopeDelete}} {
+	}{
+		{r.MayRead, apitoken.ScopeRead},
+		{r.MayCreate, apitoken.ScopeCreate},
+		{r.MayUpdate, apitoken.ScopeUpdate},
+		{r.MayDelete, apitoken.ScopeDelete},
+		{r.MayDraft, apitoken.ScopeDraft},
+	} {
 		switch f.flag {
 		case 1:
 			set = append(set, f.scope)
@@ -678,7 +685,7 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 func tokenRowOf(r storedb.TokenByDigestRow) storedb.TokensOfUserRow {
 	return storedb.TokensOfUserRow{
 		ID: r.ID, PublicID: r.PublicID, Name: r.Name, MayRead: r.MayRead, MayCreate: r.MayCreate,
-		MayUpdate: r.MayUpdate, MayDelete: r.MayDelete, AllBlogs: r.AllBlogs, CreatedAt: r.CreatedAt,
+		MayUpdate: r.MayUpdate, MayDelete: r.MayDelete, MayDraft: r.MayDraft, AllBlogs: r.AllBlogs, CreatedAt: r.CreatedAt,
 		ExpiresAt: r.ExpiresAt, LastUsedAt: r.LastUsedAt, EndedAt: r.EndedAt, EndedWhy: r.EndedWhy,
 	}
 }

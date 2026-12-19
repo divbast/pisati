@@ -426,3 +426,25 @@ func TestSecurityLogShowsTokenEvents(t *testing.T) {
 		t.Errorf("the log:\n%q\nwant it to start, the newest first:\n%q", got, want)
 	}
 }
+
+func TestTokenFormHasDraft(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	_, doc := p.page("/account/tokens/new", http.StatusOK, uma.cookie)
+	box := one(t, byAttr(doc, "input", "id", "token-scope-draft"), "draft boxes")
+	hint := one(t, byAttr(doc, "p", "id", "token-scope-draft-hint"), "draft hints")
+	if valueOfAttr(box, "type") != "checkbox" || valueOfAttr(box, "value") != "draft" ||
+		valueOfAttr(box, "name") != "scopes" || trimmedText(hint) != "make new posts and pages as drafts only" {
+		t.Error("wrong draft checkbox or hint")
+	}
+	w := p.postFromPage("/account/tokens/new", "/account/tokens",
+		tokenFields("notes", "all", "90", []string{"draft"}), uma.cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("make draft token: %d", w.Code)
+	}
+	list, err := p.tokens.List(t.Context(), p.session(uma.cookie))
+	if err != nil || len(list.Tokens) != 1 || !slices.Equal(list.Tokens[0].Scopes.List(), []apitoken.Scope{apitoken.ScopeDraft}) {
+		t.Fatalf("want one token with draft alone: %v", err)
+	}
+}

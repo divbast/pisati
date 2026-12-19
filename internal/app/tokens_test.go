@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // tokenWorld is a post world with its tokens, whose operator's log logs
@@ -700,14 +701,13 @@ func schemaNames(t *testing.T, s *store.Store) []string {
 // by its name, scopes, blogs and dates, leaves out a revoked one, and
 // the zip holds neither token nor digest.
 func TestExportListsTokensWithoutSecrets(t *testing.T) {
-	t.Parallel()
 	w := newTokenWorld(t)
 	gone := w.make(t, w.alice, readAll("revoked"))
 	if err := w.tokens.Revoke(t.Context(), w.sess(t, w.alice), w.only(t, w.alice).PublicID); err != nil {
 		t.Fatal(err)
 	}
 	r := app.TokenRequest{
-		Name: "laptop script", Scopes: []string{"create", "read"}, Blogs: []account.PublicID{w.alice.blog.PublicID},
+		Name: "laptop script", Scopes: []string{"create", "read", "draft"}, Blogs: []account.PublicID{w.alice.blog.PublicID},
 		Life: "30",
 	}
 	kept := w.make(t, w.alice, r)
@@ -717,7 +717,7 @@ func TestExportListsTokensWithoutSecrets(t *testing.T) {
 	}
 	u := unzip(t, e)
 	want := []exportedToken{{
-		Name: "laptop script", Scopes: []string{"read", "create"}, AllBlogs: false, Blogs: []string{"alice"},
+		Name: "laptop script", Scopes: []string{"read", "create", "draft"}, AllBlogs: false, Blogs: []string{"alice"},
 		Made: at, Ends: at.Add(30 * 24 * time.Hour),
 	}}
 	if got := u.document(t).Tokens; !slices.EqualFunc(got, want, func(a, b exportedToken) bool {
@@ -735,5 +735,70 @@ func TestExportListsTokensWithoutSecrets(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func (w *tokenWorld) draftCaller(t *testing.T, more ...string) app.TokenCaller {
+	t.Helper()
+	r := readAll("drafts")
+	r.Scopes = append([]string{"draft"}, more...)
+	m := w.make(t, w.alice, r)
+	c, err := w.tokens.Caller(t.Context(), m.Secret.Reveal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestDraftTokenMakesDraftsOnly(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newTokenWorld(t)
+	c := w.draftCaller(t)
+	ctx, blog, key := t.Context(), w.alice.blog.PublicID, newKey(t)
+	e := text("Draft")
+	made, err := w.posts.Create(ctx, c, blog, key, e, app.HowSave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := w.posts.Create(ctx, c, blog, key, e, app.HowSave); err != nil || !again.Again || again.ID != made.ID {
+		t.Fatalf("draft replay = %+v, %v", again, err)
+	}
+	written := func() [4]int {
+		return [4]int{
+			w.count(t, "SELECT count(*) FROM posts"), w.count(t, "SELECT count(*) FROM revisions"),
+			len(w.postJobs.args), len(w.postJobs.at),
+		}
+	}
+	before := written()
+	for _, date := range []string{"", at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04")} {
+		if date != "" {
+			e.Date = formDate(date)
+		}
+		_, err := w.posts.Create(ctx, c, blog, newKey(t), e, app.HowPublish)
+		if _, ok := errors.AsType[*app.ForbiddenError](err); !ok {
+			t.Errorf("publish with date %q: %v, want ForbiddenError", date, err)
+		}
+		if written() != before || w.row(t, made.ID).state != "draft" {
+			t.Errorf("publish with date %q changed the draft, posts, revisions or jobs", date)
+		}
+	}
+}
+
+func TestDraftWithUpdatePublishes(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newTokenWorld(t)
+	c := w.draftCaller(t, "update")
+	e := text("Draft")
+	made, err := w.posts.Create(t.Context(), c, w.alice.blog.PublicID, newKey(t), e, app.HowSave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.posts.Save(t.Context(), c, made.ID, 1, e, app.HowPublish); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.row(t, made.ID).state; got != "published" {
+		t.Errorf("after publish: %q", got)
 	}
 }

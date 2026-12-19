@@ -129,7 +129,10 @@ const (
 func (op apiOperation) body() string {
 	switch op.method {
 	case http.MethodPost:
-		return createBody
+		if op.act == "draft" {
+			return `{"kind":"post","title":"T","text":"x","action":"save"}`
+		}
+		return `{"kind":"post","title":"T","text":"x","action":"publish"}`
 	case http.MethodPut:
 		return saveBody
 	}
@@ -294,17 +297,17 @@ type scopeSet struct {
 	scopes  []string
 }
 
-// scopeSets returns every set of scopes a token may have: the 15 that
+// scopeSets returns every set of scopes a token may have: the 31 that
 // hold at least one.
 func scopeSets() []scopeSet {
-	names := []string{"read", "create", "update", "delete"}
+	names := []string{"read", "create", "update", "delete", "draft"}
 	var sets []scopeSet
 	for mask := 1; mask < 1<<len(names); mask++ {
 		letters := []byte("-----")
 		var scopes []string
 		for i, n := range names {
 			if mask&(1<<i) != 0 {
-				letters[i] = n[0]
+				letters[i] = "rcudf"[i]
 				scopes = append(scopes, n)
 			}
 		}
@@ -431,7 +434,7 @@ func openStore(t *testing.T, state string) *store.Store {
 	return db
 }
 
-// TestScopeTable: every operation, by each of the 15 sets of scopes a
+// TestScopeTable: every operation, by each of the 31 sets of scopes a
 // token may have, on a blog the token reaches, one of its account's it
 // does not, and another account's, answers as apitoken's testdata/may.txt
 // says: done, 403 without the scope, whatever the blog, and 404 for a
@@ -440,6 +443,13 @@ func openStore(t *testing.T, state string) *store.Store {
 // token reaches.
 func TestScopeTable(t *testing.T) {
 	testtier.Slow(t)
+	// Each half fits under the account's limit of 25 live tokens.
+	for sets := range slices.Chunk(scopeSets(), 16) {
+		t.Run(sets[0].letters, func(t *testing.T) { checkScopeTable(t, sets) })
+	}
+}
+
+func checkScopeTable(t *testing.T, sets []scopeSet) {
 	p := newProof(t)
 	alice := makeAccount(t, p.s, "alice", account.RoleUser, account.StateActive)
 	bob := makeAccount(t, p.s, "bob", account.RoleUser, account.StateActive)
@@ -459,7 +469,7 @@ func TestScopeTable(t *testing.T) {
 	}
 	tokens := map[string]string{}
 	withTokenDesk(t, p.s, alice, func(d tokenDesk) {
-		for _, set := range scopeSets() {
+		for _, set := range sets {
 			tokens[set.letters] = d.make(app.TokenRequest{
 				Name: "script " + set.letters, Scopes: set.scopes, Blogs: []account.PublicID{publicIDOfText(t, blogs["in"])},
 				Life: "90",
@@ -473,8 +483,15 @@ func TestScopeTable(t *testing.T) {
 	may := readMay(t)
 	db := openStore(t, p.s.state)
 	calls := 0
-	for _, op := range apiOperations(t) {
-		for _, set := range scopeSets() {
+	ops := apiOperations(t)
+	for _, op := range ops {
+		if op.name == "createPost" {
+			op.act = "draft"
+			ops = append(ops, op)
+		}
+	}
+	for _, op := range ops {
+		for _, set := range sets {
 			targets := []string{"in", "out", "other"}
 			if op.names == "" {
 				targets = []string{"any"}
@@ -503,7 +520,7 @@ func TestScopeTable(t *testing.T) {
 				if refusedWrite {
 					before = written(t, db)
 				}
-				what := fmt.Sprintf("%s with %s on %s", op.name, set.letters, where)
+				what := fmt.Sprintf("%s (%s) with %s on %s", op.name, op.act, set.letters, where)
 				a := p.api(op, tokens[set.letters], id)
 				calls++
 				if a.status != want {
