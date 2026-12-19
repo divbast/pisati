@@ -54,8 +54,10 @@ func TestBearerOnTheWebsiteIsNothing(t *testing.T) {
 // freshValue matches what a page draws afresh for each request, beyond its
 // CSP nonce: a passkey challenge or a flow's cookie, 32 random bytes in
 // unpadded base64url. A token of the API is longer, with its prefix, and
-// so is never taken for one.
-var freshValue = regexp.MustCompile(`\b[A-Za-z0-9_-]{43}\b`)
+// so is never taken for one. A run of exactly 43 such characters is
+// taken, with no base64url character either side: \b would miss one that
+// starts or ends with -, as one in 32 does, beside = or ;.
+var freshValue = regexp.MustCompile(`(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{43}([^A-Za-z0-9_-]|$)`)
 
 // unDrawn returns w as unNonced does, with every value drawn afresh for
 // the request replaced.
@@ -65,9 +67,9 @@ func unDrawn(w *httptest.ResponseRecorder) *httptest.ResponseRecorder {
 	out.Code = w.Code
 	for k, vs := range w.Header() {
 		for _, v := range vs {
-			out.Header().Add(k, freshValue.ReplaceAllString(v, "drawn"))
+			out.Header().Add(k, freshValue.ReplaceAllString(v, "${1}drawn${2}"))
 		}
 	}
-	out.Body.WriteString(freshValue.ReplaceAllString(w.Body.String(), "drawn"))
+	out.Body.WriteString(freshValue.ReplaceAllString(w.Body.String(), "${1}drawn${2}"))
 	return out
 }
