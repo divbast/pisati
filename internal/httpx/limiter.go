@@ -747,3 +747,8 @@ func wholeSeconds(d time.Duration) int64 {
 	}
 	return s
 }
+
+// AppEndpointLimiterOptions limits code exchanges and revocations by address.
+func AppEndpointLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 1.0 / 12, Burst: 25, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}

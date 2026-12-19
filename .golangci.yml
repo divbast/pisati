@@ -637,6 +637,17 @@ linters:
           deny:
             - pkg: github.com/divbast/pisati/internal/api/apigen
               desc: only internal/api uses the generated server
+        indieweb:
+          list-mode: strict
+          files:
+            - "**/internal/indieweb/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati
+          deny:
+            - pkg: log$
+              desc: use log/slog
         # internal/api, the handlers over the generated server, imports
         # what the shell does not, and the shell rule leaves it out: the
         # standard library, Pisati's packages, and exactly the two ogen
@@ -668,6 +679,7 @@ linters:
             - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
             - "!**/internal/relay/relaytest/**"
+            - "!**/internal/indieweb/**"
             - "!**/internal/api/**"
             - "!**/internal/importfile/**"
             - "!**/cmd/genicons/**"
