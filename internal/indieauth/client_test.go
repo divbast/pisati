@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package indieauth_test
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	ia "github.com/divbast/pisati/internal/indieauth"
+)
+
+const (
+	appURL   = "https://app.example/doc/id"
+	docStart = `{"client_id":"` + appURL + `",`
+)
+
+type page struct {
+	kind, body string
+	links      []string
+	status     int
+	calls      int
+}
+
+func (p *page) Do(r *http.Request) (*http.Response, error) {
+	p.calls++
+	if r.Method != http.MethodGet || r.URL.String() != appURL || r.Header.Get("Accept") != "application/json, text/html;q=0.9" || r.Header.Get("Cookie") != "" {
+		return nil, errors.New("unexpected request")
+	}
+	status := p.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {p.kind}, "Link": p.links}, Body: io.NopCloser(strings.NewReader(p.body))}, nil
+}
+
+func clientID(t *testing.T, raw string) ia.ClientID {
+	t.Helper()
+	id, err := ia.ParseClientID(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func callback(t *testing.T, raw string) ia.Redirect {
+	t.Helper()
+	r, err := ia.ParseRedirect(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func fetch(t *testing.T, p page) ia.Client {
+	t.Helper()
+	c, err := ia.FetchClient(t.Context(), &p, clientID(t, appURL))
+	if err != nil || !c.Fetched || p.calls != 1 {
+		t.Fatal(c, err, p.calls)
+	}
+	return c
+}
+
+func checkRedirects(t *testing.T, c ia.Client, want ...string) {
+	t.Helper()
+	var got []string
+	for _, r := range c.Redirects {
+		got = append(got, r.String())
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestClientFromJSON(t *testing.T) {
+	id := clientID(t, appURL)
+	for _, kind := range []string{"application/json; charset=utf-8", "Application/Client+JSON"} {
+		c := fetch(t, page{kind: kind, body: docStart + `"client_name":"Ink","client_uri":"https://home.example/","redirect_uris":["bad","https://other.example"]}`})
+		if c.Name != "Ink" || c.URI != "https://home.example/" || !c.URIElsewhere(id) {
+			t.Error(c)
+		}
+		checkRedirects(t, c, "https://other.example")
+	}
+	c := fetch(t, page{kind: "application/json", body: docStart + `"client_uri":"https://APP.example/","redirect_uris":[` + strings.Repeat(`"https://app.example/a",`, ia.MaxRedirects) + `"https://app.example/b"]}`})
+	if len(c.Redirects) != 20 || c.URIElsewhere(id) || c.Allows(id, callback(t, "https://app.example/b")) {
+		t.Error(c)
+	}
+}
+
+func TestJSONClientIDMustMatch(t *testing.T) {
+	for _, body := range []string{"[]", "null", "{}", `{"client_id":"https://app.example/"}`, docStart + `"client_name":"Ink"}{}`} {
+		p := page{kind: "application/json", body: body}
+		c, err := ia.FetchClient(t.Context(), &p, clientID(t, appURL))
+		if err == nil || c.Fetched || c.Name != "" {
+			t.Errorf("accepted %q", body)
+		}
+	}
+}
+
+func TestClientFromHTMLLinks(t *testing.T) {
+	c := fetch(t, page{body: `<title>Ink</title><link rel="other" href="bad"><link href="/cb" rel="alternate REDIRECT_URI"><link rel="redirect_uri" href="https://other.example/">`})
+	if c.Name != "" {
+		t.Error(c)
+	}
+	checkRedirects(t, c, "https://app.example/cb", "https://other.example/")
+}
+
+func TestClientFromLinkHeader(t *testing.T) {
+	c := fetch(t, page{links: []string{`</a,b>; rel="redirect_uri"; title="a\",b", </b>; rel=redirect_uri`, `</c>; rel="other redirect_uri"`}})
+	checkRedirects(t, c, "https://app.example/a,b", "https://app.example/b", "https://app.example/c")
+}
+
+func TestRelativeRedirectsResolve(t *testing.T) {
+	c := fetch(t, page{body: `<link rel="redirect_uri" href="cb"><link rel="redirect_uri" href="../bad"><link rel="redirect_uri" href="%2e/bad"><link rel="redirect_uri" href="/bad#">`})
+	checkRedirects(t, c, "https://app.example/doc/cb")
+}
+
+func TestAllowsTable(t *testing.T) {
+	id := clientID(t, appURL)
+	local := clientID(t, "http://localhost/")
+	same := callback(t, "https://app.example/other")
+	listed := callback(t, "https://other.example/return")
+	c := ia.Client{Redirects: []ia.Redirect{listed}}
+	if !c.Allows(id, listed) || c.Allows(id, same) || c.Allows(id, callback(t, listed.String()+"/")) {
+		t.Error("list mismatch")
+	}
+	empty := fetch(t, page{kind: "application/json", body: docStart + `"redirect_uris":[]}`})
+	if !empty.Allows(id, same) || !empty.Allows(local, callback(t, "http://[::1]:9090/")) || empty.Allows(local, same) {
+		t.Error("empty list or loopback")
+	}
+	for _, raw := range []string{"https://app.example:8443/", "http://app.example/", listed.String()} {
+		if empty.Allows(id, callback(t, raw)) {
+			t.Error(raw)
+		}
+	}
+	for _, p := range []page{{kind: "application/json", body: docStart + `"redirect_uris":["bad"]}`}, {body: `<link rel="redirect_uri" href="../bad">`}, {links: []string{`</bad#>; rel=redirect_uri`}}} {
+		if fetch(t, p).Allows(id, same) {
+			t.Error("ignored invalid list")
+		}
+	}
+	p := page{status: http.StatusFound, body: `<link rel="redirect_uri" href="/cb">`}
+	failed, err := ia.FetchClient(t.Context(), &p, id)
+	if err == nil || failed.Fetched || !failed.Allows(id, same) || failed.Allows(id, listed) {
+		t.Error("failed fetch")
+	}
+}
+
+func TestNameIsCleaned(t *testing.T) {
+	c := fetch(t, page{kind: "application/json", body: docStart + `"client_name":"\n\u202e` + strings.Repeat("é", 200) + `"}`})
+	if c.Name != strings.Repeat("é", 60) {
+		t.Error(c.Name)
+	}
+}
+
+func TestFetchRefusesLoopback(t *testing.T) {
+	p := page{}
+	if _, err := ia.FetchClient(t.Context(), &p, clientID(t, "http://localhost/")); err == nil || p.calls != 0 {
+		t.Error("fetched local app")
+	}
+}
+
+func fuzzPage(t *testing.T, p page) {
+	t.Helper()
+	c, err := ia.FetchClient(t.Context(), &p, clientID(t, appURL))
+	if err != nil {
+		return
+	}
+	if len(c.Redirects) > ia.MaxRedirects {
+		t.Fatal("too many redirects")
+	}
+	for _, r := range c.Redirects {
+		if callback(t, r.String()) != r {
+			t.Fatal("changed redirect")
+		}
+	}
+}
+
+func FuzzClientDocument(f *testing.F) {
+	f.Add(docStart + `"redirect_uris":["https://app.example/"]}`)
+	f.Fuzz(func(t *testing.T, body string) { fuzzPage(t, page{kind: "application/json", body: body}) })
+}
+
+func FuzzLinks(f *testing.F) {
+	f.Add(`<link rel="redirect_uri" href="/cb">`, `</a>; rel=redirect_uri`)
+	f.Fuzz(func(t *testing.T, body, header string) { fuzzPage(t, page{body: body, links: []string{header}}) })
+}
+
+type interruptedPage struct {
+	closed bool
+}
+
+func (p *interruptedPage) Do(*http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusOK, Body: p}, nil
+}
+func (*interruptedPage) Read([]byte) (int, error) { return 0, errors.New(appURL) }
+func (p *interruptedPage) Close() error           { p.closed = true; return nil }
+
+func TestClientReadError(t *testing.T) {
+	p := new(interruptedPage)
+	c, err := ia.FetchClient(t.Context(), p, clientID(t, appURL))
+	if !p.closed || err == nil || strings.Contains(err.Error(), appURL) || c.Fetched {
+		t.Error("failed read must close the body and give a generic error")
+	}
+}
