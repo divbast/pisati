@@ -155,8 +155,14 @@ func (s *service) appProblem(ctx context.Context, err error, ae app.Error) *apig
 		}
 		return titled(http.StatusUnauthorized)
 	case *app.ForbiddenError:
+		if attrs, ok := s.refusalAttrs(ctx, c); ok {
+			s.d.Log.WarnContext(ctx, refusedScopeMsg, attrs...)
+		}
 		return titled(http.StatusForbidden)
 	case *app.NotFoundError:
+		if attrs, ok := s.refusalAttrs(ctx, c); ok {
+			s.d.Log.InfoContext(ctx, refusedReachMsg, attrs...)
+		}
 		return titled(http.StatusNotFound)
 	case *app.InvalidError:
 		return refused(err, ae)
@@ -171,6 +177,28 @@ func (s *service) appProblem(ctx context.Context, err error, ae app.Error) *apig
 		return s.serverError(ctx, fmt.Errorf("a use case asked for a fresh sign-in, which no API call has: %w", err))
 	}
 	return s.serverError(ctx, fmt.Errorf("a use case answered an error of a kind the API does not know: %w", err))
+}
+
+// What the operator's log is told of a call made with a token that works
+// and refused what it asked: a 403 at WARN, a 404 at INFO, as an honest
+// program gets one for a post deleted meanwhile.
+const (
+	refusedScopeMsg = "a call was refused, as its token may not do that"
+	refusedReachMsg = "a call was refused, as its token reaches no such blog or post"
+)
+
+// refusalAttrs returns what the operator's log says of the call c, of
+// ctx, when it was made with a token that works and was refused: the
+// token's public ID, never the token, the route and the request's ID. It
+// is false for a call with no such token, whose refusal is logged where
+// its token was found unusable.
+func (s *service) refusalAttrs(ctx context.Context, c *call) ([]any, bool) {
+	if c == nil || !c.authed {
+		return nil, false
+	}
+	return []any{
+		"token", s.d.Tokens.Info(c.caller).PublicID.String(), "route", c.route, "request_id", requestID(ctx),
+	}, true
 }
 
 // conflict returns the 409 of err, by what the conflict is.

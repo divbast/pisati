@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -114,14 +115,15 @@ func TestProblemBeforeUseCase(t *testing.T) {
 	}
 	wantProblem(t, "a panic", serveTo(t, h, request{method: http.MethodGet, target: "/api/v1/token", token: all}),
 		500, "Something went wrong on the server")
-	wantNeverLogged(t, logged.String(), all)
+	wantNeverLogged(t, logged.String(), all, "request handler crashed with a panic")
 }
 
-// wantNeverLogged fails the test unless log, which tells of a panic,
-// holds none of the spellings of token: the token, its 43 characters
-// alone, and its digest in hex and in each base64. The search is proved
-// on a planted line first, so that finding none means none is there.
-func wantNeverLogged(t *testing.T, log, token string) {
+// wantNeverLogged fails the test unless log, which holds the line
+// logged, holds none of the spellings of token: the token, its 43
+// characters alone, and its digest in hex and in each base64. The search
+// is proved on a planted line first, and the log is checked to hold
+// logged, so that finding none means none is there.
+func wantNeverLogged(t *testing.T, log, token, logged string) {
 	t.Helper()
 	secret, ok := apitoken.ParseSecret(token)
 	if !ok {
@@ -149,11 +151,11 @@ func wantNeverLogged(t *testing.T, log, token string) {
 			t.Fatalf("the search does not find %s on a planted line", name)
 		}
 	}
-	if !strings.Contains(log, "request handler crashed with a panic") {
-		t.Fatalf("the panic is not logged, so the search proves nothing: %s", log)
+	if !strings.Contains(log, logged) {
+		t.Fatalf("%q is not logged, so the search proves nothing: %s", logged, log)
 	}
 	if in := holds(log); len(in) != 0 {
-		t.Errorf("the log of the panic holds %v", in)
+		t.Errorf("the log of %q holds %v", logged, in)
 	}
 }
 
@@ -220,6 +222,46 @@ func TestProblemForEveryCase(t *testing.T) {
 	}
 	sameAnswer(t, "another account's blog", w.do(request{method: http.MethodGet, target: bobsBlog, token: all}),
 		w.do(request{method: http.MethodGet, target: "/api/v1/blogs/noblog", token: all}))
+	wantRefusalLogged(t, w, readOnly, request{method: http.MethodDelete, target: "/api/v1/posts/nopost"},
+		"WARN", "a call was refused, as its token may not do that", "/api/v1/posts/{post}")
+	wantRefusalLogged(t, w, all, request{method: http.MethodGet, target: bobsBlog},
+		"INFO", "a call was refused, as its token reaches no such blog or post", "/api/v1/blogs/{blog}")
+}
+
+// wantRefusalLogged fails the test unless rq, sent with token, logs one
+// line msg at level, naming the token by its public ID, the route and the
+// request's ID, and holding none of the token's spellings.
+func wantRefusalLogged(t *testing.T, w *world, token string, rq request, level, msg, route string) {
+	t.Helper()
+	var logged bytes.Buffer
+	d := w.deps
+	d.Log = slog.New(slog.NewJSONHandler(&logged, nil))
+	h, err := api.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rq.token = token
+	serveTo(t, h, rq)
+	c, err := w.tokens.Caller(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var line struct {
+		Level     string  `json:"level"`
+		Msg       string  `json:"msg"`
+		Token     string  `json:"token"`
+		Route     string  `json:"route"`
+		RequestID *string `json:"request_id"`
+	}
+	if err := json.Unmarshal(logged.Bytes(), &line); err != nil {
+		t.Fatalf("%s: the log is not one line: %v: %s", msg, err, logged.String())
+	}
+	if line.Level != level || line.Msg != msg || line.Token != w.tokens.Info(c).PublicID.String() ||
+		line.Route != route || line.RequestID == nil {
+		t.Errorf("logged %s, want %s %q naming the token's public ID, %s and the request's ID", logged.String(),
+			level, msg, route)
+	}
+	wantNeverLogged(t, logged.String(), token, msg)
 }
 
 // TestRefusalsAreProblems: each refusal the outer chain makes under the

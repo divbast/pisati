@@ -101,10 +101,12 @@ type callKey struct{}
 
 // call is what the API keeps of one request while it serves it: the
 // writer it answers through, the request as the generated server has it,
-// and the caller its token is, once the security handler has found one.
+// the route telemetry records it under, and the caller its token is, once
+// the security handler has found one.
 type call struct {
 	w      *apiWriter
 	r      *http.Request
+	route  string
 	caller app.TokenCaller
 	authed bool
 }
@@ -146,7 +148,7 @@ func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeProblem(aw, titled(http.StatusRequestEntityTooLarge))
 		return
 	}
-	c := &call{w: aw}
+	c := &call{w: aw, route: route}
 	ctx = context.WithValue(ctx, callKey{}, c)
 	r = r.WithContext(ctx)
 	if r.Body != nil {
