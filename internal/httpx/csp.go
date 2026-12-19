@@ -128,7 +128,7 @@ func (c *CSP) value() string {
 		return DataOnlyPolicy
 	}
 	if c.cardStyle != "" {
-		return "default-src 'none'; style-src 'self' 'sha256-" + c.cardStyle + "'; frame-ancestors *; base-uri 'none'; form-action 'none'; report-uri /_/csp-report; report-to csp"
+		return "default-src 'none'; style-src 'self' 'sha256-" + c.cardStyle + "'; img-src data:; frame-ancestors *; base-uri 'none'; form-action 'none'; report-uri /_/csp-report; report-to csp"
 	}
 	var b strings.Builder
 	b.WriteString("default-src 'none'; script-src")
@@ -234,8 +234,8 @@ func newNonce() string {
 	return base64.StdEncoding.EncodeToString(b[:])
 }
 
-// EmbedCard allows other sites to frame a public card. Only local CSS
-// and the exact hashed style may load, even in development.
+// EmbedCard allows other sites to frame a public card. Its styles are local
+// or hashed. The blank inline icon needs no request to the site.
 func (c *CSP) EmbedCard(styleHash [32]byte) {
 	c.cardStyle = base64.StdEncoding.EncodeToString(styleHash[:])
 	c.nonce = ""

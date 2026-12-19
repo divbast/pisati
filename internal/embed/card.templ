@@ -13,6 +13,7 @@ templ card(v cardView) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="robots" content="noindex"/>
 			<title>{ v.title }</title>
+			<link rel="icon" href="data:,"/>
 			if v.style.URL != "" {
 				<link rel="stylesheet" href={ v.style.URL } integrity={ v.style.Integrity } crossorigin="anonymous"/>
 			}
@@ -21,7 +22,7 @@ templ card(v cardView) {
 		<body>
 			<main>
 				if v.link == "" {
-					<p>{ v.title }</p>
+					<h1>{ v.title }</h1>
 				} else {
 					<h1>{ v.title }</h1>
 					<p>{ v.summary }</p>

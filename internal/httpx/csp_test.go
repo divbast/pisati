@@ -393,7 +393,7 @@ func TestEmbedCardPolicyOnlyHere(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
 		got := w.Header().Get("Content-Security-Policy")
 		if path == "/card" {
-			if got != "default-src 'none'; style-src 'self' 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; frame-ancestors *; base-uri 'none'; form-action 'none'; report-uri /_/csp-report; report-to csp" {
+			if got != "default-src 'none'; style-src 'self' 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; img-src data:; frame-ancestors *; base-uri 'none'; form-action 'none'; report-uri /_/csp-report; report-to csp" {
 				t.Errorf("card policy = %q", got)
 			}
 		} else if !strings.Contains(got, "frame-ancestors 'none'") {

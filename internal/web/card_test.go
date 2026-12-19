@@ -31,6 +31,10 @@ func checkCardPolicy(t *testing.T, w *httptest.ResponseRecorder) {
 		t.Error(w.Header())
 	}
 	one(t, byAttr(doc, "meta", "content", "noindex"), "robots")
+	icon := one(t, byAttr(doc, "link", "rel", "icon"), "blank icon")
+	if href, _ := attr(icon, "href"); href != "data:," {
+		t.Error("card icon needs a request")
+	}
 }
 
 func TestCardPolicy(t *testing.T) {
@@ -54,6 +58,9 @@ func TestCardHoldsNothingForeign(t *testing.T) {
 			t.Error(n.Data)
 		}
 		for _, a := range n.Attr {
+			if n.Data == "link" && a.Key == "href" && a.Val == "data:," {
+				continue
+			}
 			if strings.HasPrefix(a.Key, "on") || a.Key == "src" || a.Key == "href" && a.Val != helloURL && a.Val != "/static/assets/card.css" {
 				t.Error(a)
 			}
@@ -90,7 +97,7 @@ func TestUnavailableCard(t *testing.T) {
 	t.Parallel()
 	w := missingEmbeds(t, func(path string) string { return embed.CardPrefix + path })
 	checkCardPolicy(t, w)
-	if !strings.Contains(text(parse(t, w)), "This post isn't available.") {
+	if text(one(t, all(parse(t, w), "h1"), "heading")) != "This post isn't available." {
 		t.Error(w.Body)
 	}
 }
@@ -102,7 +109,7 @@ func TestCardIgnoresCustomCSS(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := embedGet(t, embedSite(t, p), helloCard)
-	style := one(t, all(parse(t, w), "link"), "stylesheet")
+	style := one(t, byAttr(parse(t, w), "link", "rel", "stylesheet"), "stylesheet")
 	for k, want := range map[string]string{"rel": "stylesheet", "href": "/static/assets/card.css", "integrity": "sha384-example", "crossorigin": "anonymous"} {
 		if got, _ := attr(style, k); got != want {
 			t.Error(k, got)
