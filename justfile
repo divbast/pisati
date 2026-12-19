@@ -77,13 +77,13 @@ acceptance:
 
 # The Go gates run under .golangci.yml, in place of ci's go-lint and
 # go-test. Each runs in the root module, the acceptance module and the
-# interop module, which are modules of their own; tools/ and tools/vacuum/
-# hold only tool directives, so they have nothing to build or lint, and
-# only their go.mod and go.sum are checked, for tidiness and for their
-# modules' hashes. The interop module requires nothing of this one's, and
-# replaces nothing, so cmd/modsync has no part in it, and Renovate updates
-# it as it does the root module. golangci-lint run reports formatting too,
-# so there is no separate format gate.
+# interop module, which are modules of their own; tools/ holds only tool
+# directives, so it has nothing to build or lint, and only its go.mod and
+# go.sum are checked, for tidiness and for the module's hashes. The
+# interop module requires nothing of this one's, and replaces nothing, so
+# cmd/modsync has no part in it, and Renovate updates it as it does the
+# root module. golangci-lint run reports formatting too, so there is no
+# separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
 go-gates: _modules-in-step _one-suppression
@@ -94,8 +94,6 @@ go-gates: _modules-in-step _one-suppression
     golangci-lint run ./...
     go -C tools mod tidy -diff
     go -C tools mod verify
-    go -C tools/vacuum mod tidy -diff
-    go -C tools/vacuum mod verify
     go -C test/acceptance build ./...
     go -C test/acceptance fix -diff -testingcontext=false ./...
     go -C test/acceptance mod tidy -diff
@@ -255,9 +253,10 @@ fast:
 # divbast/ci, so it is called from the body, never as a dependency, and
 # the justfile still parses before .ci exists.
 
-# Lint the OpenAPI document with vacuum's recommended rules, none turned off
+# Lint the OpenAPI document with vacuum's recommended rules, none turned off;
+# vacuum is the prebuilt binary mise.toml pins
 api-lint:
-    go tool -modfile=tools/vacuum/go.mod vacuum lint -r api/vacuum.yaml --fail-severity warn --no-update-check --no-banner api/openapi.yaml
+    vacuum lint -r api/vacuum.yaml --fail-severity warn --no-update-check --no-banner api/openapi.yaml
 
 # Run the compiler, Go lint, the front end's checks, the document's lint and reuse lint
 static: go-gates fe-static api-lint
