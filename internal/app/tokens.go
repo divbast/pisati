@@ -210,8 +210,9 @@ func parseTokenRequest(r TokenRequest) (tokenForm, error) {
 }
 
 // Make makes a token of the account of s from r, which needs a full
-// session that signed in within auth.StepUpWindow: *UnauthenticatedError
-// for none, *ForbiddenError for one that may do less, and
+// session that signed in within auth.StepUpWindow and has not ended
+// since it was loaded: *UnauthenticatedError for none, or one ended,
+// *ForbiddenError for one that may do less, and
 // *StepUpRequiredError for one that signed in longer ago. Each field r
 // gives that its rule refuses is an *InvalidError of that field: a name
 // that is not 1 to apitoken.MaxNameChars characters of one line; no
@@ -245,6 +246,9 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 		return MadeToken{}, err
 	}
 	err = inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
+		if err := sessionLiveIn(ctx, q, s); err != nil {
+			return err
+		}
 		blogs, err := tokenMayBegin(ctx, q, user, f, now)
 		if err != nil {
 			return err
@@ -279,6 +283,21 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 		return MadeToken{}, err
 	}
 	return MadeToken{Secret: secret, Ends: ends.UTC()}, nil
+}
+
+// sessionLiveIn returns nil when s, a session Load returned, is there
+// still, through q, and *UnauthenticatedError once it has ended: a reset
+// that ends the account's sessions and tokens while a request of s runs
+// leaves that request nothing to make or revoke a token with.
+func sessionLiveIn(ctx context.Context, q *storedb.Queries, s Session) error {
+	live, err := q.SessionExists(ctx, s.id)
+	if err != nil {
+		return fmt.Errorf("the session cannot be read from the database: %w", err)
+	}
+	if live != 1 {
+		return &UnauthenticatedError{}
+	}
+	return nil
 }
 
 // tokenMayBegin returns, through q, the row IDs of the blogs f limits a
@@ -535,6 +554,9 @@ func (t *Tokens) Revoke(ctx context.Context, s Session, id account.PublicID) err
 	}
 	user, _ := s.User()
 	return inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
+		if err := sessionLiveIn(ctx, q, s); err != nil {
+			return err
+		}
 		row, err := q.TokenOfUser(ctx, storedb.TokenOfUserParams{PublicID: id.String(), UserID: int64(user)})
 		if errors.Is(err, sql.ErrNoRows) {
 			return &NotFoundError{}

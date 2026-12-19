@@ -117,6 +117,32 @@ func TestRevokeNeedsFreshSignIn(t *testing.T) {
 	}
 }
 
+// TestEndedSessionMakesNoToken: a session loaded before its account's
+// sessions were ended, as a reset ends them, makes no token and revokes
+// none.
+func TestEndedSessionMakesNoToken(t *testing.T) {
+	t.Parallel()
+	w := newTokenWorld(t)
+	w.make(t, w.alice, readAll("kept"))
+	id := w.only(t, w.alice).PublicID
+	before := trail(t, w.s, w.alice.acct.ID)
+	s := w.sess(t, w.alice)
+	if _, err := w.s.DB().ExecContext(t.Context(), `DELETE FROM sessions WHERE user_id = ?`, w.alice.acct.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.tokens.Make(t.Context(), s, readAll("script"))
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+		t.Errorf("Make = %v, want *app.UnauthenticatedError", err)
+	}
+	err = w.tokens.Revoke(t.Context(), s, id)
+	if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+		t.Errorf("Revoke = %v, want *app.UnauthenticatedError", err)
+	}
+	if got := trail(t, w.s, w.alice.acct.ID); got != before {
+		t.Errorf("an ended session left %+v, want %+v", got, before)
+	}
+}
+
 // TestMakeRefusesHandBuiltForms: each form a page never sends, and each
 // state that refuses a new token, makes no token, records nothing and
 // mails nothing.
