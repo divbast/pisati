@@ -825,7 +825,11 @@ func startNewAccounts(h Host, cfg config.Config, token auth.SetupToken, st *stat
 
 // startApps shares a guarded client with no exempt hosts across consent requests.
 func startApps(h Host, cfg config.Config, st *state, log *slog.Logger, l *life, uc *accountUseCases) error {
-	client, err := outbound.New(app.IndieAuthClientOptions())
+	opts := app.IndieAuthClientOptions()
+	if h.appTransport != nil {
+		h.appTransport(&opts)
+	}
+	client, err := outbound.New(opts)
 	if err != nil {
 		return err
 	}

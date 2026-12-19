@@ -31,6 +31,7 @@ import (
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/mailview"
 	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/throttle"
 )
@@ -38,6 +39,7 @@ import (
 // Host is everything run takes from the process it runs in. main builds it
 // once, from the process itself; a test builds one of its own.
 type Host struct {
+	appTransport func(*outbound.Options)
 	// Args are the command line's arguments, after the program's name.
 	Args []string
 	// Lookup looks up one environment variable, as os.LookupEnv does.

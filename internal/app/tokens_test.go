@@ -373,13 +373,42 @@ func TestListRefusesAnUnreadableToken(t *testing.T) {
 	}
 }
 
-// giveToken stores a live token of user, made by hand, as the recoveries
-// find it.
-func giveToken(t *testing.T, s *store.Store, user auth.UserID, now time.Time) {
+// giveTokenPair stores a personal token and an app token as recovery finds them.
+func (w *signInWorld) giveTokenPair(t *testing.T, user auth.UserID) func() error {
 	t.Helper()
-	exec(t, s, `INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete,
-		all_blogs, created_at, expires_at) VALUES (?, ?, 'script', randomblob(32), 1, 0, 0, 0, 1, ?, ?)`,
-		newPublicID(t).String(), user, ms(now), ms(now.Add(24*time.Hour)))
+	s, now := w.s, w.now()
+	tokens, err := app.NewTokens(app.TokensDeps{Store: s, Log: w.log, Clock: w.now, Rand: rand.Reader, Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := apitoken.NewSecret(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := secret.Digest()
+	exec(t, s, "UPDATE site_settings SET apps=1")
+	exec(t, s, `INSERT INTO blogs(public_id,user_id,name,title,visibility,renderer_version,renderer_fingerprint,rendered_role,render_stamp,created_at)
+		VALUES (?,?,'notes','Notes','public',0,'','user','old',1)`, newPublicID(t).String(), user)
+	exec(t, s, `INSERT INTO api_tokens (public_id,user_id,name,digest,may_read,may_create,may_update,may_delete,
+        all_blogs,created_at,expires_at,app_client_id,app_name)
+        VALUES (?,?,'script',randomblob(32),1,0,0,0,1,?,?,NULL,NULL),
+               (?,?,'Pen',?,1,0,0,0,0,?,?,'https://example.com/','Pen')`,
+		newPublicID(t).String(), user, ms(now), ms(now.Add(24*time.Hour)),
+		newPublicID(t).String(), user, digest[:], ms(now), ms(now.Add(24*time.Hour)))
+	exec(t, s, `INSERT INTO api_token_blogs(token_id,blog_id)
+		SELECT t.id,b.id FROM api_tokens t JOIN blogs b ON t.user_id=b.user_id WHERE t.digest=? AND b.name='notes'`, digest[:])
+	call := func() error {
+		_, err := tokens.CallerFor(t.Context(), secret.Reveal(), app.SurfaceMicropub)
+		return err
+	}
+	if err := call(); err != nil {
+		t.Fatal("app token refused before recovery")
+	}
+	return call
 }
 
 // tokenCounts returns how many tokens of user are live, how many ended
@@ -393,21 +422,27 @@ func tokenCounts(t *testing.T, s *store.Store, user auth.UserID) [3]int {
 	}
 }
 
-// wantTokensEnded fails the test unless both tokens giveToken gave user
+// wantTokensEnded fails the test unless both tokens giveTokenPair gave user
 // ended by a reset, and one tokens-ended was recorded.
-func wantTokensEnded(t *testing.T, s *store.Store, user auth.UserID) {
+func wantTokensEnded(t *testing.T, s *store.Store, user auth.UserID, call func() error) {
 	t.Helper()
 	if got, want := tokenCounts(t, s, user), [3]int{0, 2, 1}; got != want {
 		t.Errorf("live, ended by a reset, tokens-ended events = %v, want %v", got, want)
 	}
+	if _, ok := errors.AsType[*app.UnauthenticatedError](call()); !ok {
+		t.Error("Micropub did not refuse the recovered account's token")
+	}
 }
 
-// wantTokensKept fails the test unless both tokens giveToken gave user
+// wantTokensKept fails the test unless both tokens giveTokenPair gave user
 // are live, and no tokens-ended was recorded.
-func wantTokensKept(t *testing.T, s *store.Store, user auth.UserID) {
+func wantTokensKept(t *testing.T, s *store.Store, user auth.UserID, call func() error) {
 	t.Helper()
 	if got, want := tokenCounts(t, s, user), [3]int{2, 0, 0}; got != want {
 		t.Errorf("live, ended by a reset, tokens-ended events = %v, want %v", got, want)
+	}
+	if call() != nil {
+		t.Error("Micropub refused the app token")
 	}
 }
 
@@ -421,19 +456,17 @@ func TestRecoveriesEndTokens(t *testing.T) {
 		t.Parallel()
 		w := newMailResetWorld(t)
 		alice, key, _ := w.alice(t)
-		giveToken(t, w.s, alice.ID, w.now())
-		giveToken(t, w.s, alice.ID, w.now())
+		call := w.giveTokenPair(t, alice.ID)
 		w.mustReset(t, "the reset", w.link(t, alice.ID), codeAt(t, key, w.now()).Reveal())
-		wantTokensEnded(t, w.s, alice.ID)
+		wantTokensEnded(t, w.s, alice.ID, call)
 	})
 	t.Run("recovery code at sign-in", func(t *testing.T) {
 		t.Parallel()
 		w := newSignInWorld(t)
 		alice, _, codes := w.alice(t)
-		giveToken(t, w.s, alice.ID, w.now())
-		giveToken(t, w.s, alice.ID, w.now())
+		call := w.giveTokenPair(t, alice.ID)
 		w.second(t, w.toSecondStep(t, "alice", auth.Token{}), &app.RecoveryCode{Code: codes[0]}, firefoxOnMac)
-		wantTokensEnded(t, w.s, alice.ID)
+		wantTokensEnded(t, w.s, alice.ID, call)
 	})
 	t.Run("recovery code proving the app while setting up", func(t *testing.T) {
 		t.Parallel()
@@ -442,48 +475,44 @@ func TestRecoveriesEndTokens(t *testing.T) {
 		exec(t, w.s, `UPDATE users SET password_hash = NULL WHERE id = ?`, alice.ID)
 		value := renewWith(t, w.sessions, alice.ID, auth.MethodEnrolment, firefoxOnMac).Value
 		w.setPassword(t, value)
-		giveToken(t, w.s, alice.ID, w.now())
-		giveToken(t, w.s, alice.ID, w.now())
+		call := w.giveTokenPair(t, alice.ID)
 		if _, err := w.enrol.ProveTOTP(t.Context(), w.session(t, value), &app.RecoveryCode{Code: codes[0]},
 			app.DeviceCookie{}, auth.Token{}); err != nil {
 			t.Fatalf("ProveTOTP: %v", err)
 		}
-		wantTokensEnded(t, w.s, alice.ID)
+		wantTokensEnded(t, w.s, alice.ID, call)
 	})
 	t.Run("the operator's reset", func(t *testing.T) {
 		t.Parallel()
 		w := newSignInWorld(t)
 		alice, _, _ := w.alice(t)
-		giveToken(t, w.s, alice.ID, w.now())
-		giveToken(t, w.s, alice.ID, w.now())
+		call := w.giveTokenPair(t, alice.ID)
 		if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, alice.Username, app.ResetPassword,
 			app.ResetAtOnce); err != nil {
 			t.Fatalf("Reset: %v", err)
 		}
-		wantTokensEnded(t, w.s, alice.ID)
+		wantTokensEnded(t, w.s, alice.ID, call)
 	})
 	t.Run("password change", func(t *testing.T) {
 		t.Parallel()
 		w := newManageWorld(t)
 		alice, _, _ := w.alice(t)
-		giveToken(t, w.s, alice.ID, w.now())
-		giveToken(t, w.s, alice.ID, w.now())
+		call := w.giveTokenPair(t, alice.ID)
 		if _, err := w.manage.ChangePassword(t.Context(), loaded(t, w.sessions, w.signedIn(t, alice), "alice's session"),
 			aliceTyped, newPhrase, newPhrase, app.DeviceCookie{}); err != nil {
 			t.Fatalf("ChangePassword: %v", err)
 		}
-		wantTokensKept(t, w.s, alice.ID)
+		wantTokensKept(t, w.s, alice.ID, call)
 	})
 	t.Run("sign out everywhere", func(t *testing.T) {
 		t.Parallel()
 		w := newSignInWorld(t)
 		alice, _, _ := w.alice(t)
-		giveToken(t, w.s, alice.ID, w.now())
-		giveToken(t, w.s, alice.ID, w.now())
+		call := w.giveTokenPair(t, alice.ID)
 		if _, err := w.accounts.SignOutUser(t.Context(), app.ByOperator{}, alice.Username); err != nil {
 			t.Fatalf("SignOutUser: %v", err)
 		}
-		wantTokensKept(t, w.s, alice.ID)
+		wantTokensKept(t, w.s, alice.ID, call)
 	})
 }
 

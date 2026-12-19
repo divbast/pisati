@@ -779,6 +779,7 @@ linters:
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
             - "!**/internal/app/callers_test.go"
+            - "!**/cmd/pisati/appsproof_test.go"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -804,6 +805,16 @@ linters:
             - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
             - github.com/emersion/go-smtp$ # the in-process relay's server, which the relay's tests script
             - github.com/emersion/go-sasl$ # the relay's sign-in mechanisms, PLAIN among them
+        # Only the listener proof acts as a writing app, using the same
+        # OAuth client as the site's sign-in with an OIDC provider.
+        writing-app-tests:
+          list-mode: strict
+          files:
+            - "**/cmd/pisati/appsproof_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati
+            - golang.org/x/oauth2$
         # internal/app/callers_test.go reads package app's own source with
         # go/types, to hold the use cases a token can call to their list.
         # $gostd leaves out the go/ packages, so this rule allows the ones

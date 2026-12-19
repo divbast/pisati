@@ -891,9 +891,14 @@ func needles(t *testing.T, token string) map[string]string {
 		t.Fatal("the token does not read back")
 	}
 	d := secret.Digest()
+	look := digestForms(d)
+	look["the token"] = token
+	look["its 43 characters"] = strings.TrimPrefix(token, apitoken.Prefix)
+	return look
+}
+
+func digestForms(d [32]byte) map[string]string {
 	return map[string]string{
-		"the token":                   token,
-		"its 43 characters":           strings.TrimPrefix(token, apitoken.Prefix),
 		"its digest in hex":           hex.EncodeToString(d[:]),
 		"its digest in upper hex":     strings.ToUpper(hex.EncodeToString(d[:])),
 		"its digest in base64":        base64.StdEncoding.EncodeToString(d[:]),
@@ -958,6 +963,12 @@ func TestTokenNeverShown(t *testing.T) {
 		method: http.MethodGet, path: api.Prefix + "/token", header: map[string]string{"Authorization": "bearer " + token},
 	}), http.StatusUnauthorized)
 
+	checkOutputs(p, cookie, collector, look, api.Prefix+"/token")
+}
+
+func checkOutputs(p *proof, cookie *http.Cookie, collector *otlpCollector, look map[string]string, route string) {
+	p.t.Helper()
+	t := p.t
 	where := map[string]string{"/metrics": scrapeMetrics(t, p.s)}
 	exported := p.page(http.MethodPost, "/account/export", cookie, url.Values{})
 	files, err := zip.NewReader(bytes.NewReader([]byte(exported.body)), int64(len(exported.body)))
@@ -988,8 +999,8 @@ func TestTokenNeverShown(t *testing.T) {
 	// Each holds the calls, so a 0 below is not of a record of something
 	// else.
 	for _, name := range []string{"the log", "the traces"} {
-		if !strings.Contains(where[name], api.Prefix+"/token") {
-			t.Fatalf("%s holds no call of %s/token, so the test proves nothing of it", name, api.Prefix)
+		if !strings.Contains(where[name], route) {
+			t.Fatalf("%s holds no call of %s, so the test proves nothing of it", name, route)
 		}
 	}
 	for name, text := range where {

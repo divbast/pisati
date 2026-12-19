@@ -4,10 +4,13 @@
 package web_test
 
 import (
+	"fmt"
 	"net/http"
 	"path"
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/testtier"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -62,6 +65,20 @@ func TestNoResponseMayBeFramed(t *testing.T) {
 		csp := w.Header().Get("Content-Security-Policy")
 		if !strings.Contains(csp, "frame-ancestors 'none'") {
 			t.Errorf("GET %s (%d): Content-Security-Policy %q lets an origin frame it", req.target, w.Code, csp)
+		}
+	}
+}
+
+// Site.Patterns is available only to this package's tests. The listener
+// proof covers the protocol handlers mounted alongside the website.
+func TestWebsitePatternsForbidFraming(t *testing.T) {
+	testtier.Slow(t)
+	p := newPisati(t, options{})
+	for i, pat := range p.site.Patterns() {
+		method, path := filled(pat)
+		w := p.do(request{method: method, target: path, remote: fmt.Sprintf("10.0.%d.1:4000", i)})
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Error(pat, "allows framing")
 		}
 	}
 }
