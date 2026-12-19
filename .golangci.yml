@@ -316,6 +316,31 @@ linters:
             - $gostd
             - github.com/divbast/pisati/internal/throttle$
             - go.uber.org/goleak
+        indieauth:
+          list-mode: strict
+          files:
+            - "**/internal/indieauth/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - golang.org/x/oauth2$
+            - golang.org/x/net/html$
+            - github.com/peterhellberg/link$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        indieauth-tests:
+          list-mode: strict
+          files:
+            - "**/internal/indieauth/*_test.go"
+            - "**/internal/indieauth/**/*_test.go"
+          allow:
+            - $gostd
+            - golang.org/x/oauth2$
+            - golang.org/x/net/html$
+            - github.com/peterhellberg/link$
+            - github.com/divbast/pisati/internal/indieauth$
+            - go.uber.org/goleak
         # internal/maths, the maths library, becomes a library of its own
         # too, and these two rules hold it as the ones above hold
         # internal/outbound: the standard library, goja, which runs Temml,
@@ -616,6 +641,7 @@ linters:
             - $all
             - "!$test"
             - "!**/internal/core/**"
+            - "!**/internal/indieauth/**"
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"
             - "!**/internal/mailkit/**"
