@@ -53,13 +53,11 @@ func (c mpCall) update(ctx context.Context, w http.ResponseWriter, op micropub.U
 }
 
 func how(v app.PostView, status string) app.How {
-	switch status {
-	case "draft":
+	_, draft := v.Post.State.(post.Draft)
+	if status == "draft" && !draft {
 		return app.HowUnpublish
-	case "published":
-		return app.HowPublish
 	}
-	if _, draft := v.Post.State.(post.Draft); draft {
+	if draft && status != "published" {
 		return app.HowSave
 	}
 	return app.HowPublish
@@ -78,7 +76,7 @@ func (c mpCall) apply(v app.PostView, op micropub.Update) (app.Edit, app.How, er
 			changed = true
 		}
 	}
-	for k, dst := range map[string]*string{"content": &e.Text, "name": &e.Title, "mp-slug": &e.Slug} {
+	for k, dst := range map[string]*string{"name": &e.Title, "mp-slug": &e.Slug} {
 		if _, ok := op.Replace[k]; ok {
 			*dst = first(op.Replace, k)
 		}
@@ -109,7 +107,8 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 	_, replace := op.Replace["category"]
 	dropAll := slices.Contains(op.DeleteAll, "category")
 	add, drop := categories(op.Add), categories(op.Delete)
-	if !replace && !dropAll && len(add)+len(drop) == 0 {
+	_, content := op.Replace["content"]
+	if !content && !replace && !dropAll && len(add)+len(drop) == 0 {
 		return false, nil
 	}
 	// Keep successive additions on one final line, so a later deletion
@@ -117,6 +116,14 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 	base, words, err := render.SplitTags(e.Text, e.Font, c.tags)
 	if err != nil {
 		return false, err
+	}
+	// Replacing prose leaves the previous managed category line intact.
+	if content {
+		base = first(op.Replace, "content")
+		// As on creation, categories alone cannot supply the post.
+		if empty(app.Edit{Title: e.Title, Text: base}) {
+			return false, invalid(noContent)
+		}
 	}
 	if replace {
 		words = categories(op.Replace)

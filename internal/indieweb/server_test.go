@@ -29,7 +29,8 @@ func TestMetadataDocument(t *testing.T) {
 	a := newWorld(t, site.On).call("GET", indieweb.MetadataPath, "")
 	var m struct {
 		indieauth.Metadata
-		Methods []string `json:"code_challenge_methods_supported"`
+		TokenMethods []string `json:"token_endpoint_auth_methods_supported"`
+		Methods      []string `json:"code_challenge_methods_supported"`
 	}
 	must(t, json.Unmarshal(a.Body.Bytes(), &m))
 	if a.Code != 200 ||
@@ -40,6 +41,7 @@ func TestMetadataDocument(t *testing.T) {
 		m.AuthorizationEndpoint != baseURL+"/_/indieauth/authorize" ||
 		m.TokenEndpoint != baseURL+"/_/indieauth/token" ||
 		m.RevocationEndpoint != baseURL+"/_/indieauth/revoke" ||
+		!slices.Equal(m.TokenMethods, []string{"none"}) ||
 		!slices.Equal(m.Methods, []string{"S256"}) ||
 		!slices.Equal(m.Scopes, []string{"read", "create", "update", "delete", "draft"}) {
 		t.Fatalf("wrong metadata %v", m)
@@ -57,6 +59,9 @@ func (w *world) token() string {
 		Profile indieauth.Profile `json:"profile"`
 	}
 	must(w.t, json.Unmarshal(a.Body.Bytes(), &out))
+	if a.Header().Get("Cache-Control") != "no-store" || a.Header().Get("Pragma") != "no-cache" {
+		w.t.Error("missing token cache directives")
+	}
 	if a.Code != 200 || out.Type != "Bearer" || out.Seconds != 90*86400 || out.Me != baseURL+"/alice/" || out.Profile.URL != out.Me || out.Scope != "create" {
 		w.t.Fatal("wrong token answer", a.Code)
 	}

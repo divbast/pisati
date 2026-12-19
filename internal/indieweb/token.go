@@ -27,5 +27,6 @@ func (s *server) token(w http.ResponseWriter, r *http.Request, req indieauth.Cod
 		s.failed(w, r)
 		return
 	}
+	w.Header().Set("Pragma", "no-cache")
 	answer(w, http.StatusOK, data)
 }

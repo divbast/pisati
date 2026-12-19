@@ -22,6 +22,7 @@ func (m Metadata) JSON() ([]byte, error) {
 		ResponseTypes     []string `json:"response_types_supported"`
 		GrantTypes        []string `json:"grant_types_supported"`
 		IssuerParameter   bool     `json:"authorization_response_iss_parameter_supported"`
+		TokenMethods      []string `json:"token_endpoint_auth_methods_supported"`
 		RevocationMethods []string `json:"revocation_endpoint_auth_methods_supported"`
-	}{m, []string{"S256"}, []string{"code"}, []string{"authorization_code"}, true, []string{"none"}})
+	}{m, []string{"S256"}, []string{"code"}, []string{"authorization_code"}, true, []string{"none"}, []string{"none"}})
 }

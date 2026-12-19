@@ -90,6 +90,21 @@ func (q *Queries) InsertAppCode(ctx context.Context, arg InsertAppCodeParams) (i
 	return id, err
 }
 
+const invalidateAppCodesOfUser = `-- name: InvalidateAppCodesOfUser :exec
+UPDATE app_codes SET used_at = CAST(?1 AS INTEGER)
+WHERE user_id = ?2 AND used_at IS NULL
+`
+
+type InvalidateAppCodesOfUserParams struct {
+	Now    int64
+	UserID int64
+}
+
+func (q *Queries) InvalidateAppCodesOfUser(ctx context.Context, arg InvalidateAppCodesOfUserParams) error {
+	_, err := q.db.ExecContext(ctx, invalidateAppCodesOfUser, arg.Now, arg.UserID)
+	return err
+}
+
 const revokeCodeToken = `-- name: RevokeCodeToken :one
 UPDATE api_tokens SET ended_at = CAST(?1 AS INTEGER), ended_why = 'revoked'
 WHERE id = ?2 AND user_id = ?3 AND ended_at IS NULL AND expires_at > ?1

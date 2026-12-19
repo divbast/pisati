@@ -141,6 +141,22 @@ func TestClientFromLinkHeader(t *testing.T) {
 func TestRelativeRedirectsResolve(t *testing.T) {
 	c := fetch(t, page{body: `<link rel="redirect_uri" href="cb"><link rel="redirect_uri" href="../bad"><link rel="redirect_uri" href="%2e/bad"><link rel="redirect_uri" href="/bad#">`})
 	checkRedirects(t, c, "https://app.example/doc/cb")
+	c = fetch(t, page{kind: "application/json", body: docStart + `"redirect_uris":["cb","/return","../bad","%2e/bad","/bad#"]}`})
+	checkRedirects(t, c, "https://app.example/doc/cb", "https://app.example/return")
+}
+
+func TestRemoteHTTPRedirects(t *testing.T) {
+	for _, p := range []page{
+		{kind: "application/json", body: docStart + `"redirect_uris":["http://other.example/back"]}`},
+		{body: `<link rel="redirect_uri" href="http://other.example/back">`},
+		{links: []string{`<http://other.example/back>; rel=redirect_uri`}},
+	} {
+		c := fetch(t, p)
+		checkRedirects(t, c)
+		if c.Allows(clientID(t, appURL), callback(t, "https://app.example/back")) {
+			t.Error("invalid declaration allowed origin fallback")
+		}
+	}
 }
 
 func TestAllowsTable(t *testing.T) {
@@ -156,12 +172,12 @@ func TestAllowsTable(t *testing.T) {
 	if !empty.Allows(id, same) || !empty.Allows(local, callback(t, "http://[::1]:9090/")) || empty.Allows(local, same) {
 		t.Error("empty list or loopback")
 	}
-	for _, raw := range []string{"https://app.example:8443/", "http://app.example/", listed.String()} {
+	for _, raw := range []string{"https://app.example:8443/", listed.String()} {
 		if empty.Allows(id, callback(t, raw)) {
 			t.Error(raw)
 		}
 	}
-	for _, p := range []page{{kind: "application/json", body: docStart + `"redirect_uris":["bad"]}`}, {body: `<link rel="redirect_uri" href="../bad">`}, {links: []string{`</bad#>; rel=redirect_uri`}}} {
+	for _, p := range []page{{kind: "application/json", body: docStart + `"redirect_uris":["../bad"]}`}, {body: `<link rel="redirect_uri" href="../bad">`}, {links: []string{`</bad#>; rel=redirect_uri`}}} {
 		if fetch(t, p).Allows(id, same) {
 			t.Error("ignored invalid list")
 		}

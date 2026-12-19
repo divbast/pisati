@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -306,6 +307,53 @@ func TestDeleteAndUndelete(t *testing.T) {
 	at := p.create("content=hello")
 	p.send(204, `{"action":"delete","url":"`+at+`"}`)
 	p.send(400, "action=undelete&url="+url.QueryEscape(at))
+}
+
+func (p *publisher) sourceProperties(at string) map[string][]string {
+	p.t.Helper()
+	var item struct {
+		Properties map[string][]string `json:"properties"`
+	}
+	must(p.t, json.Unmarshal(p.send(200, source(at)).Body.Bytes(), &item))
+	return item.Properties
+}
+
+func TestReplaceContentPreservesCategories(t *testing.T) {
+	testtier.Slow(t)
+	p := newPublisher(t)
+	at := p.create("content=old+%23inline+text&category=red")
+	for _, tc := range []struct {
+		change, suffix string
+		tags           []string
+	}{
+		{`"replace":{"content":["New #prose here"]}`, "\n\n#red", []string{"prose", "red"}},
+		{`"replace":{"content":["New #prose here"]},"add":{"category":["blue"]}`, "\n\n#red #blue", []string{"prose", "red", "blue"}},
+		{`"replace":{"content":["New #prose here"],"category":["green"]}`, "\n\n#green", []string{"prose", "green"}},
+		{`"replace":{"content":["New #prose here"]},"delete":["category"]`, "", []string{"prose"}},
+	} {
+		p.send(204, update(at, tc.change))
+		props := p.sourceProperties(at)
+		if !slices.Equal(props["content"], []string{"New #prose here" + tc.suffix}) || !slices.Equal(props["category"], tc.tags) {
+			t.Errorf("after %s got %v", tc.change, props)
+		}
+	}
+}
+
+func TestKeepDraft(t *testing.T) {
+	testtier.Slow(t)
+	p := newPublisher(t)
+	at := p.create("content=old&post-status=draft")
+	p.send(204, update(at, `"replace":{"post-status":["draft"],"content":["changed"]}`))
+	props := p.sourceProperties(at)
+	if !slices.Equal(props["content"], []string{"changed"}) || !slices.Equal(props["post-status"], []string{"draft"}) {
+		t.Fatal("draft edit lost", props)
+	}
+	p.checkState("draft")
+	for _, job := range p.jobs.queued {
+		if _, ok := job.(app.IndexPostArgs); !ok {
+			t.Fatal("unexpected work queued for draft", job.Kind())
+		}
+	}
 }
 
 func TestSourceQuery(t *testing.T) {

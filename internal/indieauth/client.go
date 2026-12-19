@@ -58,24 +58,24 @@ func FetchClient(ctx context.Context, d Doer, id ClientID) (Client, error) {
 	kind, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	if kind == "application/json" || strings.HasSuffix(kind, "+json") {
-		return clientDocument(id, body)
+		return clientDocument(req.URL, body)
 	}
 	return clientLinks(req.URL, res.Header.Values("Link"), body), nil
 }
 
-func clientDocument(id ClientID, body []byte) (Client, error) {
+func clientDocument(base *url.URL, body []byte) (Client, error) {
 	var doc struct {
 		ID        string   `json:"client_id"`
 		Name      string   `json:"client_name"`
 		URI       string   `json:"client_uri"`
 		Redirects []string `json:"redirect_uris"`
 	}
-	if json.Unmarshal(body, &doc) != nil || doc.ID != id.String() {
+	if json.Unmarshal(body, &doc) != nil || doc.ID != base.String() {
 		return Client{}, errClient
 	}
-	c := Client{Name: cleanName(doc.Name), URI: doc.URI, Fetched: true, declared: len(doc.Redirects) > 0}
+	c := Client{Name: cleanName(doc.Name), URI: doc.URI, Fetched: true}
 	for _, raw := range doc.Redirects {
-		addRedirect(&c, raw)
+		addLink(&c, base, raw)
 		if len(c.Redirects) == MaxRedirects {
 			break
 		}

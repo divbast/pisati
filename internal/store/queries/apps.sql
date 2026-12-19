@@ -19,6 +19,10 @@ UPDATE api_tokens SET ended_at = CAST(sqlc.arg(now) AS INTEGER), ended_why = 're
 WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND ended_at IS NULL AND expires_at > sqlc.arg(now)
 RETURNING name;
 
+-- name: InvalidateAppCodesOfUser :exec
+UPDATE app_codes SET used_at = CAST(sqlc.arg(now) AS INTEGER)
+WHERE user_id = sqlc.arg(user_id) AND used_at IS NULL;
+
 -- name: SweepAppCodes :execrows
 DELETE FROM app_codes WHERE created_at < sqlc.arg(cutoff);
 

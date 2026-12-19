@@ -33,11 +33,14 @@ func ParseClientID(s string) (ClientID, error) {
 	return ClientID{addr: a}, nil
 }
 
-// ParseRedirect checks a return URL without resolving its host.
+// ParseRedirect requires HTTPS except for loopback addresses.
 func ParseRedirect(s string) (Redirect, error) {
 	a, err := parseAddress(s, returnAddress)
 	if err != nil {
 		return Redirect{}, err
+	}
+	if a.scheme != "https" && !a.loopback {
+		return Redirect{}, errAddress
 	}
 	return Redirect{addr: a}, nil
 }

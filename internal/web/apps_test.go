@@ -32,7 +32,7 @@ const (
 type appClient struct{}
 
 func (appClient) Do(context.Context, *http.Request) (*http.Response, error) {
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"client_id":"https://quill.example/","client_name":"Quill","client_uri":"https://other.example/"}`))}, nil
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"client_id":"https://quill.example/","redirect_uris":["/back","http://quill.example/back"],"client_name":"Quill","client_uri":"https://other.example/"}`))}, nil
 }
 
 func authQuery() url.Values {
@@ -110,12 +110,14 @@ func TestBadAddressesShowThePage(t *testing.T) {
 	p, b, _ := appSite(t)
 	q := authQuery()
 	q.Set("redirect_uri", "https://elsewhere.example/")
+	remote := authQuery()
+	remote.Set("redirect_uri", "http://quill.example/back")
 	good := authQuery().Encode()
 	// A parser that silently drops the malformed second address must
 	// never be able to redirect even a protocol error.
 	bad := good + "&response_type=code"
 
-	for _, raw := range []string{"client_id=x", good + "&redirect_uri=x", good + "&client_id=x", bad + "&redirect_uri=%zz", bad + "&client_id=x;y", q.Encode(), good + "&long=" + strings.Repeat("a", 8192)} {
+	for _, raw := range []string{remote.Encode(), remote.Encode() + "&response_type=code", "client_id=x", good + "&redirect_uri=x", good + "&client_id=x", bad + "&redirect_uri=%zz", bad + "&client_id=x;y", q.Encode(), good + "&long=" + strings.Repeat("a", 8192)} {
 		w := p.do(request{target: authorizeURL, rawQuery: raw, cookies: []*http.Cookie{b.cookie}})
 		if w.Code != 400 || w.Header().Get("Location") != "" || !strings.Contains(text(parse(t, w)), "This app can't be approved") || strings.Contains(w.Body.String(), "<script") {
 			t.Errorf("bad query of length %d: status %d", len(raw), w.Code)

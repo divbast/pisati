@@ -452,6 +452,28 @@ func wantTokensKept(t *testing.T, s *store.Store, user auth.UserID, call func() 
 // tokens-ended; a password change and a sign-out everywhere end none.
 func TestRecoveriesEndTokens(t *testing.T) {
 	t.Parallel()
+	t.Run("pending app grants", func(t *testing.T) {
+		testtier.Slow(t)
+		for _, live := range []int{0, 1} {
+			w := newAppWorld(t)
+			if live == 1 {
+				w.exchange(t, w.scoped(t))
+			}
+			scoped, identity := w.scoped(t), w.grant(t, "profile")
+			if _, _, err := w.accounts.Reset(t.Context(), app.ActorOperatorCLI, w.alice.acct.Username, app.ResetPassword, app.ResetAtOnce); err != nil {
+				t.Fatal(err)
+			}
+			if got := tokenCounts(t, w.s, w.alice.acct.ID); got != [3]int{0, live, live} {
+				t.Errorf("unexpected recovery counts %v", got)
+			}
+			if count(t, w.s, "SELECT count(*) FROM app_codes WHERE token_id IS NOT NULL") != live {
+				t.Error("lost spent code association")
+			}
+			wantBadCode(t, second(w.apps.Redeem(t.Context(), scoped)))
+			_, _, err := w.apps.RedeemProfile(t.Context(), identity)
+			wantBadCode(t, err)
+		}
+	})
 	t.Run("password reset by email", func(t *testing.T) {
 		t.Parallel()
 		w := newMailResetWorld(t)

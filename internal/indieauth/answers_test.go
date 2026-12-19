@@ -40,7 +40,7 @@ func TestRedirectsCarryIss(t *testing.T) {
 
 func TestMetadataJSON(t *testing.T) {
 	b, err := (ia.Metadata{Issuer: "i", AuthorizationEndpoint: "a", TokenEndpoint: "t", RevocationEndpoint: "r", Scopes: []string{"create"}}).JSON()
-	checkJSON(t, b, err, `{"issuer":"i","authorization_endpoint":"a","token_endpoint":"t","revocation_endpoint":"r","scopes_supported":["create"],"code_challenge_methods_supported":["S256"],"response_types_supported":["code"],"grant_types_supported":["authorization_code"],"authorization_response_iss_parameter_supported":true,"revocation_endpoint_auth_methods_supported":["none"]}`)
+	checkJSON(t, b, err, `{"issuer":"i","authorization_endpoint":"a","token_endpoint":"t","revocation_endpoint":"r","scopes_supported":["create"],"code_challenge_methods_supported":["S256"],"response_types_supported":["code"],"grant_types_supported":["authorization_code"],"authorization_response_iss_parameter_supported":true,"token_endpoint_auth_methods_supported":["none"],"revocation_endpoint_auth_methods_supported":["none"]}`)
 }
 
 func TestAnswers(t *testing.T) {

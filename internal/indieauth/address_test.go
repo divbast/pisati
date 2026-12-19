@@ -51,7 +51,7 @@ func TestAddressSpellings(t *testing.T) {
 	if err != nil || c.Host() != "xn--bcher-kva.example" || !c.HTTPS() {
 		t.Fatal(c, err)
 	}
-	for raw, want := range map[string]bool{"https://xn--bcher-kva.example/cb": true, "https://xn--bcher-kva.example:444/cb": false, "http://xn--bcher-kva.example": false, "https://example.com": false} {
+	for raw, want := range map[string]bool{"https://xn--bcher-kva.example/cb": true, "https://xn--bcher-kva.example:444/cb": false, "https://example.com": false} {
 		r, e := ia.ParseRedirect(raw)
 		if e != nil || ia.SameOrigin(c, r) != want {
 			t.Error(raw, e)
@@ -61,7 +61,7 @@ func TestAddressSpellings(t *testing.T) {
 		raw := "http://" + host + ":9090/"
 		app, e := ia.ParseClientID(raw)
 		r, re := ia.ParseRedirect(raw)
-		if e != nil || re != nil || app.Loopback() != want || r.Loopback() != want {
+		if e != nil || (re == nil) != want || app.Loopback() != want || r.Loopback() != want {
 			t.Error(host, e, re)
 		}
 	}
