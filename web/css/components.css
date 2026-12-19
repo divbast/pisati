@@ -137,5 +137,14 @@
     .subscribers th[scope="row"] {
       overflow-wrap: anywhere;
     }
+
+    /* The checked scopes decide whether approval can make a token. */
+    .consent:not(:has(input[name="scope"]:checked)) .identity-only[hidden] {
+      display: block;
+    }
+
+    .consent:not(:has(input[name="scope"]:checked)) .with-token {
+      display: none;
+    }
   }
 }

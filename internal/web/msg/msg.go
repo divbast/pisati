@@ -3731,3 +3731,51 @@ func MailAppSubject(l Lang, site string) string { return l.text().mailAppSubject
 func MailAppBody(l Lang, t app.TokenInfo, host, base string) string {
 	return l.text().mailAppBody(t, host, base)
 }
+
+// ConsentTitle gives the title text on the app approval page.
+func ConsentTitle(l Lang) string { return l.text().consentTitle() }
+
+// ConsentErrorTitle gives the errortitle text on the app approval page.
+func ConsentErrorTitle(l Lang) string { return l.text().consentErrorTitle() }
+
+// ConsentUnnamed gives the unnamed text on the app approval page.
+func ConsentUnnamed(l Lang) string { return l.text().consentUnnamed() }
+
+// ConsentLoopback gives the loopback text on the app approval page.
+func ConsentLoopback(l Lang) string { return l.text().consentLoopback() }
+
+// ConsentLegend gives the legend text on the app approval page.
+func ConsentLegend(l Lang) string { return l.text().consentLegend() }
+
+// ConsentAllow gives the allow text on the app approval page.
+func ConsentAllow(l Lang) string { return l.text().consentAllow() }
+
+// ConsentRefuse gives the refuse text on the app approval page.
+func ConsentRefuse(l Lang) string { return l.text().consentRefuse() }
+
+// ConsentIdentity gives the identity text on the app approval page.
+func ConsentIdentity(l Lang) string { return l.text().consentIdentity() }
+
+// ConsentProfile gives the profile text on the app approval page.
+func ConsentProfile(l Lang) string { return l.text().consentProfile() }
+
+// ConsentIdentify gives the identify text on the app approval page.
+func ConsentIdentify(l Lang) string { return l.text().consentIdentify() }
+
+// ConsentReturn gives the return text on the app approval page.
+func ConsentReturn(l Lang, address string) string { return l.text().consentReturn(address) }
+
+// ConsentElsewhere gives the elsewhere text on the app approval page.
+func ConsentElsewhere(l Lang, home, host string) string { return l.text().consentElsewhere(home, host) }
+
+// ConsentLimit gives the limit text on the app approval page.
+func ConsentLimit(l Lang, n int) string { return l.text().consentLimit(n) }
+
+// ConsentUnknown gives the unknown text on the app approval page.
+func ConsentUnknown(l Lang, names []string) string { return l.text().consentUnknown(names) }
+
+// ConsentHeading names the app and the blog when only one is eligible.
+func ConsentHeading(l Lang, c app.Consent) string { return l.text().consentHeading(c) }
+
+// ConsentProblem explains a local refusal.
+func ConsentProblem(l Lang, why app.ConsentFault) string { return l.text().consentProblem(why) }

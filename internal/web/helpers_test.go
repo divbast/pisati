@@ -329,6 +329,10 @@ func newPisati(t testing.TB, o options) *pisati {
 	}); err != nil {
 		t.Fatalf("NewTokens: %v", err)
 	}
+	apps, err := app.NewApps(app.AppsDeps{Store: o.store, Tokens: p.tokens, Settings: p.settings, Log: securityLog, Clients: appClient{}, Base: base, Mode: o.mode, Clock: o.clock, Rand: rand.Reader, Logger: log, Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -339,7 +343,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Tokens: p.tokens, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, Import: p.imports, OIDC: p.oidc, Ways: ways,
+		Invites: p.invites, Passkeys: p.passkeys, Tokens: p.tokens, Apps: apps, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, Import: p.imports, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion, AdminReports: p.adminReports, AdminSearch: p.adminSearch,
 		AdminMail: p.adminMail, AdminHistory: p.adminHistory, AdminDigest: p.adminDigest, Jobs: queuedJobs{},

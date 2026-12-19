@@ -43,6 +43,9 @@ const aBlog = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 // siteRoutes is every route the site serves, as NewSite declares them.
 var siteRoutes = []route{
+	{method: http.MethodGet, target: consentURL, pattern: consentURL, isolated: true},
+	{method: http.MethodGet, target: authorizeURL, pattern: authorizeURL, isolated: true},
+	{method: http.MethodPost, target: consentURL, pattern: consentURL, isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/", pattern: "/{$}"},
 	{method: http.MethodGet, target: "/login", pattern: "/login", isolated: true},
 	{method: http.MethodPost, target: "/login", pattern: "/login", isolated: true, limit: httpx.FormLimit},
@@ -367,7 +370,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites", "Tokens", "Reading", "Started", "Addresses",
+		"Signups", "Invites", "Tokens", "Apps", "Reading", "Started", "Addresses",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})

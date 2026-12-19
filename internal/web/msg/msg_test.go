@@ -2303,3 +2303,20 @@ func TestImportTextsApproved(t *testing.T) {
 		}
 	}
 }
+
+func TestConsentTexts(t *testing.T) {
+	t.Parallel()
+	for why, want := range map[app.ConsentFault]string{
+		app.AppFaultMissing:   "The app's request doesn't say which app it is, or where to return you.",
+		app.AppFaultClientID:  "The app's address isn't one this site accepts.",
+		app.AppFaultRedirect:  "The address the app wants to return you to isn't one it has shown to be its own.",
+		app.AppFaultTooLong:   "The app's request is too long.",
+		app.AppFaultNoBlog:    "None of your blogs can be used with apps. A blog that is private or behind a password can't be.",
+		app.AppFaultSuspended: "This blog is suspended, so no app can be approved for it.",
+		app.AppFaultEnded:     "This request has ended. Go back to the app and start again.",
+	} {
+		if got := msg.ConsentProblem(msg.English, why); got != want {
+			t.Errorf("fault %d: %q", why, got)
+		}
+	}
+}

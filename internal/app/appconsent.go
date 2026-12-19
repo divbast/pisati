@@ -275,6 +275,9 @@ func (a *Apps) Approve(ctx context.Context, s Session, d ConsentDecision) (strin
 		}
 		return &ConsentPageError{Why: AppFaultEnded}
 	})
+	if errors.Is(err, ErrTooManyTokens) {
+		return "", a.retryConsent(ctx, s, p, err)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -352,4 +355,32 @@ func (a *Apps) issue(ctx context.Context, q *storedb.Queries, ops *opLog, s Sess
 	}
 	ev := Event{Kind: EventAppSignedIn, Detail: DetailToken(f.name), Actor: ActorAccount, Agent: s.Agent()}
 	return a.log.in(q, ops).record(ctx, user, ev)
+}
+
+// ConsentLimitError carries a fresh form when the last token slot was
+// taken while the writer was deciding. The original handle is spent.
+type ConsentLimitError struct {
+	Consent Consent
+	cause   error
+}
+
+func (e *ConsentLimitError) Error() string { return e.cause.Error() }
+func (e *ConsentLimitError) Unwrap() error { return e.cause }
+
+func (a *Apps) retryConsent(ctx context.Context, s Session, p pendingApp, cause error) error {
+	// Recheck only values the server held under the consumed handle.
+	q := url.Values{
+		"client_id": {p.clientID}, "redirect_uri": {p.redirectURI},
+		"response_type": {"code"}, "state": {p.request.State},
+		"code_challenge": {p.request.Challenge}, "code_challenge_method": {"S256"},
+		"scope": {strings.Join(p.request.Scopes, " ")},
+	}
+	if p.request.Me != "" {
+		q.Set("me", p.request.Me)
+	}
+	c, err := a.Begin(ctx, s, q)
+	if err != nil {
+		return err
+	}
+	return &ConsentLimitError{Consent: c, cause: cause}
 }

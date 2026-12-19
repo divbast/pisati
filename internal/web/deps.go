@@ -102,6 +102,7 @@ type Deps struct {
 	// Tokens makes, lists and revokes the account's personal tokens, on
 	// the token pages.
 	Tokens     *app.Tokens
+	Apps       *app.Apps
 	Blogs      *app.Blogs
 	Followers  *app.FollowerControls
 	FollowForm *app.FollowForm

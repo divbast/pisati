@@ -284,6 +284,7 @@ type Site struct {
 	invites     *app.Invites
 	passkeys    *app.Passkeys
 	tokens      *app.Tokens
+	apps        *app.Apps
 	blogs       *app.Blogs
 	followers   *app.FollowerControls
 	followForm  *app.FollowForm
@@ -373,7 +374,7 @@ func NewSite(d Deps) (*Site, error) {
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
 		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
-		passkeys: d.Passkeys, tokens: d.Tokens, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
+		passkeys: d.Passkeys, tokens: d.Tokens, apps: d.Apps, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost, imports: d.Import, importLimit: d.Limiters.Import,
@@ -531,6 +532,7 @@ func newSiteMissingUseCases(d Deps) []error {
 		{"Signups", "Signups that app.NewSignups made", d.Signups.Made()},
 		{"Invites", "Invites that app.NewInvites made with Flows, which keep the invites page's step", d.Invites.Steps()},
 		{"Passkeys", "Passkeys that app.NewPasskeys made", d.Passkeys.Made()},
+		{"Apps", "Apps that app.NewApps made", d.Apps.Made()},
 		{"Tokens", "Tokens that app.NewTokens made", d.Tokens.Made()},
 		{"Blogs", "Blogs that app.NewBlogs made", d.Blogs.Made()},
 		{"Followers", "FollowerControls that app.NewFollowerControls made", d.Followers.Made()},
@@ -745,6 +747,10 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(s.inviteLimit(http.HandlerFunc(s.makeInvite))))
 	s.Route(mux, "POST "+accountRevokeInvite, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.revokeInvite)))
+	s.Route(mux, "GET "+authorizePath, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.authorize)))
+	s.Route(mux, "POST "+consentPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit, storeNothing(http.HandlerFunc(s.consent)))
+	// Keep the reading catch-all from treating the form target as a blog.
+	s.Route(mux, consentGet, &Public{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(consentMethod)))
 	// The token pages are a full session's alone, and the answer that
 	// makes a token shows it, once, so no cache keeps any of them. The
 	// form's page and both forms send a session that has not just stepped
