@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/importfile"
-	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestNotFrontMatter(t *testing.T) {
@@ -51,7 +50,6 @@ func TestEmptyFrontMatter(t *testing.T) {
 }
 
 func TestHostileFrontMatter(t *testing.T) {
-	testtier.Slow(t)
 	const maxAlloc = 8 << 20
 	deep := "---\nkey: " + strings.Repeat("[", 10_000) + strings.Repeat("]", 10_000) + "\n---\nText.\n"
 	// The block, from the line after the opening one to the closing line,
