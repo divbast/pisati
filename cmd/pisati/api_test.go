@@ -51,10 +51,61 @@ func newAPISite(t *testing.T) *site {
 }
 
 // makeAPICaller makes the account name in s's database, signs it in, and
-// makes its token, as the website does, while no pisati serve runs.
+// makes its token, as the website does.
 func makeAPICaller(t *testing.T, s *site, name string) apiCaller {
 	t.Helper()
 	c := apiCaller{acct: makeAccount(t, s, name, account.RoleUser, account.StateActive)}
+	withTokenDesk(t, s, c.acct, func(d tokenDesk) {
+		c.cookie = d.cookie
+		c.token = d.make(app.TokenRequest{
+			Name: "script", Scopes: []string{"read", "create", "update", "delete"}, AllBlogs: true, Life: "90",
+		})
+	})
+	return c
+}
+
+// tokenDesk is an account of a site signed in with a passkey just now,
+// by the clock of the site, and the site's tokens, which it makes and
+// revokes as the website does.
+type tokenDesk struct {
+	t      *testing.T
+	sess   app.Session
+	tokens *app.Tokens
+	// cookie is the session's cookie as a browser sends it.
+	cookie *http.Cookie
+}
+
+// make makes the token r asks for, and returns it as a program sends it.
+func (d tokenDesk) make(r app.TokenRequest) string {
+	d.t.Helper()
+	made, err := d.tokens.Make(d.t.Context(), d.sess, r)
+	if err != nil {
+		d.t.Fatalf("Make: %v", err)
+	}
+	return made.Secret.Reveal()
+}
+
+// revoke revokes every token of the account named name.
+func (d tokenDesk) revoke(name string) {
+	d.t.Helper()
+	list, err := d.tokens.List(d.t.Context(), d.sess)
+	if err != nil {
+		d.t.Fatalf("List: %v", err)
+	}
+	for _, tok := range list.Tokens {
+		if tok.Name.String() != name {
+			continue
+		}
+		if err := d.tokens.Revoke(d.t.Context(), d.sess, tok.PublicID); err != nil {
+			d.t.Fatalf("Revoke: %v", err)
+		}
+	}
+}
+
+// withTokenDesk signs acct in, in s's database, and runs f with its desk.
+// A pisati serve may run beside it.
+func withTokenDesk(t *testing.T, s *site, acct account.Account, f func(d tokenDesk)) {
+	t.Helper()
 	withStore(t, s.state, func(db *store.Store) {
 		ctx := t.Context()
 		h, _, _ := s.host()
@@ -67,15 +118,10 @@ func makeAPICaller(t *testing.T, s *site, name string) apiCaller {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cookie, err := sessions.Renew(ctx, c.acct.ID, auth.MethodPasskey,
+		cookie, err := sessions.Renew(ctx, acct.ID, auth.MethodPasskey,
 			auth.Agent{Browser: auth.BrowserFirefox, System: auth.SystemMacOS})
 		if err != nil {
 			t.Fatalf("Renew: %v", err)
-		}
-		// AddCookie sends the name and value alone; the attributes are as
-		// the site sets them.
-		c.cookie = &http.Cookie{
-			Name: cookie.Name, Value: cookie.Value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 		}
 		tok, ok := auth.ParseToken(cookie.Value)
 		if !ok {
@@ -97,15 +143,12 @@ func makeAPICaller(t *testing.T, s *site, name string) apiCaller {
 		if err != nil {
 			t.Fatal(err)
 		}
-		made, err := tokens.Make(ctx, sess, app.TokenRequest{
-			Name: "script", Scopes: []string{"read", "create", "update", "delete"}, AllBlogs: true, Life: "90",
-		})
-		if err != nil {
-			t.Fatalf("Make: %v", err)
-		}
-		c.token = made.Secret.Reveal()
+		// AddCookie sends the name and value alone; the attributes are as
+		// the site sets them.
+		f(tokenDesk{t: t, sess: sess, tokens: tokens, cookie: &http.Cookie{
+			Name: cookie.Name, Value: cookie.Value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+		}})
 	})
-	return c
 }
 
 // apiCall is one request to the public listener.
@@ -154,20 +197,20 @@ func call(t *testing.T, s *site, c apiCall) answer {
 // someID is a public ID no blog or post has.
 const someID = "aaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-// apiRoutes are the API's operations, its document, its prefix and a
-// path under it no route takes, each by its method.
-var apiRoutes = []struct{ method, path string }{
-	{http.MethodGet, "/api/v1/token"},
-	{http.MethodGet, "/api/v1/blogs"},
-	{http.MethodGet, "/api/v1/blogs/" + someID},
-	{http.MethodGet, "/api/v1/blogs/" + someID + "/posts"},
-	{http.MethodPost, "/api/v1/blogs/" + someID + "/posts"},
-	{http.MethodGet, "/api/v1/posts/" + someID},
-	{http.MethodPut, "/api/v1/posts/" + someID},
-	{http.MethodDelete, "/api/v1/posts/" + someID},
-	{http.MethodGet, "/api/v1/openapi.yaml"},
-	{http.MethodGet, "/api/v1"},
-	{http.MethodGet, "/api/v1/nothing-here"},
+// route is a method and a path.
+type route struct{ method, path string }
+
+// apiRoutes returns every operation of the API, on someID, then its
+// document, its prefix and a path under it no route takes, each by its
+// method.
+func apiRoutes(t *testing.T) []route {
+	t.Helper()
+	var out []route
+	for _, op := range apiOperations(t) {
+		out = append(out, route{op.method, op.path(someID)})
+	}
+	return append(out, route{http.MethodGet, "/api/v1/openapi.yaml"}, route{http.MethodGet, "/api/v1"},
+		route{http.MethodGet, "/api/v1/nothing-here"})
 }
 
 // wantAPIAnswer fails the test unless a carries the headers every answer
@@ -229,7 +272,7 @@ func TestAPINeverSeesTheSession(t *testing.T) {
 	seen := int(time.Now().Add(-10 * time.Minute).UnixMilli())
 	execIn(t, s.state, `UPDATE sessions SET last_seen_at = ? WHERE user_id = ?`, seen, c.acct.ID)
 	v := s.serve(t)
-	for _, r := range apiRoutes {
+	for _, r := range apiRoutes(t) {
 		if r.path == "/api/v1/openapi.yaml" {
 			continue
 		}
@@ -339,7 +382,7 @@ func TestAPIOffIsAMissingPage(t *testing.T) {
 	methods := []string{
 		http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions,
 	}
-	for _, r := range apiRoutes {
+	for _, r := range apiRoutes(t) {
 		for _, m := range methods {
 			for _, token := range []string{"", c.token} {
 				// A browser's request, so that the cross-site guard lets
