@@ -92,6 +92,7 @@ type syntax uint8
 const (
 	createValues syntax = iota
 	updateLists
+	replacementLists
 )
 
 func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
@@ -101,13 +102,15 @@ func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
 	}
 	p := make(Properties)
 	for name, data := range fields {
-		if shape == updateLists && data.Kind() != '[' {
+		if shape != createValues && data.Kind() != '[' {
 			return nil, false
 		}
-		if name != "access_token" {
-			if list := values(data); len(list) > 0 {
-				p[name] = list
-			}
+		if name == "access_token" {
+			continue
+		}
+		list := values(data)
+		if len(list) > 0 || (shape == replacementLists && list != nil) {
+			p[name] = list
 		}
 	}
 	return p, true
@@ -119,6 +122,11 @@ func values(raw jsontext.Value) []Value {
 		if err := json.Unmarshal(raw, &items); err != nil {
 			return nil
 		}
+	}
+	// Only an explicitly empty array can clear a property on replacement.
+	// A nonempty array of unsupported values must still yield nil.
+	if len(items) == 0 {
+		return []Value{}
 	}
 	var result []Value
 	for _, item := range items {

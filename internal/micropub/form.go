@@ -70,7 +70,7 @@ func ParseForm(v url.Values, l Limits) (Request, error) {
 
 func reserved(name string) bool {
 	switch name {
-	case "access_token", "h", "url", "action":
+	case "access_token", "h", "action":
 		return true
 	}
 	return false

@@ -26,6 +26,9 @@ func ParseMultipart(r *multipart.Reader, l Limits) (Request, string, error) {
 // so a caller can authenticate before interpreting a post. The caller owns
 // the reader and sets its byte limit, cancellation and deadline.
 func ReadMultipart(r *multipart.Reader, l Limits) (url.Values, error) {
+	if r == nil {
+		return nil, invalid()
+	}
 	v := make(url.Values)
 	for {
 		part, err := r.NextPart()

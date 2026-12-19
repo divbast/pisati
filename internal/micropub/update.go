@@ -25,7 +25,11 @@ func update(fields object, address string) (Request, error) {
 			u.DeleteAll = slices.DeleteFunc(u.DeleteAll, func(s string) bool { return strings.TrimSuffix(s, "[]") == "access_token" })
 			continue
 		}
-		*dst, ok = properties(raw, updateLists)
+		shape := updateLists
+		if name == "replace" {
+			shape = replacementLists
+		}
+		*dst, ok = properties(raw, shape)
 		if !ok {
 			return nil, invalid()
 		}

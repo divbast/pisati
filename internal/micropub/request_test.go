@@ -277,3 +277,48 @@ func TestLimitEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCreateURL(t *testing.T) {
+	const address = "https://example.org/p"
+	want := mp.Create{Type: "h-entry", Props: mp.Properties{"url": {{Text: address}}}}
+	v := url.Values{"h": {"entry"}, "url": {address}}
+	t.Run("form", func(t *testing.T) {
+		got, err := mp.ParseForm(v, limits)
+		check(t, got, want, err)
+	})
+	t.Run("multipart", func(t *testing.T) {
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		for name := range v {
+			if err := w.WriteField(name, v.Get(name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		got, _, err := mp.ParseMultipart(multipart.NewReader(&b, w.Boundary()), limits)
+		check(t, got, want, err)
+	})
+	t.Run("json", func(t *testing.T) {
+		got, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"url":["https://example.org/p"]}}`), limits)
+		check(t, got, want, err)
+	})
+}
+
+func TestEmptyReplacement(t *testing.T) {
+	got, err := mp.ParseJSON([]byte(`{"action":"update","url":"u",
+ "replace":{"category":[ ],"name":[{"value":"ignored"}],"content":[["ignored"]],"access_token":[]},
+ "add":{"category":[]},"delete":{"name":[]}}`), limits)
+	check(t, got, mp.Update{URL: "u", Replace: mp.Properties{"category": {}}, Add: mp.Properties{}, Delete: mp.Properties{}}, err)
+}
+
+func TestNilMultipartReader(t *testing.T) {
+	_, err := mp.ReadMultipart(nil, limits)
+	invalid(t, err)
+}
+
+func TestNilMultipartParser(t *testing.T) {
+	_, _, err := mp.ParseMultipart(nil, limits)
+	invalid(t, err)
+}
