@@ -101,3 +101,19 @@ func FuzzRedirect(f *testing.F) {
 		}
 	})
 }
+
+func TestEmptyRedirectPath(t *testing.T) {
+	for _, query := range []string{"", "?x=%2f"} {
+		const base = "https://app.example"
+		c, err := ia.ParseClientID(base + query)
+		if err != nil || c.String() != base+"/"+query {
+			t.Error("client path", err)
+		}
+		for _, path := range []string{"", "/"} {
+			r, e := ia.ParseRedirect("HTTPS://APP.example:443" + path + query)
+			if e != nil || r.String() != base+path+query {
+				t.Error("redirect path", path, e)
+			}
+		}
+	}
+}

@@ -184,3 +184,17 @@ func TestRevocation(t *testing.T) {
 		t.Error("accepted repeated token")
 	}
 }
+
+func TestCallbackResponseFields(t *testing.T) {
+	for _, name := range []string{"state", "iss", "code", "error", "error_description", "error_uri", "%73tate", "i%73s", "co%64e", "%65rror"} {
+		q := request()
+		callback := "https://app.example/cb?x=a%20b&" + name + "="
+		q.Set("redirect_uri", callback)
+		if fault, ok := errors.AsType[*ia.PageError](addressError(q)); !ok || fault.Why != ia.FaultRedirect {
+			t.Errorf("accepted callback field %q", name)
+		}
+		if _, err := ia.ParseClientID(callback); err != nil {
+			t.Errorf("client query with %q rejected", name)
+		}
+	}
+}

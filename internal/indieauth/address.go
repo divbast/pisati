@@ -26,7 +26,7 @@ var errAddress = errors.New("invalid IndieAuth address")
 
 // ParseClientID accepts domain names and loopback addresses only.
 func ParseClientID(s string) (ClientID, error) {
-	a, err := parseAddress(s)
+	a, err := parseAddress(s, clientAddress)
 	if err != nil || a.literal && !a.loopback {
 		return ClientID{}, errAddress
 	}
@@ -35,14 +35,21 @@ func ParseClientID(s string) (ClientID, error) {
 
 // ParseRedirect checks a return URL without resolving its host.
 func ParseRedirect(s string) (Redirect, error) {
-	a, err := parseAddress(s)
+	a, err := parseAddress(s, returnAddress)
 	if err != nil {
 		return Redirect{}, err
 	}
 	return Redirect{addr: a}, nil
 }
 
-func parseAddress(s string) (address, error) {
+type addressKind uint8
+
+const (
+	clientAddress addressKind = iota + 1
+	returnAddress
+)
+
+func parseAddress(s string, kind addressKind) (address, error) {
 	if strings.ContainsAny(s, "#\\ ") {
 		return address{}, errAddress
 	}
@@ -50,27 +57,54 @@ func parseAddress(s string) (address, error) {
 	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return address{}, errAddress
 	}
-	// Only the scheme, authority and missing slash may be normalized.
-	// Reject paths net/url would silently rewrite before comparing a listed URL.
-	if u.RawPath != "" && u.RawPath != u.EscapedPath() {
+	if !validPath(u) {
 		return address{}, errAddress
-	}
-	for part := range strings.SplitSeq(u.EscapedPath(), "/") {
-		segment, e := url.PathUnescape(part)
-		if e != nil || segment == "." || segment == ".." {
-			return address{}, errAddress
-		}
 	}
 	a, err := parseHost(u)
 	if err != nil {
 		return address{}, err
 	}
-	if u.Path == "" {
+	// A listed return URL must match the original path byte for byte.
+	if kind == clientAddress && u.Path == "" {
 		u.Path = "/"
+	}
+	if kind == returnAddress && !validCallbackQuery(u.RawQuery) {
+		return address{}, errAddress
 	}
 	u.Host = a.host
 	a.raw = u.String()
 	return a, nil
+}
+
+func validPath(u *url.URL) bool {
+	// Reject paths net/url would silently rewrite before comparing a listed URL.
+	if u.RawPath != "" && u.RawPath != u.EscapedPath() {
+		return false
+	}
+	for part := range strings.SplitSeq(u.EscapedPath(), "/") {
+		segment, e := url.PathUnescape(part)
+		if e != nil || segment == "." || segment == ".." {
+			return false
+		}
+	}
+
+	return true
+}
+
+// Decode names for comparison only. Re-encoding the query could change the
+// return URL, and appending to an ambiguous query could repeat response fields.
+func validCallbackQuery(raw string) bool {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return false
+	}
+	for key := range q {
+		switch key {
+		case "code", "state", "iss", "error", "error_description", "error_uri":
+			return false
+		}
+	}
+	return true
 }
 
 func parseHost(u *url.URL) (address, error) {

@@ -15,7 +15,8 @@ import (
 )
 
 func TestRedirectsCarryIss(t *testing.T) {
-	r, err := ia.ParseRedirect("https://app.example/cb?x=a%20b")
+	const callback = "https://app.example/cb?x=a%20b&next=%2f&x=state"
+	r, err := ia.ParseRedirect(callback)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,6 +24,9 @@ func TestRedirectsCarryIss(t *testing.T) {
 	issuer := "https://issuer.example/"
 	code := strings.Repeat("x", 8)
 	for key, raw := range map[string]string{"code": ia.CodeRedirect(r, code, state, issuer), "error": ia.ErrorRedirect(r, ia.ErrAccessDenied, "The writer refused", state, issuer)} {
+		if !strings.HasPrefix(raw, callback+"&") {
+			t.Error("changed callback query", key)
+		}
 		u, e := url.Parse(raw)
 		if e != nil {
 			t.Fatal("bad redirect")
