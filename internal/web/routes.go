@@ -247,6 +247,9 @@ type Site struct {
 	subscribeLimit httpx.Middleware
 	// importLimit is the limiter of the imports of files, by account.
 	importLimit *httpx.Limiter
+	// importSlots holds a place for each import being served, up to
+	// maxImports at once across the site.
+	importSlots chan struct{}
 	// fed says whether federation is on; docs builds the documents the
 	// federation's routes serve; verifier checks the signature of a
 	// request for one; and inbox receives activities, nil for a site that
@@ -374,6 +377,7 @@ func NewSite(d Deps) (*Site, error) {
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost, imports: d.Import, importLimit: d.Limiters.Import,
+		importSlots: make(chan struct{}, maxImports),
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)

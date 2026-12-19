@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -214,11 +215,31 @@ func (s *Site) importPost(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, v.heading, importContent(l, v))
 }
 
-// importLimited serves next only while the account of the request's
-// session has imports left in its bucket of the import limiter, and
-// otherwise answers 429 as every limiter does.
+// The imports the site serves at once: each may hold a form of up to
+// ImportLimit while it is read, so the site holds no more than this many
+// of them, whichever accounts send them.
+const (
+	// maxImports is how many imports the site serves at once.
+	maxImports = 4
+	// importsBusyWait is how long a client is asked to wait when the
+	// site is serving maxImports imports already.
+	importsBusyWait = 10 * time.Second
+)
+
+// importLimited serves next only while the site serves fewer than
+// maxImports imports, and the account of the request's session has
+// imports left in its bucket of the import limiter, and otherwise
+// answers 429 as every limiter does. An import the site has no place for
+// takes nothing from its account's bucket.
 func (s *Site) importLimited(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case s.importSlots <- struct{}{}:
+			defer func() { <-s.importSlots }()
+		default:
+			httpx.RefuseTooMany(w, r, importsBusyWait, s)
+			return
+		}
 		sess, _ := SessionFrom(r.Context())
 		if wait, ok := s.importLimit.AdmitKey(sess.Account().PublicID.String()); !ok {
 			httpx.RefuseTooMany(w, r, wait, s)

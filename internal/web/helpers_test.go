@@ -1104,6 +1104,8 @@ type request struct {
 	remote  string
 	// rawQuery, when not empty, is the query exactly as sent, unescaped.
 	rawQuery string
+	// stream, when not nil, is the body, sent chunked, in place of body.
+	stream io.Reader
 	// host, when not empty, is the Host the request names, which is
 	// otherwise the site's.
 	host string
@@ -1141,6 +1143,10 @@ func (p *pisati) do(req request) *httptest.ResponseRecorder {
 		r.Body = io.NopCloser(strings.NewReader(req.body))
 	case req.length > 0:
 		r.ContentLength = req.length
+	}
+	if req.stream != nil {
+		r.ContentLength = -1
+		r.Body = io.NopCloser(req.stream)
 	}
 	for _, c := range req.cookies {
 		r.AddCookie(c)

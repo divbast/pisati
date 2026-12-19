@@ -5,6 +5,8 @@ package web_test
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -286,6 +288,47 @@ func TestImportRateLimit(t *testing.T) {
 		time.Sleep(time.Minute)
 		if code := send(alice); code != http.StatusBadRequest {
 			t.Errorf("an import a minute later = %d, want 400, past the limiter", code)
+		}
+	})
+}
+
+// TestImportsInFlightCapped: while four imports are being read, a fifth,
+// of any account, is refused with 429 and the wait the site asks for;
+// once those four end, an import goes through again.
+func TestImportsInFlightCapped(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	alice, bob := p.writer("alice", account.RoleUser), p.writer("bob", account.RoleUser)
+	body, ct := importForm(t, "")
+	send := func(bw blogWriter, stream io.Reader) *httptest.ResponseRecorder {
+		return p.do(request{
+			method: http.MethodPost, target: importPath(bw), header: map[string]string{"Content-Type": ct},
+			cookies: []*http.Cookie{bw.cookie}, body: body, stream: stream,
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
+		held := make([]*io.PipeWriter, 0, 4)
+		ended := make(chan int, 4)
+		for range 4 {
+			r, w := io.Pipe()
+			held = append(held, w)
+			go func() { ended <- send(alice, r).Code }()
+		}
+		// Each of the four is now reading a body that never comes.
+		synctest.Wait()
+		refused := send(bob, nil)
+		if refused.Code != http.StatusTooManyRequests || refused.Header().Get("Retry-After") != "10" {
+			t.Errorf("a fifth import = %d, Retry-After %q; want 429, 10", refused.Code,
+				refused.Header().Get("Retry-After"))
+		}
+		for _, w := range held {
+			w.CloseWithError(errors.New("the client hung up"))
+		}
+		for range 4 {
+			<-ended
+		}
+		if code := send(bob, nil).Code; code != http.StatusBadRequest {
+			t.Errorf("an import once the four ended = %d, want 400, past the cap", code)
 		}
 	})
 }
