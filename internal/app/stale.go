@@ -80,6 +80,22 @@ func (p *Posts) notSaved(ctx context.Context, q *storedb.Queries, row storedb.Ow
 	if same {
 		return &Saved{Version: was.Version, At: time.UnixMilli(row.UpdatedAt).UTC(), State: was.State}, nil
 	}
+	return p.staleOf(row, was, held)
+}
+
+// theirs answers a submit that is not the post row's as *Stale, with
+// the post as the server holds it.
+func (p *Posts) theirs(row storedb.OwnedPostRow) (SaveResult, error) {
+	was, held, err := postOf(row)
+	if err != nil {
+		return nil, err
+	}
+	return p.staleOf(row, was, held)
+}
+
+// staleOf returns the *Stale of the post row, which was, with the working
+// copy held.
+func (p *Posts) staleOf(row storedb.OwnedPostRow, was post.Post, held post.Copy) (SaveResult, error) {
 	loc, err := p.zones(row.BlogTimeZone)
 	if err != nil {
 		return nil, fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w", row.BlogTimeZone, err)

@@ -204,7 +204,9 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 // one post: a create with the same key again in the same blog answers
 // that post's public ID and what a Save of it on version 0 answers, so
 // the same form sent twice is *Saved, changing nothing, and another copy
-// under the key is *Stale; either is Again. A new post is at version 1.
+// under the key is *Stale, as is one the rules refuse now, since they are
+// not asked of a form sent again; either is Again. A new post is at
+// version 1.
 // It returns ownedBlogAs's errors for apitoken.ActCreate; a
 // *ForbiddenError for a TokenCaller's autosave or move; Save's refusals;
 // and a *ConflictError wrapping post.ErrPostLimit or post.ErrPageLimit
@@ -222,14 +224,11 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 	if err != nil {
 		return Created{}, err
 	}
-	form, pl, err := p.createPlaced(ctx, c, blogID, e, h)
-	if err != nil {
-		return Created{}, err
+	start, again, found, err := p.startCreate(ctx, c, blogID, key, e, h)
+	if err != nil || found {
+		return again, err
 	}
-	pe, err := p.parseIn(form.TimeZone, pl.target.Lang, e, h)
-	if err != nil {
-		return Created{}, err
-	}
+	pl, pe := start.pl, start.pe
 	public, err := drawPostID(p.rnd)
 	if err != nil {
 		return Created{}, err
@@ -280,6 +279,36 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 	return out, nil
 }
 
+// createStart is what Create reads and parses before it draws a post:
+// where the post is to be, and the form parsed.
+type createStart struct {
+	pl placed
+	pe parsedEdit
+}
+
+// startCreate returns, for Create, where the form e, sent from the blog
+// blogID of the account of c, puts its post, and e parsed for h; or, for
+// a form sent again under key, what Create answers it, and true. A form
+// sent again is answered with the post made under its key before its own
+// rules are asked, which may refuse now what they took before, and
+// nothing is drawn for it. The check in Create's write transaction
+// decides between two sends that both find no post here.
+func (p *Posts) startCreate(ctx context.Context, c Caller, blogID account.PublicID, key CreateKey, e Edit, h How,
+) (createStart, Created, bool, error) {
+	form, pl, err := p.createPlaced(ctx, c, blogID, e, h)
+	if err != nil {
+		return createStart{}, Created{}, false, err
+	}
+	if again, found, err := p.createdBefore(ctx, c, form, pl, key, e, h); err != nil || found {
+		return createStart{}, again, found, err
+	}
+	pe, err := p.parseIn(form.TimeZone, pl.target.Lang, e, h)
+	if err != nil {
+		return createStart{}, Created{}, false, err
+	}
+	return createStart{pl: pl, pe: pe}, Created{}, false, nil
+}
+
 // createPlaced reads, in one read transaction, the blog blogID of the
 // account of c, which the form of a new post is on, and where the post is
 // to be, for Create.
@@ -298,6 +327,40 @@ func (p *Posts) createPlaced(ctx context.Context, c Caller, blogID account.Publi
 	return form, pl, err
 }
 
+// createdBefore finds, in one read transaction, the post the account of
+// c made under key, the zero CreateKey for none, in the blog pl places
+// the form e, sent from the blog form, and answers e, saved as h, as sent
+// again: what createSentAgain answers when e reads as a form, and the
+// post as *Stale when the rules refuse e, as they may refuse now what
+// they took before; or false when no post was made under key.
+func (p *Posts) createdBefore(ctx context.Context, c Caller, form storedb.Blog, pl placed, key CreateKey, e Edit,
+	h How,
+) (Created, bool, error) {
+	var out Created
+	var found bool
+	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
+		row, ok, err := madeUnder(ctx, q, c, pl.target.ID, key)
+		if err != nil || !ok {
+			return err
+		}
+		found, out = true, Created{ID: row.publicID, Again: true}
+		pe, err := p.parseIn(form.TimeZone, pl.target.Lang, e, h)
+		if _, refused := errors.AsType[*InvalidError](err); refused {
+			out.Result, err = p.theirs(row.row)
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		out.Result, err = p.notSaved(ctx, q, row.row, pe, h)
+		return err
+	})
+	if err != nil {
+		return Created{}, false, err
+	}
+	return out, found, nil
+}
+
 // createSentAgain finds, through q, the post the account of c made in the
 // blog blogID under key, the zero CreateKey for none, and answers the
 // form pe, saved as h, as sent again: the post's public ID, the result,
@@ -305,26 +368,43 @@ func (p *Posts) createPlaced(ctx context.Context, c Caller, blogID account.Publi
 func (p *Posts) createSentAgain(ctx context.Context, q *storedb.Queries, c Caller, blogID int64, key CreateKey,
 	pe parsedEdit, h How,
 ) (account.PublicID, SaveResult, bool, error) {
+	row, ok, err := madeUnder(ctx, q, c, blogID, key)
+	if err != nil || !ok {
+		return account.PublicID{}, nil, false, err
+	}
+	res, err := p.notSaved(ctx, q, row.row, pe, h)
+	return row.publicID, res, true, err
+}
+
+// keyedPost is a post made under a CreateKey: its public ID and its row.
+type keyedPost struct {
+	publicID account.PublicID
+	row      storedb.OwnedPostRow
+}
+
+// madeUnder returns, through q, the post the account of c made in the
+// blog blogID under key, and true; false for the zero CreateKey and when
+// no post was made under key.
+func madeUnder(ctx context.Context, q *storedb.Queries, c Caller, blogID int64, key CreateKey) (keyedPost, bool, error) {
 	if key == (CreateKey{}) {
-		return account.PublicID{}, nil, false, nil
+		return keyedPost{}, false, nil
 	}
 	found, err := q.PostByCreateKey(ctx, storedb.PostByCreateKeyParams{BlogID: blogID, CreateKey: key[:]})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return account.PublicID{}, nil, false, nil
+		return keyedPost{}, false, nil
 	case err != nil:
-		return account.PublicID{}, nil, false, fmt.Errorf("a post cannot be found by its key in the database: %w", err)
+		return keyedPost{}, false, fmt.Errorf("a post cannot be found by its key in the database: %w", err)
 	}
 	first, ok := account.ParsePublicID(found)
 	if !ok {
-		return account.PublicID{}, nil, false, errors.New("a post's public ID in the database is not one")
+		return keyedPost{}, false, errors.New("a post's public ID in the database is not one")
 	}
 	row, err := ownedPostAs(ctx, q, c, apitoken.ActCreate, first)
 	if err != nil {
-		return account.PublicID{}, nil, false, err
+		return keyedPost{}, false, err
 	}
-	res, err := p.notSaved(ctx, q, row, pe, h)
-	return first, res, true, err
+	return keyedPost{publicID: first, row: row}, true, nil
 }
 
 // createKeyColumn returns key as the database holds it: NULL for the zero

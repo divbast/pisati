@@ -168,8 +168,8 @@ func TestStaleSaveCarriesTheVersion(t *testing.T) {
 
 // TestIdempotencyKey: without a key each call makes a post; with one
 // key, the first call makes a post (201) and the second answers it as it
-// is (200), whatever its body says; another token's call with the same
-// key makes a post of its own.
+// is (200), whatever its body says, even a value the post's rules refuse;
+// another token's call with the same key makes a post of its own.
 func TestIdempotencyKey(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -202,6 +202,15 @@ func TestIdempotencyKey(t *testing.T) {
 	}), http.StatusOK, &same)
 	if same.ID != first.ID {
 		t.Errorf("again with the key and the same body = %s, want %s", same.ID, first.ID)
+	}
+	var refused apigen.Post
+	wantDecoded(t, "again with the key and a body its rules refuse", w.do(request{
+		method: http.MethodPost, target: target, token: tok,
+		body: `{"kind": "post", "title": "Third", "text": "w", "lang": "not a tag"}`, header: key,
+	}), http.StatusOK, &refused)
+	if refused.ID != first.ID || refused.Title != "First" {
+		t.Errorf("again with the key and a body its rules refuse = %s %q, want %s \"First\"", refused.ID, refused.Title,
+			first.ID)
 	}
 	// Another token of the same account, sending the same key, makes a
 	// post of its own and never sees the first one.
