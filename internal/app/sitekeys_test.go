@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -197,4 +198,41 @@ func TestPanelSettingLogged(t *testing.T) {
 	if len(lines) != 1 || !maps.Equal(lines[0], want) {
 		t.Errorf("the records of the setting are %v, want %v alone", lines, want)
 	}
+}
+
+func TestAppsChangeIsInHistory(t *testing.T) {
+	t.Parallel()
+	h := newHistoryWorld(t)
+	mark := lastEntry(t, h.world)
+	for _, c := range []struct {
+		value, old string
+		opens      bool
+	}{{"on", "off", true}, {"off", "on", false}} {
+		h.clock.set(h.clock.now().Add(time.Second))
+		got, err := h.settings.Apply(t.Context(), app.ByOperator{}, []app.SettingChange{{Name: "apps", Value: c.value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []app.Changed{{Name: "apps", Old: c.old, New: c.value, Opens: c.opens}}; !slices.Equal(got, want) {
+			t.Errorf("Apply apps %s changed %+v, want %+v", c.value, got, want)
+		}
+		_, changedAt, err := h.settings.SiteChanged(t.Context())
+		if err != nil || !changedAt.Equal(h.clock.now()) {
+			t.Fatalf("site changed at %v, %v; want %v", changedAt, err, h.clock.now())
+		}
+		wantValues(t, h, map[string]string{"apps": c.value}, "after Apply")
+	}
+	entries, _ := entriesAfter(t, h.world, mark)
+	want := []entryRow{
+		{byKind: "operator-cli", kind: "setting-changed", targetKind: "setting", targetName: "apps", old: "off", new: "on"},
+		{byKind: "operator-cli", kind: "setting-changed", targetKind: "setting", targetName: "apps", old: "on", new: "off"},
+	}
+	if !slices.Equal(entries, want) {
+		t.Errorf("the history holds %+v, want %+v", entries, want)
+	}
+}
+
+func TestAppsSettingDefaultsOff(t *testing.T) {
+	t.Parallel()
+	wantValues(t, newHistoryWorld(t), map[string]string{"apps": "off"}, "default settings")
 }

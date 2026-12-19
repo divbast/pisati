@@ -122,6 +122,8 @@ type Settings struct {
 	// API turns the API at /api/v1 on or off. Off, no token works and no
 	// new one can be made; the tokens themselves are kept.
 	API Switch
+	// Apps lets writers approve writing apps for their blogs.
+	Apps Switch
 }
 
 // DefaultSettings returns the settings a site starts with: the default

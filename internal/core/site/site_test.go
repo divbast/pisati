@@ -231,3 +231,9 @@ func TestSignUpOpenInSingleMode(t *testing.T) {
 		}
 	}
 }
+
+func TestAppsSettingDefaultsOff(t *testing.T) {
+	if got := site.DefaultSettings().Apps; got != site.Off {
+		t.Errorf("DefaultSettings().Apps = %v, want off", got)
+	}
+}
