@@ -63,7 +63,7 @@ func TestNoResponseMayBeFramed(t *testing.T) {
 			t.Errorf("GET %s: %d, want %d", req.target, w.Code, want)
 		}
 		csp := w.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "frame-ancestors 'none'") {
+		if !hasFrameAncestors(w.Header(), "'none'") {
 			t.Errorf("GET %s (%d): Content-Security-Policy %q lets an origin frame it", req.target, w.Code, csp)
 		}
 	}
@@ -77,8 +77,25 @@ func TestWebsitePatternsForbidFraming(t *testing.T) {
 	for i, pat := range p.site.Patterns() {
 		method, path := filled(pat)
 		w := p.do(request{method: method, target: path, remote: fmt.Sprintf("10.0.%d.1:4000", i)})
-		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+		if !hasFrameAncestors(w.Header(), "'none'") {
 			t.Error(pat, "allows framing")
 		}
 	}
+}
+
+func hasFrameAncestors(h http.Header, source string) bool {
+	found := false
+	for _, policy := range h.Values("Content-Security-Policy") {
+		for directive := range strings.SplitSeq(policy, ";") {
+			fields := strings.Fields(directive)
+			if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
+				continue
+			}
+			if found || len(fields) != 2 || fields[1] != source {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }

@@ -149,7 +149,7 @@ func (a *appProof) approve(c oauth2.Config) grant {
 	withTokenDesk(a.t, a.s, a.writer, func(d tokenDesk) { a.cookie = d.cookie })
 	page := a.check(a.browser("GET", path, a.cookie, nil), 200)
 	handle := regexp.MustCompile(`name="handle" value="([^"]+)"`).FindStringSubmatch(page.body)
-	if !strings.Contains(page.header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+	if !hasFrameAncestors(page.header, "'none'") {
 		a.t.Fatal("consent allows framing")
 	}
 	if len(handle) != 2 || !strings.Contains(page.body, "Pen") || a.connects.Load() == 0 {
@@ -461,12 +461,12 @@ func TestOnlyTheCardMayBeFramed(t *testing.T) {
 	a := newAppProof(t)
 	for _, r := range append(apiRoutes(t), appRoutes()...) {
 		resp := a.browser(r.method, r.path, nil, nil)
-		want := "frame-ancestors 'none'"
+		want := "'none'"
 		if strings.HasPrefix(r.path, embed.CardPrefix+"/") {
-			want = "frame-ancestors *"
+			want = "*"
 		}
-		if !strings.Contains(resp.header.Get("Content-Security-Policy"), want) {
-			t.Error(r, "missing", want)
+		if !hasFrameAncestors(resp.header, want) {
+			t.Error(r, "want exactly one frame-ancestors directive with", want)
 		}
 	}
 }
@@ -568,4 +568,21 @@ func TestSecretsNeverShown(t *testing.T) {
 	}
 	a.revoke(g.token)
 	checkOutputs(p, a.cookie, collector, look, indieweb.MicropubPath)
+}
+
+func hasFrameAncestors(h http.Header, source string) bool {
+	found := false
+	for _, policy := range h.Values("Content-Security-Policy") {
+		for directive := range strings.SplitSeq(policy, ";") {
+			fields := strings.Fields(directive)
+			if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
+				continue
+			}
+			if found || len(fields) != 2 || fields[1] != source {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
