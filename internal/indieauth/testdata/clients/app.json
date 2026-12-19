@@ -1,0 +1,7 @@
+{
+  "client_id": "https://app.example/doc/id",
+  "client_name": "Ink",
+  "client_uri": "https://home.example/",
+  "redirect_uris": ["bad", "https://other.example"],
+  "extension": true
+}

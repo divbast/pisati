@@ -4,6 +4,7 @@
 package indieauth_test
 
 import (
+	_ "embed"
 	"errors"
 	"io"
 	"net/http"
@@ -13,6 +14,12 @@ import (
 
 	ia "github.com/divbast/pisati/internal/indieauth"
 )
+
+//go:embed testdata/clients/app.json
+var clientJSON string
+
+//go:embed testdata/clients/app.html
+var clientHTML string
 
 const (
 	appURL   = "https://app.example/doc/id"
@@ -79,7 +86,7 @@ func checkRedirects(t *testing.T, c ia.Client, want ...string) {
 func TestClientFromJSON(t *testing.T) {
 	id := clientID(t, appURL)
 	for _, kind := range []string{"application/json; charset=utf-8", "Application/Client+JSON"} {
-		c := fetch(t, page{kind: kind, body: docStart + `"client_name":"Ink","client_uri":"https://home.example/","redirect_uris":["bad","https://other.example"]}`})
+		c := fetch(t, page{kind: kind, body: clientJSON})
 		if c.Name != "Ink" || c.URI != "https://home.example/" || !c.URIElsewhere(id) {
 			t.Error(c)
 		}
@@ -101,8 +108,25 @@ func TestJSONClientIDMustMatch(t *testing.T) {
 	}
 }
 
+func TestClientJSONFieldNames(t *testing.T) {
+	for _, body := range []string{
+		`{"CLIENT_ID":"` + appURL + `"}`,
+		docStart + `"client_id":"` + appURL + `"}`,
+	} {
+		p := page{kind: "application/json", body: body}
+		if _, err := ia.FetchClient(t.Context(), &p, clientID(t, appURL)); err == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+	c := fetch(t, page{kind: "application/json", body: docStart + `"REDIRECT_URIS":["https://other.example/"]}`})
+	checkRedirects(t, c)
+	if !c.Allows(clientID(t, appURL), callback(t, "https://app.example/return")) {
+		t.Error("unknown field restricted the app")
+	}
+}
+
 func TestClientFromHTMLLinks(t *testing.T) {
-	c := fetch(t, page{body: `<title>Ink</title><link rel="other" href="bad"><link href="/cb" rel="alternate REDIRECT_URI"><link rel="redirect_uri" href="https://other.example/">`})
+	c := fetch(t, page{body: clientHTML})
 	if c.Name != "" {
 		t.Error(c)
 	}
