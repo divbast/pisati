@@ -295,3 +295,79 @@ func freshVerifier() string {
 	rand.Read(b[:])
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
+
+func TestSurfaces(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newAppWorld(t)
+	personal := w.make(t, w.alice, readAll("mine")).Secret.Reveal()
+	exec(t, w.s, "UPDATE site_settings SET api=0")
+	approved := w.exchange(t, w.scoped(t)).Secret.Reveal()
+	for _, tc := range []struct {
+		api, apps                          int
+		personalAPI, approvedAPI, micropub bool
+	}{
+		{0, 0, false, false, false},
+		{0, 1, false, false, true},
+		{1, 0, true, false, false},
+		{1, 1, true, true, true},
+	} {
+		exec(t, w.s, "UPDATE site_settings SET api=?,apps=?", tc.api, tc.apps)
+		for _, token := range []struct {
+			presented string
+			api       bool
+			clientID  string
+		}{
+			{personal, tc.personalAPI, ""},
+			{approved, tc.approvedAPI, appQuery().Get("client_id")},
+		} {
+			for _, on := range []app.TokenSurface{app.SurfaceAPI, app.SurfaceMicropub} {
+				want := token.api
+				if on == app.SurfaceMicropub {
+					want = tc.micropub
+				}
+				c, err := w.tokens.CallerFor(t.Context(), token.presented, on)
+				if want {
+					if err != nil || w.tokens.Info(c).App.ClientID != token.clientID {
+						t.Errorf("expected access for %q on %d with %+v", token.clientID, on, tc)
+					}
+				} else if _, ok := errors.AsType[*app.UnauthenticatedError](err); !ok {
+					t.Errorf("expected refusal for %q on %d with %+v", token.clientID, on, tc)
+				}
+				if on == app.SurfaceAPI {
+					if _, err := w.tokens.Caller(t.Context(), token.presented); (err == nil) != want {
+						t.Error("Caller and API disagree")
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestRevokePresented(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newAppWorld(t)
+	r := w.scoped(t)
+	made := w.exchange(t, r).Secret.Reveal()
+	for _, presented := range []string{apitoken.Prefix + freshVerifier(), "malformed", made, made} {
+		if err := w.tokens.RevokePresented(t.Context(), presented); err != nil {
+			t.Fatal(err)
+		}
+		if presented != made && w.only(t, w.alice).Standing != apitoken.Live {
+			t.Fatal("unknown token ended another token")
+		}
+	}
+	if w.only(t, w.alice).Standing != apitoken.Revoked || count(t, w.s, "SELECT count(*) FROM security_events WHERE kind='token-revoked'") != 1 {
+		t.Fatal("expected one revocation")
+	}
+	wantBadCode(t, second(w.apps.Redeem(t.Context(), r)))
+	if count(t, w.s, "SELECT count(*) FROM security_events WHERE kind='token-code-reused'") != 0 {
+		t.Fatal("replay ended an ended token")
+	}
+	personal := w.make(t, w.alice, readAll("mine"))
+	exec(t, w.s, "UPDATE site_settings SET api=0")
+	if err := w.tokens.RevokePresented(t.Context(), personal.Secret.Reveal()); err != nil || count(t, w.s, "SELECT count(*) FROM api_tokens WHERE ended_why='revoked'") != 2 {
+		t.Fatal("held personal token not revoked")
+	}
+}

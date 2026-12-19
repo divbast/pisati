@@ -600,21 +600,48 @@ func (t *Tokens) Revoke(ctx context.Context, s Session, id account.PublicID) err
 		if err != nil {
 			return fmt.Errorf("a token cannot be read from the database: %w", err)
 		}
-		info, err := tokenInfoOf(storedb.TokensOfUserRow(row), nil, now)
-		if err != nil || info.Standing != apitoken.Live {
-			return err
+		return revokeIn(ctx, t.log.in(q, ops), user, storedb.TokensOfUserRow(row), now, s.Agent())
+	})
+}
+
+// RevokePresented ends a live token by its secret. Unknown and ended tokens
+// have no effect. An API switch cannot prevent a holder ending a token.
+func (t *Tokens) RevokePresented(ctx context.Context, presented string) error {
+	if err := t.Made(); err != nil {
+		return err
+	}
+	secret, ok := apitoken.ParseSecret(presented)
+	if !ok {
+		return nil
+	}
+	digest := secret.Digest()
+	return inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
+		row, err := q.TokenByDigest(ctx, digest[:])
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
 		}
-		switch n, err := q.RevokeToken(ctx, storedb.RevokeTokenParams{
-			Now: now.UnixMilli(), PublicID: id.String(), UserID: int64(user),
-		}); {
-		case err != nil:
-			return fmt.Errorf("a token cannot be revoked in the database: %w", err)
-		case n != 1:
-			return fmt.Errorf("the token %d, which the transaction read, was not revoked, %s", row.ID, bug)
+		if err != nil {
+			return fmt.Errorf("read a token for revocation: %w", err)
 		}
-		return t.log.in(q, ops).record(ctx, user, Event{
-			Kind: EventTokenRevoked, Detail: DetailToken(info.Name), Actor: ActorAccount, Agent: s.Agent(),
-		})
+		return revokeIn(ctx, t.log.in(q, ops), auth.UserID(row.UserID), tokenRowOf(row), t.clock(), auth.Agent{})
+	})
+}
+
+func revokeIn(ctx context.Context, log *logTx, user auth.UserID, row storedb.TokensOfUserRow, now time.Time, agent auth.Agent) error {
+	info, err := tokenInfoOf(row, nil, now)
+	if err != nil || info.Standing != apitoken.Live {
+		return err
+	}
+	switch n, err := log.q.RevokeToken(ctx, storedb.RevokeTokenParams{
+		Now: now.UnixMilli(), PublicID: row.PublicID, UserID: int64(user),
+	}); {
+	case err != nil:
+		return fmt.Errorf("a token cannot be revoked in the database: %w", err)
+	case n != 1:
+		return fmt.Errorf("the token %d, which the transaction read, was not revoked, %s", row.ID, bug)
+	}
+	return log.record(ctx, user, Event{
+		Kind: EventTokenRevoked, Detail: DetailToken(info.Name), Actor: ActorAccount, Agent: agent,
 	})
 }
 
@@ -622,18 +649,44 @@ func (t *Tokens) Revoke(ctx context.Context, s Session, id account.PublicID) err
 const (
 	tokenUnknownMsg = "a call was refused, as the token it gave is not one"
 	tokenEndedMsg   = "a call was refused, as the token it gave has ended"
-	tokenHeldMsg    = "a call was refused, as the token's account is turned off or not yet approved, or the API is off"
+	tokenHeldMsg    = "a call was refused, as the token's account is turned off or not yet approved, or the requested service is off"
 	tokenUsedMsg    = "the last use of a token cannot be stored"
 	tokenMarkMsg    = "a token's refused use cannot be recorded"
 	tokenBadRowMsg  = "a call was refused, as the database holds its token or the token's account in a form " +
 		"this Pisati does not write"
 )
 
-// Caller returns the TokenCaller of the token presented, as the
+// TokenSurface names the service on which a token is presented.
+type TokenSurface uint8
+
+const (
+	// SurfaceAPI is Pisati's /api/v1.
+	SurfaceAPI TokenSurface = iota + 1
+	// SurfaceMicropub is the site's Micropub endpoint.
+	SurfaceMicropub
+)
+
+// Caller authenticates a token for /api/v1.
+func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, error) {
+	return t.CallerFor(ctx, presented, SurfaceAPI)
+}
+
+func (on TokenSurface) enabled(row storedb.TokenByDigestRow) bool {
+	switch on {
+	case SurfaceAPI:
+		return row.SiteAPI == 1 && (!row.AppClientID.Valid || row.SiteApps == 1)
+	case SurfaceMicropub:
+		return row.SiteApps == 1
+	}
+	return false
+}
+
+// CallerFor returns the TokenCaller of the token presented, as the
 // Authorization header gave it, as the database holds it now, read in
 // one read transaction: when it is spelt as a token, a token of the site
-// has it, that token is live, its account is active, and the site's API
-// is on. Every other token is the same *UnauthenticatedError, which says
+// has it, that token is live, its account is active, and the site permits
+// this token on the requested service. Every other token is the same
+// *UnauthenticatedError, which says
 // nothing of why; the operator's log tells why each time, naming the
 // token by its public ID, never the token, and nothing of a token the
 // site does not know. A token whose row, or its account's, holds a value
@@ -641,7 +694,7 @@ const (
 // log tells the error. A use of a token that has ended, by its end, its
 // revocation or a reset, is also recorded in its account's security log,
 // once in apitoken.RefusedLogEvery for each token.
-func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, error) {
+func (t *Tokens) CallerFor(ctx context.Context, presented string, on TokenSurface) (TokenCaller, error) {
 	if err := t.Made(); err != nil {
 		return TokenCaller{}, err
 	}
@@ -693,8 +746,8 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 	case acct.State != account.StateActive:
 		t.logger.InfoContext(ctx, tokenHeldMsg, "token", info.PublicID.String(), "why", "account "+acct.State.String())
 		return TokenCaller{}, &UnauthenticatedError{}
-	case row.SiteAPI != 1:
-		t.logger.InfoContext(ctx, tokenHeldMsg, "token", info.PublicID.String(), "why", "api off")
+	case !on.enabled(row):
+		t.logger.InfoContext(ctx, tokenHeldMsg, "token", info.PublicID.String(), "why", "service off", "surface", on)
 		return TokenCaller{}, &UnauthenticatedError{}
 	}
 	reach := apitoken.AllBlogs()
