@@ -152,6 +152,34 @@ func TestImportEachFileOnItsOwn(t *testing.T) {
 	}
 }
 
+// TestImportPagesTakeTheNextMenuPlaces: imported pages take the places
+// after the blog's last page, in the order of the files, a post among
+// them taking none; past the last place, they share it.
+func TestImportPagesTakeTheNextMenuPlaces(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	blogID := w.count(t, `SELECT id FROM blogs WHERE public_id = ?`, alice.blog.PublicID.String())
+	exec(t, w.s, `INSERT INTO posts (public_id, blog_id, kind, state, slug, menu_place, lang, dir, created_at, updated_at)
+		VALUES ('page-1', ?, 'page', 'draft', 'one', 1, 'en', 'auto', 1, 1),
+			('page-3', ?, 'page', 'draft', 'three', 3, 'en', 'auto', 1, 1)`, blogID, blogID)
+	page := "---\nkind: page\n---\n\nA page."
+	place := func(im app.Imported) int {
+		t.Helper()
+		wantMade(t, im)
+		return w.count(t, `SELECT menu_place FROM posts WHERE public_id = ?`, im.Post.String())
+	}
+	got := w.importFiles(t, alice, alice.blog.PublicID, file("a.md", page), file("post.md", "A post."), file("b.md", page))
+	if a, b := place(got[0]), place(got[2]); a != 4 || b != 5 {
+		t.Errorf("the pages took places %d and %d, want 4 and 5", a, b)
+	}
+	exec(t, w.s, `UPDATE posts SET menu_place = ? WHERE public_id = ?`, post.MaxMenuPlace-1, got[2].Post.String())
+	got = w.importFiles(t, alice, alice.blog.PublicID, file("c.md", page), file("d.md", page))
+	if c, d := place(got[0]), place(got[1]); c != post.MaxMenuPlace || d != post.MaxMenuPlace {
+		t.Errorf("past place %d the pages took %d and %d, want both %d", post.MaxMenuPlace-1, c, d, post.MaxMenuPlace)
+	}
+}
+
 // TestImportExportRoundTrip: an account's export, its working copies sent
 // to a new blog, gives drafts equal to the originals in title, slug,
 // date, language, direction, font, kind and text; the export's extra

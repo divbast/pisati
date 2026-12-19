@@ -175,6 +175,19 @@ func (q *Queries) DuePost(ctx context.Context, id int64) (DuePostRow, error) {
 	return i, err
 }
 
+const highestMenuPlace = `-- name: HighestMenuPlace :one
+SELECT CAST(coalesce(max(menu_place), 0) AS INTEGER) FROM posts WHERE blog_id = ? AND kind = 'page'
+`
+
+// HighestMenuPlace returns the highest place in the menu of the blog
+// blog_id that one of its pages has, 0 for no page.
+func (q *Queries) HighestMenuPlace(ctx context.Context, blogID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, highestMenuPlace, blogID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertPost = `-- name: InsertPost :one
 INSERT INTO posts (public_id, blog_id, kind, state, slug, writer_date, scheduled_at, first_public_at, menu_place,
     create_key, title, body, font, lang, dir, version, created_at, updated_at)

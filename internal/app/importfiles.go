@@ -27,10 +27,6 @@ const MaxImportFiles = 100
 // MaxImportFiles, TooLong.
 const FieldImportFiles Field = "files"
 
-// importedPageMenu is the place in its blog's menu a page an import
-// makes is given: the last, as no file says one.
-const importedPageMenu = post.MaxMenuPlace
-
 // ImportFile is one file an import is given: the name the writer's
 // computer gave it, and its bytes. Bytes past importfile.MaxFile only
 // make the file too large, so a caller may stop reading one there.
@@ -101,7 +97,10 @@ func (i *Import) Made() error {
 // file's refusal leaves the others: the first 16 bytes of the SHA-256 of
 // key and the file's place in files, as 8 bytes, big-endian, so that the
 // same files sent again under the same key find the drafts they made.
-// The zero key is none, and gives each file none.
+// The zero key is none, and gives each file none. A page takes the
+// place in the blog's menu after its last page's, and each page made
+// after it the next, in the order of files; past MaxMenuPlace, they share
+// it.
 //
 // It returns an *InvalidError of FieldImportFiles for no file, Required,
 // and for more than MaxImportFiles, TooLong; ownedBlog's errors for
@@ -122,13 +121,21 @@ func (i *Import) Files(ctx context.Context, s Session, blogID account.PublicID, 
 		return nil, &InvalidError{Field: FieldImportFiles, Reason: TooLong}
 	}
 	var sw render.MathsSwitch
+	var top int64
 	if err := i.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		row, err := ownedBlog(ctx, q, s, blogID)
 		if err != nil {
 			return err
 		}
 		sw = mathsOf(row.Maths)
-		return writable(row.Standing)
+		if err := writable(row.Standing); err != nil {
+			return err
+		}
+		top, err = q.HighestMenuPlace(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("the last place in a blog's menu cannot be read: %w", err)
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -146,9 +153,12 @@ func (i *Import) Files(ctx context.Context, s Session, blogID account.PublicID, 
 	}
 	out := make([]Imported, 0, len(files))
 	for n, f := range files {
-		im, err := i.file(ctx, s, blogID, fileKey(key, n), f, tagsIn)
+		im, err := i.file(ctx, s, blogID, fileKey(key, n), f, min(top+1, post.MaxMenuPlace), tagsIn)
 		if err != nil {
 			return nil, err
+		}
+		if im.Kind == post.KindPage && im.Refused == nil {
+			top++
 		}
 		out = append(out, im)
 	}
@@ -156,8 +166,8 @@ func (i *Import) Files(ctx context.Context, s Session, blogID account.PublicID, 
 }
 
 // file makes a draft in the blog blogID of the account of s from f, under
-// key, for Files.
-func (i *Import) file(ctx context.Context, s Session, blogID account.PublicID, key CreateKey, f ImportFile,
+// key, at the place menu in the blog's menu when it is a page, for Files.
+func (i *Import) file(ctx context.Context, s Session, blogID account.PublicID, key CreateKey, f ImportFile, menu int64,
 	tagsIn func(string, render.Font) ([]string, error),
 ) (Imported, error) {
 	im := Imported{Name: f.Name}
@@ -179,7 +189,7 @@ func (i *Import) file(ctx context.Context, s Session, blogID account.PublicID, k
 		e.SlugBase = d.Slug
 	}
 	if d.Kind == post.KindPage {
-		e.Menu = strconv.Itoa(importedPageMenu)
+		e.Menu = strconv.FormatInt(menu, 10)
 	}
 	made, err := i.posts.Create(ctx, s, blogID, key, e, HowSave)
 	if fileRefused(err) {
