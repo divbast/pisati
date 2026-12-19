@@ -6,3 +6,6 @@ package embed
 
 // OEmbedPath serves the oEmbed representation of a published entry.
 const OEmbedPath = "/_/oembed"
+
+// CardPrefix precedes the canonical public path of an embedded post.
+const CardPrefix = "/_/embed"
