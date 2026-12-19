@@ -36,6 +36,7 @@ import (
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/gopher/gopherserver"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/indieweb"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
@@ -1306,7 +1307,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	apiHandler, err := newAPI(h, cfg, clientIP, uc, site.Missing(), log)
+	programs, err := newProgramHandlers(h, cfg, clientIP, uc, site.Missing(), log)
 	if err != nil {
 		return nil, err
 	}
@@ -1317,15 +1318,17 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	// Under /api/v1 the outer refusals are problems, as every answer of
-	// the API is; anywhere else they are the site's pages.
-	refuse := api.Refusals(site)
-	// The API sits outside the session middleware: nothing under /api/v1
-	// reads, renews or sets the session's cookie.
+	// Refusals before dispatch still use the endpoint's own error form.
+	refuse := indieweb.Refusals(api.Refusals(site))
+	// Only website requests may read or renew a session.
 	website := web.SessionMiddleware(uc.sessions, uc.badCookies, log)(site.Handler())
 	split := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if api.Under(r) {
-			apiHandler.ServeHTTP(w, r)
+			programs.api.ServeHTTP(w, r)
+			return
+		}
+		if indieweb.Under(r) {
+			programs.apps.ServeHTTP(w, r)
 			return
 		}
 		website.ServeHTTP(w, r)
@@ -1344,31 +1347,49 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // headerless reports whether r may come with neither Sec-Fetch-Site nor
 // Origin, as a program sends it: other servers' posts to the inboxes and
 // mail clients' servers' to an unsubscribe link (RFC 8058), by POST
-// alone, and every call of the API, by any method, whose token comes in
-// a header and never in a cookie. The federation's routes have limiters
-// of their own; the unsubscribe link and the API keep the page limiter.
+// alone, and calls of the API and app endpoints. These programs need no
+// session cookie. They are still subject to the site's page limiter.
 func headerless(r *http.Request) bool {
-	return (r.Method == http.MethodPost && web.HeaderlessPost(r)) || api.Under(r)
+	return (r.Method == http.MethodPost && web.HeaderlessPost(r)) || api.Under(r) || indieweb.Under(r)
 }
 
-// newAPI returns the API's handler over uc's use cases, with its limiters
-// made from their presets, reading the time from h's clock, and missing,
-// which answers while the site has the API off.
-func newAPI(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler,
+type programHandlers struct {
+	api, apps http.Handler
+}
+
+// A token and an address presenting bad tokens each have one budget
+// across the API and Micropub. Exchanges and revocations have their own.
+func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler,
 	log *slog.Logger,
-) (http.Handler, error) {
+) (programHandlers, error) {
 	byToken, err := httpx.NewLimiter(httpx.APITokenLimiterOptions(), h.Clock)
 	if err != nil {
-		return nil, err
+		return programHandlers{}, err
 	}
-	byAddress, err := httpx.NewLimiter(httpx.APIBadTokenLimiterOptions(), h.Clock)
+	byBadToken, err := httpx.NewLimiter(httpx.APIBadTokenLimiterOptions(), h.Clock)
 	if err != nil {
-		return nil, err
+		return programHandlers{}, err
 	}
-	return api.New(api.Deps{
+	byAddress, err := httpx.NewLimiter(httpx.AppEndpointLimiterOptions(), h.Clock)
+	if err != nil {
+		return programHandlers{}, err
+	}
+	apiHandler, err := api.New(api.Deps{
 		Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
-		Mode: cfg.Site.Mode, ByToken: byToken, ByAddress: byAddress, ClientIP: clientIP, Log: log, Missing: missing,
+		Mode: cfg.Site.Mode, ByToken: byToken, ByAddress: byBadToken, ClientIP: clientIP, Log: log, Missing: missing,
 	})
+	if err != nil {
+		return programHandlers{}, err
+	}
+	apps, err := indieweb.New(indieweb.Deps{
+		Apps: uc.apps, Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
+		Mode: cfg.Site.Mode, ByToken: byToken, ByBadToken: byBadToken, ByAddress: byAddress,
+		ClientIP: clientIP, Log: log, Missing: missing,
+	})
+	if err != nil {
+		return programHandlers{}, err
+	}
+	return programHandlers{api: apiHandler, apps: apps}, nil
 }
 
 // gopherOrigin returns where g has Pisati serve Gopher, as its items and
