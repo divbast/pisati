@@ -4,9 +4,12 @@
 package httpx_test
 
 import (
+	"bytes"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/httpx"
@@ -44,5 +47,24 @@ func TestRequestID(t *testing.T) {
 
 	if id, ok := httpx.RequestIDFrom(t.Context()); ok || id != "" {
 		t.Errorf("RequestIDFrom(a context RequestID never saw) = %q, %t; want \"\", false", id, ok)
+	}
+}
+
+// TestLogRequestIDs: a line logged with a request's context carries the
+// request's ID, and one logged with no request's context carries none.
+func TestLogRequestIDs(t *testing.T) {
+	t.Parallel()
+	var logged bytes.Buffer
+	log := slog.New(httpx.LogRequestIDs(slog.NewJSONHandler(&logged, nil))).With("k", "v")
+	h := httpx.Chain(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		log.InfoContext(r.Context(), "in a request")
+	}), httpx.RequestID())
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody))
+	log.InfoContext(t.Context(), "outside")
+	lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+	want := `"msg":"in a request","k":"v","request_id":"` + rec.Result().Header.Get("X-Request-ID") + `"`
+	if len(lines) != 2 || !strings.Contains(lines[0], want) || strings.Contains(lines[1], "request_id") {
+		t.Errorf("logged %s, want the first line to hold %s and the second no request_id", logged.String(), want)
 	}
 }

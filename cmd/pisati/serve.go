@@ -826,8 +826,11 @@ func startPublishing(ctx context.Context, h Host, cfg config.Config, st *state, 
 	if err != nil {
 		return err
 	}
+	// A token's lines are logged as the API's calls run, so each carries
+	// its call's request ID, as the API's own lines do.
 	uc.tokens, err = app.NewTokens(app.TokensDeps{
-		Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
+		Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand,
+		Logger: slog.New(httpx.LogRequestIDs(log.Handler())),
 	})
 	if err != nil {
 		return err
