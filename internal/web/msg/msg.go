@@ -3779,3 +3779,9 @@ func ConsentHeading(l Lang, c app.Consent) string { return l.text().consentHeadi
 
 // ConsentProblem explains a local refusal.
 func ConsentProblem(l Lang, why app.ConsentFault) string { return l.text().consentProblem(why) }
+
+// AppTokenName identifies the app that received a token, even if unnamed.
+func AppTokenName(l Lang, name, host string) string { return l.text().appTokenName(name, host) }
+
+// TokenAppsOff explains why the site's app tokens cannot be used.
+func TokenAppsOff(l Lang) string { return l.text().tokenAppsOff() }

@@ -45,6 +45,9 @@ templ tokensContent(l msg.Lang, v tokensView) {
 templ tokenItem(l msg.Lang, t tokenRow) {
 	<li>
 		<p id={ "token-" + t.id }><strong>{ t.name }</strong></p>
+		if t.appsOff {
+			<p>{ msg.TokenAppsOff(l) }</p>
+		}
 		<p>{ t.scopes }</p>
 		<p>{ t.reach }</p>
 		<p>{ t.made }</p>

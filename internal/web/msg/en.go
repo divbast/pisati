@@ -2793,3 +2793,14 @@ func (english) consentProblem(why app.ConsentFault) string {
 		panic("unknown consent fault")
 	}
 }
+
+func (english) appTokenName(name, host string) string {
+	if name == "" {
+		return host + ", an app"
+	}
+	return name + " (" + host + "), an app"
+}
+
+func (english) tokenAppsOff() string {
+	return "Writing apps are turned off on this site, so this app's token doesn't work now."
+}

@@ -5,6 +5,9 @@ package web_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/apitoken"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/indieauth"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -248,5 +252,63 @@ func TestConsentLimit(t *testing.T) {
 	h := valueOfAttr(one(t, byAttr(parse(t, w), "input", "name", "handle"), "fresh handle"), "value")
 	if h == f.Get("handle") {
 		t.Fatal("consumed handle")
+	}
+}
+
+func TestTokenListShowsApps(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	p, b, _ := appSite(t)
+	for _, client := range []string{"https://quill.example/", "http://localhost/"} {
+		var raw [32]byte
+		rand.Read(raw[:])
+		verifier := base64.RawURLEncoding.EncodeToString(raw[:])
+		digest := sha256.Sum256([]byte(verifier))
+		q := authQuery()
+		q.Set("client_id", client)
+		if client == "http://localhost/" {
+			q.Set("redirect_uri", "http://127.0.0.1:8080/back")
+		}
+		q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(digest[:]))
+		f := p.consentForm(t, b, q)
+		w := p.postFromPage(authorizeURL, consentURL, f, b.cookie)
+		u, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || w.Code != http.StatusSeeOther {
+			t.Fatal("approval failed")
+		}
+		_, err = p.deps.Apps.Redeem(t.Context(), indieauth.CodeRequest{
+			Code: u.Query().Get("code"), ClientID: client, RedirectURI: q.Get("redirect_uri"), Verifier: verifier,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.makeToken(b, "personal")
+	for _, on := range []sitecfg.Switch{sitecfg.On, sitecfg.Off} {
+		p.switchApps(on)
+		_, doc := p.page("/account/tokens", http.StatusOK, b.cookie)
+		rows := tokenItems(t, doc)
+		if len(rows) != 3 {
+			t.Fatalf("got %d token rows", len(rows))
+		}
+		for _, label := range []string{"Quill (quill.example), an app", "localhost, an app", "personal"} {
+			found := false
+			for _, row := range rows {
+				if !strings.HasPrefix(row, label+" | ") {
+					continue
+				}
+				found = true
+				off := strings.Contains(row, "Writing apps are turned off on this site, so this app's token doesn't work now.")
+				if off != (on == sitecfg.Off && label != "personal") {
+					t.Errorf("wrong availability for %s", label)
+				}
+			}
+			if !found {
+				t.Errorf("missing %s", label)
+			}
+		}
+		if len(all(one(t, byAttr(doc, "ul", "class", "tokens"), "token list"), "form")) != 3 {
+			t.Error("missing revoke form")
+		}
 	}
 }
