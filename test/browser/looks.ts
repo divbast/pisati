@@ -88,7 +88,7 @@ async function stillClock(page: Page): Promise<void> {
  * Firefox, a change of it after axe-core and a full-page screenshot have
  * run on a page crashes that page, now and then.
  */
-async function showTheme(page: Page, theme: Theme): Promise<void> {
+export async function showTheme(page: Page, theme: Theme): Promise<void> {
   await page.evaluate((chosen: string) => {
     const button = document.querySelector<HTMLButtonElement>(
       `form[data-theme-form] button[name="theme"][value="${chosen}"]`,
