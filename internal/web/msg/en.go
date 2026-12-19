@@ -2804,3 +2804,6 @@ func (english) appTokenName(name, host string) string {
 func (english) tokenAppsOff() string {
 	return "Writing apps are turned off on this site, so this app's token doesn't work now."
 }
+
+func (english) cardRead() string        { return "Read post" }
+func (english) cardUnavailable() string { return "This post isn't available." }

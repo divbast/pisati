@@ -26,7 +26,9 @@ import (
 
 func embedSite(t testing.TB, p *pisati) http.Handler {
 	t.Helper()
-	h, err := embed.New(embed.Deps{Reading: p.reading, Single: p.blogs.Single, Mode: p.deps.Mode, Base: p.deps.Base})
+	h, err := embed.New(embed.Deps{Style: func() (embed.Style, bool) {
+		return embed.Style{URL: "/static/assets/card.css", Integrity: "sha384-example"}, true
+	}, Reading: p.reading, Single: p.blogs.Single, Mode: p.deps.Mode, Base: p.deps.Base})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func missingEmbeds(t *testing.T, target func(string) string) *httptest.ResponseR
 	h := embedSite(t, p)
 	get := func(path string) *httptest.ResponseRecorder { return embedGet(t, h, target(path), u.cookie) }
 	missing := get("/uma/missing")
-	if missing.Header().Get("Content-Type") != "application/json" || missing.Code != 404 {
+	if missing.Code != 404 {
 		t.Fatal(missing.Code)
 	}
 	check := func(path string) {
@@ -135,6 +137,9 @@ func TestOEmbedOneNotFound(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	missing := missingEmbeds(t, func(path string) string { return oembedURL(origin + path) })
+	if missing.Header().Get("Content-Type") != "application/json" {
+		t.Fatal(missing.Header())
+	}
 	p, _, _ := publishedEmbed(t)
 	h := embedSite(t, p)
 	for _, path := range []string{embed.OEmbedPath, oembedURL("javascript:alert(1)"), oembedURL("https://else.example/uma/hello"), oembedURL("http://blog.example.org/uma/hello")} {
@@ -228,6 +233,7 @@ func FuzzOEmbedURL(f *testing.F) {
 }
 
 func TestOEmbedSingle(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	p := newPisati(t, options{mode: sitecfg.ModeSingle})
 	u := p.writer("solo", account.RoleOwner)

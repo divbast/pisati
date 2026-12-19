@@ -11,28 +11,32 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/a-h/templ"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/access"
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/telemetry"
+
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
 // Deps supplies the public reader and the address rules for this site.
 type Deps struct {
 	Reading *app.Reading
+	Style   func() (Style, bool)
 	Single  func(context.Context) (blog.Name, bool, error)
 	Mode    site.Mode
 	Base    config.BaseURL
 }
 
 type server struct {
-	deps   Deps
-	origin *url.URL
-	frame  *template.Template
+	deps       Deps
+	origin     *url.URL
+	frame      *template.Template
+	renderCard func(cardView) templ.Component
 }
 
 // New builds the public handler without a session or an unlock cookie.
@@ -45,21 +49,25 @@ func New(d Deps) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &server{deps: d, origin: u, frame: frame}, nil
+	return &server{deps: d, origin: u, frame: frame, renderCard: card}, nil
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != OEmbedPath {
+	if !Under(r) {
 		http.NotFound(w, r)
 		return
 	}
-	telemetry.RecordRouteAs(r, OEmbedPath)
+	record(r)
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		answer(w, r, http.StatusMethodNotAllowed, nil)
 		return
 	}
-	s.oembed(w, r)
+	if r.URL.Path == OEmbedPath {
+		s.oembed(w, r)
+		return
+	}
+	s.card(w, r)
 }
 
 // Both representations use the same public revision and site settings.

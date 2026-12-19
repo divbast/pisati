@@ -34,6 +34,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/embed"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/gopher/gopherserver"
 	"github.com/divbast/pisati/internal/httpx"
@@ -1310,7 +1311,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	programs, err := newProgramHandlers(h, cfg, clientIP, uc, site.Missing(), log)
+	programs, err := newProgramHandlers(h, cfg, clientIP, uc, site.Missing(), assets, log)
 	if err != nil {
 		return nil, err
 	}
@@ -1322,10 +1323,20 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		return nil, err
 	}
 	// Refusals before dispatch still use the endpoint's own error form.
-	refuse := indieweb.Refusals(api.Refusals(site))
+	refuse := embed.Refusals(indieweb.Refusals(api.Refusals(site)))
 	// Only website requests may read or renew a session.
 	website := web.SessionMiddleware(uc.sessions, uc.badCookies, log)(site.Handler())
+	cardStyle, built := assets.CardTag()
+	files := assets.Handler()
 	split := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if embed.Under(r) {
+			programs.embeds.ServeHTTP(w, r)
+			return
+		}
+		if built && r.URL.Path == cardStyle.URL() {
+			files.ServeHTTP(w, r)
+			return
+		}
 		if api.Under(r) {
 			programs.api.ServeHTTP(w, r)
 			return
@@ -1357,12 +1368,12 @@ func headerless(r *http.Request) bool {
 }
 
 type programHandlers struct {
-	api, apps http.Handler
+	api, apps, embeds http.Handler
 }
 
 // A token and an address presenting bad tokens each have one budget
 // across the API and Micropub. Exchanges and revocations have their own.
-func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler,
+func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler, assets *web.Assets,
 	log *slog.Logger,
 ) (programHandlers, error) {
 	byToken, err := httpx.NewLimiter(httpx.APITokenLimiterOptions(), h.Clock)
@@ -1392,7 +1403,18 @@ func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc a
 	if err != nil {
 		return programHandlers{}, err
 	}
-	return programHandlers{api: apiHandler, apps: apps}, nil
+	embeds, err := embed.New(embed.Deps{
+		Reading: uc.reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Single: uc.blogs.Single,
+		Style: func() (embed.Style, bool) {
+			tag, ok := assets.CardTag()
+			sri, has := tag.Integrity()
+			return embed.Style{URL: tag.URL(), Integrity: sri}, ok && has
+		},
+	})
+	if err != nil {
+		return programHandlers{}, err
+	}
+	return programHandlers{api: apiHandler, apps: apps, embeds: embeds}, nil
 }
 
 // gopherOrigin returns where g has Pisati serve Gopher, as its items and

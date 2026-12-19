@@ -3785,3 +3785,9 @@ func AppTokenName(l Lang, name, host string) string { return l.text().appTokenNa
 
 // TokenAppsOff explains why the site's app tokens cannot be used.
 func TokenAppsOff(l Lang) string { return l.text().tokenAppsOff() }
+
+// CardRead labels the link from a framed card to its post.
+func CardRead(l Lang) string { return l.text().cardRead() }
+
+// CardUnavailable stands in for every post the public cannot read.
+func CardUnavailable(l Lang) string { return l.text().cardUnavailable() }

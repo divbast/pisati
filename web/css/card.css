@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
+
+@import "./tokens.css";
+@import "./theme.css";
+
+@layer components {
+  body {
+    margin: 0;
+    background: var(--color-canvas);
+    color: var(--color-text);
+    font-family: var(--font-body);
+    line-height: var(--leading-body);
+    overflow-wrap: anywhere;
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    gap: var(--space-2xs);
+    min-block-size: 100vb;
+    padding: var(--space-s);
+    border-block-start: var(--space-3xs) solid var(--color-accent);
+  }
+
+  h1,
+  p {
+    margin: 0;
+    overflow: hidden;
+    max-block-size: 3lh;
+  }
+
+  h1 {
+    max-block-size: 1lh;
+    font-size: var(--step-2);
+    line-height: var(--leading-tight);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2xs);
+    margin-block-start: auto;
+    color: var(--color-text-muted);
+    font-size: var(--step--1);
+  }
+
+  a {
+    color: var(--color-accent);
+    font-weight: var(--weight-strong);
+    text-underline-offset: var(--space-3xs);
+
+    &:hover,
+    &:focus-visible {
+      color: var(--color-accent-strong);
+    }
+  }
+}

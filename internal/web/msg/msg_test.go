@@ -21,6 +21,8 @@ import (
 
 // messages is every message without arguments, by its function's name.
 var messages = map[string]func(msg.Lang) string{
+	"CardRead":               msg.CardRead,
+	"CardUnavailable":        msg.CardUnavailable,
 	"SiteName":               msg.SiteName,
 	"SkipToContent":          msg.SkipToContent,
 	"ThemeLabel":             msg.ThemeLabel,

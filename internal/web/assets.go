@@ -82,6 +82,7 @@ const (
 	// styleInput is the stylesheet every page links, a build of its own so
 	// that a page with no script loads it.
 	styleInput = "web/css/layers.css"
+	cardInput  = "web/css/card.css"
 	// scriptInput is the script a page with something to enhance loads.
 	scriptInput = "web/ts/main.ts"
 	// passwordInput is the script a page that sets a password loads
@@ -170,7 +171,7 @@ func (t AssetTag) CrossOrigin() bool {
 type Assets struct {
 	// style, script, password, passkey and pad are the entries' tags: the
 	// zero AssetTag where there is none.
-	style, script, password, passkey, pad AssetTag
+	style, card, script, password, passkey, pad AssetTag
 	// files holds each file Handler serves, by its path in the build.
 	files map[string]file
 	// dev is the Vite dev server's origin in dev mode, and empty outside.
@@ -241,8 +242,11 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 		}
 		files[name] = f
 	}
+	card := m.tag(cardInput, Stylesheet, files)
+	card.crossOrigin = card.url != ""
 	return &Assets{
 		style:    m.tag(styleInput, Stylesheet, files),
+		card:     card,
 		script:   m.tag(scriptInput, Script, files),
 		password: m.tag(passwordInput, Script, files),
 		passkey:  m.tag(passkeyInput, Script, files),
@@ -261,6 +265,10 @@ func (m manifest) tag(input string, kind AssetKind, files map[string]file) Asset
 	}
 	return AssetTag{kind: kind, url: staticURL(c.File), integrity: integrity(files[c.File].data)}
 }
+
+// CardTag returns only a built local stylesheet. A sandboxed card
+// cannot load Vite or a stylesheet from another origin.
+func (a *Assets) CardTag() (AssetTag, bool) { return a.card, a.card.url != "" }
 
 // StyleTag returns the tag of the stylesheet every page links, and
 // whether there is one: outside dev mode when the build's manifest has the
@@ -338,6 +346,11 @@ func (a *Assets) Handler() http.Handler {
 		h := w.Header()
 		h.Set("Content-Type", f.contentType)
 		h.Set("Cache-Control", immutable)
+		// A sandboxed card has an opaque origin. The browser needs an
+		// anonymous CORS response to check this stylesheet's integrity.
+		if tag, built := a.CardTag(); built && r.URL.Path == tag.URL() {
+			h.Set("Access-Control-Allow-Origin", "*")
+		}
 		// ServeContent drops Cache-Control from an error it answers, a
 		// range it cannot satisfy, so no error is cached for a year. The
 		// zero time sends no Last-Modified: the name says which version
@@ -414,7 +427,7 @@ func parseManifest(raw []byte) (manifest, error) {
 	// StyleTag gives a stylesheet, and ScriptTag, PasswordTag, PasskeyTag
 	// and PadTag a script, whatever the manifest says the inputs build to.
 	inputs := [...]struct{ input, ext string }{
-		{styleInput, ".css"}, {scriptInput, ".js"}, {passwordInput, ".js"}, {passkeyInput, ".js"}, {padInput, ".js"},
+		{styleInput, ".css"}, {cardInput, ".css"}, {scriptInput, ".js"}, {passwordInput, ".js"}, {passkeyInput, ".js"}, {padInput, ".js"},
 	}
 	for _, want := range inputs {
 		if c, ok := m[want.input]; ok && c.IsEntry && path.Ext(c.File) != want.ext {

@@ -92,15 +92,19 @@ func answer(w http.ResponseWriter, r *http.Request, status int, data []byte) {
 	h.Set("Content-Security-Policy", httpx.DataOnlyPolicy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Type", "application/json")
-	h.Set("Cache-Control", "no-store")
-	if status == http.StatusOK {
-		h.Set("Cache-Control", "public, max-age="+strconv.Itoa(CacheSeconds))
-	}
+	cache(h, status)
 	if data == nil {
 		data = []byte("{}")
 	}
 	w.WriteHeader(status)
 	if _, err := w.Write(data); err != nil {
 		panic(http.ErrAbortHandler)
+	}
+}
+
+func cache(h http.Header, status int) {
+	h.Set("Cache-Control", "no-store")
+	if status == http.StatusOK {
+		h.Set("Cache-Control", "public, max-age="+strconv.Itoa(CacheSeconds))
 	}
 }

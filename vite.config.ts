@@ -143,6 +143,7 @@ export default defineConfig({
       // the pad, load.
       input: [
         "web/css/layers.css",
+        "web/css/card.css",
         "web/ts/main.ts",
         "web/ts/password.ts",
         "web/ts/passkey.ts",
