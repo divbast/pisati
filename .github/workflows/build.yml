@@ -35,7 +35,7 @@ concurrency:
 jobs:
   check:
     name: check
-    uses: divbast/ci/.github/workflows/app-check.yml@20aa0febb00fbf35bf815d4708a09076fe87626a # v7.7.0
+    uses: divbast/ci/.github/workflows/app-check.yml@c13512942aad0940ad51384d68bfc3ff6b74c5cf # v7.15.0
     with:
       # The DHI login, without which dhi.io answers nothing: the lint and
       # the build log in with it to read a Containerfile's Docker Hardened

@@ -276,11 +276,13 @@ vuln:
 # Without --verbose, betterleaks reports only how many it found; with it,
 # each finding's rule, file, line and commit, and --redact keeps the value
 # itself out of the log. --ignore-gitleaks-allow reports a secret whatever
-# comment sits beside it, so no comment can wave one through.
+# comment sits beside it, so no comment can wave one through. --config
+# takes divbast/ci's rules for Pisati: betterleaks' own, and one more for
+# an API token, which none of its own rules knows.
 
 # Fail on a secret anywhere in the history of every ref
 secrets:
-    betterleaks git --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
+    betterleaks git --config .ci/share/betterleaks/pisati.toml --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
 
 # A front-end finding is fixed, or its rule switched off by name, with the
 # reason, in vite.config.ts or stylelint.config.mjs: neither a comment nor
