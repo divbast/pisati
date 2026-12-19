@@ -41,7 +41,7 @@ func TestNoQueryScans(t *testing.T) {
 	}
 	// Mail's queries, every one of which later work names, are planned
 	// here with the rest.
-	for _, file := range []string{"mail.sql", "subscribers.sql", "mailings.sql", "addresses.sql"} {
+	for _, file := range []string{"mail.sql", "subscribers.sql", "mailings.sql", "addresses.sql", "apps.sql"} {
 		if _, ok := all[file]; !ok {
 			t.Errorf("no query file %s", file)
 		}

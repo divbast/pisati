@@ -149,7 +149,7 @@ func (f *migrateToAccounts) siteSettingsDefaults(t *testing.T) {
 	if want := []string{
 		"id", "signup_mode", "invite_makers", "blogs_per_account", "default_visibility", "site_name",
 		"site_description", "reader", "chorus", "members_only", "changed_at", "federation", "federation_mode",
-		"nodeinfo_usage", "federated_mode", "subscriptions", "api",
+		"nodeinfo_usage", "federated_mode", "subscriptions", "api", "apps",
 	}; !slices.Equal(columns, want) {
 		t.Errorf("site_settings has the columns %q, want %q", columns, want)
 	}

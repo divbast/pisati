@@ -51,24 +51,27 @@ func (q *Queries) EndTokensOfUser(ctx context.Context, arg EndTokensOfUserParams
 }
 
 const insertToken = `-- name: InsertToken :one
-INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete, all_blogs,
+INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs,
     created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type InsertTokenParams struct {
-	PublicID  string
-	UserID    int64
-	Name      string
-	Digest    []byte
-	MayRead   int64
-	MayCreate int64
-	MayUpdate int64
-	MayDelete int64
-	AllBlogs  int64
-	CreatedAt int64
-	ExpiresAt int64
+	PublicID    string
+	UserID      int64
+	Name        string
+	Digest      []byte
+	MayRead     int64
+	MayCreate   int64
+	MayUpdate   int64
+	MayDelete   int64
+	MayDraft    int64
+	AppClientID sql.NullString
+	AppName     sql.NullString
+	AllBlogs    int64
+	CreatedAt   int64
+	ExpiresAt   int64
 }
 
 // InsertToken adds a personal token of user_id, named name, whose SHA-256
@@ -85,6 +88,9 @@ func (q *Queries) InsertToken(ctx context.Context, arg InsertTokenParams) (int64
 		arg.MayCreate,
 		arg.MayUpdate,
 		arg.MayDelete,
+		arg.MayDraft,
+		arg.AppClientID,
+		arg.AppName,
 		arg.AllBlogs,
 		arg.CreatedAt,
 		arg.ExpiresAt,
@@ -209,10 +215,10 @@ func (q *Queries) TokenBlogs(ctx context.Context, tokenID int64) ([]TokenBlogsRo
 }
 
 const tokenByDigest = `-- name: TokenByDigest :one
-SELECT t.id, t.public_id, t.user_id, t.name, t.may_read, t.may_create, t.may_update, t.may_delete, t.all_blogs,
+SELECT t.id, t.public_id, t.user_id, t.name, t.may_read, t.may_create, t.may_update, t.may_delete, t.may_draft, t.app_client_id, t.app_name, t.all_blogs,
     t.created_at, t.expires_at, t.last_used_at, t.ended_at, t.ended_why, t.refused_logged_at,
     u.public_id AS user_public_id, u.username AS user_username, u.role AS user_role, u.state AS user_state,
-    u.created_at AS user_created_at, s.api AS site_api
+    u.created_at AS user_created_at, s.api AS site_api, s.apps AS site_apps
 FROM api_tokens AS t
 JOIN users AS u ON u.id = t.user_id
 JOIN site_settings AS s ON s.id = 1
@@ -228,6 +234,9 @@ type TokenByDigestRow struct {
 	MayCreate       int64
 	MayUpdate       int64
 	MayDelete       int64
+	MayDraft        int64
+	AppClientID     sql.NullString
+	AppName         sql.NullString
 	AllBlogs        int64
 	CreatedAt       int64
 	ExpiresAt       int64
@@ -241,6 +250,7 @@ type TokenByDigestRow struct {
 	UserState       string
 	UserCreatedAt   int64
 	SiteAPI         int64
+	SiteApps        int64
 }
 
 // TokenByDigest returns the token whose SHA-256 is digest, with its
@@ -259,6 +269,9 @@ func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDige
 		&i.MayCreate,
 		&i.MayUpdate,
 		&i.MayDelete,
+		&i.MayDraft,
+		&i.AppClientID,
+		&i.AppName,
 		&i.AllBlogs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
@@ -272,12 +285,13 @@ func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDige
 		&i.UserState,
 		&i.UserCreatedAt,
 		&i.SiteAPI,
+		&i.SiteApps,
 	)
 	return i, err
 }
 
 const tokenOfUser = `-- name: TokenOfUser :one
-SELECT id, public_id, name, may_read, may_create, may_update, may_delete, all_blogs, created_at, expires_at,
+SELECT id, public_id, name, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs, created_at, expires_at,
     last_used_at, ended_at, ended_why
 FROM api_tokens
 WHERE public_id = ? AND user_id = ?
@@ -289,19 +303,22 @@ type TokenOfUserParams struct {
 }
 
 type TokenOfUserRow struct {
-	ID         int64
-	PublicID   string
-	Name       string
-	MayRead    int64
-	MayCreate  int64
-	MayUpdate  int64
-	MayDelete  int64
-	AllBlogs   int64
-	CreatedAt  int64
-	ExpiresAt  int64
-	LastUsedAt sql.NullInt64
-	EndedAt    sql.NullInt64
-	EndedWhy   sql.NullString
+	ID          int64
+	PublicID    string
+	Name        string
+	MayRead     int64
+	MayCreate   int64
+	MayUpdate   int64
+	MayDelete   int64
+	MayDraft    int64
+	AppClientID sql.NullString
+	AppName     sql.NullString
+	AllBlogs    int64
+	CreatedAt   int64
+	ExpiresAt   int64
+	LastUsedAt  sql.NullInt64
+	EndedAt     sql.NullInt64
+	EndedWhy    sql.NullString
 }
 
 // TokenOfUser returns the token whose public ID is public_id when it is
@@ -317,6 +334,9 @@ func (q *Queries) TokenOfUser(ctx context.Context, arg TokenOfUserParams) (Token
 		&i.MayCreate,
 		&i.MayUpdate,
 		&i.MayDelete,
+		&i.MayDraft,
+		&i.AppClientID,
+		&i.AppName,
 		&i.AllBlogs,
 		&i.CreatedAt,
 		&i.ExpiresAt,
@@ -328,7 +348,7 @@ func (q *Queries) TokenOfUser(ctx context.Context, arg TokenOfUserParams) (Token
 }
 
 const tokensOfUser = `-- name: TokensOfUser :many
-SELECT id, public_id, name, may_read, may_create, may_update, may_delete, all_blogs, created_at, expires_at,
+SELECT id, public_id, name, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs, created_at, expires_at,
     last_used_at, ended_at, ended_why
 FROM api_tokens
 WHERE user_id = ?
@@ -336,19 +356,22 @@ ORDER BY created_at DESC, id DESC
 `
 
 type TokensOfUserRow struct {
-	ID         int64
-	PublicID   string
-	Name       string
-	MayRead    int64
-	MayCreate  int64
-	MayUpdate  int64
-	MayDelete  int64
-	AllBlogs   int64
-	CreatedAt  int64
-	ExpiresAt  int64
-	LastUsedAt sql.NullInt64
-	EndedAt    sql.NullInt64
-	EndedWhy   sql.NullString
+	ID          int64
+	PublicID    string
+	Name        string
+	MayRead     int64
+	MayCreate   int64
+	MayUpdate   int64
+	MayDelete   int64
+	MayDraft    int64
+	AppClientID sql.NullString
+	AppName     sql.NullString
+	AllBlogs    int64
+	CreatedAt   int64
+	ExpiresAt   int64
+	LastUsedAt  sql.NullInt64
+	EndedAt     sql.NullInt64
+	EndedWhy    sql.NullString
 }
 
 // TokensOfUser returns the tokens of user_id, the newest first.
@@ -369,6 +392,9 @@ func (q *Queries) TokensOfUser(ctx context.Context, userID int64) ([]TokensOfUse
 			&i.MayCreate,
 			&i.MayUpdate,
 			&i.MayDelete,
+			&i.MayDraft,
+			&i.AppClientID,
+			&i.AppName,
 			&i.AllBlogs,
 			&i.CreatedAt,
 			&i.ExpiresAt,

@@ -25,6 +25,9 @@ type APIToken struct {
 	EndedAt         sql.NullInt64
 	EndedWhy        sql.NullString
 	RefusedLoggedAt sql.NullInt64
+	MayDraft        int64
+	AppClientID     sql.NullString
+	AppName         sql.NullString
 }
 
 type APITokenBlog struct {
@@ -78,6 +81,28 @@ type AdminMessage struct {
 	Subject   string
 	Body      []byte
 	CreatedAt int64
+}
+
+type AppCode struct {
+	ID          int64
+	Digest      []byte
+	UserID      int64
+	BlogID      int64
+	ClientID    string
+	ClientName  string
+	RedirectUri string
+	Challenge   string
+	MayRead     int64
+	MayCreate   int64
+	MayUpdate   int64
+	MayDelete   int64
+	MayDraft    int64
+	Profile     int64
+	Life        sql.NullString
+	CreatedAt   int64
+	ExpiresAt   int64
+	UsedAt      sql.NullInt64
+	TokenID     sql.NullInt64
 }
 
 type Blog struct {
@@ -642,6 +667,7 @@ type SiteSetting struct {
 	FederatedMode     string
 	Subscriptions     int64
 	API               int64
+	Apps              int64
 }
 
 type Subscriber struct {
