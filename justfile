@@ -714,7 +714,7 @@ slow TIME="30s":
 
 # Every lint gate. Needs a running Docker daemon, for docker build --check
 lint:
-    {{ just_executable() }} SHORT=-short ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates go-unit coverage vuln secrets fe-check reuse-lint app-lint
+    {{ just_executable() }} SHORT=-short ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates api-lint go-unit coverage vuln secrets fe-check reuse-lint app-lint
 
 # Every gate. Run before pushing
 ci:
