@@ -586,10 +586,11 @@ func (t *Tokens) Revoke(ctx context.Context, s Session, id account.PublicID) err
 const (
 	tokenUnknownMsg = "a call was refused, as the token it gave is not one"
 	tokenEndedMsg   = "a call was refused, as the token it gave has ended"
-	tokenHeldMsg    = "a call was refused, as the token it gave is held back"
+	tokenHeldMsg    = "a call was refused, as the token's account is turned off or not yet approved, or the API is off"
 	tokenUsedMsg    = "the last use of a token cannot be stored"
 	tokenMarkMsg    = "a token's refused use cannot be recorded"
-	tokenBadRowMsg  = "a call was refused, as the database holds its token in a form this Pisati does not write"
+	tokenBadRowMsg  = "a call was refused, as the database holds its token or the token's account in a form " +
+		"this Pisati does not write"
 )
 
 // Caller returns the TokenCaller of the token presented, as the
@@ -599,9 +600,9 @@ const (
 // is on. Every other token is the same *UnauthenticatedError, which says
 // nothing of why; the operator's log tells why each time, naming the
 // token by its public ID, never the token, and nothing of a token the
-// site does not know. A token whose row holds a value this Pisati does
-// not write is refused the same way, and the operator's log tells the
-// error. A use of a token that has ended, by its end, its
+// site does not know. A token whose row, or its account's, holds a value
+// this Pisati does not write is refused the same way, and the operator's
+// log tells the error. A use of a token that has ended, by its end, its
 // revocation or a reset, is also recorded in its account's security log,
 // once in apitoken.RefusedLogEvery for each token.
 func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, error) {
@@ -644,7 +645,8 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 		State: row.UserState, CreatedAt: row.UserCreatedAt,
 	})
 	if err != nil {
-		return TokenCaller{}, err
+		t.logger.ErrorContext(ctx, tokenBadRowMsg, "token", info.PublicID.String(), "error", err)
+		return TokenCaller{}, &UnauthenticatedError{}
 	}
 	switch info.Standing {
 	case apitoken.Live:
@@ -698,9 +700,17 @@ func (t *Tokens) refused(ctx context.Context, row storedb.TokenByDigestRow, info
 	case apitoken.Live, apitoken.Expired:
 	}
 	t.logger.WarnContext(ctx, tokenEndedMsg, "token", info.PublicID.String(), "why", why)
+	// A use within apitoken.RefusedLogEvery of the last one recorded
+	// records nothing, so it opens no write transaction: the token is
+	// refused before its address's budget is spent. The query's own bound
+	// still decides between two uses that both read an older mark.
+	bound := now.Add(-apitoken.RefusedLogEvery).UnixMilli()
+	if row.RefusedLoggedAt.Valid && row.RefusedLoggedAt.Int64 >= bound {
+		return &UnauthenticatedError{}
+	}
 	err := inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
 		n, err := q.MarkTokenRefused(ctx, storedb.MarkTokenRefusedParams{
-			Now: now.UnixMilli(), ID: row.ID, Bound: now.Add(-apitoken.RefusedLogEvery).UnixMilli(),
+			Now: now.UnixMilli(), ID: row.ID, Bound: bound,
 		})
 		if err != nil {
 			return fmt.Errorf("a token's refused use cannot be marked in the database: %w", err)

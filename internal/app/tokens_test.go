@@ -275,8 +275,8 @@ func TestMakeWritesEventAndMail(t *testing.T) {
 
 // TestCallerRefusals: a live token is its account's caller; an unknown
 // or malformed one, one expired, revoked or ended by a reset, one whose
-// account is off or not approved, and any with the API off are each the
-// same *app.UnauthenticatedError.
+// account is off or not approved, or held in a row no Pisati writes, and
+// any with the API off are each the same *app.UnauthenticatedError.
 func TestCallerRefusals(t *testing.T) {
 	t.Parallel()
 	unknown := func(t *testing.T) string {
@@ -317,6 +317,10 @@ func TestCallerRefusals(t *testing.T) {
 		}},
 		{"ended for a reason at no time", func(t *testing.T, w *tokenWorld, made string) string {
 			exec(t, w.s, `UPDATE api_tokens SET ended_at = ?, ended_why = 'revoked'`, ms(time.Time{}))
+			return made
+		}},
+		{"an account row no Pisati writes", func(t *testing.T, w *tokenWorld, made string) string {
+			exec(t, w.s, `UPDATE users SET public_id = 'not an ID' WHERE id = ?`, w.alice.acct.ID)
 			return made
 		}},
 		{"account off", func(t *testing.T, w *tokenWorld, made string) string {
