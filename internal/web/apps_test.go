@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -122,6 +123,24 @@ func TestBadAddressesShowThePage(t *testing.T) {
 	}
 }
 
+func consentCallback(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	if w.Code != http.StatusOK || w.Header().Get("Location") != "" || w.Header().Get("Referrer-Policy") != "no-referrer" || !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("consent did not return a private navigation page")
+	}
+	doc := parse(t, w)
+	refresh := one(t, byAttr(doc, "meta", "http-equiv", "refresh"), "refresh")
+	to, ok := strings.CutPrefix(valueOfAttr(refresh, "content"), "0;url=")
+	if !ok || len(all(doc, "script")) != 0 || !strings.Contains(w.Body.String(), "&amp;") {
+		t.Fatal("invalid refresh or unexpected script")
+	}
+	link := one(t, byAttr(doc, "a", "href", to), "callback link")
+	if text(link) != "Continue" {
+		t.Fatal("missing fallback")
+	}
+	return to
+}
+
 func TestStateComesBackUnchanged(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -139,8 +158,14 @@ func TestStateComesBackUnchanged(t *testing.T) {
 			q.Del("response_type")
 			w = p.do(request{target: authorizeURL + "?" + q.Encode(), cookies: []*http.Cookie{b.cookie}})
 		}
-		u, err := url.Parse(w.Header().Get("Location"))
-		if err != nil || w.Code != 303 || u.Host != "quill.example" || u.Query().Get("state") != appState || w.Header().Get("Referrer-Policy") != "no-referrer" || u.Query().Has("code") != (decision == "allow") {
+		to := w.Header().Get("Location")
+		if decision != "error" {
+			to = consentCallback(t, w)
+		} else if w.Code != http.StatusSeeOther {
+			t.Fatal("authorization error did not redirect")
+		}
+		u, err := url.Parse(to)
+		if err != nil || u.Scheme != "https" || u.Host != "quill.example" || u.Path != "/back" || u.Query().Get("iss") != origin || u.Query().Get("state") != appState || w.Header().Get("Referrer-Policy") != "no-referrer" || u.Query().Has("code") != (decision == "allow") {
 			t.Errorf("wrong response for %s (%d)", decision, w.Code)
 		}
 		if decision != "error" {
@@ -272,8 +297,8 @@ func TestTokenListShowsApps(t *testing.T) {
 		q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(digest[:]))
 		f := p.consentForm(t, b, q)
 		w := p.postFromPage(authorizeURL, consentURL, f, b.cookie)
-		u, err := url.Parse(w.Header().Get("Location"))
-		if err != nil || w.Code != http.StatusSeeOther {
+		u, err := url.Parse(consentCallback(t, w))
+		if err != nil {
 			t.Fatal("approval failed")
 		}
 		_, err = p.deps.Apps.Redeem(t.Context(), indieauth.CodeRequest{

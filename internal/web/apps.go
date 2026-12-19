@@ -98,7 +98,14 @@ func (s *Site) consent(w http.ResponseWriter, r *http.Request) {
 		s.answerConsent(w, r, app.Consent{}, err, f.Get("request"))
 		return
 	}
-	returnToApp(w, to)
+	// A browser applies form-action to a POST redirect, including its
+	// external destination. A fresh document can navigate there itself.
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	text := msg.ContinueButton(msg.English)
+	p := s.consentPage(r, text)
+	p.refresh = to
+	//nolint:contextcheck // templ receives the request context at Render in renderPage.
+	s.renderPage(w, r, http.StatusOK, p, providerRedirect(text, to))
 }
 
 func returnToApp(w http.ResponseWriter, to string) {
@@ -150,10 +157,14 @@ func (s *Site) appProblem(w http.ResponseWriter, r *http.Request, why app.Consen
 }
 
 func (s *Site) appPage(w http.ResponseWriter, r *http.Request, status int, content templ.Component) {
-	p := s.page(r, msg.ConsentTitle(msg.English))
+	s.renderPage(w, r, status, s.consentPage(r, msg.ConsentTitle(msg.English)), content)
+}
+
+func (s *Site) consentPage(r *http.Request, title string) page {
+	p := s.page(r, title)
 	p.script, p.devClient = asset{}, asset{}
 	if p.style.crossOrigin {
 		p.style = asset{}
 	}
-	s.renderPage(w, r, status, p, content)
+	return p
 }

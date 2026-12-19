@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -157,8 +158,12 @@ func (a *appProof) approve(c oauth2.Config) grant {
 	}
 	_, query, _ := strings.Cut(path, "?")
 	form := url.Values{"handle": {handle[1]}, "request": {query}, "decision": {"allow"}, "blog": {a.blog}, "scope": c.Scopes, "life": {"90"}}
-	back := a.check(a.browser("POST", consentPage, a.cookie, form), 303)
-	u, err := url.Parse(back.header.Get("Location"))
+	back := a.check(a.browser("POST", consentPage, a.cookie, form), 200)
+	refresh := regexp.MustCompile(`<meta http-equiv="refresh" content="0;url=([^"]+)"`).FindStringSubmatch(back.body)
+	if len(refresh) != 2 || !strings.Contains(refresh[1], "&amp;") || !strings.Contains(back.body, `<a href="`+refresh[1]+`">Continue</a>`) || back.header.Get("Location") != "" {
+		a.t.Fatal("invalid callback page")
+	}
+	u, err := url.Parse(html.UnescapeString(refresh[1]))
 	if err != nil || u.Scheme+"://"+u.Host+u.Path != c.RedirectURL || u.Query().Get("state") != state ||
 		u.Query().Get("iss") != a.base || u.Query().Get("code") == "" {
 		a.t.Fatal("invalid callback")
