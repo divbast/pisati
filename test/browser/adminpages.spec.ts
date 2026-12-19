@@ -6,6 +6,8 @@
 // (looks.ts); and the writer's blogs page with each standing an admin
 // gives her blog.
 
+import type { Locator } from "@playwright/test";
+
 import { inOrder, panelPages, panelUsers, setStanding, setUpPanel } from "./admin.ts";
 import { test } from "./fixtures.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
@@ -17,9 +19,21 @@ test.use({ users: [panelUsers, { scope: "test" }] });
 
 test("the panel's pages", async ({ page, pisati, newContext }) => {
   const panel = await setUpPanel(page, pisati, newContext);
+  // The seed stamps the accounts and the post with the day the run
+  // starts, which the clock stilled in the page's text (looks.ts) leaves
+  // alone, as it has no time of day: so a baseline made today fails
+  // tomorrow.
+  const dated: Readonly<Record<string, Locator>> = {
+    accounts: page.locator("tbody td:last-child"),
+    post: page.getByText(/^Published /u),
+  };
   await inOrder(panelPages(panel), async ([name, path]) => {
     await page.goto(path);
-    await expectEveryLook(page, `admin-${name}`, { retheme: reload });
+    const masked = dated[name];
+    await expectEveryLook(page, `admin-${name}`, {
+      retheme: reload,
+      masked: masked === undefined ? [] : [masked],
+    });
   });
 });
 
