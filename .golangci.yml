@@ -89,10 +89,12 @@ linters:
         - 'github\.com/divbast/pisati/internal/core/auth\.(Verdict|SessionState)$'
         - 'github\.com/divbast/pisati/internal/core/federation\.(Send|Intent|Decision)$'
         - 'github\.com/divbast/pisati/internal/core/mail\.(Decision|Plan|Outcome)$'
+        - 'github\.com/divbast/pisati/internal/core/post\.DateGiven$'
         - 'github\.com/divbast/pisati/internal/app\.(Error|FlowState|Result|SecondCode|SaveResult|UnlockResult|proof|Current|InboxAnswer|FollowAnswer|RelayConn|AddressAnswer|ResetAnswer|SubscribeAnswer)$'
         - 'github\.com/divbast/pisati/internal/activitypub\.Document$'
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
         - 'github\.com/divbast/pisati/internal/gopher\.(Ask|Answer)$'
+        - 'github\.com/divbast/pisati/internal/api/apigen\.CreatePostRes$'
     iface:
       enable:
         - identical
@@ -256,6 +258,19 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/core/account$
+            - github.com/divbast/pisati/internal/core/closed$
+        # internal/core/apitoken, what an API token may do, imports the
+        # standard library, internal/core/auth, whose Token a token's
+        # secret is, and internal/core/closed, for its closed sets, and
+        # nothing else. It is held as core-admin holds internal/core/admin.
+        core-apitoken:
+          list-mode: strict
+          files:
+            - "**/internal/core/apitoken/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/core/auth$
             - github.com/divbast/pisati/internal/core/closed$
         # internal/outbound becomes a library of its own, in a repository of
         # its own, so it imports the standard library and nothing else:
@@ -528,6 +543,73 @@ linters:
             - github.com/divbast/pisati/internal/gopher/gopherserver$
             - github.com/divbast/pisati/internal/gopher/gophertest$
             - go.uber.org/goleak
+        # internal/importfile, which reads one imported file, stands beside
+        # the core as internal/activitypub does: pure, it takes no context
+        # and does no I/O, and imports the standard library, the core, and
+        # go.yaml.in/yaml/v4 with its loader-limits plugin, which read a
+        # file's front matter within set limits. The shell rule leaves it
+        # out, as it would refuse the YAML parser; its tests are the tests
+        # rule's.
+        importfile:
+          list-mode: strict
+          files:
+            - "**/internal/importfile/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/core
+            - go.yaml.in/yaml/v4$ # the YAML parser, front matter into nodes
+            - go.yaml.in/yaml/v4/plugin/loaderlimits$ # the parser's limits on nesting and aliases
+          deny:
+            - pkg: context
+              desc: importfile takes no context
+            - pkg: crypto/rand
+              desc: randomness comes from the shell
+            - pkg: database/sql
+              desc: importfile does no I/O
+            - pkg: log
+              desc: importfile does not log
+            - pkg: net$
+              desc: importfile does no I/O
+            - pkg: net/http
+              desc: importfile does no I/O
+            - pkg: net/rpc
+              desc: importfile does no I/O
+            - pkg: net/smtp
+              desc: importfile does no I/O
+            - pkg: net/textproto
+              desc: importfile does no I/O
+            - pkg: os
+              desc: importfile does no I/O
+        # The generated server, internal/api/apigen, is used by internal/api
+        # alone. ogen's packages are imported by the generated code only,
+        # which the shell rule below keeps from every other file by leaving
+        # them out of its list.
+        apigen-users:
+          files:
+            - $all
+            - "!**/internal/api/**"
+          deny:
+            - pkg: github.com/divbast/pisati/internal/api/apigen
+              desc: only internal/api uses the generated server
+        # internal/api, the handlers over the generated server, imports
+        # what the shell does not, and the shell rule leaves it out: the
+        # standard library, Pisati's packages, and exactly the two ogen
+        # packages whose errors tell why the generated server refused a
+        # call.
+        api:
+          list-mode: strict
+          files:
+            - "**/internal/api/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati
+            - github.com/ogen-go/ogen/ogenerrors$ # the errors of a call's token, parameters and body
+            - github.com/ogen-go/ogen/validate$ # the errors of a body's content type, its absence and its values' limits
+          deny:
+            - pkg: log$
+              desc: use log/slog
         shell:
           list-mode: strict
           files:
@@ -539,6 +621,8 @@ linters:
             - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
             - "!**/internal/relay/relaytest/**"
+            - "!**/internal/api/**"
+            - "!**/internal/importfile/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
           allow:
@@ -635,6 +719,7 @@ linters:
             - "!**/internal/activitypub/**"
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
+            - "!**/internal/app/callers_test.go"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -660,6 +745,21 @@ linters:
             - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
             - github.com/emersion/go-smtp$ # the in-process relay's server, which the relay's tests script
             - github.com/emersion/go-sasl$ # the relay's sign-in mechanisms, PLAIN among them
+        # internal/app/callers_test.go reads package app's own source with
+        # go/types, to hold the use cases a token can call to their list.
+        # $gostd leaves out the go/ packages, so this rule allows the ones
+        # it needs, in that file alone, in place of the tests rule.
+        app-callers-tests:
+          list-mode: strict
+          files:
+            - "**/internal/app/callers_test.go"
+          allow:
+            - $gostd
+            - go/ast
+            - go/build
+            - go/parser
+            - go/token
+            - go/types
         # cmd/genicons writes Go source, and its tests check that what it
         # writes is Go, formatted. $gostd leaves out the go/ packages, so
         # these two rules allow the ones it needs, there alone. Between them

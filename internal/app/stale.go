@@ -43,10 +43,12 @@ type Stale struct {
 	Theirs WorkingCopy
 }
 
-// WorkingCopy is a post's working copy as the server holds it, as the
-// pad's form would send it: its Edit, its version, and when it was saved.
+// WorkingCopy is a post's working copy as the server holds it: its Edit,
+// its date a post.At or post.NoDate; the time zone of its blog, which the
+// pad shows its date in; its version; and when it was saved.
 type WorkingCopy struct {
 	Edit
+	Zone    *time.Location
 	Version post.Version
 	Saved   time.Time
 }
@@ -78,6 +80,22 @@ func (p *Posts) notSaved(ctx context.Context, q *storedb.Queries, row storedb.Ow
 	if same {
 		return &Saved{Version: was.Version, At: time.UnixMilli(row.UpdatedAt).UTC(), State: was.State}, nil
 	}
+	return p.staleOf(row, was, held)
+}
+
+// theirs answers a submit that is not the post row's as *Stale, with
+// the post as the server holds it.
+func (p *Posts) theirs(row storedb.OwnedPostRow) (SaveResult, error) {
+	was, held, err := postOf(row)
+	if err != nil {
+		return nil, err
+	}
+	return p.staleOf(row, was, held)
+}
+
+// staleOf returns the *Stale of the post row, which was, with the working
+// copy held.
+func (p *Posts) staleOf(row storedb.OwnedPostRow, was post.Post, held post.Copy) (SaveResult, error) {
 	loc, err := p.zones(row.BlogTimeZone)
 	if err != nil {
 		return nil, fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w", row.BlogTimeZone, err)
@@ -142,29 +160,19 @@ func sameDate(a, b post.WriterDate) bool {
 }
 
 // workingCopyOf returns the working copy of the post row, which was,
-// holding held, as the pad's form would send it, its date in loc.
+// holding held, in a blog of the zone loc.
 func workingCopyOf(row storedb.OwnedPostRow, was post.Post, held post.Copy, loc *time.Location) WorkingCopy {
 	blogID, _ := account.ParsePublicID(row.BlogPublicID)
+	var date post.DateGiven = post.NoDate{}
+	if at, ok := was.Date.Time(); ok {
+		date = post.NewAt(at)
+	}
 	return WorkingCopy{
-		Title: held.Title.String(), Text: held.Text.String(), Slug: was.Slug.String(), Date: dateField(was.Date, loc),
+		Title: held.Title.String(), Text: held.Text.String(), Slug: was.Slug.String(), Date: date,
 		Lang: held.Lang.String(), Menu: was.Menu.String(), Font: held.Font, Dir: held.Dir, Kind: was.Kind,
-		Blog:    blogID,
-		Version: was.Version, Saved: time.UnixMilli(row.UpdatedAt).UTC(),
+		Blog: blogID,
+		Zone: loc, Version: was.Version, Saved: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
-}
-
-// dateField returns d as a datetime-local field shows it in loc, with
-// seconds only when it has any; "" for none.
-func dateField(d post.WriterDate, loc *time.Location) string {
-	at, ok := d.Time()
-	if !ok {
-		return ""
-	}
-	at = at.In(loc)
-	if at.Second() != 0 {
-		return at.Format("2006-01-02T15:04:05")
-	}
-	return at.Format("2006-01-02T15:04")
 }
 
 // postOf returns the post row as a post.Post and its working copy. A

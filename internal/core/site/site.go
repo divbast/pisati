@@ -119,11 +119,14 @@ type Settings struct {
 	// Subscriptions is the admins' switch for email subscriptions to the
 	// site's blogs. Each blog is off until its owner turns it on.
 	Subscriptions Switch
+	// API turns the API at /api/v1 on or off. Off, no token works and no
+	// new one can be made; the tokens themselves are kept.
+	API Switch
 }
 
 // DefaultSettings returns the settings a site starts with: the default
-// name, no description, and every switch off but Subscriptions, which is
-// on.
+// name, no description, and every switch off but Subscriptions and API,
+// which are on.
 func DefaultSettings() Settings {
-	return Settings{Name: DefaultName(), Subscriptions: On}
+	return Settings{Name: DefaultName(), Subscriptions: On, API: On}
 }

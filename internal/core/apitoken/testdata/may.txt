@@ -1,0 +1,366 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# What a token may do, written out by hand from the design's table of
+# operations and their scopes and the lines on the order of the checks:
+# one line for each action, set of scopes and thing acted on. Tests read
+# it; nothing computes it.
+#
+# A line is four fields, split by spaces:
+#
+#   act     self      read this token's own name, scopes, blogs and end
+#           read      list blogs, posts and pages; read one, drafts too
+#           create    make a post or page
+#           update    save a post or page; publish, schedule, unpublish
+#           delete    delete a post or page
+#   scopes  four places, each its scope's letter or -: r read, c create,
+#           u update, d delete. ---- is no scope at all, which no token
+#           has; the test builds it to show what May does with none
+#   on      any   no one blog: a list, which cuts its rows to the reach
+#           in    a blog the token chose (it reaches some blogs only)
+#           out   a blog the token did not choose
+#           all   a blog, for a token that reaches all blogs
+#   answer  allowed | no-scope | out-of-reach, or panic: self is done
+#           on no blog, so one given a blog is a bug in the caller
+#
+# The rules the answers follow:
+#   - read needs r, create c, update u and delete d. self needs none.
+#   - The scope is checked first, from the token and the action alone:
+#     without it the answer is no-scope, whatever is acted on.
+#   - With the scope: a list (any) is allowed; a blog is allowed when
+#     the token reaches it, and out-of-reach when it does not.
+#
+# Lines starting with # and empty lines are skipped.
+
+# self: Read this token's own name, scopes, blogs and end. Any valid token.
+self    ----  any  allowed
+self    ----  in   panic
+self    ----  out  panic
+self    ----  all  panic
+self    r---  any  allowed
+self    r---  in   panic
+self    r---  out  panic
+self    r---  all  panic
+self    -c--  any  allowed
+self    -c--  in   panic
+self    -c--  out  panic
+self    -c--  all  panic
+self    rc--  any  allowed
+self    rc--  in   panic
+self    rc--  out  panic
+self    rc--  all  panic
+self    --u-  any  allowed
+self    --u-  in   panic
+self    --u-  out  panic
+self    --u-  all  panic
+self    r-u-  any  allowed
+self    r-u-  in   panic
+self    r-u-  out  panic
+self    r-u-  all  panic
+self    -cu-  any  allowed
+self    -cu-  in   panic
+self    -cu-  out  panic
+self    -cu-  all  panic
+self    rcu-  any  allowed
+self    rcu-  in   panic
+self    rcu-  out  panic
+self    rcu-  all  panic
+self    ---d  any  allowed
+self    ---d  in   panic
+self    ---d  out  panic
+self    ---d  all  panic
+self    r--d  any  allowed
+self    r--d  in   panic
+self    r--d  out  panic
+self    r--d  all  panic
+self    -c-d  any  allowed
+self    -c-d  in   panic
+self    -c-d  out  panic
+self    -c-d  all  panic
+self    rc-d  any  allowed
+self    rc-d  in   panic
+self    rc-d  out  panic
+self    rc-d  all  panic
+self    --ud  any  allowed
+self    --ud  in   panic
+self    --ud  out  panic
+self    --ud  all  panic
+self    r-ud  any  allowed
+self    r-ud  in   panic
+self    r-ud  out  panic
+self    r-ud  all  panic
+self    -cud  any  allowed
+self    -cud  in   panic
+self    -cud  out  panic
+self    -cud  all  panic
+self    rcud  any  allowed
+self    rcud  in   panic
+self    rcud  out  panic
+self    rcud  all  panic
+
+# read: List my blogs; read one blog. List a blog's posts and pages; read
+# one, drafts included. Scope read.
+read    ----  any  no-scope
+read    ----  in   no-scope
+read    ----  out  no-scope
+read    ----  all  no-scope
+read    r---  any  allowed
+read    r---  in   allowed
+read    r---  out  out-of-reach
+read    r---  all  allowed
+read    -c--  any  no-scope
+read    -c--  in   no-scope
+read    -c--  out  no-scope
+read    -c--  all  no-scope
+read    rc--  any  allowed
+read    rc--  in   allowed
+read    rc--  out  out-of-reach
+read    rc--  all  allowed
+read    --u-  any  no-scope
+read    --u-  in   no-scope
+read    --u-  out  no-scope
+read    --u-  all  no-scope
+read    r-u-  any  allowed
+read    r-u-  in   allowed
+read    r-u-  out  out-of-reach
+read    r-u-  all  allowed
+read    -cu-  any  no-scope
+read    -cu-  in   no-scope
+read    -cu-  out  no-scope
+read    -cu-  all  no-scope
+read    rcu-  any  allowed
+read    rcu-  in   allowed
+read    rcu-  out  out-of-reach
+read    rcu-  all  allowed
+read    ---d  any  no-scope
+read    ---d  in   no-scope
+read    ---d  out  no-scope
+read    ---d  all  no-scope
+read    r--d  any  allowed
+read    r--d  in   allowed
+read    r--d  out  out-of-reach
+read    r--d  all  allowed
+read    -c-d  any  no-scope
+read    -c-d  in   no-scope
+read    -c-d  out  no-scope
+read    -c-d  all  no-scope
+read    rc-d  any  allowed
+read    rc-d  in   allowed
+read    rc-d  out  out-of-reach
+read    rc-d  all  allowed
+read    --ud  any  no-scope
+read    --ud  in   no-scope
+read    --ud  out  no-scope
+read    --ud  all  no-scope
+read    r-ud  any  allowed
+read    r-ud  in   allowed
+read    r-ud  out  out-of-reach
+read    r-ud  all  allowed
+read    -cud  any  no-scope
+read    -cud  in   no-scope
+read    -cud  out  no-scope
+read    -cud  all  no-scope
+read    rcud  any  allowed
+read    rcud  in   allowed
+read    rcud  out  out-of-reach
+read    rcud  all  allowed
+
+# create: Make a post or page, as a draft, published or scheduled. Scope
+# create.
+create  ----  any  no-scope
+create  ----  in   no-scope
+create  ----  out  no-scope
+create  ----  all  no-scope
+create  r---  any  no-scope
+create  r---  in   no-scope
+create  r---  out  no-scope
+create  r---  all  no-scope
+create  -c--  any  allowed
+create  -c--  in   allowed
+create  -c--  out  out-of-reach
+create  -c--  all  allowed
+create  rc--  any  allowed
+create  rc--  in   allowed
+create  rc--  out  out-of-reach
+create  rc--  all  allowed
+create  --u-  any  no-scope
+create  --u-  in   no-scope
+create  --u-  out  no-scope
+create  --u-  all  no-scope
+create  r-u-  any  no-scope
+create  r-u-  in   no-scope
+create  r-u-  out  no-scope
+create  r-u-  all  no-scope
+create  -cu-  any  allowed
+create  -cu-  in   allowed
+create  -cu-  out  out-of-reach
+create  -cu-  all  allowed
+create  rcu-  any  allowed
+create  rcu-  in   allowed
+create  rcu-  out  out-of-reach
+create  rcu-  all  allowed
+create  ---d  any  no-scope
+create  ---d  in   no-scope
+create  ---d  out  no-scope
+create  ---d  all  no-scope
+create  r--d  any  no-scope
+create  r--d  in   no-scope
+create  r--d  out  no-scope
+create  r--d  all  no-scope
+create  -c-d  any  allowed
+create  -c-d  in   allowed
+create  -c-d  out  out-of-reach
+create  -c-d  all  allowed
+create  rc-d  any  allowed
+create  rc-d  in   allowed
+create  rc-d  out  out-of-reach
+create  rc-d  all  allowed
+create  --ud  any  no-scope
+create  --ud  in   no-scope
+create  --ud  out  no-scope
+create  --ud  all  no-scope
+create  r-ud  any  no-scope
+create  r-ud  in   no-scope
+create  r-ud  out  no-scope
+create  r-ud  all  no-scope
+create  -cud  any  allowed
+create  -cud  in   allowed
+create  -cud  out  out-of-reach
+create  -cud  all  allowed
+create  rcud  any  allowed
+create  rcud  in   allowed
+create  rcud  out  out-of-reach
+create  rcud  all  allowed
+
+# update: Save a post or page; publish, schedule or unpublish it. Scope
+# update.
+update  ----  any  no-scope
+update  ----  in   no-scope
+update  ----  out  no-scope
+update  ----  all  no-scope
+update  r---  any  no-scope
+update  r---  in   no-scope
+update  r---  out  no-scope
+update  r---  all  no-scope
+update  -c--  any  no-scope
+update  -c--  in   no-scope
+update  -c--  out  no-scope
+update  -c--  all  no-scope
+update  rc--  any  no-scope
+update  rc--  in   no-scope
+update  rc--  out  no-scope
+update  rc--  all  no-scope
+update  --u-  any  allowed
+update  --u-  in   allowed
+update  --u-  out  out-of-reach
+update  --u-  all  allowed
+update  r-u-  any  allowed
+update  r-u-  in   allowed
+update  r-u-  out  out-of-reach
+update  r-u-  all  allowed
+update  -cu-  any  allowed
+update  -cu-  in   allowed
+update  -cu-  out  out-of-reach
+update  -cu-  all  allowed
+update  rcu-  any  allowed
+update  rcu-  in   allowed
+update  rcu-  out  out-of-reach
+update  rcu-  all  allowed
+update  ---d  any  no-scope
+update  ---d  in   no-scope
+update  ---d  out  no-scope
+update  ---d  all  no-scope
+update  r--d  any  no-scope
+update  r--d  in   no-scope
+update  r--d  out  no-scope
+update  r--d  all  no-scope
+update  -c-d  any  no-scope
+update  -c-d  in   no-scope
+update  -c-d  out  no-scope
+update  -c-d  all  no-scope
+update  rc-d  any  no-scope
+update  rc-d  in   no-scope
+update  rc-d  out  no-scope
+update  rc-d  all  no-scope
+update  --ud  any  allowed
+update  --ud  in   allowed
+update  --ud  out  out-of-reach
+update  --ud  all  allowed
+update  r-ud  any  allowed
+update  r-ud  in   allowed
+update  r-ud  out  out-of-reach
+update  r-ud  all  allowed
+update  -cud  any  allowed
+update  -cud  in   allowed
+update  -cud  out  out-of-reach
+update  -cud  all  allowed
+update  rcud  any  allowed
+update  rcud  in   allowed
+update  rcud  out  out-of-reach
+update  rcud  all  allowed
+
+# delete: Delete a post or page. Scope delete.
+delete  ----  any  no-scope
+delete  ----  in   no-scope
+delete  ----  out  no-scope
+delete  ----  all  no-scope
+delete  r---  any  no-scope
+delete  r---  in   no-scope
+delete  r---  out  no-scope
+delete  r---  all  no-scope
+delete  -c--  any  no-scope
+delete  -c--  in   no-scope
+delete  -c--  out  no-scope
+delete  -c--  all  no-scope
+delete  rc--  any  no-scope
+delete  rc--  in   no-scope
+delete  rc--  out  no-scope
+delete  rc--  all  no-scope
+delete  --u-  any  no-scope
+delete  --u-  in   no-scope
+delete  --u-  out  no-scope
+delete  --u-  all  no-scope
+delete  r-u-  any  no-scope
+delete  r-u-  in   no-scope
+delete  r-u-  out  no-scope
+delete  r-u-  all  no-scope
+delete  -cu-  any  no-scope
+delete  -cu-  in   no-scope
+delete  -cu-  out  no-scope
+delete  -cu-  all  no-scope
+delete  rcu-  any  no-scope
+delete  rcu-  in   no-scope
+delete  rcu-  out  no-scope
+delete  rcu-  all  no-scope
+delete  ---d  any  allowed
+delete  ---d  in   allowed
+delete  ---d  out  out-of-reach
+delete  ---d  all  allowed
+delete  r--d  any  allowed
+delete  r--d  in   allowed
+delete  r--d  out  out-of-reach
+delete  r--d  all  allowed
+delete  -c-d  any  allowed
+delete  -c-d  in   allowed
+delete  -c-d  out  out-of-reach
+delete  -c-d  all  allowed
+delete  rc-d  any  allowed
+delete  rc-d  in   allowed
+delete  rc-d  out  out-of-reach
+delete  rc-d  all  allowed
+delete  --ud  any  allowed
+delete  --ud  in   allowed
+delete  --ud  out  out-of-reach
+delete  --ud  all  allowed
+delete  r-ud  any  allowed
+delete  r-ud  in   allowed
+delete  r-ud  out  out-of-reach
+delete  r-ud  all  allowed
+delete  -cud  any  allowed
+delete  -cud  in   allowed
+delete  -cud  out  out-of-reach
+delete  -cud  all  allowed
+delete  rcud  any  allowed
+delete  rcud  in   allowed
+delete  rcud  out  out-of-reach
+delete  rcud  all  allowed

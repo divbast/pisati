@@ -63,7 +63,7 @@ func mailLife(k mail.Kind) time.Duration {
 	case mail.KindMethodChanged, mail.KindRecoveryUsed, mail.KindSecondStepFailed, mail.KindNewBrowser,
 		mail.KindAdminReset, mail.KindAddressChanging, mail.KindAddressRemoved, mail.KindAddressTaken,
 		mail.KindAddressReported, mail.KindBlogStanding, mail.KindTest, mail.KindNewsletter, mail.KindAdminMessage,
-		mail.KindAdminDigest:
+		mail.KindAdminDigest, mail.KindTokenMade:
 	}
 	return AccountMailLife
 }
@@ -101,7 +101,9 @@ type MailOptions struct {
 //   - a blog's standing changed names its writer (User) and the blog
 //     (Blog), with Detail the standing it was given, as blog.Standing
 //     spells it: one the blog no longer has when it is sent is not sent,
-//     as a later change's message tells its writer.
+//     as a later change's message tells its writer;
+//   - a token made names its account (User), with Detail the token's
+//     public ID: one whose token is gone when it is sent is not sent.
 //
 // NotBefore holds it back until then; the zero time sends it at once. It
 // is dropped all the same at its cut-off, counted from when it is queued.
@@ -319,6 +321,8 @@ func resolveRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 		return replyToRecipient(ctx, q, refs)
 	case mail.KindBlogStanding:
 		return standingRecipient(ctx, q, refs)
+	case mail.KindTokenMade:
+		return tokenRecipient(ctx, q, refs)
 	case mail.KindTest:
 		if refs.post == 0 {
 			return recipient{}, false, unbuildablef("a test of a newsletter names no post, %s", bug)
@@ -462,6 +466,20 @@ func replyToRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) 
 	r.confirmation, r.sealed, r.assoc = mail.Unconfirmed, rt.Address, ReplyToField().Assoc(refs.blog)
 	r.who = []any{"blog", r.blog.PublicID}
 	return r, true, nil
+}
+
+// tokenRecipient returns the account refs.user, at its confirmed
+// address; or false when it has no token whose public ID is refs.detail,
+// as one deleted with its account, or swept.
+func tokenRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
+	_, err := q.TokenOfUser(ctx, storedb.TokenOfUserParams{PublicID: refs.detail, UserID: refs.user})
+	if errors.Is(err, sql.ErrNoRows) {
+		return recipient{}, false, nil
+	}
+	if err != nil {
+		return recipient{}, false, fmt.Errorf("a token cannot be read from the database: %w", err)
+	}
+	return accountRecipient(ctx, q, refs)
 }
 
 // standingRecipient returns the writer of the blog refs.blog, at their

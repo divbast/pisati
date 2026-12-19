@@ -58,7 +58,7 @@ func TestForeignPostIsMissing(t *testing.T) {
 			return w.posts.Delete(t.Context(), s, id)
 		}},
 		{name: "Create", blog: true, do: func(s app.Session, id account.PublicID) error {
-			_, _, err := w.posts.Create(t.Context(), s, id, newKey(t), text("planted"), app.HowSave)
+			_, err := w.posts.Create(t.Context(), s, id, newKey(t), text("planted"), app.HowSave)
 			return err
 		}},
 		{name: "ListBlog", blog: true, do: func(s app.Session, id account.PublicID) error {
@@ -122,7 +122,7 @@ func TestPostsNeedAFullSession(t *testing.T) {
 			w.posts.Delete(t.Context(), tc.s, id),
 			second(w.posts.ListBlog(t.Context(), tc.s, alice.blog.PublicID, app.GroupPages{})),
 		}
-		_, _, err := w.posts.Create(t.Context(), tc.s, alice.blog.PublicID, newKey(t), text("y"), app.HowSave)
+		_, err := w.posts.Create(t.Context(), tc.s, alice.blog.PublicID, newKey(t), text("y"), app.HowSave)
 		errs = append(errs, err)
 		for i, err := range errs {
 			if !tc.want(err) {
@@ -209,9 +209,9 @@ func TestLimits(t *testing.T) {
 			SELECT ? || '-' || i, ?, ?, 'draft', ? || '-' || i, `+menu+`, 'en', 'auto', 1, 1 FROM n`,
 			n, kind, blogID, kind, kind)
 	}
-	page := app.Edit{Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"}
+	page := app.Edit{Date: post.NoDate{}, Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"}
 	insert("page", post.MaxPages)
-	_, _, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), page, app.HowSave)
+	_, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), page, app.HowSave)
 	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrPageLimit) {
 		t.Errorf("the 51st page: %v, want *app.ConflictError wrapping post.ErrPageLimit", err)
 	}
@@ -224,11 +224,11 @@ func TestLimits(t *testing.T) {
 	// The pages count once: with them, the blog holds 9,999, and takes
 	// one more post.
 	insert("post", post.MaxPosts-post.MaxPages-2)
-	if _, _, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("the last"),
+	if _, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("the last"),
 		app.HowAutosave); err != nil {
 		t.Errorf("the 10,000th post, beside %d pages: %v, want it made", post.MaxPages, err)
 	}
-	_, _, err = w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("one more"),
+	_, err = w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), text("one more"),
 		app.HowAutosave)
 	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, post.ErrPostLimit) {
 		t.Errorf("the 10,001st post: %v, want *app.ConflictError wrapping post.ErrPostLimit", err)
@@ -252,27 +252,28 @@ func TestGetAndListBlog(t *testing.T) {
 		t.Fatalf("SaveSettings: %v", err)
 	}
 	dated := titled("Dated", "x")
-	dated.Date = "2026-01-02T03:04"
+	dated.Date = formDate("2026-01-02T03:04")
 	old := w.create(t, alice, dated, app.HowPublish)
 	plain := w.create(t, alice, text("Its first sentence. And more."), app.HowPublish)
 	w.saved(t, alice, plain, 1, text("Its first sentence. Changed."), app.HowAutosave)
 	soon := titled("Soon", "x")
-	soon.Date = "2099-01-01T00:00"
+	soon.Date = formDate("2099-01-01T00:00")
 	sched := w.create(t, alice, soon, app.HowPublish)
-	soon.Date = "2098-01-01T00:00"
+	soon.Date = formDate("2098-01-01T00:00")
 	overdue := w.create(t, alice, soon, app.HowPublish)
 	exec(t, w.s, `UPDATE posts SET scheduled_at = ? WHERE public_id = ?`, ms(at.Add(-time.Hour)), overdue.String())
 	draft := w.create(t, alice, text(""), app.HowAutosave)
-	pageB := w.create(t, alice, app.Edit{Title: "B", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"},
+	pageB := w.create(t, alice, app.Edit{Date: post.NoDate{}, Title: "B", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "2"},
 		app.HowSave)
-	pageA := w.create(t, alice, app.Edit{Title: "A", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"},
+	pageA := w.create(t, alice, app.Edit{Date: post.NoDate{}, Title: "A", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"},
 		app.HowPublish)
 
 	v, err := w.posts.Get(t.Context(), w.sess(t, alice), old)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if v.Copy.Date != "2026-01-02T03:04" || v.Copy.Title != "Dated" || v.Copy.Version != 1 ||
+	if v.Copy.Date != post.NewAt(time.Date(2026, 1, 2, 2, 4, 0, 0, time.UTC)) || v.Copy.Zone.String() != "Europe/Zagreb" ||
+		v.Copy.Title != "Dated" || v.Copy.Version != 1 ||
 		v.Copy.Blog != alice.blog.PublicID || v.Zone.Name() != "Europe/Zagreb" || v.Changed || v.Overdue {
 		t.Errorf("Get = %+v, want the working copy dated in Europe/Zagreb", v)
 	}
@@ -372,15 +373,15 @@ func TestRescheduleQueuesAgain(t *testing.T) {
 	posts := w.newPosts(t, newPostJobs(t, w.s, w.renderer))
 	alice := w.writer(t, "alice", account.RoleUser)
 	e := text("soon")
-	e.Date = "2099-01-01T00:00"
-	id, _, err := posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), e, app.HowPublish)
+	e.Date = formDate("2099-01-01T00:00")
+	id, _, err := created(posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, newKey(t), e, app.HowPublish))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if _, err := posts.Save(t.Context(), w.sess(t, alice), id, 1, e, app.HowPublish); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	e.Date = "2099-02-03T04:05"
+	e.Date = formDate("2099-02-03T04:05")
 	if _, err := posts.Save(t.Context(), w.sess(t, alice), id, 2, e, app.HowPublish); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -575,11 +576,11 @@ func TestGetShowsWhatWasDrawn(t *testing.T) {
 	}
 
 	ahead := text("x")
-	ahead.Date = "2099-01-01T00:00"
+	ahead.Date = formDate("2099-01-01T00:00")
 	if v := get(w.create(t, alice, ahead, app.HowSave)); !v.Future {
 		t.Error("a post dated 2099 is not in the future")
 	}
-	ahead.Date = "2001-01-01T00:00"
+	ahead.Date = formDate("2001-01-01T00:00")
 	if v := get(w.create(t, alice, ahead, app.HowSave)); v.Future {
 		t.Error("a post dated 2001 is in the future")
 	}

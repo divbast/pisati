@@ -218,6 +218,11 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("address-reported", "", "", "", "Email change reported as not yours, and undone"),
 		you("password-reset", "", "", "", "Password reset with an emailed link"),
 		operator("new-blogs-allowed", "", "New blogs allowed again"),
+		you("token-made", "", "", "laptop script", `Made the token "laptop script"`),
+		you("token-revoked", "", "", "laptop script", `Revoked the token "laptop script"`),
+		you("tokens-ended", "", "", "", "Every token was ended, because the account was recovered or reset"),
+		operator("tokens-ended", "", "Every token was ended, because the account was recovered or reset"),
+		{"token-refused", "", "", "laptop script", by, "", "", `The token "laptop script" was used after it ended`},
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)
@@ -225,8 +230,12 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 	_, doc := p.page("/account", http.StatusOK, p.signIn(vic, auth.MethodPasskey, firefoxOnMac))
 	var want []string
 	for i, event := range slices.Backward(events) {
-		parts := strings.SplitN(event.line, " | ", 2)
-		want = append(want, parts[0]+" | "+msg.DateTime(msg.English, from.Add(time.Duration(i)*time.Minute))+" | "+parts[1])
+		line, rest, named := strings.Cut(event.line, " | ")
+		line += " | " + msg.DateTime(msg.English, from.Add(time.Duration(i)*time.Minute))
+		if named {
+			line += " | " + rest
+		}
+		want = append(want, line)
 	}
 	want = append(want, "Account created | 27 November 2026, 09:00 UTC | "+byOperator)
 	got := logLines(t, doc)

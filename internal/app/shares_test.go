@@ -128,7 +128,7 @@ func TestShareOnlyDrafts(t *testing.T) {
 
 	published := w.create(t, alice, titled("Out", "published"), app.HowPublish)
 	ed := text("scheduled")
-	ed.Date = w.localIn(t, alice, w.now().Add(48*time.Hour))
+	ed.Date = formDate(w.localIn(t, alice, w.now().Add(48*time.Hour)))
 	scheduled := w.create(t, alice, ed, app.HowPublish)
 	if r := w.row(t, scheduled); r.state != "scheduled" {
 		t.Fatalf("the post is %s, want scheduled", r.state)
@@ -217,7 +217,7 @@ func TestShareEnds(t *testing.T) {
 		}},
 		{name: "scheduled", by: alice, end: func(t *testing.T, id account.PublicID, _ auth.Token) {
 			ed := text("draft")
-			ed.Date = w.localIn(t, alice, w.now().Add(24*time.Hour))
+			ed.Date = formDate(w.localIn(t, alice, w.now().Add(24*time.Hour)))
 			w.saved(t, alice, id, 1, ed, app.HowPublish)
 		}},
 		{name: "deleted", by: alice, end: func(t *testing.T, id account.PublicID, _ auth.Token) {

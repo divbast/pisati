@@ -590,15 +590,15 @@ func hiddenWorld(t *testing.T) (*pisati, *http.Cookie, []account.PublicID) {
 	owner := p.signIn(p.account("olive", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
 	wanda := p.writer("wanda", account.RoleUser)
 	p.setBlog(wanda, "Wanda", nil)
-	draft := p.newPost(wanda, app.Edit{Title: "Draft " + w, Text: "About " + w + ".\n\n#" + w, Lang: "en"}, app.HowSave)
+	draft := p.newPost(wanda, app.Edit{Date: post.NoDate{}, Title: "Draft " + w, Text: "About " + w + ".\n\n#" + w, Lang: "en"}, app.HowSave)
 	later := p.newPost(wanda, app.Edit{
-		Title: "Later " + w, Text: "Soon " + w + ".", Lang: "en", Date: "2099-01-01T09:00",
+		Title: "Later " + w, Text: "Soon " + w + ".", Lang: "en", Date: formDate("2099-01-01T09:00"),
 	}, app.HowPublish)
-	older := p.newPost(wanda, app.Edit{Title: "Notes " + w, Text: "First " + w + ".", Lang: "en"}, app.HowSave)
-	p.save(wanda, older, 1, app.Edit{Title: "Notes", Text: "Public words.", Lang: "en"}, app.HowPublish)
+	older := p.newPost(wanda, app.Edit{Date: post.NoDate{}, Title: "Notes " + w, Text: "First " + w + ".", Lang: "en"}, app.HowSave)
+	p.save(wanda, older, 1, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "Public words.", Lang: "en"}, app.HowPublish)
 	pia := p.writer("pia", account.RoleUser)
 	p.setBlog(pia, "Pia "+w, func(f *app.SettingsForm) { f.Visibility = "private" })
-	private := p.publish(pia, "mine", app.Edit{Title: "Mine " + w, Text: "Private " + w + ".\n\n#" + w})
+	private := p.publish(pia, "mine", app.Edit{Date: post.NoDate{}, Title: "Mine " + w, Text: "Private " + w + ".\n\n#" + w})
 	ids := []account.PublicID{draft, later, older, private}
 	for _, id := range ids {
 		p.indexed(id)
@@ -856,10 +856,10 @@ func TestSuspendedEverywhere(t *testing.T) {
 
 	hidden, empty := newFedWorld(t, options{mail: true}), newEmptyFedWorld(t, options{mail: true})
 	ann := hidden.ann
-	hidden.publish(ann, "tagged", app.Edit{Title: "Tagged", Text: "About #rain."})
-	hidden.publish(ann, "about", app.Edit{Title: "About", Text: "A page.", Kind: post.KindPage, Menu: "1"})
-	moved := hidden.publish(ann, "old", app.Edit{Title: "Moved", Text: "Moved."})
-	hidden.save(ann, moved, 1, app.Edit{Title: "Moved", Text: "Moved.", Slug: "new", Lang: "en"}, app.HowPublish)
+	hidden.publish(ann, "tagged", app.Edit{Date: post.NoDate{}, Title: "Tagged", Text: "About #rain."})
+	hidden.publish(ann, "about", app.Edit{Date: post.NoDate{}, Title: "About", Text: "A page.", Kind: post.KindPage, Menu: "1"})
+	moved := hidden.publish(ann, "old", app.Edit{Date: post.NoDate{}, Title: "Moved", Text: "Moved."})
+	hidden.save(ann, moved, 1, app.Edit{Date: post.NoDate{}, Title: "Moved", Text: "Moved.", Slug: "new", Lang: "en"}, app.HowPublish)
 	if err := hidden.blogs.SaveCSS(t.Context(), hidden.session(ann.cookie), ann.blog.PublicID, "p { color: oklch(50% 0.1 30) }"); err != nil {
 		t.Fatalf("SaveCSS: %v", err)
 	}

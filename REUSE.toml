@@ -13,6 +13,12 @@ path = "internal/store/storedb/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# ogen's output, from api/openapi.yaml.
+[[annotations]]
+path = "internal/api/apigen/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # templ's output, from each .templ file beside it. templ carries the
 # template's own header into the code it writes; this holds should that
 # ever change.
@@ -236,5 +242,13 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 # syntax, and Go's fuzz inputs have a fixed format.
 [[annotations]]
 path = ["internal/core/apdoc/testdata/golden/**", "internal/core/apdoc/testdata/fuzz/**"]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The import reader's sample files, read whole as a writer's files are,
+# so a header would be part of the text or the front matter they test,
+# and its fuzz inputs, in Go's fixed format.
+[[annotations]]
+path = "internal/importfile/testdata/**"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"

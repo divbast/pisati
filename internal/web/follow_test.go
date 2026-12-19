@@ -18,6 +18,7 @@ import (
 	"github.com/divbast/pisati/internal/activitypub/webfinger"
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -334,7 +335,7 @@ func TestBlogPagesShowTheHandle(t *testing.T) {
 	w.federate(sitecfg.On)
 	bob := w.writer("bob", account.RoleUser)
 	w.setBlog(bob, "Bob", func(f *app.SettingsForm) { f.Visibility = "unlisted" })
-	w.publish(bob, "hi", app.Edit{Title: "Hi", Text: "Hi."})
+	w.publish(bob, "hi", app.Edit{Date: post.NoDate{}, Title: "Hi", Text: "Hi."})
 	for _, target := range []string{"/bob/", "/bob/hi"} {
 		if rec, _ := w.page(target, http.StatusOK); strings.Contains(rec.Body.String(), "/_/follow") {
 			t.Errorf("%s: an unlisted blog shows the form", target)

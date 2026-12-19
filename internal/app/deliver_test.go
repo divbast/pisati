@@ -1139,7 +1139,7 @@ func TestDeliveriesDoNotStarveTheDefaultQueue(t *testing.T) {
 	t.Parallel()
 	w := newDelivWorld(t)
 	ed := text("Later.")
-	ed.Date = at.Add(time.Hour).Format("2006-01-02T15:04")
+	ed.Date = formDate(at.Add(time.Hour).Format("2006-01-02T15:04"))
 	later := w.create(t, w.ann, ed, app.HowPublish)
 	w.clock2(t).set(at.Add(2 * time.Hour))
 	inBubbleWith(t, func(t *testing.T) {

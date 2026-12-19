@@ -182,7 +182,7 @@ func TestPostSearchPublishedOnly(t *testing.T) {
 	w.create(t, open, titled("Shown", "alpha"), app.HowPublish)
 	w.create(t, open, titled("Draft", "bravo"), app.HowSave)
 	later := titled("Later", "charlie")
-	later.Date = tomorrow
+	later.Date = formDate(tomorrow)
 	w.create(t, open, later, app.HowPublish)
 	edited := w.create(t, open, titled("Edited", "delta"), app.HowPublish)
 	w.saved(t, open, edited, 1, titled("Edited", "echo"), app.HowPublish)

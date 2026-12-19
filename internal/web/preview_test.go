@@ -77,7 +77,8 @@ func (p *pisati) newPost(bw blogWriter, e app.Edit, h app.How) account.PublicID 
 	if _, err := rand.Read(key[:]); err != nil {
 		p.t.Fatal(err)
 	}
-	id, res, err := p.posts.Create(p.t.Context(), p.session(bw.cookie), bw.blog.PublicID, key, e, h)
+	made, err := p.posts.Create(p.t.Context(), p.session(bw.cookie), bw.blog.PublicID, key, e, h)
+	id, res := made.ID, made.Result
 	if err != nil {
 		p.t.Fatalf("Create: %v", err)
 	}
@@ -89,7 +90,7 @@ func (p *pisati) newPost(bw blogWriter, e app.Edit, h app.How) account.PublicID 
 
 // edit is an Edit of a post in English with the text s.
 func edit(s string) app.Edit {
-	return app.Edit{Text: s, Lang: "en"}
+	return app.Edit{Date: post.NoDate{}, Text: s, Lang: "en"}
 }
 
 // previewPath is the address of the writer's preview of the post id.
@@ -644,10 +645,10 @@ func TestPromisedClassesExist(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
-	page := app.Edit{Title: "About", Text: "About me.", Lang: "en", Kind: post.KindPage, Menu: "1"}
+	page := app.Edit{Date: post.NoDate{}, Title: "About", Text: "About me.", Lang: "en", Kind: post.KindPage, Menu: "1"}
 	p.newPost(uma, page, app.HowPublish)
 	for _, f := range []render.Font{render.FontSerif, render.FontSans, render.FontMono, render.FontWrap, render.FontCode} {
-		e := app.Edit{Title: "Titled", Text: "A #tag.", Lang: "en", Font: f}
+		e := app.Edit{Date: post.NoDate{}, Title: "Titled", Text: "A #tag.", Lang: "en", Font: f}
 		id := p.newPost(uma, e, app.HowPublish)
 		_, doc := p.page(previewPath(id), http.StatusOK, uma.cookie)
 		note(doc)
@@ -659,7 +660,7 @@ func TestPromisedClassesExist(t *testing.T) {
 		if i == 10 {
 			text = "The start.\n\n<!--more-->\n\nThe rest."
 		}
-		p.newPost(uma, app.Edit{Title: "Post", Text: text, Lang: "en", Date: fmt.Sprintf("2026-01-%02dT10:00", i+1)},
+		p.newPost(uma, app.Edit{Title: "Post", Text: text, Lang: "en", Date: formDate(fmt.Sprintf("2026-01-%02dT10:00", i+1))},
 			app.HowPublish)
 	}
 	novel := p.writer("nova", account.RoleUser)
@@ -670,7 +671,7 @@ func TestPromisedClassesExist(t *testing.T) {
 		t.Fatalf("SaveSettings: %v", err)
 	}
 	for i, slug := range []string{"one", "two", "three"} {
-		p.newPost(novel, app.Edit{Title: slug, Text: "Text.", Slug: slug, Lang: "en", Date: fmt.Sprintf("2026-01-0%dT10:00", i+1)},
+		p.newPost(novel, app.Edit{Title: slug, Text: "Text.", Slug: slug, Lang: "en", Date: formDate(fmt.Sprintf("2026-01-0%dT10:00", i+1))},
 			app.HowPublish)
 	}
 	for _, target := range []string{"/uma/", "/uma/page/2", "/uma/tag/rain", "/uma/archive", "/nova/two", "/uma/search?q=rain"} {
@@ -715,7 +716,7 @@ func TestBlogAreaCarriesItsOwnLanguage(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("SaveSettings: %v", err)
 	}
-	id := p.newPost(uma, app.Edit{Text: "Hallo.", Lang: "de", Dir: render.DirLTR, Font: render.FontMono}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Text: "Hallo.", Lang: "de", Dir: render.DirLTR, Font: render.FontMono}, app.HowSave)
 	_, doc := p.page(previewPath(id), http.StatusOK, uma.cookie)
 	frame := one(t, byAttr(doc, "div", "class", "blog-frame"), "the frame")
 	area := frame.FirstChild
@@ -893,10 +894,10 @@ func TestPreviewShowsTheDateAsThePostPage(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Zone = "Australia/Sydney" })
-	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: "2026-11-26T14:05"})
+	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: formDate("2026-11-26T14:05")})
 	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, sydney)
 
-	draft := p.newPost(uma, app.Edit{Title: "Draft", Text: "Text.", Lang: "en", Date: "2026-11-26T14:05"}, app.HowSave)
+	draft := p.newPost(uma, app.Edit{Title: "Draft", Text: "Text.", Lang: "en", Date: formDate("2026-11-26T14:05")}, app.HowSave)
 
 	_, page := p.page("/uma/hello", http.StatusOK)
 	onPage := one(t, all(page, "time"), "the post page's date")
@@ -923,4 +924,14 @@ func TestPreviewShowsTheDateAsThePostPage(t *testing.T) {
 			t.Errorf("%s's datetime is %q, want the post page's %q", tc.what, got, attrOr(onPage, "datetime"))
 		}
 	}
+}
+
+// formDate returns the date app.FormDate reads from s, and panics on one
+// it refuses: a test's own date is always one it reads.
+func formDate(s string) post.DateGiven {
+	d, err := app.FormDate(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
 }

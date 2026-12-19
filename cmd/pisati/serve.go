@@ -25,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/divbast/pisati/internal/api"
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/auth"
@@ -815,13 +816,22 @@ func startNewAccounts(h Host, cfg config.Config, token auth.SetupToken, st *stat
 	return err
 }
 
-// startPublishing makes, in order, into uc, the share links, the blogs
-// and posts, the reader, the search, the use cases that send mail, the
+// startPublishing makes, in order, into uc, the share links, the tokens,
+// the blogs and posts, the reader, the search, the use cases that send mail, the
 // feeds and the sitemaps.
 func startPublishing(ctx context.Context, h Host, cfg config.Config, st *state, b serveBase, log *slog.Logger,
 	uc *accountUseCases,
 ) (err error) {
 	uc.shares, err = app.NewShares(app.SharesDeps{Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand})
+	if err != nil {
+		return err
+	}
+	// A token's lines are logged as the API's calls run, so each carries
+	// its call's request ID, as the API's own lines do.
+	uc.tokens, err = app.NewTokens(app.TokensDeps{
+		Store: st.db, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand,
+		Logger: slog.New(httpx.LogRequestIDs(log.Handler())),
+	})
 	if err != nil {
 		return err
 	}
@@ -839,6 +849,9 @@ func startPublishing(ctx context.Context, h Host, cfg config.Config, st *state, 
 		Rand: h.Rand, Base: cfg.Server.BaseURL, MailOn: b.sendMail.opts.On,
 	})
 	if err != nil {
+		return err
+	}
+	if uc.imports, err = app.NewImport(app.ImportDeps{Store: st.db, Posts: uc.posts}); err != nil {
 		return err
 	}
 	if uc.reader, err = app.NewReader(app.ReaderDeps{Reading: uc.reading, Mode: cfg.Site.Mode}); err != nil {
@@ -944,6 +957,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "expired notices", Run: uc.notices.Sweep},
 		{What: "invites ended 30 days ago", Run: uc.invites.Sweep},
 		{What: "expired share links", Run: uc.shares.Sweep},
+		{What: "tokens ended 30 days ago", Run: uc.tokens.Sweep},
 		{What: "expired unlocks of password blogs", Run: uc.unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},
 		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
@@ -1136,7 +1150,9 @@ type accountUseCases struct {
 	passkeys    *app.Passkeys
 	blogs       *app.Blogs
 	posts       *app.Posts
+	imports     *app.Import
 	shares      *app.Shares
+	tokens      *app.Tokens
 	reading     *app.Reading
 	reader      *app.Reader
 	feeds       *app.Feeds
@@ -1257,7 +1273,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
@@ -1268,26 +1284,69 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
+	apiHandler, err := newAPI(h, cfg, clientIP, uc, site.Missing(), log)
+	if err != nil {
+		return nil, err
+	}
 	// A path that holds a token is logged as its route's pattern, whatever
-	// answers it, a refusal before the site's routes included.
+	// answers it, a refusal before the site's routes included. No path of
+	// the API holds one: its token comes in a header.
 	tokens, err := httpx.NewPathMask(web.TokenPaths()...)
 	if err != nil {
 		return nil, err
 	}
-	return httpx.Chain(site.Handler(),
+	// Under /api/v1 the outer refusals are problems, as every answer of
+	// the API is; anywhere else they are the site's pages.
+	refuse := api.Refusals(site)
+	// The API sits outside the session middleware: nothing under /api/v1
+	// reads, renews or sets the session's cookie.
+	website := web.SessionMiddleware(uc.sessions, uc.badCookies, log)(site.Handler())
+	split := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if api.Under(r) {
+			apiHandler.ServeHTTP(w, r)
+			return
+		}
+		website.ServeHTTP(w, r)
+	})
+	return httpx.Chain(split,
 		httpx.RequestID(),
 		httpx.Recover(log, tokens),
 		tel.HTTP(h.Clock, cfg.Server.TrustedProxies),
 		httpx.AccessLog(log, h.Clock, tokens),
 		httpx.SecurityHeaders(base, cfg.Server.HSTS, cfg.Dev),
-		// Other servers post to the inboxes, and mail clients' servers to an
-		// unsubscribe link (RFC 8058), with neither Sec-Fetch-Site nor
-		// Origin. The federation's routes have limiters of their own; the
-		// unsubscribe link keeps the page limiter.
-		httpx.CrossOrigin(base, site, web.HeaderlessPost),
-		pages.MiddlewareSkipping(clientIP, site, web.FederationRoute),
-		web.SessionMiddleware(uc.sessions, uc.badCookies, log),
+		httpx.CrossOrigin(base, refuse, headerless),
+		pages.MiddlewareSkipping(clientIP, refuse, web.FederationRoute),
 	), nil
+}
+
+// headerless reports whether r may come with neither Sec-Fetch-Site nor
+// Origin, as a program sends it: other servers' posts to the inboxes and
+// mail clients' servers' to an unsubscribe link (RFC 8058), by POST
+// alone, and every call of the API, by any method, whose token comes in
+// a header and never in a cookie. The federation's routes have limiters
+// of their own; the unsubscribe link and the API keep the page limiter.
+func headerless(r *http.Request) bool {
+	return (r.Method == http.MethodPost && web.HeaderlessPost(r)) || api.Under(r)
+}
+
+// newAPI returns the API's handler over uc's use cases, with its limiters
+// made from their presets, reading the time from h's clock, and missing,
+// which answers while the site has the API off.
+func newAPI(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler,
+	log *slog.Logger,
+) (http.Handler, error) {
+	byToken, err := httpx.NewLimiter(httpx.APITokenLimiterOptions(), h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	byAddress, err := httpx.NewLimiter(httpx.APIBadTokenLimiterOptions(), h.Clock)
+	if err != nil {
+		return nil, err
+	}
+	return api.New(api.Deps{
+		Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
+		Mode: cfg.Site.Mode, ByToken: byToken, ByAddress: byAddress, ClientIP: clientIP, Log: log, Missing: missing,
+	})
 }
 
 // gopherOrigin returns where g has Pisati serve Gopher, as its items and
@@ -1306,7 +1365,8 @@ func gopherOrigin(g config.Gopher) gophersite.Origin {
 // its own; the previews', the share links', the pad's saves', the
 // tries at a password blog's password and the searches'; and the
 // federation's: the inboxes', by address and by the signing server's
-// host, the documents', WebFinger's and NodeInfo's, and the follows'.
+// host, the documents', WebFinger's and NodeInfo's, and the follows';
+// and the imports', by account.
 func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 	var ls web.Limiters
 	var err error
@@ -1334,6 +1394,7 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		{&ls.WebFinger, httpx.WebFingerLimiterOptions()},
 		{&ls.Follow, httpx.FollowLimiterOptions()},
 		{&ls.Subscribe, httpx.SubscribeLimiterOptions()},
+		{&ls.Import, httpx.ImportLimiterOptions()},
 	} {
 		if *l.to, err = httpx.NewLimiter(l.opts, clock); err != nil {
 			return web.Limiters{}, err

@@ -80,6 +80,10 @@ func TestLimiterPresets(t *testing.T) {
 			name: "FollowHostLimiterOptions", got: httpx.FollowHostLimiterOptions(),
 			want: httpx.LimiterOptions{Rate: 1, Burst: 30, MaxEntries: 4096, Idle: 10 * time.Minute},
 		},
+		{
+			name: "ImportLimiterOptions", got: httpx.ImportLimiterOptions(),
+			want: httpx.LimiterOptions{Rate: 1.0 / 60, Burst: 10, MaxEntries: 65536, Idle: 10 * time.Minute},
+		},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s() = %+v, want %+v", tt.name, tt.got, tt.want)

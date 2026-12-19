@@ -21,15 +21,17 @@ import (
 // is not one it made, and is refused. GET, HEAD and OPTIONS pass whatever
 // they carry.
 //
-// serverPost names the POSTs that other servers send, which carry
-// neither header, as a delivery to an inbox does: such a POST, with
-// neither header, passes. Every other rule holds for it: one that says it
-// is cross-site or same-site, or carries an Origin that is not the site's,
-// is refused as any other. A nil serverPost names none.
+// headerless names the requests that programs send, which carry neither
+// header, as another server's delivery to an inbox does, or a call of the
+// API: it is asked of every request by a method but GET, HEAD or OPTIONS
+// that carries neither header, and such a request it names passes, by
+// whatever method. Every other rule holds for it: one that says it is
+// cross-site or same-site, or carries an Origin that is not the site's,
+// is refused as any other. A nil headerless names none.
 //
 // The zero BaseURL is a bug, since config.Load never returns one, and so
 // is a nil refuse: CrossOrigin panics on either.
-func CrossOrigin(base config.BaseURL, refuse Refuser, serverPost func(*http.Request) bool) Middleware {
+func CrossOrigin(base config.BaseURL, refuse Refuser, headerless func(*http.Request) bool) Middleware {
 	if refuse == nil {
 		panic("httpx.CrossOrigin was given no Refuser, " + bug)
 	}
@@ -51,7 +53,7 @@ func CrossOrigin(base config.BaseURL, refuse Refuser, serverPost func(*http.Requ
 		guarded := check(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !safeMethod(r.Method) && r.Header.Get("Sec-Fetch-Site") == "" && r.Header.Get("Origin") == "" {
-				if r.Method == http.MethodPost && serverPost != nil && serverPost(r) {
+				if headerless != nil && headerless(r) {
 					next.ServeHTTP(w, r)
 					return
 				}

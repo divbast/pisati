@@ -179,7 +179,7 @@ func TestPublishSendsCreate(t *testing.T) {
 
 	// By its schedule: nothing until the publish job publishes it.
 	later := text("Later.")
-	later.Date = w.now().Add(time.Hour).UTC().Format("2006-01-02T15:04")
+	later.Date = formDate(w.now().Add(time.Hour).UTC().Format("2006-01-02T15:04"))
 	sched := w.create(t, w.ann, later, app.HowPublish)
 	if n := len(w.outbox(t)); n != 1 {
 		t.Fatalf("a scheduled post queued %d activities, want none yet", n-1)
@@ -336,7 +336,7 @@ func TestNothingIsSentForAHiddenBlog(t *testing.T) {
 			}
 			save(earlier, 1, titled("Before", "Changed."), app.HowPublish)
 			save(earlier, 2, titled("Before", "Changed."), app.HowUnpublish)
-			_, _, err := w.posts.Create(t.Context(), sess, w.ann.blog.PublicID, newKey(t), titled("New", "New."), app.HowPublish)
+			_, err := w.posts.Create(t.Context(), sess, w.ann.blog.PublicID, newKey(t), titled("New", "New."), app.HowPublish)
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
@@ -364,7 +364,7 @@ func TestPagesAreNeverSent(t *testing.T) {
 	t.Parallel()
 	w := newSendWorld(t)
 	page := func(text string) app.Edit {
-		return app.Edit{Title: "About", Text: text, Lang: "en", Kind: post.KindPage, Menu: "1"}
+		return app.Edit{Date: post.NoDate{}, Title: "About", Text: text, Lang: "en", Kind: post.KindPage, Menu: "1"}
 	}
 	id := w.create(t, w.ann, page("About me."), app.HowPublish)
 	w.saved(t, w.ann, id, 1, page("About me, again."), app.HowPublish)

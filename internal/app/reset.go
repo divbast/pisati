@@ -486,8 +486,8 @@ func (r *Resets) finish(ctx context.Context, in ResetForm, acct account.Account,
 
 // reset sets h as acct's password, through q, from the browser agent: the
 // link is spent, the second steps begun with the old password end, every
-// session ends and every browser is forgotten, and password-reset is
-// recorded, which raises its notice.
+// session ends, every browser is forgotten and every token ends, as
+// endTokens does, and password-reset is recorded, which raises its notice.
 func (r *Resets) reset(ctx context.Context, q *storedb.Queries, ops *opLog, acct account.Account, h auth.Hash,
 	agent auth.Agent,
 ) error {
@@ -509,6 +509,9 @@ func (r *Resets) reset(ctx context.Context, q *storedb.Queries, ops *opLog, acct
 		return err
 	}
 	if err := revokeDevices(ctx, q, acct.ID, DeviceCookie{}); err != nil {
+		return err
+	}
+	if err := endTokens(ctx, log, acct.ID, ActorAccount, agent); err != nil {
 		return err
 	}
 	return log.record(ctx, acct.ID, Event{Kind: EventPasswordReset, Actor: ActorAccount, Agent: agent})

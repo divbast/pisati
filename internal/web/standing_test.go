@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/core/admin"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -97,7 +98,7 @@ func TestSuspendedEditorHasNoSave(t *testing.T) {
 	l := msg.English
 	p := newPisati(t, options{mail: true})
 	uma := p.writer("uma", account.RoleUser)
-	id := p.newPost(uma, app.Edit{Title: "Notes", Text: "First words.", Lang: "en"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Notes", Text: "First words.", Lang: "en"}, app.HowSave)
 	write, edit, settings := blogPath(uma.blog.PublicID, "/write"), postPath(id)+"/edit", blogPath(uma.blog.PublicID, "/settings")
 
 	_, doc := p.page(edit, http.StatusOK, uma.cookie)

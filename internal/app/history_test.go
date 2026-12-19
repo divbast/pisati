@@ -111,7 +111,7 @@ func TestCompareRevision(t *testing.T) {
 
 	// The comparison carries the working copy's language and direction,
 	// which the page marks the texts with.
-	w.saved(t, alice, id, 3, app.Edit{Text: "سلام", Lang: "fa", Dir: render.DirRTL}, app.HowAutosave)
+	w.saved(t, alice, id, 3, app.Edit{Date: post.NoDate{}, Text: "سلام", Lang: "fa", Dir: render.DirRTL}, app.HowAutosave)
 	if c, err := w.posts.Compare(t.Context(), w.sess(t, alice), id, 1); err != nil || c.Lang.String() != "fa" ||
 		c.Dir != render.DirRTL {
 		t.Errorf("Compare is in %q, %v (%v), want fa, rtl", c.Lang, c.Dir, err)

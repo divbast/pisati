@@ -4,6 +4,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -35,20 +36,42 @@ const (
 	FieldBlog Field = "blog"
 )
 
-// Edit is the pad's form as a request gives it: the title, text, slug,
-// date, language and menu place as typed, each parsed here by its rule,
-// and the font, direction, kind and blog as chosen. Slug "" makes one
-// from the title. Date "" is none; any other is a date and time as an
-// HTML datetime-local field sends it, read in the time zone of the blog
-// the post is in when the form is sent. Menu is read for a page alone.
-// Blog is the blog the post is in; the zero PublicID keeps it where it
-// is, and any other blog of the writer's moves it there.
+// Edit is a post as a writer saves it: the title, text, slug, language
+// and menu place as typed, each parsed here by its rule; the date as
+// given; and the font, direction, kind and blog as chosen. Slug "" makes
+// one from SlugBase, else from the title, and Lang "" puts the post in
+// the language of the blog it is in. SlugBase, which an import gives as
+// the slug of a file's name, is cleaned as a slug, and gets -2 and on
+// when another post in the blog has it, or the blog's own pages use it,
+// as a slug made from the title does; "" is none. Date is post.NoDate for none; a post.WallTime, read
+// in the time zone of the blog the post is in when it is saved, as
+// FormDate reads a form's; or a post.At. A nil Date is a bug. Menu is
+// read for a page alone. Blog is the blog the post is in; the zero
+// PublicID keeps it where it is, and any other blog of the writer's
+// moves it there.
 type Edit struct {
-	Title, Text, Slug, Date, Lang, Menu string
-	Font                                render.Font
-	Dir                                 render.Dir
-	Kind                                post.Kind
-	Blog                                account.PublicID
+	Title, Text, Slug, Lang, Menu string
+	SlugBase                      string
+	Date                          post.DateGiven
+	Font                          render.Font
+	Dir                           render.Dir
+	Kind                          post.Kind
+	Blog                          account.PublicID
+}
+
+// FormDate returns the date a pad's form gives as s: post.NoDate for "",
+// and otherwise a post.WallTime, s being a date and time as an HTML
+// datetime-local field sends it. Any other s is an *InvalidError of
+// FieldDate, Malformed, wrapping post.ErrTimeForm.
+func FormDate(s string) (post.DateGiven, error) {
+	if s == "" {
+		return post.NoDate{}, nil
+	}
+	w, err := post.ParseWallTime(s)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", &InvalidError{Field: FieldDate, Reason: Malformed}, err)
+	}
+	return w, nil
 }
 
 // How is what a save does beside writing the working copy. The zero How
@@ -91,6 +114,27 @@ func (h How) String() string {
 // so that the same form sent twice makes one post. The zero CreateKey is
 // none: each create without one makes a post of its own.
 type CreateKey [16]byte
+
+// CreateKeyOf returns the CreateKey of a key a program sends with a new
+// post through the API, with the token whose public ID is token: the
+// first 16 bytes of the SHA-256 of "api", a zero byte, token, a zero byte
+// and clientKey. The prefix keeps it apart from any key a pad page draws,
+// and the token keeps one program's keys apart from another's, so that
+// no token finds a post another made by sending its key.
+func CreateKeyOf(token account.PublicID, clientKey string) CreateKey {
+	sum := sha256.Sum256([]byte("api\x00" + token.String() + "\x00" + clientKey))
+	return CreateKey(sum[:16])
+}
+
+// Created is what Posts.Create answers: the post's public ID; what a save
+// of it answers; and Again, true when a post had been made under the key
+// in the blog before, whatever Result holds, so that the post was not
+// made by this call.
+type Created struct {
+	ID     account.PublicID
+	Result SaveResult
+	Again  bool
+}
 
 // PublishArgs are the arguments of the job that publishes a scheduled
 // post at its time: the post's ID alone, never its text or title. A
@@ -212,7 +256,8 @@ func (p *Posts) Made() error {
 // is overdue, scheduled for a time that has passed; whether its working
 // copy differs from the copy its readers see, or, scheduled, will see;
 // and whether its date is after now, so that publishing it schedules it.
-// Email is whether the pad links to the post's email page.
+// Email is whether the pad links to the post's email page. BlogName is
+// the name of the blog the post is in, which its public address holds.
 // MathsFailed and DisplayTitle are what a render drew of it: how many
 // maths expressions it could not draw, and its display title, "" for
 // none. They come from the render kept of its working copy while that is
@@ -226,6 +271,7 @@ type PostView struct {
 	Changed      bool
 	Future       bool
 	Email        bool
+	BlogName     blog.Name
 	MathsFailed  int
 	DisplayTitle string
 }

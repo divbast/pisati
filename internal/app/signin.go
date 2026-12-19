@@ -999,6 +999,9 @@ func (s *SignIn) proven(ctx context.Context, q *storedb.Queries, at *attempt, se
 		if err := log.record(ctx, acct.ID, Event{Kind: EventRecoveryCodeUsed, Actor: ActorAccount, Agent: sess.Agent()}); err != nil {
 			return nil, err
 		}
+		if err := endTokens(ctx, log, acct.ID, ActorAccount, sess.Agent()); err != nil {
+			return nil, err
+		}
 	}
 	if err := log.record(ctx, acct.ID, Event{Kind: EventSignedIn, Method: m, Actor: ActorAccount, Agent: sess.Agent()}); err != nil {
 		return nil, err
@@ -1746,6 +1749,9 @@ func (s *SignIn) signedIn(ctx context.Context, q *storedb.Queries, at *attempt, 
 	log := s.log.in(q, &at.ops)
 	if m == auth.MethodPasswordRecovery {
 		if err := log.record(ctx, acct.ID, Event{Kind: EventRecoveryCodeUsed, Actor: ActorAccount, Agent: agent}); err != nil {
+			return nil, err
+		}
+		if err := endTokens(ctx, log, acct.ID, ActorAccount, agent); err != nil {
 			return nil, err
 		}
 	}

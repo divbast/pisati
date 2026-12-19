@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/logtest"
 	"github.com/divbast/pisati/internal/testtier"
@@ -32,7 +33,7 @@ func TestSearchNeverInAddress(t *testing.T) {
 	olive := p.signIn(p.account("olive", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
 	wanda := p.writer("wanda", account.RoleUser)
 	p.setBlog(wanda, "Zygomorphic notes", nil)
-	id := p.publish(wanda, "flowers", app.Edit{Title: "Flowers", Text: "A quixotic flower."})
+	id := p.publish(wanda, "flowers", app.Edit{Date: post.NoDate{}, Title: "Flowers", Text: "A quixotic flower."})
 	p.indexed(id)
 
 	w, doc := p.page("/admin/search", http.StatusOK, olive)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
 )
 
@@ -39,6 +40,39 @@ func RequestID() Middleware {
 func RequestIDFrom(ctx context.Context) (string, bool) {
 	id, ok := ctx.Value(requestIDKey{}).(string)
 	return id, ok
+}
+
+// LogRequestIDs returns a handler that passes each record to h, with
+// the ID RequestID gave the request whose context the record is logged
+// with, as request_id, when there is one: so that the lines code outside
+// this package logs of a request can be matched to its access line.
+func LogRequestIDs(h slog.Handler) slog.Handler {
+	return requestIDs{inner: h}
+}
+
+// requestIDs is LogRequestIDs' handler, over inner.
+type requestIDs struct {
+	inner slog.Handler
+}
+
+func (h requestIDs) Enabled(ctx context.Context, l slog.Level) bool {
+	return h.inner.Enabled(ctx, l)
+}
+
+func (h requestIDs) Handle(ctx context.Context, r slog.Record) error {
+	if id, ok := RequestIDFrom(ctx); ok {
+		r = r.Clone()
+		r.AddAttrs(slog.String("request_id", id))
+	}
+	return h.inner.Handle(ctx, r)
+}
+
+func (h requestIDs) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return requestIDs{inner: h.inner.WithAttrs(attrs)}
+}
+
+func (h requestIDs) WithGroup(name string) slog.Handler {
+	return requestIDs{inner: h.inner.WithGroup(name)}
 }
 
 // random128 returns 128 bits from crypto/rand.

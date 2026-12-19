@@ -81,21 +81,23 @@ type pisati struct {
 	clock    func() time.Time
 	// held is the site's clock when the test gave none: the wall clock,
 	// which atOneInstant holds still.
-	held      *heldClock
-	keys      *crypto.Keyring
-	creds     *app.Credentials
-	flows     *app.Flows
-	throttle  *app.Throttle
-	steps     *app.SignIn
-	notices   *app.Notices
-	enrol     *app.Enrolment
-	stepUp    *app.StepUp
-	manage    *app.Manage
-	links     *app.Links
-	setup     *app.Setup
-	signups   *app.Signups
-	invites   *app.Invites
-	passkeys  *app.Passkeys
+	held     *heldClock
+	keys     *crypto.Keyring
+	creds    *app.Credentials
+	flows    *app.Flows
+	throttle *app.Throttle
+	steps    *app.SignIn
+	notices  *app.Notices
+	enrol    *app.Enrolment
+	stepUp   *app.StepUp
+	manage   *app.Manage
+	links    *app.Links
+	setup    *app.Setup
+	signups  *app.Signups
+	invites  *app.Invites
+	passkeys *app.Passkeys
+	// tokens makes, lists and revokes the accounts' personal tokens.
+	tokens    *app.Tokens
 	renderer  *app.Renderer
 	sitePages *app.SitePages
 	// panel reads the admin panel, and moderation allows new blogs again.
@@ -115,6 +117,7 @@ type pisati struct {
 	followForm *app.FollowForm
 	shares     *app.Shares
 	posts      *app.Posts
+	imports    *app.Import
 	unlocks    *app.Unlocks
 	reading    *app.Reading
 	reader     *app.Reader
@@ -321,6 +324,11 @@ func newPisati(t testing.TB, o options) *pisati {
 	p.newAddresses(t, o, securityLog, log)
 	p.newAdminSearch(t)
 	p.newAdminUses(t, o, log)
+	if p.tokens, err = app.NewTokens(app.TokensDeps{
+		Store: o.store, Log: securityLog, Clock: o.clock, Rand: rand.Reader, Logger: log,
+	}); err != nil {
+		t.Fatalf("NewTokens: %v", err)
+	}
 	lims := limiters(t, o.clock)
 	if o.limiters != nil {
 		lims = *o.limiters
@@ -331,7 +339,7 @@ func newPisati(t testing.TB, o options) *pisati {
 		Sessions: p.sessions, Accounts: p.accounts, Settings: p.settings, SecurityLog: securityLog,
 		Flows: p.flows, Credentials: p.creds, Throttle: p.throttle, SignIn: p.steps, Notices: p.notices,
 		Enrolment: p.enrol, StepUp: p.stepUp, Manage: p.manage, Links: p.links, Setup: p.setup, Signups: p.signups,
-		Invites: p.invites, Passkeys: p.passkeys, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, OIDC: p.oidc, Ways: ways,
+		Invites: p.invites, Passkeys: p.passkeys, Tokens: p.tokens, Blogs: p.blogs, Followers: p.followers, FollowForm: p.followForm, Posts: p.posts, Shares: p.shares, Import: p.imports, OIDC: p.oidc, Ways: ways,
 		Started: started, Reading: p.reading, Reader: p.reader, Feeds: p.feeds, Sitemaps: p.sitemaps, Unlocks: p.unlocks, Mode: o.mode,
 		Search: p.search, SitePages: p.sitePages, Panel: p.panel, Moderation: p.moderation, Version: testVersion, AdminReports: p.adminReports, AdminSearch: p.adminSearch,
 		AdminMail: p.adminMail, AdminHistory: p.adminHistory, AdminDigest: p.adminDigest, Jobs: queuedJobs{},
@@ -473,6 +481,9 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 		Rand: rand.Reader, Base: base, MailOn: o.mail,
 	}); err != nil {
 		t.Fatalf("NewPosts: %v", err)
+	}
+	if p.imports, err = app.NewImport(app.ImportDeps{Store: o.store, Posts: p.posts}); err != nil {
+		t.Fatalf("NewImport: %v", err)
 	}
 	table, err := throttle.NewTable(app.UnlockTableSize)
 	if err != nil {
@@ -713,6 +724,7 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		WebFinger:  made(httpx.WebFingerLimiterOptions()),
 		Follow:     made(httpx.FollowLimiterOptions()),
 		Subscribe:  made(httpx.SubscribeLimiterOptions()),
+		Import:     made(httpx.ImportLimiterOptions()),
 	}
 }
 
@@ -1092,6 +1104,8 @@ type request struct {
 	remote  string
 	// rawQuery, when not empty, is the query exactly as sent, unescaped.
 	rawQuery string
+	// stream, when not nil, is the body, sent chunked, in place of body.
+	stream io.Reader
 	// host, when not empty, is the Host the request names, which is
 	// otherwise the site's.
 	host string
@@ -1129,6 +1143,10 @@ func (p *pisati) do(req request) *httptest.ResponseRecorder {
 		r.Body = io.NopCloser(strings.NewReader(req.body))
 	case req.length > 0:
 		r.ContentLength = req.length
+	}
+	if req.stream != nil {
+		r.ContentLength = -1
+		r.Body = io.NopCloser(req.stream)
 	}
 	for _, c := range req.cookies {
 		r.AddCookie(c)

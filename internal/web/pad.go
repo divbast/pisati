@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/a-h/templ"
 
@@ -119,8 +120,29 @@ type padValues struct {
 func padValuesOf(c app.WorkingCopy) padValues {
 	return padValues{
 		title: c.Title, text: c.Text, blog: c.Blog.String(), kind: c.Kind.String(), menu: c.Menu,
-		font: c.Font.String(), lang: c.Lang, dir: c.Dir.String(), slug: c.Slug, date: c.Date,
+		font: c.Font.String(), lang: c.Lang, dir: c.Dir.String(), slug: c.Slug, date: dateText(c.Date, c.Zone),
 	}
+}
+
+// dateText returns d as the pad's date field shows it: a post.WallTime
+// as it was typed, and a post.At as the wall clock shows it in loc, a nil
+// loc being UTC, with seconds only when it has any; "" for none.
+func dateText(d post.DateGiven, loc *time.Location) string {
+	switch d := d.(type) {
+	case post.WallTime:
+		return d.String()
+	case post.At:
+		if loc == nil {
+			loc = time.UTC
+		}
+		at := d.Time().In(loc)
+		if at.Second() != 0 {
+			return at.Format("2006-01-02T15:04:05")
+		}
+		return at.Format("2006-01-02T15:04")
+	case post.NoDate, nil:
+	}
+	return ""
 }
 
 // padValuesFrom returns the pad's form as form sent it.
@@ -133,10 +155,11 @@ func padValuesFrom(form url.Values) padValues {
 	}
 }
 
-// edit returns v as app's Edit, or the field that holds what no pad
-// sends, and false: a kind, font or direction no pad offers, or a blog
-// that is no public ID. A blog left empty keeps the post where it is.
-func (v padValues) edit() (app.Edit, app.Field, bool) {
+// edit returns v as app's Edit, given the date app.FormDate read from
+// it, or the field that holds what no pad sends, and false: a kind, font
+// or direction no pad offers, or a blog that is no public ID. A blog left
+// empty keeps the post where it is.
+func (v padValues) edit(date post.DateGiven) (app.Edit, app.Field, bool) {
 	kind, ok := post.ParseKind(v.kind)
 	if !ok {
 		return app.Edit{}, kindField, false
@@ -156,7 +179,7 @@ func (v padValues) edit() (app.Edit, app.Field, bool) {
 		}
 	}
 	return app.Edit{
-		Title: v.title, Text: v.text, Slug: v.slug, Date: v.date, Lang: v.lang, Menu: v.menu, Font: font, Dir: dir,
+		Title: v.title, Text: v.text, Slug: v.slug, Date: date, Lang: v.lang, Menu: v.menu, Font: font, Dir: dir,
 		Kind: kind, Blog: blogID,
 	}, "", true
 }
@@ -445,11 +468,14 @@ func postPath(id account.PublicID) string {
 }
 
 // padForm is a pad's form as it was posted: the action asked for, and the
-// copy and settings as app takes them, beside the values as typed.
+// copy and settings as app takes them, beside the values as typed, and
+// app.FormDate's refusal of the date, nil for none, which the pad says
+// instead of saving.
 type padForm struct {
-	act    padAction
-	edit   app.Edit
-	values padValues
+	act     padAction
+	edit    app.Edit
+	values  padValues
+	refused error
 }
 
 // readPad returns the pad's form r posts, or false once it has answered:
@@ -463,12 +489,16 @@ func (s *Site) readPad(w http.ResponseWriter, r *http.Request, form url.Values, 
 		return padForm{}, false
 	}
 	values := padValuesFrom(form)
-	e, field, ok := values.edit()
+	date, refused := app.FormDate(values.date)
+	if refused != nil {
+		date = post.NoDate{}
+	}
+	e, field, ok := values.edit(date)
 	if !ok {
 		s.WriteError(w, r, &app.InvalidError{Field: field, Reason: app.Malformed})
 		return padForm{}, false
 	}
-	return padForm{act: act, edit: e, values: values}, true
+	return padForm{act: act, edit: e, values: values, refused: refused}, true
 }
 
 // createPost answers a new post's pad: the form goes to app.Posts.Create
@@ -496,7 +526,14 @@ func (s *Site) createPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	id, res, err := s.posts.Create(r.Context(), sess, blogID, key, pf.edit, pf.act.how())
+	var id account.PublicID
+	var res app.SaveResult
+	err := pf.refused
+	if err == nil {
+		var made app.Created
+		made, err = s.posts.Create(r.Context(), sess, blogID, key, pf.edit, pf.act.how())
+		id, res = made.ID, made.Result
+	}
 	if _, stale := res.(*app.Stale); err == nil && stale {
 		// The key made its post at version 1, with this page's first copy.
 		res, err = s.posts.Save(r.Context(), sess, id, 1, pf.edit, pf.act.how())
@@ -539,7 +576,11 @@ func (s *Site) savePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
-	res, err := s.posts.Save(r.Context(), sess, id, post.Version(base), pf.edit, pf.act.how())
+	var res app.SaveResult
+	err = pf.refused
+	if err == nil {
+		res, err = s.posts.Save(r.Context(), sess, id, post.Version(base), pf.edit, pf.act.how())
+	}
 	if err != nil {
 		s.padRefused(w, r, err, pf, func(status int, change func(*padView)) {
 			s.showPad(w, r, status, func(v *padView, _ app.PostView) {
@@ -612,7 +653,7 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 		return
 	}
 	for _, inv := range refusals {
-		if _, ok := padProblem(l, err, inv, ""); !ok {
+		if _, ok := msg.PadProblem(l, err, inv, ""); !ok {
 			s.WriteError(w, r, inv)
 			return
 		}
@@ -621,44 +662,9 @@ func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf 
 		keep(v)
 		v.problems = make(map[app.Field]string, len(refusals))
 		for _, inv := range refusals {
-			v.problems[inv.Field], _ = padProblem(l, err, inv, v.zone)
+			v.problems[inv.Field], _ = msg.PadProblem(l, err, inv, v.zone)
 		}
 	})
-}
-
-// padProblem returns what the pad says beside the field inv refuses, one
-// of the refusals err joins, its date read in the time zone named zone,
-// and false for a refusal the approved text has no line for, as of a
-// text that is not UTF-8, which no browser sends. Where two lines share
-// inv's field and reason, the core's reason tells them apart: app wraps
-// it beside inv, and a field is refused once, so err holds it only for
-// that field.
-func padProblem(l msg.Lang, err error, inv *app.InvalidError, zone string) (string, bool) {
-	switch {
-	case inv.Field == app.FieldText && inv.Reason == app.Malformed && errors.Is(err, render.ErrTooDeep):
-		return msg.TooDeep(l), true
-	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrTimeSkipped):
-		return msg.TimeSkipped(l, zone), true
-	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrPageScheduled):
-		return msg.PageScheduled(l), true
-	case inv.Field == app.FieldSlug && inv.Reason == app.Taken && errors.Is(err, post.ErrSlugsExhausted):
-		return msg.SlugsExhausted(l), true
-	}
-	line, ok := map[refusal]func(msg.Lang) string{
-		{app.FieldPostTitle, app.TooLong}:   msg.PostTitleTooLong,
-		{app.FieldPostTitle, app.Malformed}: msg.PostTitleTooLong,
-		{app.FieldText, app.TooLong}:        msg.PostTextTooLong,
-		{app.FieldDate, app.Malformed}:      msg.DateMalformed,
-		{app.FieldSlug, app.Required}:       msg.SlugEmpty,
-		{app.FieldSlug, app.NotAllowed}:     msg.SlugReserved,
-		{app.FieldSlug, app.Taken}:          msg.SlugTaken,
-		{app.FieldLang, app.Malformed}:      msg.LanguageMalformed,
-		{app.FieldMenu, app.Malformed}:      msg.MenuPlaceRange,
-	}[refusal{inv.Field, inv.Reason}]
-	if !ok {
-		return "", false
-	}
-	return line(l), true
 }
 
 // conflictView is what the page of two versions shows: where its form
@@ -716,7 +722,7 @@ func settingsShown(l msg.Lang, c app.WorkingCopy, list []app.BlogSummary) []show
 		{msg.LanguageLabel(l), c.Lang},
 		{msg.DirectionLabel(l), shown(dir)},
 		{msg.SlugLabel(l), c.Slug},
-		{msg.DateLabel(l), c.Date},
+		{msg.DateLabel(l), dateText(c.Date, c.Zone)},
 	}
 }
 

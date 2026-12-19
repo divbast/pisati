@@ -283,7 +283,7 @@ func TestPrivateBlogCountsOnly(t *testing.T) {
 	w.create(t, pia, titled("Shown", "one"), app.HowPublish)
 	w.create(t, pia, titled("Draft", "two"), app.HowSave)
 	later := titled("Later", "three")
-	later.Date = tomorrow
+	later.Date = formDate(tomorrow)
 	w.create(t, pia, later, app.HowPublish)
 	older := w.create(t, ron, titled("Older", "four"), app.HowPublish)
 	newer := w.create(t, ron, titled("Newer", "five"), app.HowPublish)

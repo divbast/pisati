@@ -44,7 +44,9 @@ type postGroup struct {
 // in their groups.
 type blogPostsView struct {
 	title, status, newPost, settings string
-	groups                           []postGroup
+	// importFiles is the address of the blog's import page.
+	importFiles string
+	groups      []postGroup
 }
 
 // The query string's fields of the posts list: the page each group
@@ -167,6 +169,7 @@ func (s *Site) showBlogPostsAt(w http.ResponseWriter, r *http.Request, id accoun
 	}
 	v := blogPostsView{
 		title: b.Blog.Settings.Title.String(), status: status, newPost: newPostHref(id), settings: blogHref(id, "/settings"),
+		importFiles: blogHref(id, "/import"),
 		groups: []postGroup{
 			group(draftsField, msg.DraftsHeading(l), posts.Drafts, func(g *app.GroupPages) *address.PageNumber {
 				return &g.Drafts

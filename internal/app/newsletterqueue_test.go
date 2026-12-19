@@ -164,7 +164,7 @@ func TestNewsletterOncePerPost(t *testing.T) {
 
 	// A scheduled post, due.
 	later := titled("Later", "Later")
-	later.Date = at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04")
+	later.Date = formDate(at.Add(24 * time.Hour).UTC().Format("2006-01-02T15:04"))
 	sched := w.create(t, w.alice, later, app.HowPublish)
 	if n := w.mailings(t); n != 1 {
 		t.Fatalf("%d newsletters after a post was scheduled, want 1: none until it is public", n)
@@ -232,7 +232,7 @@ func TestQueuedInThePublishTransaction(t *testing.T) {
 	t.Parallel()
 	jobsQueued := &queuedJobs{}
 	w := newMailPostWorld(t, failingMailing{jobsQueued})
-	_, _, err := w.posts.Create(t.Context(), w.sess(t, w.alice), w.alice.blog.PublicID, newKey(t), titled("T", "Body"), app.HowPublish)
+	_, err := w.posts.Create(t.Context(), w.sess(t, w.alice), w.alice.blog.PublicID, newKey(t), titled("T", "Body"), app.HowPublish)
 	if err == nil {
 		t.Fatal("Create published, though the newsletter's job could not be queued")
 	}

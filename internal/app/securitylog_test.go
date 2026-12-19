@@ -13,6 +13,7 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/store/storedb"
 	"github.com/divbast/pisati/internal/testtier"
@@ -25,7 +26,8 @@ var eventSpellings = []string{
 	"recovery-code-used", "recovery-completed", "provider-linked", "provider-unlinked", "session-revoked",
 	"other-sessions-revoked", "signed-out-everywhere", "exported", "role-changed", "disabled", "enabled", "reset",
 	"became-owner", "gave-ownership", "approved", "share-made", "share-withdrawn", "address-added",
-	"address-changed", "address-removed", "address-reported", "password-reset", "new-blogs-allowed",
+	"address-changed", "address-removed", "address-reported", "password-reset", "new-blogs-allowed", "token-made",
+	"token-revoked", "tokens-ended", "token-refused",
 }
 
 // allKinds returns every event kind, in the order of the constants.
@@ -53,6 +55,13 @@ func shaped(k app.EventKind) app.Event {
 	}
 	if k == app.EventReset {
 		e.Detail = app.DetailReset(app.ResetMethods)
+	}
+	if k == app.EventTokenMade || k == app.EventTokenRevoked || k == app.EventTokenRefused {
+		name, err := apitoken.NewName("a script")
+		if err != nil {
+			panic(err)
+		}
+		e.Detail = app.DetailToken(name)
 	}
 	return e
 }
@@ -110,7 +119,7 @@ func TestEventKinds(t *testing.T) {
 	if !slices.Equal(got, eventSpellings) {
 		t.Errorf("the event kinds are spelt %v, want %v", got, eventSpellings)
 	}
-	for _, k := range []app.EventKind{0, app.EventNewBlogsAllowed + 1} {
+	for _, k := range []app.EventKind{0, app.EventTokenRefused + 1} {
 		if s := k.String(); s != "" {
 			t.Errorf("EventKind(%d).String() = %q, want \"\"", k, s)
 		}
@@ -225,7 +234,7 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 		before := count(t, w.store, `SELECT count(*) FROM security_events`)
 		for name, e := range map[string]app.Event{
 			"no kind":                   {Actor: app.ActorAccount},
-			"a kind past the last":      {Kind: app.EventNewBlogsAllowed + 1, Actor: app.ActorAccount},
+			"a kind past the last":      {Kind: app.EventTokenRefused + 1, Actor: app.ActorAccount},
 			"no actor":                  {Kind: app.EventExported},
 			"an actor past the last":    {Kind: app.EventExported, Actor: app.ActorAdmin + 1},
 			"a sign-in with no method":  {Kind: app.EventSignedIn, Actor: app.ActorAccount},
@@ -244,6 +253,8 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 			"a reset with no kind":       {Kind: app.EventReset, Actor: app.ActorOperatorCLI},
 			"a reset's kind elsewhere":   {Kind: app.EventDisabled, Detail: app.DetailReset(app.ResetPassword), Actor: app.ActorOperatorCLI},
 			"a reset past the last":      {Kind: app.EventReset, Detail: app.DetailReset(app.ResetMethods + 1), Actor: app.ActorOperatorCLI},
+			"a token's event, no name":   {Kind: app.EventTokenMade, Actor: app.ActorAccount},
+			"a token's name elsewhere":   {Kind: app.EventTokensEnded, Detail: shaped(app.EventTokenMade).Detail, Actor: app.ActorAccount},
 		} {
 			if err := w.log.Record(t.Context(), u.ID, e); err == nil {
 				t.Errorf("%s: Record succeeded", name)

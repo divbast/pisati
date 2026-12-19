@@ -15,6 +15,7 @@
 package msg
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -23,8 +24,11 @@ import (
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 )
 
 // Lang is a language Pisati's pages are written in.
@@ -1414,6 +1418,110 @@ func SlugsExhausted(l Lang) string { return l.text().slugsExhausted() }
 // TooDeep says a post's text nests too deeply to show.
 func TooDeep(l Lang) string { return l.text().tooDeep() }
 
+// postRefusal is a field of a post and the rule it breaks, as an
+// *app.InvalidError names them.
+type postRefusal struct {
+	field  app.Field
+	reason app.Reason
+}
+
+// PadProblem returns what the editor says beside the field of a post that
+// inv refuses, one of the refusals err joins, its date read in the time
+// zone named zone, and false for a refusal the approved text has no line
+// for, as of a text that is not UTF-8, which no browser sends. Where two
+// lines share inv's field and reason, the core's reason tells them apart:
+// app wraps it beside inv, and a field is refused once, so err holds it
+// only for that field. The pad and the API both say it.
+func PadProblem(l Lang, err error, inv *app.InvalidError, zone string) (string, bool) {
+	switch {
+	case inv.Field == app.FieldText && inv.Reason == app.Malformed && errors.Is(err, render.ErrTooDeep):
+		return TooDeep(l), true
+	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrTimeSkipped):
+		return TimeSkipped(l, zone), true
+	case inv.Field == app.FieldDate && inv.Reason == app.NotAllowed && errors.Is(err, post.ErrPageScheduled):
+		return PageScheduled(l), true
+	case inv.Field == app.FieldSlug && inv.Reason == app.Taken && errors.Is(err, post.ErrSlugsExhausted):
+		return SlugsExhausted(l), true
+	}
+	line, ok := map[postRefusal]func(Lang) string{
+		{app.FieldPostTitle, app.TooLong}:   PostTitleTooLong,
+		{app.FieldPostTitle, app.Malformed}: PostTitleTooLong,
+		{app.FieldText, app.TooLong}:        PostTextTooLong,
+		{app.FieldDate, app.Malformed}:      DateMalformed,
+		{app.FieldSlug, app.Required}:       SlugEmpty,
+		{app.FieldSlug, app.NotAllowed}:     SlugReserved,
+		{app.FieldSlug, app.Taken}:          SlugTaken,
+		{app.FieldLang, app.Malformed}:      LanguageMalformed,
+		{app.FieldMenu, app.Malformed}:      MenuPlaceRange,
+	}[postRefusal{inv.Field, inv.Reason}]
+	if !ok {
+		return "", false
+	}
+	return line(l), true
+}
+
+// The titles of the problems the API answers a refusal with, one for each
+// case: what a program's writer reads.
+
+// ProblemInvalid is the title of a request the API's document refuses:
+// 400.
+func ProblemInvalid(l Lang) string { return l.text().problemInvalid() }
+
+// ProblemUnauthenticated is the title of a call with no token that works:
+// 401.
+func ProblemUnauthenticated(l Lang) string { return l.text().problemUnauthenticated() }
+
+// ProblemForbidden is the title of a call whose token lacks the scope it
+// needs: 403.
+func ProblemForbidden(l Lang) string { return l.text().problemForbidden() }
+
+// ProblemCrossSite is the title of a call another site's page made, which
+// the site refuses before the API sees it: 403.
+func ProblemCrossSite(l Lang) string { return l.text().problemCrossSite() }
+
+// ProblemNotFound is the title of a call for nothing the token reaches:
+// 404.
+func ProblemNotFound(l Lang) string { return l.text().problemNotFound() }
+
+// ProblemMethod is the title of a call with a method its address does not
+// take: 405.
+func ProblemMethod(l Lang) string { return l.text().problemMethod() }
+
+// ProblemStale is the title of a save on a version that is not the post's:
+// 409.
+func ProblemStale(l Lang) string { return l.text().problemStale() }
+
+// ProblemPostsLimit is the title of a post a blog at its limit of posts
+// cannot take: 409.
+func ProblemPostsLimit(l Lang) string { return l.text().problemPostsLimit() }
+
+// ProblemPagesLimit is the title of a page a blog at its limit of pages
+// cannot take: 409.
+func ProblemPagesLimit(l Lang) string { return l.text().problemPagesLimit() }
+
+// ProblemSuspended is the title of a change to a suspended blog: 409.
+func ProblemSuspended(l Lang) string { return l.text().problemSuspended() }
+
+// ProblemDraftAlready is the title of an unpublish of a post that is a
+// draft already: 409.
+func ProblemDraftAlready(l Lang) string { return l.text().problemDraftAlready() }
+
+// ProblemTooLarge is the title of a body past the API's limit: 413.
+func ProblemTooLarge(l Lang) string { return l.text().problemTooLarge() }
+
+// ProblemNotJSON is the title of a body that is not JSON: 415.
+func ProblemNotJSON(l Lang) string { return l.text().problemNotJSON() }
+
+// ProblemRefused is the title of values the use case refuses, each named
+// beside the editor's line for it: 422.
+func ProblemRefused(l Lang) string { return l.text().problemRefused() }
+
+// ProblemTooMany is the title of a call past a limit: 429.
+func ProblemTooMany(l Lang) string { return l.text().problemTooMany() }
+
+// ProblemServer is the title of a call the server failed: 500.
+func ProblemServer(l Lang) string { return l.text().problemServer() }
+
 // HistoryTitle is the name and heading of the history of the post titled
 // title.
 func HistoryTitle(l Lang, title string) string { return l.text().historyTitle(title) }
@@ -2159,6 +2267,17 @@ func MailBlogStandingBody(l Lang, s blog.Standing, reason string, at time.Time, 
 	return l.text().mailBlogStandingBody(s, reason, at, base)
 }
 
+// MailTokenMadeSubject is the subject of the message that tells an
+// account a token was made on it, on the site named site.
+func MailTokenMadeSubject(l Lang, site string) string { return l.text().mailTokenMadeSubject(site) }
+
+// MailTokenMadeBody is the text of that message: the token's name, what
+// it may do, which blogs it reaches, and when it ends, then the link to
+// the token pages under base, the site's address, to revoke it.
+func MailTokenMadeBody(l Lang, t app.TokenInfo, base string) string {
+	return l.text().mailTokenMadeBody(t, base)
+}
+
 // MailSignature ends every account message: the signature separator, a
 // line of its own, then the site's name, site, and its address, base.
 func MailSignature(l Lang, site, base string) string { return l.text().mailSignature(site, base) }
@@ -2256,6 +2375,163 @@ func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
 // EventNewBlogsAllowed tells of an admin of the site allowing the account
 // to make new blogs again.
 func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
+
+// EventTokenMade tells of the personal token named name made.
+func EventTokenMade(l Lang, name string) string { return l.text().eventTokenMade(name) }
+
+// EventTokenRevoked tells of the personal token named name revoked.
+func EventTokenRevoked(l Lang, name string) string { return l.text().eventTokenRevoked(name) }
+
+// EventTokensEnded tells of every personal token of the account ended by
+// a recovery or a reset of the account.
+func EventTokensEnded(l Lang) string { return l.text().eventTokensEnded() }
+
+// EventTokenRefused tells of the personal token named name used after it
+// ended.
+func EventTokenRefused(l Lang, name string) string { return l.text().eventTokenRefused(name) }
+
+// TokensTitle is the token pages' name and heading, and the account
+// page's link to them.
+func TokensTitle(l Lang) string { return l.text().tokensTitle() }
+
+// TokensIntro says what a token may do, and what it may not.
+func TokensIntro(l Lang) string { return l.text().tokensIntro() }
+
+// TokensNone says the account has no tokens.
+func TokensNone(l Lang) string { return l.text().tokensNone() }
+
+// TokenScopes names what a token with s may do, in their order: read,
+// create.
+func TokenScopes(l Lang, s apitoken.Scopes) string { return l.text().tokenScopes(s) }
+
+// TokenAllBlogs says a token reaches every blog of its account.
+func TokenAllBlogs(l Lang) string { return l.text().tokenAllBlogs() }
+
+// TokenBlogNames names the blogs a token limited to some reaches, or says
+// that its blogs were deleted, for none.
+func TokenBlogNames(l Lang, blogs []app.TokenBlog) string { return l.text().tokenBlogNames(blogs) }
+
+// tokenDay is a day the token pages show, on a page read at now: its day
+// and month, in UTC, as the site's other times are, and its year too when
+// that is not now's, as in 18 Dec, or 18 Dec 2027.
+func tokenDay(at, now time.Time) string {
+	at, now = at.UTC(), now.UTC()
+	if at.Year() == now.Year() {
+		return at.Format("2 Jan")
+	}
+	return at.Format("2 Jan 2006")
+}
+
+// TokenMade says when a token was made, at, as a day, on a page read at
+// now: the year only when it is not now's.
+func TokenMade(l Lang, at, now time.Time) string { return l.text().tokenMade(tokenDay(at, now)) }
+
+// TokenLastUsed says how long before now a token was last used, at: in
+// whole minutes under an hour, never less than one, whole hours under a
+// day, then whole days.
+func TokenLastUsed(l Lang, at, now time.Time) string {
+	switch ago := now.Sub(at); {
+	case ago < time.Hour:
+		n := max(int(ago/time.Minute), 1)
+		return l.text().tokenLastUsedMinutes(n, l.form(n))
+	case ago < 24*time.Hour:
+		n := int(ago / time.Hour)
+		return l.text().tokenLastUsedHours(n, l.form(n))
+	default:
+		n := int(ago / (24 * time.Hour))
+		return l.text().tokenLastUsedDays(n, l.form(n))
+	}
+}
+
+// TokenNeverUsed says a token was never used.
+func TokenNeverUsed(l Lang) string { return l.text().tokenNeverUsed() }
+
+// TokenEnds says when a live token ends, at, as a day, on a page read at
+// now: the year only when it is not now's.
+func TokenEnds(l Lang, at, now time.Time) string { return l.text().tokenEnds(tokenDay(at, now)) }
+
+// TokenRevoked says when a token was revoked, at, as a day, on a page
+// read at now: the year only when it is not now's.
+func TokenRevoked(l Lang, at, now time.Time) string { return l.text().tokenRevoked(tokenDay(at, now)) }
+
+// TokenEndedByReset says when a recovery or reset of the account ended a
+// token, at, as a day, on a page read at now: the year only when it is
+// not now's.
+func TokenEndedByReset(l Lang, at, now time.Time) string {
+	return l.text().tokenEndedByReset(tokenDay(at, now))
+}
+
+// TokenExpired says when a token reached its end, at, as a day, on a page
+// read at now: the year only when it is not now's.
+func TokenExpired(l Lang, at, now time.Time) string { return l.text().tokenExpired(tokenDay(at, now)) }
+
+// RevokeButton labels the button that revokes a token.
+func RevokeButton(l Lang) string { return l.text().revokeButton() }
+
+// NewTokenTitle heads the form that makes a token, and the link to it.
+func NewTokenTitle(l Lang) string { return l.text().newTokenTitle() }
+
+// TokenMayLegend names the group of what a new token may do.
+func TokenMayLegend(l Lang) string { return l.text().tokenMayLegend() }
+
+// TokenScope names the scope sc, as the form offers it; "" for a value
+// no constant names.
+func TokenScope(sc apitoken.Scope) string { return tokenScope(sc) }
+
+// TokenScopeHint says what a token with the scope sc may do; "" for a
+// value no constant names.
+func TokenScopeHint(l Lang, sc apitoken.Scope) string { return l.text().tokenScopeHint(sc) }
+
+// TokenBlogsLegend names the group of which blogs a new token reaches.
+func TokenBlogsLegend(l Lang) string { return l.text().tokenBlogsLegend() }
+
+// TokenAllMyBlogs offers a new token every blog of the account, now and
+// later.
+func TokenAllMyBlogs(l Lang) string { return l.text().tokenAllMyBlogs() }
+
+// TokenOnlyThese offers a new token only the blogs ticked.
+func TokenOnlyThese(l Lang) string { return l.text().tokenOnlyThese() }
+
+// TokenLifeLegend names the group of how long a new token lasts.
+func TokenLifeLegend(l Lang) string { return l.text().tokenLifeLegend() }
+
+// TokenLife names the life lf as the form offers it; "" for a value no
+// constant names.
+func TokenLife(l Lang, lf apitoken.Life) string { return l.text().tokenLife(lf) }
+
+// MakeTokenButton labels the button that makes a token.
+func MakeTokenButton(l Lang) string { return l.text().makeTokenButton() }
+
+// TokenShownTitle heads the page that shows a new token, once.
+func TokenShownTitle(l Lang) string { return l.text().tokenShownTitle() }
+
+// TokenShownOnce labels the field that holds a new token: it is shown
+// this once.
+func TokenShownOnce(l Lang) string { return l.text().tokenShownOnce() }
+
+// TokenEndsOn says the day a new token ends, at, as AdminDate shows it.
+func TokenEndsOn(l Lang, at time.Time) string { return l.text().tokenEndsOn(at) }
+
+// BackToTokens links back to the list of tokens.
+func BackToTokens(l Lang) string { return l.text().backToTokens() }
+
+// TokenNoScope refuses a new token with nothing ticked that it may do.
+func TokenNoScope(l Lang) string { return l.text().tokenNoScope() }
+
+// TokenNoBlog refuses a new token that reaches no blog.
+func TokenNoBlog(l Lang) string { return l.text().tokenNoBlog() }
+
+// TokenBadName refuses a new token's name that is not one of up to most
+// characters.
+func TokenBadName(l Lang, most int) string { return l.text().tokenBadName(most) }
+
+// TokenTooMany refuses a new token to an account that has n, as many as
+// it may.
+func TokenTooMany(l Lang, n int) string { return l.text().tokenTooMany(n) }
+
+// TokenAPIOff says no new token can be made while the site's API is off,
+// and that the tokens listed can still be revoked.
+func TokenAPIOff(l Lang) string { return l.text().tokenAPIOff() }
 
 // EmailHeading heads the account's email page, and its link.
 func EmailHeading(l Lang) string { return l.text().emailHeading() }
@@ -3354,3 +3630,87 @@ func AdminHistoryDetail(l Lang, e app.Entry) string { return l.text().adminHisto
 func AdminSettingRefused(l Lang, name, value string) string {
 	return l.text().adminSettingRefused(name, value)
 }
+
+// The import page's texts.
+
+// ImportFilesLink is the posts page's link to a blog's import page.
+func ImportFilesLink(l Lang) string { return l.text().importFilesLink() }
+
+// ImportTitle heads the import page of the blog titled blog, and names
+// it.
+func ImportTitle(l Lang, blog string) string { return l.text().importTitle(blog) }
+
+// ImportFilesLabel labels the field the files are chosen in.
+func ImportFilesLabel(l Lang) string { return l.text().importFilesLabel() }
+
+// ImportFilesHint says which files the field takes, and how many, most.
+func ImportFilesHint(l Lang, most int) string { return l.text().importFilesHint(most) }
+
+// ImportDraftsOnly says each file becomes a draft, and nothing is
+// published.
+func ImportDraftsOnly(l Lang) string { return l.text().importDraftsOnly() }
+
+// ImportButton is the button that imports the files chosen.
+func ImportButton(l Lang) string { return l.text().importButton() }
+
+// ImportResultTitle heads the result of an import into the blog titled
+// blog: how many files made a draft, made, and how many were refused.
+func ImportResultTitle(l Lang, blog string, made, refused int) string {
+	return l.text().importResultTitle(blog, made, refused)
+}
+
+// ImportMade says a file made a draft.
+func ImportMade(l Lang) string { return l.text().importMade() }
+
+// ImportRefused says a file made no draft.
+func ImportRefused(l Lang) string { return l.text().importRefused() }
+
+// ImportEditDraft links to the draft a file made, a post.
+func ImportEditDraft(l Lang) string { return l.text().importEditDraft() }
+
+// ImportEditPage links to the draft a file made, a page.
+func ImportEditPage(l Lang) string { return l.text().importEditPage() }
+
+// ImportKeysNotUsed names the keys of a file's front matter that nothing
+// read.
+func ImportKeysNotUsed(l Lang, keys []string) string { return l.text().importKeysNotUsed(keys) }
+
+// ImportTagsLeftOut names the tags of a file's front matter that are no
+// hashtag.
+func ImportTagsLeftOut(l Lang, tags []string) string { return l.text().importTagsLeftOut(tags) }
+
+// ImportFrontMatterUnread says a file's front matter could not be read,
+// so it is part of the draft's text.
+func ImportFrontMatterUnread(l Lang) string { return l.text().importFrontMatterUnread() }
+
+// ImportNotText says a file is not text.
+func ImportNotText(l Lang) string { return l.text().importNotText() }
+
+// ImportTooLarge says a file is too large.
+func ImportTooLarge(l Lang) string { return l.text().importTooLarge() }
+
+// ImportEnding says which endings an imported file's name may have.
+func ImportEnding(l Lang) string { return l.text().importEnding() }
+
+// ImportExtraCopy says a file is an export's extra copy of a published
+// or scheduled text.
+func ImportExtraCopy(l Lang) string { return l.text().importExtraCopy() }
+
+// ImportPostsLimit says the blog has as many posts as it may have.
+func ImportPostsLimit(l Lang) string { return l.text().importPostsLimit() }
+
+// ImportPagesLimit says the blog has as many pages as it may have.
+func ImportPagesLimit(l Lang) string { return l.text().importPagesLimit() }
+
+// ImportValueRefused says what the editor says of a refused value, line,
+// after the name of its front matter key, key.
+func ImportValueRefused(l Lang, key, line string) string {
+	return l.text().importValueRefused(key, line)
+}
+
+// ImportTooMuch refuses a form of more files than files, or more than mb
+// megabytes.
+func ImportTooMuch(l Lang, files, mb int) string { return l.text().importTooMuch(files, mb) }
+
+// ImportNoFile refuses a form with no file chosen.
+func ImportNoFile(l Lang) string { return l.text().importNoFile() }

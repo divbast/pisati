@@ -35,6 +35,7 @@ var kindList = []struct {
 	{"newsletter", mail.GroupBulk},
 	{"admin-message", mail.GroupBulk},
 	{"admin-digest", mail.GroupService},
+	{"token-made", mail.GroupSecurity},
 }
 
 // TestKindNames: the kinds are exactly the plan's list, in its order,
@@ -114,6 +115,7 @@ func TestReceivesTable(t *testing.T) {
 		"newsletter":         confirmed,
 		"admin-message":      confirmed,
 		"admin-digest":       confirmed,
+		"token-made":         security,
 	}
 	if len(table) != len(kindList) {
 		t.Fatalf("the table has %d kinds, want every one of %d", len(table), len(kindList))

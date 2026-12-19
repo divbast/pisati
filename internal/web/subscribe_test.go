@@ -19,6 +19,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/divbast/pisati/internal/core/post"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/mailkit"
 	"github.com/divbast/pisati/internal/testtier"
@@ -291,7 +292,7 @@ func TestFormOnlyWhenOffered(t *testing.T) {
 	p := newPisati(t, options{mail: true})
 	ana := p.writer("ana", account.RoleUser)
 	p.offering(ana)
-	p.publish(ana, "hello", app.Edit{Title: "Hello", Text: text})
+	p.publish(ana, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: text})
 	for _, target := range []string{"/ana/", "/ana/archive", "/ana/hello"} {
 		_, doc := p.page(target, http.StatusOK)
 		footer := one(t, byAttr(doc, "footer", "class", "blog-footer"), target+": footers")
@@ -332,7 +333,7 @@ func TestFormOnlyWhenOffered(t *testing.T) {
 		p := newPisati(t, options{mail: true})
 		ana := p.writer("ana", account.RoleUser)
 		p.offering(ana)
-		p.publish(ana, "hello", app.Edit{Title: "Hello", Text: text})
+		p.publish(ana, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: text})
 		c.change(p, ana)
 		p.exec(`UPDATE blogs SET changed_at = changed_at + 1000`)
 		wantNoForm(t, p, c.what, ana)
@@ -341,7 +342,7 @@ func TestFormOnlyWhenOffered(t *testing.T) {
 	uma := off.writer("ana", account.RoleUser)
 	off.setBlog(uma, "Notes", nil)
 	off.exec(`UPDATE blogs SET mail_on = 1 WHERE id = ?`, int64(uma.blog.ID))
-	off.publish(uma, "hello", app.Edit{Title: "Hello", Text: text})
+	off.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: text})
 	wantNoForm(t, off, "mail off", uma)
 	// No route takes the post: the reading routes' GET answers its path.
 	if w := off.subscribe(uma, "reader@example.org"); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
@@ -472,7 +473,7 @@ func TestSubscribeMembersOnly(t *testing.T) {
 	p := newPisati(t, options{mail: true})
 	ana := p.writer("ana", account.RoleUser)
 	p.offering(ana)
-	p.publish(ana, "hello", app.Edit{Title: "Hello", Text: "Before.\n\n<!--emailsub-->\n\nAfter."})
+	p.publish(ana, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Before.\n\n<!--emailsub-->\n\nAfter."})
 	mia := p.writer("mia", account.RoleUser)
 	p.giveAddress(mia.acct, "mia@example.org")
 	nia := p.writer("nia", account.RoleUser)

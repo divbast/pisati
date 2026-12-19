@@ -103,8 +103,8 @@ func (w *shareWorld) markedPost(t *testing.T, bw blogWriter, id account.PublicID
 	if err := w.blogs.SaveCSS(t.Context(), w.sess(t, bw), id, `p::before { content: "`+string(m.css)+`" }`); err != nil {
 		t.Fatalf("SaveCSS: %v", err)
 	}
-	p, res, err := w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), text(string(m.revision)+" #"+string(m.tag)),
-		app.HowSave)
+	p, res, err := created(w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), text(string(m.revision)+" #"+string(m.tag)),
+		app.HowSave))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -118,7 +118,7 @@ func (w *shareWorld) markedPost(t *testing.T, bw blogWriter, id account.PublicID
 	m.share = digest[:]
 	moved := text("A post that moved")
 	moved.Slug = string(m.oldSlug)
-	q, res, err := w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), moved, app.HowPublish)
+	q, res, err := created(w.posts.Create(t.Context(), w.sess(t, bw), id, newKey(t), moved, app.HowPublish))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}

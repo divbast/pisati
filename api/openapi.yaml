@@ -1,0 +1,661 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+openapi: 3.1.0
+info:
+  title: Pisati API
+  version: "1"
+  summary: Read your blogs and write your posts and pages.
+  description: |
+    Every call needs a token, made on your account's Tokens page, in the
+    header `Authorization: Bearer <token>`. A token works only within its
+    scopes and its blogs, and only until it ends.
+
+    Every error is `application/problem+json` (RFC 9457).
+
+    Until Pisati v1.0.0 this API may change with any release.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: token
+    description: The token the call was made with
+  - name: blogs
+    description: Your blogs
+  - name: posts
+    description: Posts and pages
+paths:
+  /token:
+    get:
+      operationId: getToken
+      tags: [token]
+      summary: Read this token's name, scopes, blogs and end
+      description: Any valid token may call this.
+      responses:
+        "200":
+          description: The token, without its secret
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenInfo" }
+              examples:
+                token: { $ref: "#/components/examples/Token" }
+        default: { $ref: "#/components/responses/Problem" }
+  /blogs:
+    get:
+      operationId: listBlogs
+      tags: [blogs]
+      summary: List the blogs this token reaches
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of blogs, oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BlogList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /blogs/{blog}:
+    parameters:
+      - $ref: "#/components/parameters/Blog"
+    get:
+      operationId: getBlog
+      tags: [blogs]
+      summary: Read one blog
+      security:
+        - bearerAuth: [read]
+      responses:
+        "200":
+          description: The blog
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Blog" }
+              examples:
+                blog: { $ref: "#/components/examples/Blog" }
+        default: { $ref: "#/components/responses/Problem" }
+  /blogs/{blog}/posts:
+    parameters:
+      - $ref: "#/components/parameters/Blog"
+    get:
+      operationId: listPosts
+      tags: [posts]
+      summary: List a blog's posts and pages, drafts included
+      description: |
+        A page may hold fewer posts than `limit`, even when more follow:
+        it stops after the post whose text takes the page past 1 MiB, and
+        always holds at least one. Follow `next` until it is null.
+      security:
+        - bearerAuth: [read]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: kind
+          in: query
+          description: Only posts, or only pages
+          schema: { $ref: "#/components/schemas/Kind" }
+        - name: state
+          in: query
+          description: Only drafts, only scheduled, or only published
+          schema: { $ref: "#/components/schemas/State" }
+      responses:
+        "200":
+          description: A page of posts and pages, newest made first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PostList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: createPost
+      tags: [posts]
+      summary: Make a post or page, as a draft, published or scheduled
+      description: |
+        With `action: publish` and a `date` in the future, the post is
+        scheduled for that date.
+
+        With an `Idempotency-Key` seen before in this blog, nothing is made
+        or changed, whatever this body says: the answer is 200 with the
+        first post as it is now.
+      security:
+        - bearerAuth: [create]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: A key of your choosing that makes this call safe to send again
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: "^[!-~]+$"
+      requestBody:
+        required: true
+        description: The post or page to make
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PostCreate" }
+            examples:
+              draft:
+                value: { kind: post, title: "A first post", text: "Hello, #world." }
+      responses:
+        "201":
+          description: The post that was made
+          headers:
+            Location:
+              description: The post's address in this API
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+              examples:
+                post: { $ref: "#/components/examples/Post" }
+        "200":
+          description: The post an earlier call with this Idempotency-Key made, as it is now
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        default: { $ref: "#/components/responses/Problem" }
+  /posts/{post}:
+    parameters:
+      - $ref: "#/components/parameters/Post"
+    get:
+      operationId: getPost
+      tags: [posts]
+      summary: Read one post or page
+      security:
+        - bearerAuth: [read]
+      responses:
+        "200":
+          description: The post, as its writer's working copy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+              examples:
+                post: { $ref: "#/components/examples/Post" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: savePost
+      tags: [posts]
+      summary: Save a post or page; publish, schedule or unpublish it
+      description: |
+        The body replaces the post's working copy and settings, and must
+        name the `version` it was read at. A stale version is refused with
+        409, and the problem holds the current version.
+
+        `action: save` changes the working copy only: readers of a published
+        post still see what was published, and `changed` is true.
+        `action: publish` also makes it live, or schedules it for a `date`
+        in the future. `action: unpublish` makes it a draft.
+      security:
+        - bearerAuth: [update]
+      requestBody:
+        required: true
+        description: The whole post or page, with the version it was read at
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PostSave" }
+            examples:
+              publish:
+                value: { version: 1, kind: post, title: "A first post", text: "Hello, #world.", action: publish }
+      responses:
+        "200":
+          description: The post after the save
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+              examples:
+                post: { $ref: "#/components/examples/Post" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deletePost
+      tags: [posts]
+      summary: Delete a post or page
+      security:
+        - bearerAuth: [delete]
+      responses:
+        "204":
+          description: The post is deleted
+        default: { $ref: "#/components/responses/Problem" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: A token from your account's Tokens page
+  parameters:
+    Blog:
+      name: blog
+      in: path
+      required: true
+      description: The blog's ID
+      schema: { $ref: "#/components/schemas/Id" }
+    Post:
+      name: post
+      in: path
+      required: true
+      description: The post's ID
+      schema: { $ref: "#/components/schemas/Id" }
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next` of the page before; leave out for the first page
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    Limit:
+      name: limit
+      in: query
+      description: How many items a page holds at most
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+  responses:
+    Problem:
+      description: |
+        Any refusal: 400 or 422 for input, 401 for a missing or unusable
+        token, 403 for a token without the scope, 404, 409, 413, 429 (with
+        `Retry-After`), 500.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+  schemas:
+    Id:
+      type: string
+      description: An ID, as the site gives it; take it from an answer, never make one
+      minLength: 1
+      maxLength: 64
+      pattern: "^[A-Za-z0-9_-]+$"
+      examples: [b7Kq2mXw9RtA]
+    Kind:
+      type: string
+      description: A post, or a page
+      enum: [post, page]
+      examples: [post]
+    State:
+      type: string
+      description: Where a post is in its life
+      enum: [draft, scheduled, published]
+      examples: [draft]
+    Scope:
+      type: string
+      description: One thing a token may do
+      enum: [read, create, update, delete]
+      examples: [read]
+    Font:
+      type: string
+      description: The font a post is shown in
+      enum: [serif, sans, mono, wrap, code]
+      examples: [serif]
+    Dir:
+      type: string
+      description: The direction a post's text runs
+      enum: [auto, ltr, rtl]
+      examples: [auto]
+    TokenInfo:
+      type: object
+      description: A token's name, what it may do, which blogs it reaches, and when it ends
+      additionalProperties: false
+      required: [name, scopes, allBlogs, blogs, made, expires]
+      examples:
+        - name: laptop publishing script
+          scopes: [read, create]
+          allBlogs: true
+          blogs: []
+          made: "2026-12-18T09:00:00Z"
+          expires: "2027-03-18T09:00:00Z"
+      properties:
+        name:
+          type: string
+          examples: [laptop publishing script]
+        scopes:
+          type: array
+          examples: [[read, create]]
+          items: { $ref: "#/components/schemas/Scope" }
+        allBlogs:
+          type: boolean
+          description: True when the token reaches every blog of its account, now and later
+          examples: [true]
+        blogs:
+          type: array
+          description: The blogs the token reaches, when allBlogs is false
+          examples: [[]]
+          items: { $ref: "#/components/schemas/Id" }
+        made:
+          type: string
+          format: date-time
+          examples: ["2026-12-18T09:00:00Z"]
+        expires:
+          type: string
+          format: date-time
+          examples: ["2027-03-18T09:00:00Z"]
+    Blog:
+      type: object
+      description: A blog of the token's account
+      additionalProperties: false
+      required: [id, name, title, description, visibility, url, standing]
+      examples:
+        - id: b7Kq2mXw9RtA
+          name: notes
+          title: Notes
+          description: Short notes.
+          visibility: public
+          url: https://example.org/notes/
+          standing: normal
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name:
+          type: string
+          examples: [notes]
+        title:
+          type: string
+          examples: [Notes]
+        description:
+          type: string
+          examples: [Short notes.]
+        visibility:
+          type: string
+          enum: [public, unlisted, private, password]
+          examples: [public]
+        url:
+          type: string
+          format: uri
+          examples: ["https://example.org/notes/"]
+        standing:
+          type: string
+          enum: [normal, hidden, suspended]
+          description: A suspended blog can be read here but not written
+          examples: [normal]
+    BlogList:
+      type: object
+      description: A page of blogs
+      additionalProperties: false
+      required: [items, next]
+      examples:
+        - items: []
+          next: null
+      properties:
+        items:
+          type: array
+          examples: [[]]
+          items: { $ref: "#/components/schemas/Blog" }
+        next:
+          type: [string, "null"]
+          description: The cursor of the next page; null on the last
+          examples: [null]
+    Post:
+      type: object
+      description: A post or page, as its writer's working copy
+      additionalProperties: false
+      required:
+        [id, blog, kind, state, title, text, slug, date, published, saved, lang, dir, font, menu, version, changed, url]
+      examples:
+        - id: p3Zc8LmQ1VxY
+          blog: b7Kq2mXw9RtA
+          kind: post
+          state: draft
+          title: A first post
+          text: "Hello, #world."
+          slug: a-first-post
+          date: null
+          published: null
+          saved: "2026-12-18T09:00:00Z"
+          lang: ""
+          dir: auto
+          font: serif
+          menu: 0
+          version: 1
+          changed: false
+          url: null
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        blog: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/Kind" }
+        state: { $ref: "#/components/schemas/State" }
+        title:
+          type: string
+          examples: [A first post]
+        text:
+          type: string
+          description: The Markdown source
+          examples: ["Hello, #world."]
+        slug:
+          type: string
+          examples: [a-first-post]
+        date:
+          type: [string, "null"]
+          format: date-time
+          description: The date its writer gave it; for a scheduled post, when it goes live
+          examples: ["2026-12-18T09:00:00Z"]
+        published:
+          type: [string, "null"]
+          format: date-time
+          description: When it first went live
+          examples: ["2026-12-18T09:00:00Z"]
+        saved:
+          type: string
+          format: date-time
+          examples: ["2026-12-18T09:00:00Z"]
+        lang:
+          type: string
+          description: A language tag, or "" for the blog's
+          examples: [en]
+        dir: { $ref: "#/components/schemas/Dir" }
+        font: { $ref: "#/components/schemas/Font" }
+        menu:
+          type: integer
+          description: A page's place in the blog's menu; 0 for none
+          examples: [0]
+        version:
+          type: integer
+          minimum: 1
+          description: Name this in a save
+          examples: [1]
+        changed:
+          type: boolean
+          description: True when this working copy differs from what readers see
+          examples: [false]
+        url:
+          type: [string, "null"]
+          format: uri
+          description: Its public address, when published
+          examples: ["https://example.org/notes/a-first-post"]
+    PostList:
+      type: object
+      description: A page of posts and pages
+      additionalProperties: false
+      required: [items, next]
+      examples:
+        - items: []
+          next: null
+      properties:
+        items:
+          type: array
+          examples: [[]]
+          items: { $ref: "#/components/schemas/Post" }
+        next:
+          type: [string, "null"]
+          examples: [null]
+    PostCreate:
+      type: object
+      description: What a new post or page is made from
+      additionalProperties: false
+      required: [kind, title, text]
+      examples:
+        - kind: post
+          title: A first post
+          text: "Hello, #world."
+          action: save
+      properties:
+        kind: { $ref: "#/components/schemas/Kind" }
+        title:
+          type: string
+          maxLength: 200
+          examples: [A first post]
+        text:
+          type: string
+          maxLength: 262144
+          examples: ["Hello, #world."]
+        slug:
+          type: string
+          maxLength: 200
+          description: Left out or "", one is made from the title
+          examples: [a-first-post]
+        date:
+          type: [string, "null"]
+          format: date-time
+          examples: ["2026-12-18T09:00:00Z"]
+        lang:
+          type: string
+          maxLength: 35
+          examples: [en]
+        dir: { $ref: "#/components/schemas/Dir" }
+        font: { $ref: "#/components/schemas/Font" }
+        menu:
+          type: integer
+          minimum: 0
+          maximum: 255
+          examples: [0]
+        action:
+          type: string
+          enum: [save, publish]
+          default: save
+          examples: [save]
+    PostSave:
+      type: object
+      description: The whole post, as it is to be saved
+      additionalProperties: false
+      required: [version, kind, title, text, action]
+      examples:
+        - version: 1
+          kind: post
+          title: A first post
+          text: "Hello, #world."
+          action: publish
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          examples: [1]
+        kind: { $ref: "#/components/schemas/Kind" }
+        title:
+          type: string
+          maxLength: 200
+          examples: [A first post]
+        text:
+          type: string
+          maxLength: 262144
+          examples: ["Hello, #world."]
+        slug:
+          type: string
+          maxLength: 200
+          examples: [a-first-post]
+        date:
+          type: [string, "null"]
+          format: date-time
+          examples: ["2026-12-18T09:00:00Z"]
+        lang:
+          type: string
+          maxLength: 35
+          examples: [en]
+        dir: { $ref: "#/components/schemas/Dir" }
+        font: { $ref: "#/components/schemas/Font" }
+        menu:
+          type: integer
+          minimum: 0
+          maximum: 255
+          examples: [0]
+        action:
+          type: string
+          enum: [save, publish, unpublish]
+          examples: [publish]
+    Problem:
+      type: object
+      description: RFC 9457. `type` is always "about:blank"; `title` names the case.
+      required: [type, title, status]
+      examples:
+        - type: "about:blank"
+          title: Not Found
+          status: 404
+      properties:
+        type:
+          type: string
+          examples: ["about:blank"]
+        title:
+          type: string
+          examples: [Not Found]
+        status:
+          type: integer
+          examples: [404]
+        detail:
+          type: string
+          examples: [No such post.]
+        version:
+          type: integer
+          description: On a stale save, the post's current version
+          examples: [2]
+        errors:
+          type: array
+          description: On 422, each refused field
+          examples: [[{ field: title, message: Too long }]]
+          items:
+            type: object
+            additionalProperties: false
+            required: [field, message]
+            examples:
+              - field: title
+                message: Too long
+            properties:
+              field:
+                type: string
+                examples: [title]
+              message:
+                type: string
+                examples: [Too long]
+  examples:
+    Token:
+      description: A token that reaches every blog of its account
+      value:
+        name: laptop publishing script
+        scopes: [read, create]
+        allBlogs: true
+        blogs: []
+        made: "2026-12-18T09:00:00Z"
+        expires: "2027-03-18T09:00:00Z"
+    Blog:
+      description: A public blog
+      value:
+        id: b7Kq2mXw9RtA
+        name: notes
+        title: Notes
+        description: Short notes.
+        visibility: public
+        url: https://example.org/notes/
+        standing: normal
+    Post:
+      description: A draft post, not yet published
+      value:
+        id: p3Zc8LmQ1VxY
+        blog: b7Kq2mXw9RtA
+        kind: post
+        state: draft
+        title: A first post
+        text: "Hello, #world."
+        slug: a-first-post
+        date: null
+        published: null
+        saved: "2026-12-18T09:00:00Z"
+        lang: ""
+        dir: auto
+        font: serif
+        menu: 0
+        version: 1
+        changed: false
+        url: null

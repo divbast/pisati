@@ -515,9 +515,10 @@ func (l *Links) spend(ctx context.Context, q *storedb.Queries, ops *opLog, acct 
 
 // resetSignIn removes from acct, as log's transaction reads it, what k
 // resets, ends every session of it through sessions, forgets every
-// browser it signed in from, and ends its pending second steps, at the
-// time at names: the operator's reset at once, or the spend of a reset's
-// link. It records reset, of kind k, by the operator: always for a reset at
+// browser it signed in from, ends its pending second steps, and ends its
+// tokens, as endTokens does, at the time at names: the operator's reset
+// at once, or the spend of a reset's link. It records reset, of kind k,
+// by the operator: always for a reset at
 // once, which is the operator's action taking effect whatever is left to
 // remove; and for a spend, only when acct held anything k removes, so that
 // the spend of a reset at once's link, which finds nothing left, records
@@ -555,6 +556,9 @@ func resetSignIn(ctx context.Context, sessions *Sessions, log *logTx, acct accou
 		return err
 	}
 	if err := endSecondSteps(ctx, log, user, steps); err != nil {
+		return err
+	}
+	if err := endTokens(ctx, log, user, ActorOperatorCLI, auth.Agent{}); err != nil {
 		return err
 	}
 	if !held && at == ResetWhenLinkUsed {

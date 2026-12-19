@@ -99,17 +99,23 @@ type Deps struct {
 	Signups     *app.Signups
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
-	Blogs       *app.Blogs
-	Followers   *app.FollowerControls
-	FollowForm  *app.FollowForm
-	Posts       *app.Posts
-	Shares      *app.Shares
-	Reading     *app.Reading
-	Reader      *app.Reader
-	Feeds       *app.Feeds
-	Sitemaps    *app.Sitemaps
-	Unlocks     *app.Unlocks
-	Search      *app.Search
+	// Tokens makes, lists and revokes the account's personal tokens, on
+	// the token pages.
+	Tokens     *app.Tokens
+	Blogs      *app.Blogs
+	Followers  *app.FollowerControls
+	FollowForm *app.FollowForm
+	Posts      *app.Posts
+	Shares     *app.Shares
+	// Import makes drafts from the files a writer sends, on a blog's
+	// import page.
+	Import   *app.Import
+	Reading  *app.Reading
+	Reader   *app.Reader
+	Feeds    *app.Feeds
+	Sitemaps *app.Sitemaps
+	Unlocks  *app.Unlocks
+	Search   *app.Search
 	// SitePages reads the site's About and Privacy pages, which the
 	// footer of the site's own pages links to and /about and /privacy show.
 	SitePages *app.SitePages
@@ -192,10 +198,12 @@ type Deps struct {
 // httpx.FollowLimiterOptions, is the limiter of a reader's follows of a
 // blog from another server, by the reader's address, beside the page
 // limiter. Subscribe, with httpx.SubscribeLimiterOptions, is the limiter
-// of the subscribe form's posts, beside the page limiter. Each is
+// of the subscribe form's posts, beside the page limiter. Import, with
+// httpx.ImportLimiterOptions, is the limiter of the imports of files, by
+// the account that sends them, beside the page limiter. Each is
 // required.
 type Limiters struct {
 	SignIn, NewAccount, Setup, Reset, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
 	Inbox, InboxHost, Documents, WebFinger, Follow                                      *httpx.Limiter
-	Subscribe                                                                           *httpx.Limiter
+	Subscribe, Import                                                                   *httpx.Limiter
 }

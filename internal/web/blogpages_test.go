@@ -138,7 +138,7 @@ func pagedBlog(p *pisati, r account.Role) {
 	uma := p.writer("uma", r)
 	p.setBlog(uma, "Uma's notes", nil)
 	for i := 1; i <= 11; i++ {
-		e := app.Edit{Title: fmt.Sprintf("Post %d", i), Text: "Words.", Date: fmt.Sprintf("2026-01-%02dT10:00", i)}
+		e := app.Edit{Title: fmt.Sprintf("Post %d", i), Text: "Words.", Date: formDate(fmt.Sprintf("2026-01-%02dT10:00", i))}
 		if i == 1 {
 			e.Text = "Words about #rain."
 		}
@@ -211,7 +211,7 @@ func TestOneFormRedirects(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #Rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #Rain."})
 	for target, location := range map[string]string{
 		"/uma":          "/uma/",
 		"/uma/hello/":   "/uma/hello",
@@ -225,7 +225,7 @@ func TestOneFormRedirects(t *testing.T) {
 	s := newPisati(t, options{mode: sitecfg.ModeSingle})
 	solo := s.writer("solo", account.RoleOwner)
 	s.setBlog(solo, "Solo", nil)
-	s.publish(solo, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	s.publish(solo, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	wantMovedTo(t, s, "/hello/", http.StatusMovedPermanently, "/hello")
 	wantMovedTo(t, s, "/page/1", http.StatusMovedPermanently, "/")
 }
@@ -236,7 +236,7 @@ func TestOldSlugRedirectsPermanently(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	id := p.publish(uma, "first", app.Edit{Title: "First", Text: "Text."})
+	id := p.publish(uma, "first", app.Edit{Date: post.NoDate{}, Title: "First", Text: "Text."})
 	v := p.view(uma, id)
 	e := v.Copy.Edit
 	e.Slug = "renamed"
@@ -266,7 +266,7 @@ func TestMetricsRecordThePatternNeverThePath(t *testing.T) {
 			p := newPisati(t, options{mode: tt.mode})
 			uma := p.writer("uma", account.RoleOwner)
 			p.setBlog(uma, "Uma", nil)
-			p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+			p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 			p.h = httpx.Chain(p.h, p.tel.HTTP(time.Now, nil))
 			for target := range tt.target {
 				p.do(request{target: target})
@@ -327,7 +327,7 @@ func TestPrivateBlogIsTheSame404(t *testing.T) {
 	private := newPisati(t, options{})
 	uma := private.writer("uma", account.RoleUser)
 	private.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Visibility = "private" })
-	private.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	private.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	missing := newPisati(t, options{})
 	for _, target := range []string{"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive", "/uma/page/2"} {
 		a, b := private.do(request{target: target}), missing.do(request{target: target})
@@ -367,13 +367,13 @@ func TestMembersOnlyAnswersEveryAddressAlike(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob", func(f *app.SettingsForm) { f.Visibility = "private" })
-	p.publish(bob, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(bob, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	una := p.writer("una", account.RoleUser)
 	p.setBlog(una, "Una", func(f *app.SettingsForm) { f.Visibility = "unlisted" })
-	p.publish(una, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(una, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.On })
 	for _, target := range []string{
 		"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive", "/bob/", "/bob/hello", "/nemo/", "/nemo/hello",
@@ -404,7 +404,7 @@ func TestLockedBlogSendsToItsUnlockForm(t *testing.T) {
 		f.Visibility = "password"
 		f.Password = phraseFor(uma)
 	})
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	for _, target := range []string{"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive", "/uma/hello?x=1", "/uma/nothing"} {
 		w := wantMovedTo(t, p, target, http.StatusSeeOther, "/uma/unlock?next="+url.QueryEscape(target))
 		wantCache(t, w, noStore, target)
@@ -432,7 +432,7 @@ func TestHomeDrawsEachFormat(t *testing.T) {
 		bw := p.writer(tt.name, account.RoleUser)
 		p.setBlog(bw, tt.name, func(f *app.SettingsForm) { f.Format = tt.format })
 		for i, title := range []string{"One", "Two", "Three"} {
-			p.publish(bw, strings.ToLower(title), app.Edit{Title: title, Text: "Text.", Date: fmt.Sprintf("2026-01-0%dT10:00", i+1)})
+			p.publish(bw, strings.ToLower(title), app.Edit{Title: title, Text: "Text.", Date: formDate(fmt.Sprintf("2026-01-0%dT10:00", i+1))})
 		}
 		_, doc := p.page("/"+tt.name+"/", http.StatusOK)
 		if got := postTitles(doc); !slices.Equal(got, tt.titles) {
@@ -459,8 +459,8 @@ func TestExcerptHasANamedReadMoreLink(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "rain", app.Edit{Title: "Rain", Text: "The start.\n\n<!--more-->\n\nThe hidden rest."})
-	p.publish(uma, "sun", app.Edit{Title: "Sun", Text: "All of it."})
+	p.publish(uma, "rain", app.Edit{Date: post.NoDate{}, Title: "Rain", Text: "The start.\n\n<!--more-->\n\nThe hidden rest."})
+	p.publish(uma, "sun", app.Edit{Date: post.NoDate{}, Title: "Sun", Text: "All of it."})
 	_, doc := p.page("/uma/", http.StatusOK)
 	excerpt := one(t, classed(doc, "post-excerpt"), "the excerpt")
 	if got := text(excerpt); !strings.Contains(got, "The start.") || strings.Contains(got, "hidden rest") {
@@ -526,7 +526,7 @@ func TestNovelPostHasNeighbours(t *testing.T) {
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Format = "novel" })
 	for i, title := range []string{"One", "Two", "Three"} {
-		p.publish(uma, strings.ToLower(title), app.Edit{Title: title, Text: "Text.", Date: fmt.Sprintf("2026-01-0%dT10:00", i+1)})
+		p.publish(uma, strings.ToLower(title), app.Edit{Title: title, Text: "Text.", Date: formDate(fmt.Sprintf("2026-01-0%dT10:00", i+1))})
 	}
 	l := msg.English
 	_, doc := p.page("/uma/two", http.StatusOK)
@@ -544,7 +544,7 @@ func TestNovelPostHasNeighbours(t *testing.T) {
 		t.Error("the first post of a novel links other than to the next alone")
 	}
 	// A neighbour with no title of any kind is named Untitled.
-	p.publish(uma, "four", app.Edit{Text: "![](https://example.com/a.png)", Date: "2026-01-04T10:00"})
+	p.publish(uma, "four", app.Edit{Text: "![](https://example.com/a.png)", Date: formDate("2026-01-04T10:00")})
 	_, doc = p.page("/uma/three", http.StatusOK)
 	for class, want := range map[string]string{
 		"post-nav-previous": msg.PreviousInNovel(l) + " Two", "post-nav-next": msg.NextInNovel(l) + " " + msg.Untitled(l),
@@ -556,8 +556,8 @@ func TestNovelPostHasNeighbours(t *testing.T) {
 
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob", nil)
-	p.publish(bob, "one", app.Edit{Title: "One", Text: "Text.", Date: "2026-01-01T10:00"})
-	p.publish(bob, "two", app.Edit{Title: "Two", Text: "Text.", Date: "2026-01-02T10:00"})
+	p.publish(bob, "one", app.Edit{Title: "One", Text: "Text.", Date: formDate("2026-01-01T10:00")})
+	p.publish(bob, "two", app.Edit{Title: "Two", Text: "Text.", Date: formDate("2026-01-02T10:00")})
 	_, doc = p.page("/bob/two", http.StatusOK)
 	if len(classed(doc, "post-nav")) != 0 {
 		t.Error("a post of a blog that is not a novel links its neighbours")
@@ -570,7 +570,7 @@ func TestSignatureOnPostPagesNotInLists(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Signature = "Signed by Uma." })
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	_, doc := p.page("/uma/hello", http.StatusOK)
 	if got := text(one(t, classed(doc, "post-signature"), "the signature")); !strings.Contains(got, "Signed by Uma.") {
 		t.Errorf("the signature reads %q", got)
@@ -589,8 +589,8 @@ func TestEachPostCarriesItsOwnLangAndDir(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "hallo", app.Edit{Title: "Hallo", Text: "Wörter.", Lang: "de", Date: "2026-01-01T10:00"})
-	p.publish(uma, "salam", app.Edit{Title: "سلام", Text: "واژه.", Lang: "fa", Dir: render.DirRTL, Date: "2026-01-02T10:00"})
+	p.publish(uma, "hallo", app.Edit{Title: "Hallo", Text: "Wörter.", Lang: "de", Date: formDate("2026-01-01T10:00")})
+	p.publish(uma, "salam", app.Edit{Title: "سلام", Text: "واژه.", Lang: "fa", Dir: render.DirRTL, Date: formDate("2026-01-02T10:00")})
 	_, doc := p.page("/uma/", http.StatusOK)
 	articles := all(doc, "article")
 	if len(articles) != 2 {
@@ -615,7 +615,7 @@ func TestDatesInTheBlogsZone(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Zone = "Australia/Sydney" })
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: "2026-11-26T14:05"})
+	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text.", Date: formDate("2026-11-26T14:05")})
 	at := time.Date(2026, time.November, 26, 14, 5, 0, 0, sydney)
 	for _, target := range []string{"/uma/", "/uma/hello", "/uma/archive"} {
 		_, doc := p.page(target, http.StatusOK)
@@ -636,9 +636,9 @@ func TestPageOfManyPostsWidensForAllOfThem(t *testing.T) {
 	tess := p.writer("tess", account.RoleTrusted)
 	styled := `<span style="color: red">Red</span> notes.`
 	p.setBlog(tess, "Tess", func(f *app.SettingsForm) { f.Maths, f.Description = render.MathsOn, styled })
-	p.publish(tess, "film", app.Edit{Title: "Film", Text: `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`})
-	p.publish(tess, "red", app.Edit{Title: "Red", Text: `<p style="color: red">Red.</p>`})
-	p.publish(tess, "sums", app.Edit{Title: "Sums", Text: "Inline $x^2$ maths."})
+	p.publish(tess, "film", app.Edit{Date: post.NoDate{}, Title: "Film", Text: `<iframe src="https://player.vimeo.com/video/1" title="A film"></iframe>`})
+	p.publish(tess, "red", app.Edit{Date: post.NoDate{}, Title: "Red", Text: `<p style="color: red">Red.</p>`})
+	p.publish(tess, "sums", app.Edit{Date: post.NoDate{}, Title: "Sums", Text: "Inline $x^2$ maths."})
 	w, doc := p.page("/tess/", http.StatusOK)
 	if got, want := w.Header().Get("Content-Security-Policy"),
 		previewCSP("", "", "; frame-src https:", "; style-src-attr 'unsafe-inline'"); got != want {
@@ -698,7 +698,7 @@ func TestPublicPageMeta(t *testing.T) {
 		f.Description = "Notes on *rain* and [storms](https://storms.example/) #weather"
 		f.Verification = "https://mastodon.example/@uma"
 	})
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "A summary of rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "A summary of rain."})
 	l := msg.English
 	for _, c := range []struct {
 		target, kind, title string
@@ -777,10 +777,10 @@ func TestUnlistedPageIsCacheableAndHidden(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Visibility = "unlisted" })
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob", nil)
-	p.publish(bob, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(bob, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	for _, target := range []string{"/uma/", "/uma/hello"} {
 		w, _ := p.page(target, http.StatusOK)
 		wantCache(t, w, publicPage, target)
@@ -805,7 +805,7 @@ func TestHiddenAskedNotToIndex(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	p.exec(`UPDATE blogs SET standing = 'hidden' WHERE user_id = ?`, uma.acct.ID)
 	for _, target := range []string{"/uma/", "/uma/hello"} {
 		w, doc := p.page(target, http.StatusOK)
@@ -848,12 +848,12 @@ func TestPasswordAndPrivatePagesCarryNoMeta(t *testing.T) {
 		f.Password = phraseFor(uma)
 		f.Description, f.Verification = "Hidden.", "https://mastodon.example/@uma"
 	})
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	bob := p.writer("bob", account.RoleUser)
 	p.setBlog(bob, "Bob", func(f *app.SettingsForm) {
 		f.Visibility, f.Description, f.Verification = "private", "Hidden.", "https://mastodon.example/@bob"
 	})
-	p.publish(bob, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(bob, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	unlocked := p.unlockCookie(uma)
 	for _, c := range []struct {
 		target string
@@ -876,7 +876,7 @@ func TestSignedInAnswersAreNeverCached(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	cleo := p.writer("cleo", account.RoleUser)
 	for _, c := range []struct {
 		target string
@@ -922,7 +922,7 @@ func TestOwnerSeesEditLinksOutsideTheFrame(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	id := p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	l := msg.English
 	posts := [2]string{msg.OpenPostsList(l), "/blogs/" + uma.blog.PublicID.String()}
 	edit := [2]string{msg.EditThisPost(l), "/posts/" + id.String() + "/edit"}
@@ -945,7 +945,7 @@ func TestStrangerSeesNoEditLinks(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	cleo := p.writer("cleo", account.RoleUser)
 	for _, cookies := range [][]*http.Cookie{nil, {cleo.cookie}} {
 		for _, target := range []string{"/uma/", "/uma/hello"} {
@@ -1027,8 +1027,8 @@ func TestSingleModeServesTheBlogAtRoot(t *testing.T) {
 	}
 	uma := p.writer("uma", account.RoleOwner)
 	p.setBlog(uma, "Uma", nil)
-	p.publish(uma, "about", app.Edit{Title: "About", Text: "Me.", Kind: post.KindPage, Menu: "1"})
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(uma, "about", app.Edit{Date: post.NoDate{}, Title: "About", Text: "Me.", Kind: post.KindPage, Menu: "1"})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	for _, target := range []string{"/", "/hello", "/tag/rain", "/archive", "/about"} {
 		_, doc := p.page(target, http.StatusOK)
 		var hrefs []string
@@ -1077,7 +1077,7 @@ func TestBlogCSSReachesOnlyTheBlogArea(t *testing.T) {
 	if err := p.blogs.SaveCSS(t.Context(), p.session(uma.cookie), uma.blog.PublicID, `.blog-title { color: red }`); err != nil {
 		t.Fatalf("SaveCSS: %v", err)
 	}
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "About #rain."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "About #rain."})
 	p.changeSite(func(s *sitecfg.Settings) { s.Reader, s.Chorus = sitecfg.On, sitecfg.On })
 	for _, target := range []string{"/uma/", "/uma/hello", "/uma/tag/rain", "/uma/archive"} {
 		_, doc := p.page(target, http.StatusOK, uma.cookie)
@@ -1160,7 +1160,7 @@ func TestBlogPageLastModifiedIsItsNewestChange(t *testing.T) {
 	p.setBlog(uma, "Uma", nil)
 	published := start.Add(time.Minute)
 	clock.set(published)
-	p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Text."})
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
 	w, _ := p.page("/uma/hello", http.StatusOK)
 	if got := w.Header().Get("Last-Modified"); got != published.Format(http.TimeFormat) {
 		t.Errorf("Last-Modified %q, want when the post was published, %q", got, published.Format(http.TimeFormat))
@@ -1196,7 +1196,7 @@ func TestPostPageDropsPlaceholder(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	p.setBlog(uma, "Uma's notes", nil)
-	id := p.publish(uma, "hello", app.Edit{Title: "Hello", Text: "Before.\n\n<!--emailsub-->\n\nAfter.\n\n<!--more-->\n\nEnd."})
+	id := p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Before.\n\n<!--emailsub-->\n\nAfter.\n\n<!--more-->\n\nEnd."})
 	for _, target := range []string{"/uma/hello", "/uma/", "/uma/feed/atom", "/uma/feed/rss", previewPath(id)} {
 		w := p.do(request{target: target, cookies: []*http.Cookie{uma.cookie}})
 		if w.Code != http.StatusOK {

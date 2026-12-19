@@ -26,7 +26,7 @@ import (
 // then the security log, as logSection draws it; the link to the
 // account's blogs; while the site sends mail, a link to the account's
 // email page; for an account that may make invites, a link to its
-// invites page; for the owner and the admins, a link to the admin panel;
+// invites page; the link to its tokens; for the owner and the admins, a link to the admin panel;
 // last, the links to the pages that export the account's data and delete
 // it.
 // The layout's header holds the form that signs this browser out, as on
@@ -124,6 +124,7 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 	if v.invites {
 		<p><a href={ templ.SafeURL(accountInvitesPath) }>{ msg.InvitesTitle(l) }</a></p>
 	}
+	<p><a href={ templ.SafeURL(accountTokensPath) }>{ msg.TokensTitle(l) }</a></p>
 	if v.admin {
 		<p><a href={ templ.SafeURL(adminPath) }>{ msg.AdminLink(l) }</a></p>
 	}

@@ -112,7 +112,8 @@ func (s *Site) autosaveNew(w http.ResponseWriter, r *http.Request) {
 		base = post.Version(n)
 	}
 	sess, _ := SessionFrom(r.Context())
-	id, res, err := s.posts.Create(r.Context(), sess, blogID, key, e, app.HowAutosave)
+	made, err := s.posts.Create(r.Context(), sess, blogID, key, e, app.HowAutosave)
+	id, res := made.ID, made.Result
 	if _, stale := res.(*app.Stale); err == nil && stale {
 		res, err = s.posts.Save(r.Context(), sess, id, base, e, app.HowAutosave)
 	}
@@ -181,7 +182,13 @@ func (s *Site) readAutosave(w http.ResponseWriter, r *http.Request) (app.Edit, u
 		s.refuseAutosave(w, r, http.StatusBadRequest, doField, malformed)
 		return app.Edit{}, nil, false
 	}
-	e, field, ok := padValuesFrom(form).edit()
+	values := padValuesFrom(form)
+	// An autosave writes no date, so one app.FormDate refuses is none.
+	date, err := app.FormDate(values.date)
+	if err != nil {
+		date = post.NoDate{}
+	}
+	e, field, ok := values.edit(date)
 	if !ok {
 		s.refuseAutosave(w, r, http.StatusBadRequest, field, malformed)
 		return app.Edit{}, nil, false
@@ -245,9 +252,9 @@ func (s *Site) autosaveFailed(w http.ResponseWriter, r *http.Request, err error,
 		return
 	}
 	inv := refusals[0]
-	line, ok := padProblem(l, err, inv, "")
+	line, ok := msg.PadProblem(l, err, inv, "")
 	if inv.Field == app.FieldDate && errors.Is(err, post.ErrTimeSkipped) {
-		line, ok = padProblem(l, err, inv, zone(r.Context()))
+		line, ok = msg.PadProblem(l, err, inv, zone(r.Context()))
 	}
 	if !ok {
 		line = msg.InvalidReason(l, inv.Reason)

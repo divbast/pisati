@@ -498,20 +498,20 @@ func TestBlogPostsGrouped(t *testing.T) {
 
 	draft := p.newPost(uma, edit(""), app.HowAutosave)
 	soon := edit("x")
-	soon.Title, soon.Date = "Soon", "2099-01-01T09:30"
+	soon.Title, soon.Date = "Soon", formDate("2099-01-01T09:30")
 	sched := p.newPost(uma, soon, app.HowPublish)
 	late := edit("x")
-	late.Title, late.Date = "Late", "2098-01-01T09:30"
+	late.Title, late.Date = "Late", formDate("2098-01-01T09:30")
 	overdue := p.newPost(uma, late, app.HowPublish)
 	p.exec(`UPDATE posts SET scheduled_at = ? WHERE public_id = ?`, blogsAt.Add(-time.Hour).UnixMilli(), overdue.String())
 	dated := edit("x")
-	dated.Title, dated.Date = "Dated", "2026-01-02T03:04"
+	dated.Title, dated.Date = "Dated", formDate("2026-01-02T03:04")
 	pub := p.newPost(uma, dated, app.HowPublish)
 	dated.Text = "changed"
 	if _, err := p.posts.Save(t.Context(), p.session(uma.cookie), pub, 1, dated, app.HowAutosave); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
-	page := app.Edit{Title: "About", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"}
+	page := app.Edit{Date: post.NoDate{}, Title: "About", Text: "x", Lang: "en", Kind: post.KindPage, Menu: "1"}
 	about := p.newPost(uma, page, app.HowPublish)
 
 	w, doc := p.page(blogPath(uma.blog.PublicID, ""), http.StatusOK, uma.cookie)

@@ -343,7 +343,13 @@ func TestStaleAutosaveCarriesBothSettings(t *testing.T) {
 	l := msg.English
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
-	id := p.newPost(uma, app.Edit{Title: "Theirs", Text: "Text.", Lang: "en"}, app.HowSave)
+	// The date is read, and shown again, in the blog's zone.
+	if w := p.post(blogPath(uma.blog.PublicID, "/settings"), with(settingsForm(), "zone", "Europe/Zagreb"),
+		uma.cookie); w.Code != http.StatusOK {
+		t.Fatalf("the blog's settings = %d", w.Code)
+	}
+	const date = "2026-01-02T03:04:05"
+	id := p.newPost(uma, app.Edit{Date: formDate(date), Title: "Theirs", Text: "Text.", Lang: "en"}, app.HowSave)
 	_, doc := p.page(padPath(id), http.StatusOK, uma.cookie)
 	form := padOf(t, doc, postPath(id))
 	form.Set("do", "autosave")
@@ -366,14 +372,14 @@ func TestStaleAutosaveCarriesBothSettings(t *testing.T) {
 	set := func(title, font, dir string) []shownJSON {
 		return []shownJSON{
 			{msg.TitleLabel(l), title},
-			{msg.BlogLabel(l), "uma"},
+			{msg.BlogLabel(l), "Uma's notes"},
 			{msg.KindLabel(l), msg.KindPost(l)},
 			{msg.MenuPlaceLabel(l), ""},
 			{msg.FontLabel(l), font},
 			{msg.LanguageLabel(l), "en"},
 			{msg.DirectionLabel(l), dir},
 			{msg.SlugLabel(l), "theirs"},
-			{msg.DateLabel(l), ""},
+			{msg.DateLabel(l), date},
 		}
 	}
 	if want := set("Theirs", msg.FontSerif(l), msg.DirAuto(l)); got.Title != "Theirs" || !slices.Equal(got.Settings, want) {

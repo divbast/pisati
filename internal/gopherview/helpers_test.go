@@ -26,6 +26,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
@@ -295,7 +296,8 @@ func (w *world) publishIn(wr writer, b blog.Blog, e app.Edit) account.PublicID {
 	if _, err := rand.Read(key[:]); err != nil {
 		w.t.Fatal(err)
 	}
-	id, res, err := w.posts.Create(w.t.Context(), w.session(wr), b.PublicID, key, e, app.HowPublish)
+	made, err := w.posts.Create(w.t.Context(), w.session(wr), b.PublicID, key, e, app.HowPublish)
+	id, res := made.ID, made.Result
 	if err != nil {
 		w.t.Fatalf("Create: %v", err)
 	}
@@ -323,7 +325,7 @@ func (w *world) save(wr writer, id account.PublicID, e app.Edit, h app.How) {
 // dated is a post titled title, with the text text, dated day, as
 // 2026-12-14, at nine in the morning.
 func dated(title, text, day string) app.Edit {
-	return app.Edit{Title: title, Text: text, Date: day + "T09:00"}
+	return app.Edit{Title: title, Text: text, Date: formDate(day + "T09:00")}
 }
 
 // changeSite changes the site's own settings as change does.
@@ -465,4 +467,14 @@ func selector(sel, ask string) string {
 		return sel
 	}
 	return sel + "\t" + ask
+}
+
+// formDate returns the date app.FormDate reads from s, and panics on one
+// it refuses: a test's own date is always one it reads.
+func formDate(s string) post.DateGiven {
+	d, err := app.FormDate(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
 }

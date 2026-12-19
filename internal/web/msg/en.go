@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
@@ -1462,6 +1463,56 @@ func (e english) mailBlogStandingBody(s blog.Standing, reason string, at time.Ti
 	return line + "\n\n" + base + "/blogs"
 }
 
+func (english) mailTokenMadeSubject(site string) string { return "A new token was made on " + site }
+
+func (e english) mailTokenMadeBody(t app.TokenInfo, base string) string {
+	reach := "all your blogs"
+	if !t.AllBlogs {
+		reach = e.tokenBlogNames(t.Blogs)
+	}
+	return "A token named \"" + t.Name.String() + "\" was made on your account. It may: " + e.tokenScopes(t.Scopes) +
+		". It reaches: " + reach + ". It ends on " + e.adminDate(t.Ends) + ".\n\n" +
+		"If this wasn't you, revoke it and change your password:\n" + base + "/account/tokens"
+}
+
+// tokenScopes names what a token may do, as the token pages and the mail
+// list it: read, create.
+func (english) tokenScopes(s apitoken.Scopes) string {
+	names := make([]string, 0, 4)
+	for _, sc := range s.List() {
+		names = append(names, tokenScope(sc))
+	}
+	return strings.Join(names, ", ")
+}
+
+// tokenBlogNames names the blogs a token limited to some reaches, or says
+// that none of them is left.
+func (english) tokenBlogNames(blogs []app.TokenBlog) string {
+	if len(blogs) == 0 {
+		return "no blogs: its blogs were deleted"
+	}
+	names := make([]string, 0, len(blogs))
+	for _, b := range blogs {
+		names = append(names, b.Name.String())
+	}
+	return strings.Join(names, ", ")
+}
+
+// tokenScope names the scope sc as the token pages do.
+func tokenScope(sc apitoken.Scope) string {
+	switch sc {
+	case apitoken.ScopeRead:
+		return "read"
+	case apitoken.ScopeCreate:
+		return "create"
+	case apitoken.ScopeUpdate:
+		return "update"
+	case apitoken.ScopeDelete:
+		return "delete"
+	}
+	return ""
+}
+
 func (english) mailSignature(site, base string) string { return "-- \n" + site + "\n" + base }
 
 func (english) mailSubscribeConfirmSubject(blog string) string {
@@ -1524,6 +1575,110 @@ func (english) eventAddressRemoved() string  { return "Email address removed" }
 func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
 func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" }
+
+func (english) eventTokenMade(name string) string    { return "Made the token \"" + name + "\"" }
+func (english) eventTokenRevoked(name string) string { return "Revoked the token \"" + name + "\"" }
+func (english) eventTokensEnded() string {
+	return "Every token was ended, because the account was recovered or reset"
+}
+
+func (english) eventTokenRefused(name string) string {
+	return "The token \"" + name + "\" was used after it ended"
+}
+
+func (english) tokensTitle() string { return "Tokens" }
+func (english) tokensIntro() string {
+	return "A token lets a program read your blogs and write your posts through the API. It can't change your " +
+		"account, and it never signs anyone in."
+}
+func (english) tokensNone() string              { return "You have no tokens." }
+func (english) tokenAllBlogs() string           { return "all blogs" }
+func (english) tokenMade(date string) string    { return "made " + date }
+func (english) tokenNeverUsed() string          { return "never used" }
+func (english) tokenEnds(date string) string    { return "ends " + date }
+func (english) tokenRevoked(date string) string { return "revoked " + date }
+func (english) tokenExpired(date string) string { return "ended " + date }
+func (english) revokeButton() string            { return "Revoke" }
+func (english) newTokenTitle() string           { return "New token" }
+func (english) tokenMayLegend() string          { return "May" }
+func (english) tokenBlogsLegend() string        { return "Blogs" }
+func (english) tokenAllMyBlogs() string         { return "all my blogs, now and later" }
+func (english) tokenOnlyThese() string          { return "only these:" }
+func (english) tokenLifeLegend() string         { return "Ends in" }
+func (english) makeTokenButton() string         { return "Make token" }
+func (english) tokenShownTitle() string         { return "Your new token" }
+func (english) tokenShownOnce() string          { return "Copy it now. It won't be shown again." }
+func (english) backToTokens() string            { return "Back to tokens" }
+func (english) tokenNoScope() string            { return "Tick at least one thing the token may do." }
+
+func (english) tokenNoBlog() string               { return "Choose at least one blog, or all blogs." }
+func (e english) tokenEndsOn(at time.Time) string { return "Ends on " + e.adminDate(at) + "." }
+func (english) tokenEndedByReset(date string) string {
+	return "ended " + date + ", when the account was recovered or reset"
+}
+
+func (english) tokenLastUsedMinutes(n int, f plural.Form) string {
+	return "last used " + strconv.Itoa(n) + " " + countedWord(f, "minute", "minutes") + " ago"
+}
+
+func (english) tokenLastUsedHours(n int, f plural.Form) string {
+	return "last used " + strconv.Itoa(n) + " " + countedWord(f, "hour", "hours") + " ago"
+}
+
+func (english) tokenLastUsedDays(n int, f plural.Form) string {
+	return "last used " + strconv.Itoa(n) + " " + countedWord(f, "day", "days") + " ago"
+}
+
+// countedWord is one, for the plural form f of one, or other, for every
+// other form.
+func countedWord(f plural.Form, one, other string) string {
+	switch f {
+	case plural.One:
+		return one
+	case plural.Other, plural.Zero, plural.Two, plural.Few, plural.Many:
+	}
+	return other
+}
+
+func (english) tokenBadName(most int) string {
+	return "Give the token a name of up to " + strconv.Itoa(most) + " characters."
+}
+
+func (english) tokenTooMany(n int) string {
+	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before making another."
+}
+
+func (english) tokenAPIOff() string {
+	return "The API is turned off on this site, so new tokens can't be made. You can still revoke the ones below."
+}
+
+// tokenScopeHint says what a token with the scope sc may do.
+func (english) tokenScopeHint(sc apitoken.Scope) string {
+	switch sc {
+	case apitoken.ScopeRead:
+		return "list and read blogs, posts, pages and drafts"
+	case apitoken.ScopeCreate:
+		return "make new posts and pages, published or not"
+	case apitoken.ScopeUpdate:
+		return "change, publish and unpublish posts and pages"
+	case apitoken.ScopeDelete:
+		return "delete posts and pages"
+	}
+	return ""
+}
+
+// tokenLife names the life l as the form offers it.
+func (english) tokenLife(l apitoken.Life) string {
+	switch l {
+	case apitoken.Life30Days:
+		return "30 days"
+	case apitoken.Life90Days:
+		return "90 days"
+	case apitoken.Life1Year:
+		return "1 year"
+	}
+	return ""
+}
 
 func (english) emailHeading() string { return "Email" }
 func (english) emailNone() string {
@@ -2271,6 +2426,7 @@ func settingTexts(name string) (settingText, bool) {
 		"chorus":        {label: "Chorus: the reader as the site's front page", choices: onOff},
 		"members-only":  {label: "Only people with an account can read the site", choices: onOff},
 		"subscriptions": {label: "Readers can subscribe to blogs by email", choices: onOff},
+		"api":           {label: "Programs can use the API with a token", choices: onOff},
 		"federation":    {label: "Blogs can be followed from the fediverse", choices: onOff},
 		"federation-mode": {label: "Which servers may connect", choices: []SettingChoice{
 			{federation.ModeOpen.String(), "Any server not blocked"},
@@ -2432,4 +2588,117 @@ func (english) adminSettingRefused(name, value string) string {
 		return "\u201c" + value + "\u201d is not allowed for " + t.label + ". " + t.hint
 	}
 	return "\u201c" + value + "\u201d is not one of the choices for " + t.label + "."
+}
+
+func (english) problemInvalid() string {
+	return "The request is not valid"
+}
+
+func (english) problemUnauthenticated() string {
+	return "A valid token is needed"
+}
+
+func (english) problemForbidden() string {
+	return "This token may not do that"
+}
+
+func (english) problemCrossSite() string {
+	return "Requests from other sites are refused"
+}
+
+func (english) problemNotFound() string {
+	return "Not found"
+}
+
+func (english) problemMethod() string {
+	return "Method not allowed"
+}
+
+func (english) problemStale() string {
+	return "The post has changed since that version"
+}
+
+func (english) problemPostsLimit() string {
+	return "This blog has as many posts as it may have"
+}
+
+func (english) problemPagesLimit() string {
+	return "This blog has as many pages as it may have"
+}
+
+func (english) problemSuspended() string {
+	return "This blog is suspended, so it can't be changed"
+}
+
+func (english) problemDraftAlready() string {
+	return "The post is a draft already"
+}
+
+func (english) problemTooLarge() string {
+	return "The request is too large"
+}
+
+func (english) problemNotJSON() string {
+	return "The body must be JSON"
+}
+
+func (english) problemRefused() string {
+	return "Some values were refused"
+}
+
+func (english) problemTooMany() string {
+	return "Too many requests"
+}
+
+func (english) problemServer() string {
+	return "Something went wrong on the server"
+}
+
+func (english) importFilesLink() string        { return "Import files" }
+func (english) importTitle(blog string) string { return "Import into \"" + blog + "\"" }
+func (english) importFilesLabel() string       { return "Files" }
+func (english) importDraftsOnly() string       { return "Each file becomes a draft. Nothing is published." }
+func (english) importButton() string           { return "Import" }
+func (english) importMade() string             { return "made" }
+func (english) importRefused() string          { return "refused" }
+func (english) importEditDraft() string        { return "Edit draft" }
+func (english) importEditPage() string         { return "Edit draft (a page)" }
+func (english) importNotText() string          { return "This file is not text." }
+func (english) importTooLarge() string         { return "This file is too large." }
+func (english) importPostsLimit() string       { return "This blog has as many posts as it may have." }
+
+func (english) importPagesLimit() string                   { return "This blog has as many pages as it may have." }
+func (english) importNoFile() string                       { return "Choose at least one file." }
+func (english) importValueRefused(key, line string) string { return key + ": " + line }
+
+func (english) importFilesHint(most int) string {
+	return ".md, .markdown or .txt. Up to " + strconv.Itoa(most) + " files."
+}
+
+func (english) importResultTitle(blog string, made, refused int) string {
+	return "Import into \"" + blog + "\": " + strconv.Itoa(made) + " made, " + strconv.Itoa(refused) + " refused"
+}
+
+func (english) importKeysNotUsed(keys []string) string {
+	return "Not used: " + strings.Join(keys, ", ") + "."
+}
+
+func (english) importTagsLeftOut(tags []string) string {
+	return "Tags left out: " + strings.Join(tags, ", ") + "."
+}
+
+func (english) importFrontMatterUnread() string {
+	return "Its front matter couldn't be read, so it is part of the text."
+}
+
+func (english) importEnding() string { return "Only .md, .markdown and .txt files can be imported." }
+
+func (english) importExtraCopy() string {
+	return "This is an export's extra copy of a published or scheduled text. Import the file without " +
+		"\".published\" or \".scheduled\" in its name."
+}
+
+func (english) importTooMuch(files, mb int) string {
+	return "Too many files, or too much at once. Send up to " + strconv.Itoa(files) + " files and " +
+		strconv.Itoa(mb) + " MB."
 }

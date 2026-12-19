@@ -34,6 +34,15 @@ SET site_name = sqlc.arg(site_name), site_description = sqlc.arg(site_descriptio
     changed_at = max(changed_at, sqlc.arg(changed_at))
 WHERE id = 1;
 
+-- name: SiteAPI :one
+-- SiteAPI returns the site's switch for the API, 0 or 1.
+SELECT api FROM site_settings WHERE id = 1;
+
+-- name: SetSiteAPI :exec
+-- SetSiteAPI sets the site's switch for the API. No page lists what it
+-- changes, so changed_at stays.
+UPDATE site_settings SET api = ? WHERE id = 1;
+
 -- name: SiteChanged :exec
 -- SiteChanged records that what the site's own pages list changed at
 -- changed_at: a blog joined or left them with no post of its own

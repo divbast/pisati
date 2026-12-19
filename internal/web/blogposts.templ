@@ -6,8 +6,8 @@ package web
 import "github.com/divbast/pisati/internal/web/msg"
 
 // blogPostsContent is the list of a blog's posts: the blog's title; what
-// the page answers, as a post deleted; the links to a new post's pad and
-// to the blog's settings; the form of the writer's search; then a page of
+// the page answers, as a post deleted; the links to a new post's pad, to
+// the blog's settings and to its import page; the form of the writer's search; then a page of
 // each group under its heading, or that it has nothing yet, with the
 // links to its newer and older pages, each described by the heading. Each post shows its
 // title, when it was saved, published or is to be, or that its time passed
@@ -22,6 +22,7 @@ templ blogPostsContent(l msg.Lang, v blogPostsView) {
 	<p>
 		<a href={ templ.SafeURL(v.newPost) }>{ msg.NewPostButton(l) }</a>
 		<a href={ templ.SafeURL(v.settings) }>{ msg.SettingsLink(l) }</a>
+		<a href={ templ.SafeURL(v.importFiles) }>{ msg.ImportFilesLink(l) }</a>
 	</p>
 	@ownSearchForm(l)
 	for _, g := range v.groups {

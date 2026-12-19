@@ -41,18 +41,11 @@ func TestWriterDate(t *testing.T) {
 	}
 }
 
-func TestParseLocalTime(t *testing.T) {
-	for _, tc := range []struct {
-		in   string
-		want time.Time
-	}{
-		{"2026-12-24T18:30", time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC)},
-		{"2026-12-24T18:30:15", time.Date(2026, 12, 24, 18, 30, 15, 0, time.UTC)},
-		{"2028-02-29T00:00", time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC)},
-	} {
-		got, err := post.ParseLocalTime(tc.in, time.UTC)
-		if err != nil || !got.Equal(tc.want) {
-			t.Errorf("ParseLocalTime(%q) = %v, %v; want %v", tc.in, got, err, tc.want)
+func TestParseWallTime(t *testing.T) {
+	for _, in := range []string{"2026-12-24T18:30", "2026-12-24T18:30:15", "2028-02-29T00:00", "2026-12-24T18:30:00"} {
+		w, err := post.ParseWallTime(in)
+		if err != nil || w.String() != in {
+			t.Errorf("ParseWallTime(%q) = %q, %v; want it back as it was", in, w.String(), err)
 		}
 	}
 	for _, in := range []string{
@@ -60,22 +53,25 @@ func TestParseLocalTime(t *testing.T) {
 		"2026-12-24 18:30", "2026-12-24T8:30", "2026-12-24T18:30:5", "2026-02-30T00:00",
 		"2026-12-24T24:00", "2026-12-24T18:30:15.5", "2026-12-24T18:30+01:00", " 2026-12-24T18:30",
 	} {
-		if got, err := post.ParseLocalTime(in, time.UTC); !errors.Is(err, post.ErrTimeForm) || !got.IsZero() {
-			t.Errorf("ParseLocalTime(%q) = %v, %v; want ErrTimeForm", in, got, err)
+		if w, err := post.ParseWallTime(in); !errors.Is(err, post.ErrTimeForm) || w != (post.WallTime{}) {
+			t.Errorf("ParseWallTime(%q) = %q, %v; want ErrTimeForm", in, w.String(), err)
 		}
 	}
-	if got, err := post.ParseLocalTime("2026-12-24T18:30", nil); err != nil || !got.Equal(time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC)) {
-		t.Errorf("ParseLocalTime with no zone = %v, %v; want it read in UTC", got, err)
+	if at, err := (post.WallTime{}).In(time.UTC); !errors.Is(err, post.ErrTimeForm) || !at.IsZero() {
+		t.Errorf("the zero WallTime in UTC = %v, %v; want ErrTimeForm", at, err)
 	}
 }
 
-func TestLocalTimeAcrossClockChanges(t *testing.T) {
+func TestWallTimeIn(t *testing.T) {
 	for _, tc := range []struct {
 		name, zone, in string
 		// want is the instant, in UTC; the zero time when err is set.
 		want time.Time
 		err  error
 	}{
+		{"UTC", "UTC", "2026-12-24T18:30", time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC), nil},
+		{"UTC, with seconds", "UTC", "2026-12-24T18:30:15", time.Date(2026, 12, 24, 18, 30, 15, 0, time.UTC), nil},
+		{"no zone is UTC", "", "2026-12-24T18:30", time.Date(2026, 12, 24, 18, 30, 0, 0, time.UTC), nil},
 		{"Sydney: skipped", "Australia/Sydney", "2026-10-04T02:30", time.Time{}, post.ErrTimeSkipped},
 		{"Sydney: skipped, first minute", "Australia/Sydney", "2026-10-04T02:00", time.Time{}, post.ErrTimeSkipped},
 		{"Sydney: before the skip", "Australia/Sydney", "2026-10-04T01:59", time.Date(2026, 10, 3, 15, 59, 0, 0, time.UTC), nil},
@@ -91,9 +87,17 @@ func TestLocalTimeAcrossClockChanges(t *testing.T) {
 		{"Zagreb: repeated, the earlier (UTC+2)", "Europe/Zagreb", "2026-10-25T02:30", time.Date(2026, 10, 25, 0, 30, 0, 0, time.UTC), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := post.ParseLocalTime(tc.in, zone(t, tc.zone))
+			w, err := post.ParseWallTime(tc.in)
+			if err != nil {
+				t.Fatalf("ParseWallTime(%q): %v", tc.in, err)
+			}
+			var loc *time.Location
+			if tc.zone != "" {
+				loc = zone(t, tc.zone)
+			}
+			got, err := w.In(loc)
 			if !errors.Is(err, tc.err) || !got.Equal(tc.want) {
-				t.Fatalf("ParseLocalTime(%q, %s) = %v, %v; want %v, %v", tc.in, tc.zone, got.UTC(), err, tc.want, tc.err)
+				t.Fatalf("%q in %s = %v, %v; want %v, %v", tc.in, tc.zone, got.UTC(), err, tc.want, tc.err)
 			}
 		})
 	}
@@ -104,14 +108,32 @@ func TestEveryMinuteExistsInUTC(t *testing.T) {
 	start := time.Date(2026, 3, 28, 0, 0, 0, 0, time.UTC)
 	for m := range 3 * 24 * 60 {
 		want := start.Add(time.Duration(m) * time.Minute)
-		got, err := post.ParseLocalTime(want.Format(layout), time.UTC)
-		if err != nil || !got.Equal(want) {
-			t.Fatalf("ParseLocalTime(%q, UTC) = %v, %v", want.Format(layout), got, err)
+		w, err := post.ParseWallTime(want.Format(layout))
+		if err != nil {
+			t.Fatalf("ParseWallTime(%q): %v", want.Format(layout), err)
+		}
+		if got, err := w.In(time.UTC); err != nil || !got.Equal(want) {
+			t.Fatalf("%q in UTC = %v, %v", want.Format(layout), got, err)
 		}
 	}
 }
 
-func FuzzParseLocalTime(f *testing.F) {
+// TestAtKeepsWholeSeconds: an instant given with a fraction of a second,
+// at an offset that isn't UTC, is the same instant cut to the whole
+// second, in UTC.
+func TestAtKeepsWholeSeconds(t *testing.T) {
+	given, err := time.Parse(time.RFC3339Nano, "2026-12-18T09:00:00.999+03:30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 12, 18, 5, 30, 0, 0, time.UTC)
+	// == and not Equal, so the time must be in UTC too.
+	if got := post.NewAt(given).Time(); got != want {
+		t.Fatalf("NewAt(%v).Time() = %v; want %v", given, got, want)
+	}
+}
+
+func FuzzWallTime(f *testing.F) {
 	for _, s := range []string{
 		"2026-12-24T18:30", "2026-12-24T18:30:15", "2026-10-04T02:30", "2026-04-05T02:30",
 		"2026-04-05T01:45", "2026-13-01T00:00", "", "0000-01-01T00:00", "9999-12-31T23:59:59",
@@ -120,25 +142,35 @@ func FuzzParseLocalTime(f *testing.F) {
 	}
 	zones := []*time.Location{time.UTC, zone(f, "Australia/Sydney"), zone(f, "Australia/Lord_Howe"), zone(f, "America/St_Johns")}
 	f.Fuzz(func(t *testing.T, s string) {
+		w, err := post.ParseWallTime(s)
+		if err != nil {
+			if w != (post.WallTime{}) {
+				t.Fatalf("ParseWallTime(%q) refused it with %v, but gave %q", s, err, w.String())
+			}
+			return
+		}
+		if w.String() != s {
+			t.Fatalf("ParseWallTime(%q).String() = %q", s, w.String())
+		}
+		layout := "2006-01-02T15:04"
+		if len(s) > len(layout) {
+			layout += ":05"
+		}
 		for _, loc := range zones {
-			got, err := post.ParseLocalTime(s, loc)
+			got, err := w.In(loc)
 			if err != nil {
 				if !got.IsZero() {
-					t.Fatalf("ParseLocalTime(%q, %s) refused it with %v, but gave %v", s, loc, err, got)
+					t.Fatalf("%q in %s refused it with %v, but gave %v", s, loc, err, got)
 				}
 				continue
 			}
-			layout := "2006-01-02T15:04"
-			if len(s) > len(layout) {
-				layout += ":05"
-			}
 			if back := got.In(loc).Format(layout); back != s {
-				t.Fatalf("ParseLocalTime(%q, %s) = %v, which is %q there", s, loc, got, back)
+				t.Fatalf("%q in %s = %v, which is %q there", s, loc, got, back)
 			}
 			// No earlier instant within a day shows the same wall clock.
 			for d := 15 * time.Minute; d <= 3*time.Hour; d += 15 * time.Minute {
 				if got.Add(-d).In(loc).Format(layout) == s {
-					t.Fatalf("ParseLocalTime(%q, %s) = %v, but %v is earlier and shows it too", s, loc, got, got.Add(-d))
+					t.Fatalf("%q in %s = %v, but %v is earlier and shows it too", s, loc, got, got.Add(-d))
 				}
 			}
 		}

@@ -198,6 +198,10 @@ func siteSettings() []siteSetting {
 		// Subscriptions open nothing to the reader, so neither value is
 		// a warning.
 		switchSetting("subscriptions", func(s *siteValues) *site.Switch { return &s.site.Subscriptions }),
+		// Turning the API on lets programs with a token reach the site again.
+		withHelp(switchSetting("api", func(s *siteValues) *site.Switch { return &s.site.API }, site.Off, site.On),
+			"Whether programs can use the API at /api/v1 with a token. Turning it off stops every token from working; "+
+				"turning it on again lets them work as before."),
 	}
 }
 

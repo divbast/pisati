@@ -41,7 +41,7 @@ func TestPostEmailPage(t *testing.T) {
 	bob := p.writer("bob", account.RoleUser)
 	p.giveAddress(ana.acct, "ana@example.org")
 	p.offerNewsletter(ana)
-	id := p.publish(ana, "hello", app.Edit{Title: "Hello", Text: "A post."})
+	id := p.publish(ana, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "A post."})
 	w, doc := p.page(emailPath(id, ""), http.StatusOK, ana.cookie)
 	wantWriterPage(t, w, isolatedPage, "the email page")
 	if h := text(one(t, all(doc, "h1"), "the heading")); h != msg.PostEmailTitle(l, "Hello") {
@@ -95,7 +95,7 @@ func TestPostEmailSaysWhyNotSent(t *testing.T) {
 	p := newPisati(t, options{mail: true})
 	ana := p.writer("ana", account.RoleUser)
 	p.offerNewsletter(ana)
-	id := p.publish(ana, "hello", app.Edit{Title: "Hello", Text: "A post."})
+	id := p.publish(ana, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "A post."})
 	for _, c := range []struct{ set, want string }{
 		{`state = 'dropped', reason = 'skipped', finished_at = 1`, msg.PostEmailNot(l, msg.DropSkipped(l))},
 		{`state = 'dropped', reason = 'mail-off', finished_at = 1`, msg.PostEmailNot(l, msg.DropMailOff(l))},
@@ -132,7 +132,7 @@ func TestPostEmailTest(t *testing.T) {
 	p := newPisati(t, options{mail: true})
 	ana := p.writer("ana", account.RoleUser)
 	p.offerNewsletter(ana)
-	id := p.newPost(ana, app.Edit{Title: "Draft", Text: "A draft.", Lang: "en"}, app.HowSave)
+	id := p.newPost(ana, app.Edit{Date: post.NoDate{}, Title: "Draft", Text: "A draft.", Lang: "en"}, app.HowSave)
 	_, doc := p.page(emailPath(id, ""), http.StatusOK, ana.cookie)
 	if !strings.Contains(text(doc), msg.PostEmailTestNoAddress(l)) || len(byAttr(doc, "form", "action", emailPath(id, "/test"))) != 0 {
 		t.Error("the page of a writer with no address does not say to add one, or offers the button")
@@ -183,7 +183,7 @@ func TestPostEmailLinks(t *testing.T) {
 			if c.offer {
 				p.offerNewsletter(ana)
 			}
-			e := app.Edit{Title: "Hello", Text: "A post.", Lang: "en", Slug: "hello"}
+			e := app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "A post.", Lang: "en", Slug: "hello"}
 			if c.page {
 				e.Kind, e.Menu = post.KindPage, "1"
 			}

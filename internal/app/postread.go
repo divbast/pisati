@@ -12,55 +12,85 @@ import (
 
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/address"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
-// Get returns the post id of the account of s, as the pad shows it. It
-// returns ownedPost's errors.
-func (p *Posts) Get(ctx context.Context, s Session, id account.PublicID) (PostView, error) {
+// Get returns the post id of the account of c, as the pad shows it. It
+// returns ownedPostAs's errors for apitoken.ActRead.
+func (p *Posts) Get(ctx context.Context, c Caller, id account.PublicID) (PostView, error) {
+	return p.GetAfter(ctx, c, apitoken.ActRead, id)
+}
+
+// GetAfter returns the post id of the account of c as Get does, for the
+// answer to a call of c that did act on it, so that a token that made or
+// saved a post is answered with the post, though it may not read posts.
+// It returns ownedPostAs's errors for act.
+func (p *Posts) GetAfter(ctx context.Context, c Caller, act apitoken.Action, id account.PublicID) (PostView, error) {
 	if err := p.Made(); err != nil {
 		return PostView{}, err
 	}
 	now := p.clock()
 	var v PostView
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, err := ownedPost(ctx, q, s, id)
+		row, err := ownedPostAs(ctx, q, c, act, id)
 		if err != nil {
 			return err
 		}
-		was, held, err := postOf(row)
+		view, err := p.postViews(ctx, q, row.BlogID, now)
 		if err != nil {
 			return err
 		}
-		loc, err := p.zones(row.BlogTimeZone)
-		if err != nil {
-			return fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w", row.BlogTimeZone, err)
-		}
-		if v.Zone, err = blog.NewTimeZone(row.BlogTimeZone, loc); err != nil {
-			return fmt.Errorf("a blog's time zone in the database: %w", err)
-		}
-		if v.Changed, err = changed(ctx, q, row.ID, was.State, held); err != nil {
-			return err
-		}
-		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
-		date, dated := was.Date.Time()
-		v.Future = dated && date.After(now)
-		if v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version); err != nil {
-			return err
-		}
-		emailed, err := p.emailLinks(ctx, q, storedb.Blog{ID: row.BlogID})
-		if err != nil {
-			return err
-		}
-		v.Email = emailed(listRow{PublicID: row.PublicID, Kind: row.Kind})
-		return nil
+		v, err = view(row)
+		return err
 	})
 	if err != nil {
 		return PostView{}, err
 	}
 	return v, nil
+}
+
+// postViews returns, through q, what reads a post of the blog whose row
+// ID is blogID, from its row, as Get shows it at now: what says whether
+// the pad links to a post's email page is read once, for every post it
+// reads.
+func (p *Posts) postViews(ctx context.Context, q *storedb.Queries, blogID int64, now time.Time,
+) (func(storedb.OwnedPostRow) (PostView, error), error) {
+	emailed, err := p.emailLinks(ctx, q, storedb.Blog{ID: blogID})
+	if err != nil {
+		return nil, err
+	}
+	return func(row storedb.OwnedPostRow) (PostView, error) {
+		var v PostView
+		was, held, err := postOf(row)
+		if err != nil {
+			return PostView{}, err
+		}
+		loc, err := p.zones(row.BlogTimeZone)
+		if err != nil {
+			return PostView{}, fmt.Errorf("a blog's time zone in the database, %q, cannot be loaded: %w",
+				row.BlogTimeZone, err)
+		}
+		if v.Zone, err = blog.NewTimeZone(row.BlogTimeZone, loc); err != nil {
+			return PostView{}, fmt.Errorf("a blog's time zone in the database: %w", err)
+		}
+		if v.Changed, err = changed(ctx, q, row.ID, was.State, held); err != nil {
+			return PostView{}, err
+		}
+		if v.BlogName, err = blog.ParseName(row.BlogName); err != nil {
+			return PostView{}, fmt.Errorf("a blog's name in the database is not one: %w", err)
+		}
+		v.Post, v.Copy, v.Overdue = was, workingCopyOf(row, was, held, loc), post.Overdue(was, now)
+		date, dated := was.Date.Time()
+		v.Future = dated && date.After(now)
+		if v.MathsFailed, v.DisplayTitle, err = drawnOf(ctx, q, row.ID, was.Version); err != nil {
+			return PostView{}, err
+		}
+		v.Email = emailed(listRow{PublicID: row.PublicID, Kind: row.Kind})
+		return v, nil
+	}, nil
 }
 
 // drawnOf returns, through q, how many maths expressions the render of

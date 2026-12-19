@@ -307,10 +307,10 @@ func TestSuspendedWriterMay(t *testing.T) {
 		refused bool
 	}{
 		{"Posts.Create", func() error {
-			return third(w.posts.Create(ctx, s, id, newKey(t), titled("New", "New"), app.HowSave))
+			return second(w.posts.Create(ctx, s, id, newKey(t), titled("New", "New"), app.HowSave))
 		}, true},
 		{"Posts.Create into it from another blog", func() error {
-			return third(w.posts.Create(ctx, s, other.PublicID, newKey(t), e2(titled("New", "New"), id), app.HowSave))
+			return second(w.posts.Create(ctx, s, other.PublicID, newKey(t), e2(titled("New", "New"), id), app.HowSave))
 		}, true},
 		{"Posts.Save autosave", func() error {
 			return second(w.posts.Save(ctx, s, draft, 1, titled("Draft", "Changed"), app.HowAutosave))
@@ -323,7 +323,7 @@ func TestSuspendedWriterMay(t *testing.T) {
 		}, true},
 		{"Posts.Save schedule", func() error {
 			e := titled("Draft", "Changed")
-			e.Date = "2099-01-01T10:00"
+			e.Date = formDate("2099-01-01T10:00")
 			return second(w.posts.Save(ctx, s, draft, 1, e, app.HowPublish))
 		}, true},
 		{"Posts.Save unpublish", func() error {
@@ -441,7 +441,7 @@ func TestOtherBlogsUntouched(t *testing.T) {
 	other := w.secondBlog(t, alice, "alice-other", "UTC")
 	setStanding(t, m, app.ByOperator{}, alice.blog.Name, blog.StandingSuspended, "")
 	s := w.sess(t, alice)
-	id, _, err := w.posts.Create(ctx, s, other.PublicID, newKey(t), titled("Fine", "Fine"), app.HowPublish)
+	id, _, err := created(w.posts.Create(ctx, s, other.PublicID, newKey(t), titled("Fine", "Fine"), app.HowPublish))
 	if err != nil {
 		t.Errorf("Create in the other blog: %v", err)
 	}

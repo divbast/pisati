@@ -41,6 +41,7 @@ type exportedDoc struct {
 	Provider          *exportedProvider  `json:"provider"`
 	Invites           []exportedInvite   `json:"invites"`
 	Sessions          []exportedSession  `json:"sessions"`
+	Tokens            []exportedToken    `json:"tokens"`
 	SecurityLog       []exportedLogEntry `json:"security_log"`
 	Email             *exportedEmail     `json:"email"`
 	SecurityLogIntact bool               `json:"security_log_intact"`
@@ -75,6 +76,18 @@ type exportedSession struct {
 	Created  time.Time `json:"created"`
 	LastSeen time.Time `json:"last_seen"`
 	Current  bool      `json:"current"`
+}
+
+// exportedToken is one live token of exportedDoc; LastUsed is nil when
+// the document leaves it out.
+type exportedToken struct {
+	Name     string     `json:"name"`
+	Scopes   []string   `json:"scopes"`
+	AllBlogs bool       `json:"all_blogs"`
+	Blogs    []string   `json:"blogs"`
+	Made     time.Time  `json:"made"`
+	LastUsed *time.Time `json:"last_used"`
+	Ends     time.Time  `json:"ends"`
 }
 
 // exportedLogEntry is one event of exportedDoc's security log.

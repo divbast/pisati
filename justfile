@@ -78,10 +78,12 @@ acceptance:
 # The Go gates run under .golangci.yml, in place of ci's go-lint and
 # go-test. Each runs in the root module, the acceptance module and the
 # interop module, which are modules of their own; tools/ holds only tool
-# directives, so it has nothing to build or lint. The interop module
-# requires nothing of this one's, and replaces nothing, so cmd/modsync has
-# no part in it, and Renovate updates it as it does the root module. golangci-lint run reports formatting too, so there is
-# no separate format gate.
+# directives, so it has nothing to build or lint, and only its go.mod and
+# go.sum are checked, for tidiness and for the module's hashes. The
+# interop module requires nothing of this one's, and replaces nothing, so
+# cmd/modsync has no part in it, and Renovate updates it as it does the
+# root module. golangci-lint run reports formatting too, so there is no
+# separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
 go-gates: _modules-in-step _one-suppression
@@ -190,6 +192,8 @@ lagrange:
 # *_templ.go file, counts for neither floor: most of its statements are
 # its checks of each write, which no page's test can make fail, and the
 # pages' own tests cover what the templates say.
+# The code ogen generates, under internal/api/apigen, counts for neither
+# floor either: it is the document's server, held by generate-check.
 
 # Fail unless each internal/core package covers 95% and the module 80%
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
@@ -200,7 +204,7 @@ coverage:
     module=$(go list -m)
     awk -v core="${module}/internal/core/" -v module="${module}" '
         NR == 1 { next }
-        $1 ~ /_templ\.go:/ { next }
+        $1 ~ /_templ\.go:/ || $1 ~ /\/internal\/api\/apigen\// { next }
         {
             block = $1
             package = substr(block, 1, index(block, ":") - 1)
@@ -245,12 +249,17 @@ fast:
     pnpm exec vp test
 
 # The checks that run no test: the compiler, Go lint and the front end's
-# checks, then reuse lint. reuse-lint comes from divbast/ci, so it is
-# called from the body, never as a dependency, and the justfile still
-# parses before .ci exists.
+# checks, the document's lint, then reuse lint. reuse-lint comes from
+# divbast/ci, so it is called from the body, never as a dependency, and
+# the justfile still parses before .ci exists.
 
-# Run the compiler, Go lint, the front end's checks and reuse lint
-static: go-gates fe-static
+# Lint the OpenAPI document with vacuum's recommended rules, none turned off;
+# vacuum is the prebuilt binary mise.toml pins
+api-lint:
+    vacuum lint -r api/vacuum.yaml --fail-severity warn --no-update-check --no-banner api/openapi.yaml
+
+# Run the compiler, Go lint, the front end's checks, the document's lint and reuse lint
+static: go-gates fe-static api-lint
     {{ just_executable() }} reuse-lint
 
 # The acceptance and interop modules are all tests, so govulncheck sees
@@ -266,11 +275,13 @@ vuln:
 # Without --verbose, betterleaks reports only how many it found; with it,
 # each finding's rule, file, line and commit, and --redact keeps the value
 # itself out of the log. --ignore-gitleaks-allow reports a secret whatever
-# comment sits beside it, so no comment can wave one through.
+# comment sits beside it, so no comment can wave one through. --config
+# takes divbast/ci's rules for Pisati: betterleaks' own, and one more for
+# an API token, which none of its own rules knows.
 
 # Fail on a secret anywhere in the history of every ref
 secrets:
-    betterleaks git --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
+    betterleaks git --config .ci/share/betterleaks/pisati.toml --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
 
 # A front-end finding is fixed, or its rule switched off by name, with the
 # reason, in vite.config.ts or stylelint.config.mjs: neither a comment nor
@@ -351,6 +362,7 @@ fe-build:
 generate:
     go tool -modfile=tools/go.mod templ generate
     go tool -modfile=tools/go.mod sqlc generate
+    go tool -modfile=tools/go.mod ogen -config api/ogen.yml -clean -package apigen -target internal/api/apigen api/openapi.yaml
     go run ./cmd/genicons
     go run ./cmd/gentemml
     go run ./cmd/genchroma
@@ -368,7 +380,7 @@ generate-check:
         echo "generate-check: the generated files above differ from their sources; run just generate and commit what it writes" >&2
         exit 1
     fi
-    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/maths web/css/code.css internal/mailview/code-light.css internal/mailview/code-dark.css)
+    untracked=$(git ls-files --others --exclude-standard -- '*_templ.go' internal/web/icons internal/store/storedb internal/api/apigen internal/maths web/css/code.css internal/mailview/code-light.css internal/mailview/code-dark.css)
     if [[ -n "${untracked}" ]]; then
         printf 'generate-check: generated, but not committed:\n%s\n' "${untracked}" >&2
         exit 1
@@ -701,7 +713,7 @@ slow TIME="30s":
 
 # Every lint gate. Needs a running Docker daemon, for docker build --check
 lint:
-    {{ just_executable() }} SHORT=-short ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates go-unit coverage vuln secrets fe-check reuse-lint app-lint
+    {{ just_executable() }} SHORT=-short ci-fresh actions-check workflow-audit actionlint shell-lint generate-check go-gates api-lint go-unit coverage vuln secrets fe-check reuse-lint app-lint
 
 # Every gate. Run before pushing
 ci:

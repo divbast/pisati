@@ -66,10 +66,10 @@ var listWays = []string{"", "\t+", "\t$", "/read/search\tkestrel", "/read/search
 func readRuleBlog(w *world, name string, change func(*app.SettingsForm)) {
 	w.t.Helper()
 	wr := w.writer(name, "Blog "+name, "blog")
-	w.publish(wr, app.Edit{Title: "Secret of " + name, Text: "A #kestrel overhead.", Slug: "secret"})
-	w.publish(wr, app.Edit{Title: "About " + name, Text: "A kestrel page.", Slug: "about", Kind: post.KindPage, Menu: "1"})
-	moved := w.publish(wr, app.Edit{Title: "Moved", Text: "A kestrel moved.", Slug: "old"})
-	w.save(wr, moved, app.Edit{Title: "Moved", Text: "A kestrel moved.", Slug: "new"}, app.HowPublish)
+	w.publish(wr, app.Edit{Date: post.NoDate{}, Title: "Secret of " + name, Text: "A #kestrel overhead.", Slug: "secret"})
+	w.publish(wr, app.Edit{Date: post.NoDate{}, Title: "About " + name, Text: "A kestrel page.", Slug: "about", Kind: post.KindPage, Menu: "1"})
+	moved := w.publish(wr, app.Edit{Date: post.NoDate{}, Title: "Moved", Text: "A kestrel moved.", Slug: "old"})
+	w.save(wr, moved, app.Edit{Date: post.NoDate{}, Title: "Moved", Text: "A kestrel moved.", Slug: "new"}, app.HowPublish)
 	w.settle(wr, wr.blog, func(f *app.SettingsForm) {
 		f.Title = "Blog " + name
 		change(f)
@@ -213,7 +213,7 @@ func TestSwitchedOffBetweenRequests(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	wr := w.writer("pub", "Blog pub", "blog")
-	w.publish(wr, app.Edit{Title: "Secret", Text: "A #kestrel overhead.", Slug: "secret"})
+	w.publish(wr, app.Edit{Date: post.NoDate{}, Title: "Secret", Text: "A #kestrel overhead.", Slug: "secret"})
 	asks := []string{"/%s/secret", "/%s/secret\t!", "/%s/tag/kestrel", "/%s/search\tkestrel", "/%s/search\tkestrel\t$"}
 	for _, a := range asks {
 		if got := w.ask(strings.ReplaceAll(a, "%s", "pub")); failed(got) {
@@ -236,9 +236,9 @@ func TestDraftAndScheduledNotFound(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	wr := w.writer("pub", "Blog pub", "blog")
-	draft := w.publish(wr, app.Edit{Title: "Unready", Text: "Not yet.", Slug: "unready"})
-	w.save(wr, draft, app.Edit{Title: "Unready", Text: "Not yet.", Slug: "unready"}, app.HowUnpublish)
-	w.publish(wr, app.Edit{Title: "Later", Text: "Soon.", Slug: "later", Date: "2027-06-01T09:00"})
+	draft := w.publish(wr, app.Edit{Date: post.NoDate{}, Title: "Unready", Text: "Not yet.", Slug: "unready"})
+	w.save(wr, draft, app.Edit{Date: post.NoDate{}, Title: "Unready", Text: "Not yet.", Slug: "unready"}, app.HowUnpublish)
+	w.publish(wr, app.Edit{Title: "Later", Text: "Soon.", Slug: "later", Date: formDate("2027-06-01T09:00")})
 	for _, ask := range []string{"", "+", "!", "$"} {
 		want := w.ask(selector("/pub/nothing", ask))
 		for _, slug := range []string{"unready", "later"} {

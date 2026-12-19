@@ -227,10 +227,16 @@ func (s *Site) admitted(next http.Handler) http.Handler {
 // to missingPath, a path no route takes: its method, headers, query and
 // body kept.
 func (s *Site) asMissing(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, asMissingPath(r))
+}
+
+// asMissingPath returns a copy of r to missingPath, with its method,
+// headers, query and body.
+func asMissingPath(r *http.Request) *http.Request {
 	m := r.Clone(r.Context())
 	m.URL.Path, m.URL.RawPath, m.Pattern = missingPath, "", ""
 	m.RequestURI = m.URL.RequestURI()
-	s.mux.ServeHTTP(w, m)
+	return m
 }
 
 // adminFailed answers r, a request of the admin panel, as WriteError

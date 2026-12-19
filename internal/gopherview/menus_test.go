@@ -37,7 +37,7 @@ func coast(w *world) writer {
 	keeper := dated("The Lighthouse Keeper", "She wrote to the #harbour every night.", "2026-12-14")
 	keeper.Text += "\n\nThe lighthouse keeper wrote back."
 	w.publish(mia, keeper)
-	w.publish(mia, app.Edit{Title: "About", Text: "About me.", Kind: post.KindPage, Menu: "1"})
+	w.publish(mia, app.Edit{Date: post.NoDate{}, Title: "About", Text: "About me.", Kind: post.KindPage, Menu: "1"})
 	return mia
 }
 

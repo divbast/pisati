@@ -13,6 +13,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/web/msg"
@@ -2085,6 +2086,7 @@ func TestAdminSettingLabelsApproved(t *testing.T) {
 		"chorus":             {"Chorus: the reader as the site's front page", onOff, ""},
 		"members-only":       {"Only people with an account can read the site", onOff, ""},
 		"subscriptions":      {"Readers can subscribe to blogs by email", onOff, ""},
+		"api":                {"Programs can use the API with a token", onOff, ""},
 		"federation":         {"Blogs can be followed from the fediverse", onOff, ""},
 		"federation-mode":    {"Which servers may connect", "open=Any server not blocked · allow-list=Only the allowed servers", ""},
 		"nodeinfo-usage":     {"Tell other servers how many accounts and posts the site has", onOff, ""},
@@ -2129,6 +2131,174 @@ func TestEveryHistoryKindSaysWhatWasDone(t *testing.T) {
 		did := msg.AdminHistoryDid(msg.English, app.Entry{Kind: k})
 		if did == "" || (did == "changed") != (k == admin.KindSettingChanged) {
 			t.Errorf("the change %s says %q it was done", k, did)
+		}
+	}
+}
+
+// TestTokenTextsApproved: the token pages' texts, and the mail that tells
+// of a new token, are the approved ones, word for word.
+func TestTokenTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	at := time.Date(2027, 3, 18, 9, 30, 0, 0, time.UTC)
+	readCreate, err := apitoken.NewScopes(apitoken.ScopeCreate, apitoken.ScopeRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := apitoken.NewName("laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := blog.ParseName("notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	travel, err := blog.ParseName("travel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	some := []app.TokenBlog{{Name: notes}, {Name: travel}}
+	later, nextYear := at.AddDate(0, 2, 0), at.AddDate(1, 0, 0)
+	newYearsEve := time.Date(2027, 12, 31, 23, 30, 0, 0, time.UTC)
+	all := app.TokenInfo{Name: name, Scopes: readCreate, AllBlogs: true, Ends: at}
+	none := app.TokenInfo{Name: name, Scopes: readCreate, Ends: at}
+	const tail = "\n\nIf this wasn't you, revoke it and change your password:\nhttps://blog.example/account/tokens"
+	for name, c := range map[string]struct{ got, want string }{
+		"TokensTitle": {msg.TokensTitle(en), "Tokens"},
+		"TokensIntro": {msg.TokensIntro(en), "A token lets a program read your blogs and write your posts through " +
+			"the API. It can't change your account, and it never signs anyone in."},
+		"TokensNone":             {msg.TokensNone(en), "You have no tokens."},
+		"TokenScopes":            {msg.TokenScopes(en, readCreate), "read, create"},
+		"TokenAllBlogs":          {msg.TokenAllBlogs(en), "all blogs"},
+		"TokenBlogNames":         {msg.TokenBlogNames(en, some), "notes, travel"},
+		"TokenBlogNames(0)":      {msg.TokenBlogNames(en, nil), "no blogs: its blogs were deleted"},
+		"TokenMade":              {msg.TokenMade(en, at, later), "made 18 Mar"},
+		"TokenMade(a year on)":   {msg.TokenMade(en, at, nextYear), "made 18 Mar 2027"},
+		"TokenMade(at new year)": {msg.TokenMade(en, newYearsEve, newYearsEve.Add(40*time.Minute)), "made 31 Dec 2027"},
+		"TokenMade(in the year)": {msg.TokenMade(en, newYearsEve, newYearsEve.Add(20*time.Minute)), "made 31 Dec"},
+		"TokenNeverUsed":         {msg.TokenNeverUsed(en), "never used"},
+		"TokenEnds":              {msg.TokenEnds(en, at, later), "ends 18 Mar"},
+		"TokenEnds(next year)":   {msg.TokenEnds(en, at, at.AddDate(0, -6, 0)), "ends 18 Mar 2027"},
+		"TokenRevoked":           {msg.TokenRevoked(en, at, later), "revoked 18 Mar"},
+		"TokenEndedByReset":      {msg.TokenEndedByReset(en, at, later), "ended 18 Mar, when the account was recovered or reset"},
+		"TokenExpired":           {msg.TokenExpired(en, at, later), "ended 18 Mar"},
+		"RevokeButton":           {msg.RevokeButton(en), "Revoke"},
+		"NewTokenTitle":          {msg.NewTokenTitle(en), "New token"},
+		"TokenMayLegend":         {msg.TokenMayLegend(en), "May"},
+		"TokenScope(read)":       {msg.TokenScope(apitoken.ScopeRead), "read"},
+		"TokenScope(create)":     {msg.TokenScope(apitoken.ScopeCreate), "create"},
+		"TokenScope(update)":     {msg.TokenScope(apitoken.ScopeUpdate), "update"},
+		"TokenScope(delete)":     {msg.TokenScope(apitoken.ScopeDelete), "delete"},
+		"TokenScopeHint(read)": {
+			msg.TokenScopeHint(en, apitoken.ScopeRead), "list and read blogs, posts, pages and drafts",
+		},
+		"TokenScopeHint(create)": {
+			msg.TokenScopeHint(en, apitoken.ScopeCreate), "make new posts and pages, published or not",
+		},
+		"TokenScopeHint(update)": {
+			msg.TokenScopeHint(en, apitoken.ScopeUpdate), "change, publish and unpublish posts and pages",
+		},
+		"TokenScopeHint(delete)": {msg.TokenScopeHint(en, apitoken.ScopeDelete), "delete posts and pages"},
+		"TokenBlogsLegend":       {msg.TokenBlogsLegend(en), "Blogs"},
+		"TokenAllMyBlogs":        {msg.TokenAllMyBlogs(en), "all my blogs, now and later"},
+		"TokenOnlyThese":         {msg.TokenOnlyThese(en), "only these:"},
+		"TokenLifeLegend":        {msg.TokenLifeLegend(en), "Ends in"},
+		"TokenLife(30)":          {msg.TokenLife(en, apitoken.Life30Days), "30 days"},
+		"TokenLife(90)":          {msg.TokenLife(en, apitoken.Life90Days), "90 days"},
+		"TokenLife(365)":         {msg.TokenLife(en, apitoken.Life1Year), "1 year"},
+		"MakeTokenButton":        {msg.MakeTokenButton(en), "Make token"},
+		"TokenShownTitle":        {msg.TokenShownTitle(en), "Your new token"},
+		"TokenShownOnce":         {msg.TokenShownOnce(en), "Copy it now. It won't be shown again."},
+		"TokenEndsOn":            {msg.TokenEndsOn(en, at), "Ends on 18 March 2027."},
+		"BackToTokens":           {msg.BackToTokens(en), "Back to tokens"},
+		"TokenNoScope":           {msg.TokenNoScope(en), "Tick at least one thing the token may do."},
+		"TokenNoBlog":            {msg.TokenNoBlog(en), "Choose at least one blog, or all blogs."},
+		"TokenBadName":           {msg.TokenBadName(en, apitoken.MaxNameChars), "Give the token a name of up to 60 characters."},
+		"TokenTooMany":           {msg.TokenTooMany(en, apitoken.MaxLive), "You have 25 tokens. Revoke one before making another."},
+		"TokenAPIOff": {msg.TokenAPIOff(en), "The API is turned off on this site, so new tokens can't be made. " +
+			"You can still revoke the ones below."},
+		"MailTokenMadeSubject": {msg.MailTokenMadeSubject(en, "Notes"), "A new token was made on Notes"},
+		"MailTokenMadeBody(all)": {msg.MailTokenMadeBody(en, all, "https://blog.example"), `A token named "laptop" was ` +
+			"made on your account. It may: read, create. It reaches: all your blogs. It ends on 18 March 2027." + tail},
+		"MailTokenMadeBody(none)": {msg.MailTokenMadeBody(en, none, "https://blog.example"), `A token named "laptop" ` +
+			"was made on your account. It may: read, create. It reaches: no blogs: its blogs were deleted. It ends on " +
+			"18 March 2027." + tail},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+// TestTokenLastUsedApproved: a token's last use is said as so long ago,
+// in whole minutes under an hour, never less than one, whole hours under
+// a day, then whole days, each in its plural form.
+func TestTokenLastUsedApproved(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2027, 3, 18, 9, 30, 0, 0, time.UTC)
+	for ago, want := range map[time.Duration]string{
+		-time.Minute:                    "last used 1 minute ago",
+		0:                               "last used 1 minute ago",
+		59 * time.Second:                "last used 1 minute ago",
+		119 * time.Second:               "last used 1 minute ago",
+		2 * time.Minute:                 "last used 2 minutes ago",
+		59*time.Minute + 59*time.Second: "last used 59 minutes ago",
+		time.Hour:                       "last used 1 hour ago",
+		2*time.Hour + 59*time.Minute:    "last used 2 hours ago",
+		24*time.Hour - time.Second:      "last used 23 hours ago",
+		24 * time.Hour:                  "last used 1 day ago",
+		47 * time.Hour:                  "last used 1 day ago",
+		400 * 24 * time.Hour:            "last used 400 days ago",
+	} {
+		if got := msg.TokenLastUsed(msg.English, now.Add(-ago), now); got != want {
+			t.Errorf("TokenLastUsed(%s before) = %q, want %q", ago, got, want)
+		}
+	}
+}
+
+// TestImportTextsApproved: the import page's texts are the approved
+// ones, word for word.
+func TestImportTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"ImportFilesLink":   {msg.ImportFilesLink(en), "Import files"},
+		"ImportTitle":       {msg.ImportTitle(en, "notes"), `Import into "notes"`},
+		"ImportFilesLabel":  {msg.ImportFilesLabel(en), "Files"},
+		"ImportFilesHint":   {msg.ImportFilesHint(en, 100), ".md, .markdown or .txt. Up to 100 files."},
+		"ImportDraftsOnly":  {msg.ImportDraftsOnly(en), "Each file becomes a draft. Nothing is published."},
+		"ImportButton":      {msg.ImportButton(en), "Import"},
+		"ImportResultTitle": {msg.ImportResultTitle(en, "notes", 3, 1), `Import into "notes": 3 made, 1 refused`},
+		"ImportMade":        {msg.ImportMade(en), "made"},
+		"ImportRefused":     {msg.ImportRefused(en), "refused"},
+		"ImportEditDraft":   {msg.ImportEditDraft(en), "Edit draft"},
+		"ImportEditPage":    {msg.ImportEditPage(en), "Edit draft (a page)"},
+		"ImportKeysNotUsed": {msg.ImportKeysNotUsed(en, []string{"layout", "draft"}), "Not used: layout, draft."},
+		"ImportTagsLeftOut": {msg.ImportTagsLeftOut(en, []string{"a-b", "c.d"}), "Tags left out: a-b, c.d."},
+		"ImportFrontMatterUnread": {
+			msg.ImportFrontMatterUnread(en), "Its front matter couldn't be read, so it is part of the text.",
+		},
+		"ImportNotText":  {msg.ImportNotText(en), "This file is not text."},
+		"ImportTooLarge": {msg.ImportTooLarge(en), "This file is too large."},
+		"ImportEnding":   {msg.ImportEnding(en), "Only .md, .markdown and .txt files can be imported."},
+		"ImportExtraCopy": {msg.ImportExtraCopy(en), "This is an export's extra copy of a published or scheduled " +
+			`text. Import the file without ".published" or ".scheduled" in its name.`},
+		"ImportPostsLimit": {msg.ImportPostsLimit(en), "This blog has as many posts as it may have."},
+		"ImportPagesLimit": {msg.ImportPagesLimit(en), "This blog has as many pages as it may have."},
+		"ImportValueRefused": {
+			msg.ImportValueRefused(en, "date", msg.DateMalformed(en)),
+			"date: Use a date and time, such as 2026-12-24 18:30.",
+		},
+		"ImportTooMuch": {
+			msg.ImportTooMuch(en, 100, 16), "Too many files, or too much at once. Send up to 100 files and 16 MB.",
+		},
+		"ImportNoFile": {msg.ImportNoFile(en), "Choose at least one file."},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", name, c.got, c.want)
 		}
 	}
 }

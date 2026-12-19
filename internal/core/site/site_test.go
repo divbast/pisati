@@ -168,6 +168,13 @@ func TestDefaultSettings(t *testing.T) {
 	}
 }
 
+// TestAPISettingDefaultsOn: a new site has the API on.
+func TestAPISettingDefaultsOn(t *testing.T) {
+	if got := site.DefaultSettings().API; got != site.On {
+		t.Errorf("DefaultSettings().API = %v, want on", got)
+	}
+}
+
 func TestSettingsCheck(t *testing.T) {
 	for _, m := range []site.Mode{site.ModeMulti, site.ModeSingle} {
 		for _, reader := range []site.Switch{site.Off, site.On} {

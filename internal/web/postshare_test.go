@@ -24,7 +24,7 @@ func TestDeletePostPage(t *testing.T) {
 	l := msg.English
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
-	id := p.newPost(uma, app.Edit{Title: "Old notes", Text: "x", Lang: "en"}, app.HowSave)
+	id := p.newPost(uma, app.Edit{Date: post.NoDate{}, Title: "Old notes", Text: "x", Lang: "en"}, app.HowSave)
 	p.share(uma, id)
 	target := "/posts/" + id.String() + "/delete"
 

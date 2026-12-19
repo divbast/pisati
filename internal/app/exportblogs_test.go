@@ -309,18 +309,18 @@ func TestExportZipHoldsBlogs(t *testing.T) {
 	issued := w.share(t, alice, draft)
 	// A published post, with a date its writer gave and two tags.
 	dated := titled("Published", "Out now #Go #birds")
-	dated.Date = "2026-01-02T03:04"
+	dated.Date = formDate("2026-01-02T03:04")
 	published := w.create(t, alice, dated, app.HowPublish)
 	// A post scheduled for later.
 	later := titled("Later", "Not yet")
-	later.Date = "2099-01-01T00:00"
+	later.Date = formDate("2099-01-01T00:00")
 	scheduled := w.create(t, alice, later, app.HowPublish)
 	// A page.
 	about := titled("About", "About me")
 	about.Kind, about.Menu = post.KindPage, "1"
 	page := w.create(t, alice, about, app.HowPublish)
-	inNotes, res, err := w.posts.Create(t.Context(), w.sess(t, alice), notes.PublicID, newKey(t),
-		titled("In notes", "A note"), app.HowSave)
+	inNotes, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), notes.PublicID, newKey(t),
+		titled("In notes", "A note"), app.HowSave))
 	if err != nil {
 		t.Fatalf("Create in notes: %v", err)
 	}
@@ -610,10 +610,10 @@ func TestExportKeepsThePublishedText(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 
 	changed := w.create(t, alice, titled("Out", "Out now #Go"), app.HowPublish)
-	w.saved(t, alice, changed, 1, app.Edit{Title: "Out, edited", Text: "Edited since #Moss", Lang: "fa", Dir: render.DirRTL},
+	w.saved(t, alice, changed, 1, app.Edit{Date: post.NoDate{}, Title: "Out, edited", Text: "Edited since #Moss", Lang: "fa", Dir: render.DirRTL},
 		app.HowAutosave)
 	later := titled("Later", "Not yet #Soon")
-	later.Date = "2099-01-01T00:00"
+	later.Date = formDate("2099-01-01T00:00")
 	scheduled := w.create(t, alice, later, app.HowPublish)
 	w.saved(t, alice, scheduled, 1, titled("Later", "Changed since"), app.HowAutosave)
 	same := w.create(t, alice, titled("Same", "As published"), app.HowPublish)
@@ -812,6 +812,15 @@ var stage7aStores = map[string]string{
 	"mail_outbox":      "the account mail waiting to be sent, made again with the panel's kinds, which is in flight",
 }
 
+// stage7bStores are the tables the API's migration made or made again,
+// with the same duty as stage3Stores.
+var stage7bStores = map[string]string{
+	"api_tokens":      "an account's personal tokens, which the export is to list by name, scopes, blogs and dates, and never by digest",
+	"api_token_blogs": "the blogs a token is limited to, which the export is to list with the token",
+	"security_events": "the security log, made again with the tokens' kinds, which the export holds as it did",
+	"mail_outbox":     "the account mail waiting to be sent, made again with the tokens' kind, which is in flight",
+}
+
 // TestExportHoldsEverythingStage3Stores: the export's blogs carry their
 // feed content; nothing else stage 3 stores is the writer's, so that the
 // export holds no unlock, no search document and none of the site's own
@@ -832,8 +841,8 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	// Every table is named, or a later migration made one. Stage 6's
 	// made none: it added the Gopher switch to blogs, which blog.json
 	// holds.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 8 {
-		t.Fatalf("the schema is at version %d, and this test knows the admin panel's, 8: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 9 {
+		t.Fatalf("the schema is at version %d, and this test knows the API's, 9: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
@@ -849,6 +858,11 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	for name := range stage5Stores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage5Stores names %s, which is no table", name)
+		}
+	}
+	for name := range stage7bStores {
+		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
+			t.Errorf("stage7bStores names %s, which is no table", name)
 		}
 	}
 	for name := range stage7aStores {

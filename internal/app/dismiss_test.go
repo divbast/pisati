@@ -68,7 +68,8 @@ func TestEventNoticeKinds(t *testing.T) {
 			case app.EventAccountCreated, app.EventSignedIn, app.EventSessionRevoked, app.EventOtherSessionsRevoked,
 				app.EventSignedOutEverywhere, app.EventExported, app.EventRoleChanged, app.EventDisabled, app.EventEnabled,
 				app.EventBecameOwner, app.EventGaveOwnership, app.EventApproved, app.EventShareMade, app.EventShareWithdrawn,
-				app.EventAddressReported, app.EventNewBlogsAllowed:
+				app.EventAddressReported, app.EventNewBlogsAllowed, app.EventTokenMade, app.EventTokenRevoked,
+				app.EventTokensEnded, app.EventTokenRefused:
 			}
 			if got := liveKinds(t, w.newNotices(t), s); !slices.Equal(got, want) {
 				t.Errorf("after %s the session shows %v, want %v", k, got, want)

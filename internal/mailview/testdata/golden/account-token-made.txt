@@ -1,0 +1,9 @@
+A token named "laptop publishing script" was made on your account. It 
+may: read, create. It reaches: all your blogs. It ends on 18 March 2027.
+
+If this wasn't you, revoke it and change your password:
+https://riverside.example/account/tokens
+
+-- 
+Riverside
+https://riverside.example

@@ -117,6 +117,35 @@ func TestApplyRecordsOldAndNew(t *testing.T) {
 	wantValues(t, h, map[string]string{"signup-mode": "approval", "invites": "admins", "site-name": "Blue"}, "after Apply")
 }
 
+// TestAPIChangeIsInHistory: turning the API off and on again is saved, is
+// recorded as a setting change, and only turning it on opens the site more.
+func TestAPIChangeIsInHistory(t *testing.T) {
+	t.Parallel()
+	h := newHistoryWorld(t)
+	mark := lastEntry(t, h.world)
+	for _, c := range []struct {
+		value, old string
+		opens      bool
+	}{{"off", "on", false}, {"on", "off", true}} {
+		got, err := h.settings.Apply(t.Context(), app.ByOperator{}, []app.SettingChange{{Name: "api", Value: c.value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []app.Changed{{Name: "api", Old: c.old, New: c.value, Opens: c.opens}}; !slices.Equal(got, want) {
+			t.Errorf("Apply api %s changed %+v, want %+v", c.value, got, want)
+		}
+		wantValues(t, h, map[string]string{"api": c.value}, "after Apply")
+	}
+	entries, _ := entriesAfter(t, h.world, mark)
+	want := []entryRow{
+		{byKind: "operator-cli", kind: "setting-changed", targetKind: "setting", targetName: "api", old: "on", new: "off"},
+		{byKind: "operator-cli", kind: "setting-changed", targetKind: "setting", targetName: "api", old: "off", new: "on"},
+	}
+	if !slices.Equal(entries, want) {
+		t.Errorf("the history holds %+v, want %+v", entries, want)
+	}
+}
+
 // TestApplyFederationWithMembersOnly: federation and members-only reading
 // refuse each other, but may turn on and off together, in either order of
 // the changes.

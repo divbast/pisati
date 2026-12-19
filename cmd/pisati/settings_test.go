@@ -165,8 +165,8 @@ const starterSite = "site-name: Pisati\nsite-description: \nreader: off\nchorus:
 const starterFederation = "federation: off\nfederation-mode: open\nnodeinfo-usage: off\n"
 
 // starterMail is what pisati settings show writes of a new site's mail:
-// its switch for subscriptions, on, and that no smtp section is set.
-const starterMail = "subscriptions: on\nmail: off (no smtp section)\n"
+// its switches for subscriptions and the API, on, and that no smtp section is set.
+const starterMail = "subscriptions: on\napi: on\nmail: off (no smtp section)\n"
 
 // starterGopher is what pisati settings show writes of a new site's Gopher:
 // that no gopher section is set.
@@ -175,7 +175,7 @@ const starterGopher = "gopher: off (no gopher section)\n"
 // settingsListed is how a refusal lists the settings pisati settings set
 // changes.
 const settingsListed = "signup-mode, invites, blogs-per-account, default-visibility, site-name, site-description, " +
-	"reader, chorus, members-only, federation, federation-mode, nodeinfo-usage and subscriptions"
+	"reader, chorus, members-only, federation, federation-mode, nodeinfo-usage, subscriptions and api"
 
 // TestSettingsSetSite: pisati settings sets the site's name, description,
 // reader, Chorus and members-only reading, shows them and the mode, logs
@@ -278,7 +278,7 @@ func TestSiteSwitch(t *testing.T) {
 	s.env["PISATI_SMTP_SENDER"] = "noreply@blog.example"
 	s.env["PISATI_SMTP_PASSWORD_FILE"] = writeSMTPPassword(t, smtpPasswordSeed+"\n", 0o400)
 	r := s.mustRun(t, "settings", "show")
-	if want := "subscriptions: on\nmail: on (relay smtp.example.org:2525, starttls)\n"; !strings.Contains(r.stdout, want) {
+	if want := "subscriptions: on\napi: on\nmail: on (relay smtp.example.org:2525, starttls)\n"; !strings.Contains(r.stdout, want) {
 		t.Errorf("settings show with an smtp section wrote %q, want it to hold %q", r.stdout, want)
 	}
 	if n := strings.Count(r.stdout+r.stderr, smtpPasswordSeed); n != 0 {

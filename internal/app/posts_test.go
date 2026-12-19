@@ -62,13 +62,23 @@ func (w *postWorld) newPosts(t *testing.T, j app.Jobs) *app.Posts {
 // text returns an Edit of a post in English with the text s, and no
 // title.
 func text(s string) app.Edit {
-	return app.Edit{Text: s, Lang: "en"}
+	return app.Edit{Date: post.NoDate{}, Text: s, Lang: "en"}
 }
 
 // titled returns an Edit of a post in English titled title, with the
 // text s.
 func titled(title, s string) app.Edit {
-	return app.Edit{Title: title, Text: s, Lang: "en"}
+	return app.Edit{Date: post.NoDate{}, Title: title, Text: s, Lang: "en"}
+}
+
+// formDate returns the date app.FormDate reads from s, and panics on one
+// it refuses: a test's own date is always one it reads.
+func formDate(s string) post.DateGiven {
+	d, err := app.FormDate(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
 }
 
 // newKey returns a fresh create key.
@@ -81,11 +91,17 @@ func newKey(t testing.TB) app.CreateKey {
 	return k
 }
 
+// created returns what c holds, as Create's tests read it: the post's
+// ID and its result, with err.
+func created(c app.Created, err error) (account.PublicID, app.SaveResult, error) {
+	return c.ID, c.Result, err
+}
+
 // create makes a post in bw's first blog from e, saved as h, and returns
 // its public ID, failing the test unless it is saved at version 1.
 func (w *postWorld) create(t *testing.T, bw blogWriter, e app.Edit, h app.How) account.PublicID {
 	t.Helper()
-	id, res, err := w.posts.Create(t.Context(), w.sess(t, bw), bw.blog.PublicID, newKey(t), e, h)
+	id, res, err := created(w.posts.Create(t.Context(), w.sess(t, bw), bw.blog.PublicID, newKey(t), e, h))
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -234,12 +250,12 @@ func TestCreateIsIdempotent(t *testing.T) {
 	alice := w.writer(t, "alice", account.RoleUser)
 	key := newKey(t)
 	e := titled("First", "Some text")
-	first, res, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave)
+	first, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave))
 	if err != nil {
 		t.Fatalf("the first Create: %v", err)
 	}
 	wantSaved(t, "the first Create", res, 1)
-	again, res, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave)
+	again, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, e, app.HowSave))
 	if err != nil {
 		t.Fatalf("the second Create: %v", err)
 	}
@@ -253,8 +269,8 @@ func TestCreateIsIdempotent(t *testing.T) {
 	if got := w.roles(t, first); !slices.Equal(got, []string{"saved"}) {
 		t.Errorf("the revisions are %v, want one saved", got)
 	}
-	other, res, err := w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key,
-		titled("First", "Other text"), app.HowSave)
+	other, res, err := created(w.posts.Create(t.Context(), w.sess(t, alice), alice.blog.PublicID, key,
+		titled("First", "Other text"), app.HowSave))
 	if err != nil {
 		t.Fatalf("a Create with other text under the key: %v", err)
 	}
@@ -282,7 +298,7 @@ func TestAutosaveTouchesOnlyTheWorkingCopy(t *testing.T) {
 	before := w.row(t, id)
 	revs := w.revisions(t, id)
 	e := app.Edit{
-		Title: "Changed", Text: "New text with #two", Slug: "elsewhere", Date: "2020-01-02T03:04", Lang: "fa",
+		Title: "Changed", Text: "New text with #two", Slug: "elsewhere", Date: formDate("2020-01-02T03:04"), Lang: "fa",
 		Font: render.FontMono, Dir: render.DirRTL, Kind: post.KindPage, Menu: "3",
 	}
 	w.saved(t, alice, id, 1, e, app.HowAutosave)
@@ -389,7 +405,7 @@ func TestSaveKeepsARevision(t *testing.T) {
 	if n := len(w.revisions(t, id)); n != 1 {
 		t.Errorf("a save of the same copy kept a revision: %d", n)
 	}
-	w.saved(t, alice, id, 3, app.Edit{Text: "two", Lang: "en", Font: render.FontSans}, app.HowSave)
+	w.saved(t, alice, id, 3, app.Edit{Date: post.NoDate{}, Text: "two", Lang: "en", Font: render.FontSans}, app.HowSave)
 	if got := w.revisions(t, id); len(got) != 2 || got[1].number != 2 {
 		t.Errorf("a save of another font kept %+v, want a second revision", got)
 	}
@@ -414,7 +430,7 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 	dated := func(s string, d time.Time) app.Edit {
 		e := text(s)
 		if !d.IsZero() {
-			e.Date = d.UTC().Format("2006-01-02T15:04")
+			e.Date = formDate(d.UTC().Format("2006-01-02T15:04"))
 		}
 		return e
 	}
@@ -530,7 +546,7 @@ func TestPruneKeepsPublicAndScheduled(t *testing.T) {
 	w := newPostWorld(t)
 	alice := w.writer(t, "alice", account.RoleUser)
 	future := text("kept")
-	future.Date = "2099-01-01T00:00"
+	future.Date = formDate("2099-01-01T00:00")
 	for _, tc := range []struct {
 		role string
 		edit app.Edit

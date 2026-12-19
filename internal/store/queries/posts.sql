@@ -16,6 +16,11 @@ SELECT public_id FROM posts WHERE blog_id = ? AND create_key = ?;
 -- blog_id has, and how many of them are pages.
 SELECT count(*) AS posts, CAST(coalesce(sum(kind = 'page'), 0) AS INTEGER) AS pages FROM posts WHERE blog_id = ?;
 
+-- name: HighestMenuPlace :one
+-- HighestMenuPlace returns the highest place in the menu of the blog
+-- blog_id that one of its pages has, 0 for no page.
+SELECT CAST(coalesce(max(menu_place), 0) AS INTEGER) FROM posts WHERE blog_id = ? AND kind = 'page';
+
 -- name: OwnedPost :one
 -- OwnedPost returns the post whose public ID is public_id, with its blog
 -- and the blog's standing, when the account user_id owns its blog, and no

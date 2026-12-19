@@ -6,10 +6,9 @@
 // keyboard alone goes from the overview to suspending a blog with a
 // reason; and the writer's blogs page tells of each standing.
 
-import type { ConsoleMessage, Page } from "@playwright/test";
-
 import { panelPages, inOrder, panelUsers, setStanding, setUpPanel, tabTo } from "./admin.ts";
 import { expect, expectNoAxeViolations, settle, test, themeCookie } from "./fixtures.ts";
+import { watchErrors } from "./scripterrors.ts";
 import { nextKey } from "./focus.ts";
 import { startLight } from "./looks.ts";
 
@@ -17,20 +16,6 @@ startLight();
 test.describe.configure({ timeout: 180_000 });
 
 test.use({ users: [panelUsers, { scope: "test" }] });
-
-/** Collects the JavaScript errors and console errors page raises. */
-function watchErrors(page: Page): string[] {
-  const seen: string[] = [];
-  page.on("pageerror", (error: Readonly<Error>) => {
-    seen.push(`error: ${error.message}`);
-  });
-  page.on("console", (message: Readonly<ConsoleMessage>) => {
-    if (message.type() === "error") {
-      seen.push(`console: ${message.text()}`);
-    }
-  });
-  return seen;
-}
 
 test("every page of the panel loads without a script error and passes axe, light and dark", async ({
   page,

@@ -16,6 +16,7 @@ import (
 
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/passkeytest"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -360,4 +361,13 @@ func (l *SecurityLog) All(ctx context.Context, user auth.UserID) ([]Event, error
 // that a delivery has made stale since.
 func (f *Federation) DropHost(ctx context.Context, host string) (int, error) {
 	return f.dropHost(ctx, host)
+}
+
+// NewTokenCaller returns the TokenCaller of the token whose row ID is id,
+// public ID publicID and name name, of the account acct, with the grant g,
+// as the call's authentication would make it.
+func NewTokenCaller(acct account.Account, g apitoken.Grant, id int64, publicID account.PublicID,
+	name apitoken.Name,
+) TokenCaller {
+	return newTokenCaller(acct, g, id, publicID, name)
 }
