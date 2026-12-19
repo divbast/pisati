@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/access"
 	"github.com/divbast/pisati/internal/core/account"
+	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
 	sitecfg "github.com/divbast/pisati/internal/core/site"
@@ -711,7 +712,10 @@ func TestPublicPageMeta(t *testing.T) {
 		if href, _ := attr(one(t, byAttr(doc, "link", "rel", "canonical"), "the canonical link"), "href"); href != origin+c.target {
 			t.Errorf("%s: canonical %q", c.target, href)
 		}
-		feeds := byAttr(doc, "link", "rel", "alternate")
+		feeds := slices.DeleteFunc(byAttr(doc, "link", "rel", "alternate"), func(n *html.Node) bool {
+			mime, _ := attr(n, "type")
+			return mime == "application/json+oembed"
+		})
 		want := [][3]string{
 			{msg.FeedLinkAtom(l, "Uma's notes"), origin + "/uma/feed/atom", "application/atom+xml"},
 			{msg.FeedLinkRSS(l, "Uma's notes"), origin + "/uma/feed/rss", "application/rss+xml"},
@@ -1221,5 +1225,131 @@ func TestPostPageDropsPlaceholder(t *testing.T) {
 		if !strings.Contains(body, "Before.") {
 			t.Errorf("GET %s lost the post's text", target)
 		}
+	}
+}
+
+func TestBlogPagesCarryAppLinks(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	discoveryPages(t, func(w *httptest.ResponseRecorder, doc *html.Node, path string, open, apps bool) {
+		for rel, endpoint := range map[string]string{
+			"indieauth-metadata":     "/.well-known/oauth-authorization-server",
+			"authorization_endpoint": "/_/indieauth/authorize",
+			"token_endpoint":         "/_/indieauth/token",
+			"micropub":               "/_/micropub",
+		} {
+			checkDiscovery(t, w, byAttr(doc, "link", "rel", rel), rel, origin+endpoint, "", discoveryExpectation{apps})
+		}
+	})
+}
+
+func TestPostPagesCarryOEmbed(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	discoveryPages(t, func(w *httptest.ResponseRecorder, doc *html.Node, path string, open, apps bool) {
+		const mime = "application/json+oembed"
+		href := origin + "/_/oembed?url=" + url.QueryEscape(origin+path) + "&format=json"
+		entry := path == "/uma/hello" || path == "/uma/about"
+		checkDiscovery(t, w, byAttr(doc, "link", "type", mime), "alternate", href, mime, discoveryExpectation{open && entry})
+	})
+}
+
+func TestLinkHeaderEqualsTags(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Visibility = "public" })
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text."})
+	p.changeSite(func(s *sitecfg.Settings) { s.Apps = sitecfg.On })
+	const path = "/uma/hello"
+	w, doc := p.page(path, http.StatusOK)
+	var tags []string
+	for _, link := range all(doc, "link") {
+		rel, _ := attr(link, "rel")
+		mime, _ := attr(link, "type")
+		switch rel {
+		case "authorization_endpoint", "token_endpoint", "micropub", "indieauth-metadata":
+		case "alternate":
+			if mime != "application/json+oembed" {
+				continue
+			}
+		default:
+			continue
+		}
+		href, _ := attr(link, "href")
+		h := fmt.Sprintf("<%s>; rel=%q", href, rel)
+		if mime != "" {
+			h += fmt.Sprintf("; type=%q", mime)
+		}
+		tags = append(tags, h)
+	}
+	if headers := w.Header().Values("Link"); len(tags) != 5 || !slices.Equal(tags, headers) {
+		t.Errorf("%s tags %q, headers %q", path, tags, headers)
+	}
+}
+
+func discoveryPages(t *testing.T, check func(*httptest.ResponseRecorder, *html.Node, string, bool, bool)) {
+	t.Helper()
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.publish(uma, "hello", app.Edit{Date: post.NoDate{}, Title: "Hello", Text: "Text. #rain"})
+	p.publish(uma, "about", app.Edit{Date: post.NoDate{}, Title: "About", Text: "Page", Kind: post.KindPage, Menu: "1"})
+	for _, visibility := range []string{"public", "unlisted", "private", "password"} {
+		p.setBlog(uma, "Uma", func(f *app.SettingsForm) {
+			f.Visibility = visibility
+			if visibility == "password" {
+				f.Password = phraseFor(uma)
+			}
+		})
+		cookie := uma.cookie
+		if visibility == "password" {
+			cookie = p.unlockCookie(uma)
+		}
+		for _, switches := range [][2]sitecfg.Switch{{sitecfg.On, sitecfg.Off}, {sitecfg.Off, sitecfg.Off}, {sitecfg.On, sitecfg.On}} {
+			p.changeSite(func(s *sitecfg.Settings) { s.Apps, s.MembersOnly = switches[0], switches[1] })
+			for _, path := range []string{"/uma/", "/uma/hello", "/uma/about", "/uma/archive", "/uma/tag/rain"} {
+				open := (visibility == "public" || visibility == "unlisted") && switches[1] == sitecfg.Off
+				var cookies []*http.Cookie
+				switch {
+				case switches[1] == sitecfg.On:
+					cookies = []*http.Cookie{uma.cookie}
+				case !open:
+					cookies = []*http.Cookie{cookie}
+				}
+				w, doc := p.page(path, http.StatusOK, cookies...)
+				check(w, doc, path, open, open && switches[0] == sitecfg.On)
+			}
+			p.changeSite(func(s *sitecfg.Settings) { s.MembersOnly = sitecfg.Off })
+		}
+	}
+	p.setBlog(uma, "Uma", func(f *app.SettingsForm) { f.Visibility = "public" })
+	p.changeSite(func(s *sitecfg.Settings) { s.Apps = sitecfg.On })
+	p.setStanding(uma, blog.StandingSuspended, "")
+	const path = "/uma/hello"
+	w, doc := p.page(path, http.StatusNotFound, uma.cookie)
+	check(w, doc, path, false, false)
+}
+
+type discoveryExpectation struct{ present bool }
+
+func checkDiscovery(t *testing.T, w *httptest.ResponseRecorder, nodes []*html.Node, rel, href, mime string, want discoveryExpectation) {
+	t.Helper()
+	header := "<" + href + ">; rel=\"" + rel + "\""
+	if mime != "" {
+		header += "; type=\"" + mime + "\""
+	}
+	if slices.Contains(w.Header().Values("Link"), header) != want.present {
+		t.Errorf("Link %q presence, want %t", header, want.present)
+	}
+	if (len(nodes) != 0) != want.present {
+		t.Errorf("%s: found %d tags, wanted presence %t", rel, len(nodes), want.present)
+	}
+	if len(nodes) == 0 {
+		return
+	}
+	node := one(t, nodes, rel)
+	got, _ := attr(node, "href")
+	if got != href {
+		t.Errorf("%s href %q, want %q", rel, got, href)
 	}
 }

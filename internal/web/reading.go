@@ -20,6 +20,8 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/embed"
+	"github.com/divbast/pisati/internal/indieweb"
 	"github.com/divbast/pisati/internal/telemetry"
 	"github.com/divbast/pisati/internal/web/msg"
 )
@@ -377,6 +379,9 @@ func (s *Site) serveBlogPage(w http.ResponseWriter, r *http.Request, b blogPageO
 	p.styles = append(p.styles, asset{url: blogCSSURL(f.Blog.CSS), integrity: blogCSSIntegrity(f.Blog.CSS)})
 	if shownToAll(f) {
 		p.meta = b.meta
+		for _, link := range p.meta.links {
+			w.Header().Add("Link", link.header())
+		}
 		if u, ok := f.Blog.Blog.Settings.Verification.URL(); ok {
 			p.relMe = u
 		}
@@ -421,6 +426,11 @@ func (s *Site) absolute(a address.Address) string {
 	return s.origin + address.Path(s.mode, a)
 }
 
+func discoverable(f app.Frame) bool {
+	_, allowed := access.ReadBlog(f.Site, f.Facts, access.Stranger{}).(access.Allowed)
+	return allowed
+}
+
 // blogMeta returns the meta every page of the blog of f carries, for the
 // page at a: its canonical address, and its blog's two feeds while the
 // blog has feeds.
@@ -428,6 +438,14 @@ func (s *Site) blogMeta(f app.Frame, a address.Address) pageMeta {
 	l := msg.English
 	b := f.Blog.Blog
 	m := pageMeta{canonical: s.absolute(a)}
+	if discoverable(f) && f.Site.Apps == site.On {
+		m.links = []relLink{
+			{rel: "indieauth-metadata", href: s.origin + indieweb.MetadataPath},
+			{rel: "authorization_endpoint", href: s.origin + indieweb.AuthorizePath},
+			{rel: "token_endpoint", href: s.origin + indieweb.TokenPath},
+			{rel: "micropub", href: s.origin + indieweb.MicropubPath},
+		}
+	}
 	if h := f.Blog.Handle; h != "" {
 		if addrs, err := federation.NewAddresses(s.origin); err == nil {
 			m.alternate = addrs.Actor(b.PublicID)
@@ -459,6 +477,10 @@ func (s *Site) listMeta(f app.Frame, a address.Address) pageMeta {
 // its card.
 func (s *Site) postMeta(f app.Frame, a address.Address, p app.PublicPost) pageMeta {
 	m := s.blogMeta(f, a)
+	if discoverable(f) {
+		m.links = append(m.links, relLink{rel: "alternate", mime: "application/json+oembed", href: s.origin + embed.OEmbedPath + "?url=" + url.QueryEscape(m.canonical) + "&format=json"})
+	}
+
 	m.creator = f.Blog.Handle
 	if p.Object != "" {
 		m.alternate = p.Object

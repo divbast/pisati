@@ -94,6 +94,15 @@ templ readingLayout(p page) {
 // card, as Open Graph reads one, with its description and a post's dates
 // when it has them.
 templ metaTags(p page) {
+	for _, link := range p.meta.links {
+		<link
+			rel={ link.rel }
+			href={ link.href }
+			if link.mime != "" {
+				type={ link.mime }
+			}
+		/>
+	}
 	if p.meta.canonical != "" {
 		<link rel="canonical" href={ p.meta.canonical }/>
 	}
