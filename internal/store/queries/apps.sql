@@ -14,6 +14,11 @@ SELECT * FROM app_codes WHERE digest = ?;
 -- name: SetAppCodeToken :exec
 UPDATE app_codes SET token_id = ? WHERE id = ?;
 
+-- name: RevokeCodeToken :one
+UPDATE api_tokens SET ended_at = CAST(sqlc.arg(now) AS INTEGER), ended_why = 'revoked'
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id) AND ended_at IS NULL AND expires_at > sqlc.arg(now)
+RETURNING name;
+
 -- name: SweepAppCodes :execrows
 DELETE FROM app_codes WHERE created_at < sqlc.arg(cutoff);
 

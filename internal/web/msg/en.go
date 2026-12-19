@@ -2717,3 +2717,18 @@ func (english) importTooMuch(files, mb int) string {
 	return "Too many files, or too much at once. Send up to " + strconv.Itoa(files) + " files and " +
 		strconv.Itoa(mb) + " MB."
 }
+
+func (english) mailAppSubject(site string) string { return "An app was approved on " + site }
+
+func (e english) mailAppBody(t app.TokenInfo, host, base string) string {
+	label := "at " + host
+	if t.App.Name != "" {
+		label = "\"" + t.App.Name + "\" (" + host + ")"
+	}
+	reach := e.tokenBlogNames(t.Blogs)
+	if len(t.Blogs) == 1 {
+		reach = "your blog \"" + reach + "\""
+	}
+	return "The app " + label + " was approved to use " + reach + ". It may: " + e.tokenScopes(t.Scopes) +
+		". Its token ends on " + e.adminDate(t.Ends) + ".\n\nIf this wasn't you, revoke it and change your password:\n" + base + "/account/tokens"
+}

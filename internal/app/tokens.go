@@ -82,6 +82,7 @@ type TokenBlog struct {
 // the zero time for never, and its Standing; EndedAt is when it stopped
 // working, the zero time while it is Live.
 type TokenInfo struct {
+	App      ClientRef
 	PublicID account.PublicID
 	Name     apitoken.Name
 	Scopes   apitoken.Scopes
@@ -237,14 +238,7 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 	if err != nil {
 		return MadeToken{}, err
 	}
-	ends := f.life.End(now)
-	if ends.Sub(now) > apitoken.LongestLife {
-		return MadeToken{}, fmt.Errorf("a token's life of %s is longer than the longest, %s", ends.Sub(now), bug)
-	}
-	secret, public, err := t.draw()
-	if err != nil {
-		return MadeToken{}, err
-	}
+	var made MadeToken
 	err = inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
 		if err := sessionLiveIn(ctx, q, s); err != nil {
 			return err
@@ -253,37 +247,72 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 		if err != nil {
 			return err
 		}
-		digest := secret.Digest()
-		p := storedb.InsertTokenParams{
-			PublicID: public.String(), UserID: int64(user), Name: f.name.String(), Digest: digest[:],
-			MayRead: f.mayFlag(apitoken.ScopeRead), MayCreate: f.mayFlag(apitoken.ScopeCreate),
-			MayUpdate: f.mayFlag(apitoken.ScopeUpdate), MayDelete: f.mayFlag(apitoken.ScopeDelete),
-			MayDraft:  f.mayFlag(apitoken.ScopeDraft),
-			CreatedAt: now.UnixMilli(), ExpiresAt: ends.UnixMilli(),
-		}
-		if f.all {
-			p.AllBlogs = 1
-		}
-		id, err := q.InsertToken(ctx, p)
-		if err != nil {
-			return fmt.Errorf("a token cannot be stored in the database: %w", err)
-		}
-		for _, b := range blogs {
-			if err := q.InsertTokenBlog(ctx, storedb.InsertTokenBlogParams{TokenID: id, BlogID: b}); err != nil {
-				return fmt.Errorf("a token's blog cannot be stored in the database: %w", err)
-			}
-		}
-		log := t.log.in(q, ops)
-		ev := Event{Kind: EventTokenMade, Detail: DetailToken(f.name), Actor: ActorAccount, Agent: s.Agent()}
-		if err := log.record(ctx, user, ev); err != nil {
-			return err
-		}
-		return log.queueMail(ctx, OutboxMessage{Kind: mail.KindTokenMade, User: user, Detail: public.String()})
+		made, _, err = t.makeIn(ctx, t.log.in(q, ops), tokenGrant{form: f, user: user, blogs: blogs, agent: s.Agent()}, now)
+		return err
 	})
 	if err != nil {
 		return MadeToken{}, err
 	}
-	return MadeToken{Secret: secret, Ends: ends.UTC()}, nil
+	return made, nil
+}
+
+type tokenGrant struct {
+	form  tokenForm
+	user  auth.UserID
+	blogs []int64
+	agent auth.Agent
+	app   ClientRef
+}
+
+// makeIn writes the same grant and notification for either kind of token.
+// The caller has checked ownership and the live limit in this transaction.
+func (t *Tokens) makeIn(ctx context.Context, log *logTx, g tokenGrant, now time.Time) (MadeToken, int64, error) {
+	f, user := g.form, g.user
+	ends := f.life.End(now)
+	if ends.Sub(now) > apitoken.LongestLife {
+		return MadeToken{}, 0, fmt.Errorf("a token's life of %s is longer than the longest, %s", ends.Sub(now), bug)
+	}
+	secret, public, err := t.draw()
+	if err != nil {
+		return MadeToken{}, 0, err
+	}
+	digest := secret.Digest()
+	p := storedb.InsertTokenParams{
+		PublicID: public.String(), UserID: int64(user), Name: f.name.String(), Digest: digest[:],
+		MayRead: f.mayFlag(apitoken.ScopeRead), MayCreate: f.mayFlag(apitoken.ScopeCreate),
+		MayUpdate: f.mayFlag(apitoken.ScopeUpdate), MayDelete: f.mayFlag(apitoken.ScopeDelete),
+		MayDraft:  f.mayFlag(apitoken.ScopeDraft),
+		CreatedAt: now.UnixMilli(), ExpiresAt: ends.UnixMilli(),
+	}
+	if g.app.ClientID != "" {
+		p.AppClientID = sql.NullString{String: g.app.ClientID, Valid: true}
+		p.AppName = sql.NullString{String: g.app.Name, Valid: true}
+	}
+	if f.all {
+		p.AllBlogs = 1
+	}
+	id, err := log.q.InsertToken(ctx, p)
+	if err != nil {
+		return MadeToken{}, 0, fmt.Errorf("a token cannot be stored in the database: %w", err)
+	}
+	for _, b := range g.blogs {
+		if err := log.q.InsertTokenBlog(ctx, storedb.InsertTokenBlogParams{TokenID: id, BlogID: b}); err != nil {
+			return MadeToken{}, 0, fmt.Errorf("a token's blog cannot be stored in the database: %w", err)
+		}
+	}
+	kind := EventTokenMade
+	if g.app.ClientID != "" {
+		kind = EventAppApproved
+	}
+	ev := Event{Kind: kind, Detail: DetailToken(f.name), Actor: ActorAccount, Agent: g.agent}
+	if err := log.record(ctx, user, ev); err != nil {
+		return MadeToken{}, 0, err
+	}
+	err = log.queueMail(ctx, OutboxMessage{Kind: mail.KindTokenMade, User: user, Detail: public.String()})
+	if err != nil {
+		return MadeToken{}, 0, err
+	}
+	return MadeToken{Secret: secret, Ends: ends.UTC()}, id, nil
 }
 
 // sessionLiveIn returns nil when s, a session Load returned, is there
@@ -448,7 +477,7 @@ func tokenInfoOf(r storedb.TokensOfUserRow, blogs []storedb.TokenBlogsRow, now t
 		return TokenInfo{}, fmt.Errorf("a token in the database cannot be read: %w", err)
 	}
 	info := TokenInfo{
-		PublicID: public, Name: name, Scopes: scopes, AllBlogs: r.AllBlogs == 1, Blogs: tb,
+		App: ClientRef{ClientID: r.AppClientID.String, Name: r.AppName.String}, PublicID: public, Name: name, Scopes: scopes, AllBlogs: r.AllBlogs == 1, Blogs: tb,
 		Made: time.UnixMilli(r.CreatedAt).UTC(), Ends: time.UnixMilli(r.ExpiresAt).UTC(),
 	}
 	if r.LastUsedAt.Valid {
@@ -684,7 +713,7 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 // tokenRowOf returns the columns of r that TokensOfUser reads too.
 func tokenRowOf(r storedb.TokenByDigestRow) storedb.TokensOfUserRow {
 	return storedb.TokensOfUserRow{
-		ID: r.ID, PublicID: r.PublicID, Name: r.Name, MayRead: r.MayRead, MayCreate: r.MayCreate,
+		ID: r.ID, PublicID: r.PublicID, Name: r.Name, AppClientID: r.AppClientID, AppName: r.AppName, MayRead: r.MayRead, MayCreate: r.MayCreate,
 		MayUpdate: r.MayUpdate, MayDelete: r.MayDelete, MayDraft: r.MayDraft, AllBlogs: r.AllBlogs, CreatedAt: r.CreatedAt,
 		ExpiresAt: r.ExpiresAt, LastUsedAt: r.LastUsedAt, EndedAt: r.EndedAt, EndedWhy: r.EndedWhy,
 	}

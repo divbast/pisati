@@ -90,6 +90,25 @@ func (q *Queries) InsertAppCode(ctx context.Context, arg InsertAppCodeParams) (i
 	return id, err
 }
 
+const revokeCodeToken = `-- name: RevokeCodeToken :one
+UPDATE api_tokens SET ended_at = CAST(?1 AS INTEGER), ended_why = 'revoked'
+WHERE id = ?2 AND user_id = ?3 AND ended_at IS NULL AND expires_at > ?1
+RETURNING name
+`
+
+type RevokeCodeTokenParams struct {
+	Now    int64
+	ID     int64
+	UserID int64
+}
+
+func (q *Queries) RevokeCodeToken(ctx context.Context, arg RevokeCodeTokenParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, revokeCodeToken, arg.Now, arg.ID, arg.UserID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const setAppCodeToken = `-- name: SetAppCodeToken :exec
 UPDATE app_codes SET token_id = ? WHERE id = ?
 `

@@ -168,6 +168,10 @@ func identityBlogs(ctx context.Context, q *storedb.Queries, s Session) ([]identi
 		return nil, err
 	}
 	user, _ := s.User()
+	return ownedIdentities(ctx, q, user, set)
+}
+
+func ownedIdentities(ctx context.Context, q *storedb.Queries, user auth.UserID, set site.Settings) ([]identityBlog, error) {
 	owner, err := q.UserStanding(ctx, int64(user))
 	if err != nil {
 		return nil, fmt.Errorf("read the app owner's account: %w", err)

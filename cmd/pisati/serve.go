@@ -977,6 +977,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "expired notices", Run: uc.notices.Sweep},
 		{What: "invites ended 30 days ago", Run: uc.invites.Sweep},
 		{What: "expired share links", Run: uc.shares.Sweep},
+		{What: "app codes older than a day", Run: uc.apps.Sweep},
 		{What: "tokens ended 30 days ago", Run: uc.tokens.Sweep},
 		{What: "expired unlocks of password blogs", Run: uc.unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},

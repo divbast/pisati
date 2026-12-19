@@ -3723,3 +3723,11 @@ func ImportTooMuch(l Lang, files, mb int) string { return l.text().importTooMuch
 
 // ImportNoFile refuses a form with no file chosen.
 func ImportNoFile(l Lang) string { return l.text().importNoFile() }
+
+// MailAppSubject names the site where an app was approved.
+func MailAppSubject(l Lang, site string) string { return l.text().mailAppSubject(site) }
+
+// MailAppBody names the approved app, its access and the way to revoke it.
+func MailAppBody(l Lang, t app.TokenInfo, host, base string) string {
+	return l.text().mailAppBody(t, host, base)
+}
