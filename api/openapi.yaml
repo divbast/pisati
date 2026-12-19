@@ -115,6 +115,7 @@ paths:
       tags: [posts]
       summary: Make a post or page, as a draft, published or scheduled
       description: |
+        This needs `create`, or `draft` when `action` is `save` (the default).
         With `action: publish` and a `date` in the future, the post is
         scheduled for that date.
 
@@ -122,7 +123,7 @@ paths:
         or changed, whatever this body says: the answer is 200 with the
         first post as it is now.
       security:
-        - bearerAuth: [create]
+        - bearerAuth: [create, draft]
       parameters:
         - name: Idempotency-Key
           in: header
@@ -287,7 +288,7 @@ components:
     Scope:
       type: string
       description: One thing a token may do
-      enum: [read, create, update, delete]
+      enum: [read, create, update, delete, draft]
       examples: [read]
     Font:
       type: string

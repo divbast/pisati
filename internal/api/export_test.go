@@ -10,8 +10,8 @@ import (
 	"github.com/divbast/pisati/internal/api/apigen"
 )
 
-// ActionOf lets the external tests read the table of operations.
-var ActionOf = actionOf
+// ActionsOf lets the external tests read the table of operations.
+var ActionsOf = actionsOf
 
 // NewPanicking returns the API New returns, but for the operation
 // getToken, which panics: no operation does on its own.

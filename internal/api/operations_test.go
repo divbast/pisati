@@ -14,32 +14,33 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 )
 
-// neededScopes returns the scopes act needs, as apitoken.May decides: a
-// scope is needed when a grant of every other scope is refused.
-func neededScopes(t *testing.T, act apitoken.Action) []string {
+// neededScopes returns the scopes that each suffice for at least one
+// action of the operation. An action open to an empty grant needs none.
+func neededScopes(t *testing.T, acts []apitoken.Action) []string {
 	t.Helper()
 	var need []string
-	for _, s := range []apitoken.Scope{apitoken.ScopeRead, apitoken.ScopeCreate, apitoken.ScopeUpdate, apitoken.ScopeDelete} {
-		var others []apitoken.Scope
-		for _, o := range []apitoken.Scope{apitoken.ScopeRead, apitoken.ScopeCreate, apitoken.ScopeUpdate, apitoken.ScopeDelete} {
-			if o != s {
-				others = append(others, o)
-			}
-		}
-		set, err := apitoken.NewScopes(others...)
+	for _, s := range []apitoken.Scope{
+		apitoken.ScopeRead, apitoken.ScopeCreate, apitoken.ScopeUpdate, apitoken.ScopeDelete, apitoken.ScopeDraft,
+	} {
+		set, err := apitoken.NewScopes(s)
 		if err != nil {
 			t.Fatal(err)
 		}
+		empty := apitoken.Grant{Reach: apitoken.AllBlogs()}
 		g := apitoken.Grant{Scopes: set, Reach: apitoken.AllBlogs()}
-		if apitoken.May(g, act, apitoken.AnyBlog{}) == apitoken.NoScope {
-			need = append(need, s.String())
+		for _, act := range acts {
+			if apitoken.May(empty, act, apitoken.AnyBlog{}) == apitoken.NoScope &&
+				apitoken.May(g, act, apitoken.AnyBlog{}) == apitoken.Allowed {
+				need = append(need, s.String())
+				break
+			}
 		}
 	}
 	return need
 }
 
 // TestDocumentScopesEqualTheRule holds each operation's scopes in the
-// document equal to the scope the core rule needs for its action, and
+// document equal to the scopes the core rule allows for its actions, and
 // fails for an operation the table does not name.
 func TestDocumentScopesEqualTheRule(t *testing.T) {
 	handler := reflect.TypeFor[apigen.Handler]()
@@ -50,13 +51,13 @@ func TestDocumentScopesEqualTheRule(t *testing.T) {
 			continue
 		}
 		seen++
-		act, ok := api.ActionOf(op)
-		if !ok {
+		acts := api.ActionsOf(op)
+		if len(acts) == 0 {
 			t.Errorf("operation %s is not in the table of operations", op)
 			continue
 		}
 		got := apigen.GetRolesForBearerAuth(op)
-		want := neededScopes(t, act)
+		want := neededScopes(t, acts)
 		if !slices.Equal(got, want) {
 			t.Errorf("operation %s: the document names scopes %v, the rule needs %v", op, got, want)
 		}

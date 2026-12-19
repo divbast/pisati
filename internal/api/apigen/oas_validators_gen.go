@@ -815,6 +815,8 @@ func (s Scope) Validate() error {
 		return nil
 	case "delete":
 		return nil
+	case "draft":
+		return nil
 	default:
 		return errors.Errorf("invalid value: %v", s)
 	}

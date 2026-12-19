@@ -8,23 +8,22 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 )
 
-// actionOf returns the Action a call of the operation is, and true; or
-// false for a name that is not one of the document's operations. It is
-// the one table of what each operation asks of the token, and a test
-// holds the document's scopes equal to what apitoken.May needs for it.
-func actionOf(op apigen.OperationName) (apitoken.Action, bool) {
+// actionsOf lists the actions an operation can ask for, or none for
+// an unknown operation. The document must name every scope that allows
+// one of them.
+func actionsOf(op apigen.OperationName) []apitoken.Action {
 	switch op {
 	case apigen.GetTokenOperation:
-		return apitoken.ActSelf, true
+		return []apitoken.Action{apitoken.ActSelf}
 	case apigen.ListBlogsOperation, apigen.GetBlogOperation,
 		apigen.ListPostsOperation, apigen.GetPostOperation:
-		return apitoken.ActRead, true
+		return []apitoken.Action{apitoken.ActRead}
 	case apigen.CreatePostOperation:
-		return apitoken.ActCreate, true
+		return []apitoken.Action{apitoken.ActCreate, apitoken.ActDraft}
 	case apigen.SavePostOperation:
-		return apitoken.ActUpdate, true
+		return []apitoken.Action{apitoken.ActUpdate}
 	case apigen.DeletePostOperation:
-		return apitoken.ActDelete, true
+		return []apitoken.Action{apitoken.ActDelete}
 	}
-	return 0, false
+	return nil
 }

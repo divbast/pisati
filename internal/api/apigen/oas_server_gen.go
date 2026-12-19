@@ -10,7 +10,8 @@ import (
 type Handler interface {
 	// CreatePost implements createPost operation.
 	//
-	// With `action: publish` and a `date` in the future, the post is scheduled for that date.
+	// This needs `create`, or `draft` when `action` is `save` (the default). With `action: publish` and a
+	// `date` in the future, the post is scheduled for that date.
 	//
 	// With an `Idempotency-Key` seen before in this blog, nothing is made or changed, whatever this body
 	// says: the answer is 200 with the first post as it is now.
