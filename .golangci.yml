@@ -95,6 +95,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
         - 'github\.com/divbast/pisati/internal/gopher\.(Ask|Answer)$'
         - 'github\.com/divbast/pisati/internal/api/apigen\.CreatePostRes$'
+        - 'github\.com/divbast/pisati/internal/micropub\.(Request|Query)$'
     iface:
       enable:
         - identical
@@ -315,6 +316,25 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/throttle$
+            - go.uber.org/goleak
+        micropub:
+          list-mode: strict
+          files:
+            - "**/internal/micropub/**"
+            - "!$test"
+          allow:
+            - $gostd
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        micropub-tests:
+          list-mode: strict
+          files:
+            - "**/internal/micropub/*_test.go"
+            - "**/internal/micropub/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/micropub$
             - go.uber.org/goleak
         indieauth:
           list-mode: strict
@@ -641,6 +661,7 @@ linters:
             - $all
             - "!$test"
             - "!**/internal/core/**"
+            - "!**/internal/micropub/**"
             - "!**/internal/indieauth/**"
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"

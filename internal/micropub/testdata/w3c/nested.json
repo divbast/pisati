@@ -1,0 +1,7 @@
+{
+  "type": ["h-entry"],
+  "properties": {
+    "content": ["Lake"],
+    "location": [{ "type": ["h-card"], "properties": { "name": ["Pier"] } }]
+  }
+}
