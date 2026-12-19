@@ -59,11 +59,7 @@ func checkText(t *testing.T, text string, parts ...string) {
 		if plaintext.Columns(line) <= width {
 			continue
 		}
-		rest := line
-		for strings.HasPrefix(rest, ">") {
-			rest = strings.TrimPrefix(strings.TrimPrefix(rest, ">"), " ")
-		}
-		if strings.HasPrefix(rest, codeIndent) && code[strings.TrimLeft(rest, " ")] {
+		if isCode(line, code) {
 			continue
 		}
 		// The layout separates words with spaces alone: a no-break
@@ -76,6 +72,28 @@ func checkText(t *testing.T, text string, parts ...string) {
 			}
 		}
 	}
+}
+
+// isCode reports whether line is one of the lines in code after the
+// marks of the quotations and list items it is in, their indents, and
+// the code indent. An item's indent can stand between two quotations'
+// marks.
+func isCode(line string, code map[string]bool) bool {
+	for i := len(codeIndent); i <= len(line); i++ {
+		prefix := line[:i]
+		if !strings.HasSuffix(prefix, codeIndent) {
+			continue
+		}
+		for f := range strings.FieldsSeq(prefix) {
+			if !reMarker.MatchString(f) {
+				return false
+			}
+		}
+		if code[strings.TrimLeft(line[i:], " ")] {
+			return true
+		}
+	}
+	return false
 }
 
 // FuzzLayout: Layout never panics, and its text keeps every promise
