@@ -21,6 +21,16 @@ SELECT count(*) AS posts, CAST(coalesce(sum(kind = 'page'), 0) AS INTEGER) AS pa
 -- blog_id that one of its pages has, 0 for no page.
 SELECT CAST(coalesce(max(menu_place), 0) AS INTEGER) FROM posts WHERE blog_id = ? AND kind = 'page';
 
+-- name: OwnedPostBySlug :one
+-- An old slug can belong to a blog the post has left. Check ownership
+-- of both and return their IDs so the caller can check its reach.
+SELECT p.public_id, sl.blog_id AS address_blog, p.blog_id AS post_blog
+FROM blogs AS b
+JOIN post_slugs AS sl ON sl.blog_id = b.id
+JOIN posts AS p ON p.id = sl.post_id
+JOIN blogs AS dest ON dest.id = p.blog_id AND dest.user_id = b.user_id
+WHERE b.name = ? AND sl.slug = ? AND b.user_id = ?;
+
 -- name: OwnedPost :one
 -- OwnedPost returns the post whose public ID is public_id, with its blog
 -- and the blog's standing, when the account user_id owns its blog, and no

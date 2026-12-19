@@ -46,6 +46,7 @@ func TestNoQueryScans(t *testing.T) {
 			t.Errorf("no query file %s", file)
 		}
 	}
+	wantPlans(t, s, "posts.sql", all["posts.sql"], map[string]string{"OwnedPostBySlug": "USING PRIMARY KEY (blog_id=? AND slug=?)"})
 	for file, queries := range all {
 		if len(queries) == 0 {
 			t.Errorf("%s holds no query", file)

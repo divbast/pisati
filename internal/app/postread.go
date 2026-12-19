@@ -18,6 +18,32 @@ import (
 	"github.com/divbast/pisati/internal/store/storedb"
 )
 
+// IDAt resolves a current or historical slug for act. A caller must own
+// and reach both the addressed blog and the blog where the post is now.
+func (p *Posts) IDAt(ctx context.Context, c Caller, act apitoken.Action, b blog.Name, s post.Slug) (account.PublicID, error) {
+	if err := p.Made(); err != nil {
+		return account.PublicID{}, err
+	}
+	acct, err := writerAs(c, act)
+	if err != nil {
+		return account.PublicID{}, err
+	}
+	row, err := p.store.Queries().OwnedPostBySlug(ctx, storedb.OwnedPostBySlugParams{Name: b.String(), Slug: s.String(), UserID: int64(acct.ID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return account.PublicID{}, &NotFoundError{}
+	}
+	if err != nil {
+		return account.PublicID{}, fmt.Errorf("a post cannot be read by its slug: %w", err)
+	}
+	if err := reaches(c, act, row.AddressBlog); err != nil {
+		return account.PublicID{}, err
+	}
+	if err := reaches(c, act, row.PostBlog); err != nil {
+		return account.PublicID{}, err
+	}
+	return parsePublicID(row.PublicID)
+}
+
 // Get returns the post id of the account of c, as the pad shows it. It
 // returns ownedPostAs's errors for apitoken.ActRead.
 func (p *Posts) Get(ctx context.Context, c Caller, id account.PublicID) (PostView, error) {

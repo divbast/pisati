@@ -346,6 +346,36 @@ func (q *Queries) OwnedPost(ctx context.Context, arg OwnedPostParams) (OwnedPost
 	return i, err
 }
 
+const ownedPostBySlug = `-- name: OwnedPostBySlug :one
+SELECT p.public_id, sl.blog_id AS address_blog, p.blog_id AS post_blog
+FROM blogs AS b
+JOIN post_slugs AS sl ON sl.blog_id = b.id
+JOIN posts AS p ON p.id = sl.post_id
+JOIN blogs AS dest ON dest.id = p.blog_id AND dest.user_id = b.user_id
+WHERE b.name = ? AND sl.slug = ? AND b.user_id = ?
+`
+
+type OwnedPostBySlugParams struct {
+	Name   string
+	Slug   string
+	UserID int64
+}
+
+type OwnedPostBySlugRow struct {
+	PublicID    string
+	AddressBlog int64
+	PostBlog    int64
+}
+
+// An old slug can belong to a blog the post has left. Check ownership
+// of both and return their IDs so the caller can check its reach.
+func (q *Queries) OwnedPostBySlug(ctx context.Context, arg OwnedPostBySlugParams) (OwnedPostBySlugRow, error) {
+	row := q.db.QueryRowContext(ctx, ownedPostBySlug, arg.Name, arg.Slug, arg.UserID)
+	var i OwnedPostBySlugRow
+	err := row.Scan(&i.PublicID, &i.AddressBlog, &i.PostBlog)
+	return i, err
+}
+
 const pagesOfBlog = `-- name: PagesOfBlog :many
 SELECT p.public_id, p.kind, p.state, p.writer_date, p.scheduled_at, p.first_public_at, p.menu_place, p.title,
     p.updated_at,
