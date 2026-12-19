@@ -85,17 +85,33 @@ func TestWebsitePatternsForbidFraming(t *testing.T) {
 
 func hasFrameAncestors(h http.Header, source string) bool {
 	found := false
-	for _, policy := range h.Values("Content-Security-Policy") {
-		for directive := range strings.SplitSeq(policy, ";") {
-			fields := strings.Fields(directive)
-			if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
-				continue
+	for _, field := range h.Values("Content-Security-Policy") {
+		for policy := range strings.SplitSeq(field, ",") {
+			for directive := range strings.SplitSeq(policy, ";") {
+				fields := strings.Fields(directive)
+				if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
+					continue
+				}
+				if found || len(fields) != 2 || fields[1] != source {
+					return false
+				}
+				found = true
 			}
-			if found || len(fields) != 2 || fields[1] != source {
-				return false
-			}
-			found = true
 		}
 	}
 	return found
+}
+
+func TestFrameAncestorsAcrossPolicies(t *testing.T) {
+	t.Parallel()
+	const first = "frame-ancestors 'none'; default-src 'none'"
+	const second = "FRAME-ANCESTORS *"
+	for name, fields := range map[string][]string{
+		"combined": {first + ", " + second},
+		"separate": {first, second},
+	} {
+		if hasFrameAncestors(http.Header{"Content-Security-Policy": fields}, "'none'") {
+			t.Errorf("%s policies hid a second frame-ancestors directive", name)
+		}
+	}
 }
