@@ -75,6 +75,7 @@ test("the page that shows a new token, once", async ({ page }) => {
   await makeToken(page, "backup script");
   const token = page.locator("#new-token");
   await expect(token).toHaveAttribute("readonly", "");
+  await expect(token).not.toHaveValue("");
   // The token and the day it ends are new on each run, and shown once: a
   // reload would make another.
   await expectEveryLook(page, "token-shown", {

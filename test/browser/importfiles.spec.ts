@@ -3,8 +3,8 @@
 
 // A blog's import page in each browser: the form and the result of
 // importing three files, one of them refused, load with no JavaScript
-// error and pass axe-core, in the light theme and the dark, and each
-// file made is found among the blog's drafts.
+// error and pass axe-core, in the light theme and the dark, and the
+// result lists each file, the two made with a link to edit each draft.
 
 import { inOrder } from "./admin.ts";
 import { signedInWriter, writer, writerName } from "./blogs.ts";
@@ -47,7 +47,10 @@ test("the import form and its result, three files with one refused, pass axe, li
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     `Import into "${writerName}": 2 made, 1 refused`,
   );
-  const results = page.getByRole("listitem");
+  const results = page
+    .getByRole("list")
+    .filter({ has: page.getByText("first.md") })
+    .getByRole("listitem");
   await expect(results).toHaveCount(3);
   await expect(results.filter({ hasText: "first.md" })).toContainText("made");
   await expect(results.filter({ hasText: "second.txt" })).toContainText("made");
