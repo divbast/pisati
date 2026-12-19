@@ -235,7 +235,8 @@ func TestImportNeedsTheOwner(t *testing.T) {
 }
 
 // TestImportSuspendedBlog: a suspended blog's import page says it can't
-// be changed, and its form is refused with 409, making nothing.
+// be changed, and its form is refused with 409 before it is read, making
+// nothing.
 func TestImportSuspendedBlog(t *testing.T) {
 	t.Parallel()
 	en := msg.English
@@ -248,6 +249,10 @@ func TestImportSuspendedBlog(t *testing.T) {
 		t.Error("the suspended blog's import page does not say it can't be changed")
 	}
 	body, ct := importForm(t, key, app.ImportFile{Name: "a.md", Data: []byte("x")})
+	wantImportProblem(t, p.sendImport(alice, alice, body, ct), http.StatusConflict, msg.EditingRefused(en))
+	// The blog is refused before the form is read, so a form with no
+	// key, which reading it refuses, is refused the same way.
+	body, ct = importForm(t, "", app.ImportFile{Name: "a.md", Data: []byte("x")})
 	wantImportProblem(t, p.sendImport(alice, alice, body, ct), http.StatusConflict, msg.EditingRefused(en))
 	if n := p.postsOf(alice); n != 0 {
 		t.Errorf("%d posts made, want none", n)

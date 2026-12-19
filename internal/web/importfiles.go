@@ -168,8 +168,8 @@ func (s *Site) showImport(w http.ResponseWriter, r *http.Request, id account.Pub
 // ImportLimit, is the form again, 413, saying so; one with no file, or
 // whose key is missing or malformed, which only a form built by hand
 // sends, the form again, 400, asking for a file, as the writer can only
-// choose the files again on a new form; a suspended blog, 409, saying it
-// can't be changed.
+// choose the files again on a new form; a suspended blog, before its form
+// is read, 409, saying it can't be changed.
 func (s *Site) importPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.blogOf(w, r)
 	if !ok {
@@ -182,6 +182,11 @@ func (s *Site) importPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	l := msg.English
+	// A suspended blog takes no import, so its form is never read.
+	if b.Standing == blog.StandingSuspended {
+		s.showImport(w, r, id, http.StatusConflict, msg.EditingRefused(l))
+		return
+	}
 	f, err := readImport(r)
 	_, tooLarge := errors.AsType[*http.MaxBytesError](err)
 	switch {
