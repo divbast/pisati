@@ -5,6 +5,7 @@ package importfile_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -66,6 +67,15 @@ func FuzzTags(f *testing.F) {
 		file := "---\ntags: " + string(value) + "\n---\n" + body
 		d, notes, err := importfile.Read("f.md", []byte(file), in)
 		checkDraft(t, d, notes, err)
+		// A block YAML cannot parse, such as one holding a character YAML
+		// does not allow, is no front matter: the whole file is the text,
+		// and no tags are read.
+		if err == nil && slices.Contains(notes, importfile.Note(importfile.FrontMatterUnread{})) {
+			if want := strings.ReplaceAll(file, "\r\n", "\n"); d.Text != want {
+				t.Fatalf("text = %q; want the whole file %q", d.Text, want)
+			}
+			return
+		}
 		// The text Read gives for body alone: line ends made LF, and the
 		// one blank line after the block dropped.
 		read := strings.TrimPrefix(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
