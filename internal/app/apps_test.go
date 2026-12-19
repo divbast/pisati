@@ -26,14 +26,18 @@ import (
 
 type appWorld struct {
 	*tokenWorld
-	apps    *app.Apps
-	session app.Session
-	calls   int
+	apps     *app.Apps
+	session  app.Session
+	calls    int
+	metadata string
 }
 
 func (w *appWorld) Do(_ context.Context, _ *http.Request) (*http.Response, error) {
 	w.calls++
-	const doc = `{"client_id":"https://example.com/","client_name":"Pen","client_uri":"https://home.example/","redirect_uris":["https://example.com/back?x=private"]}`
+	doc := w.metadata
+	if doc == "" {
+		doc = `{"client_id":"https://example.com/","client_name":"Pen","client_uri":"https://home.example/","redirect_uris":["https://example.com/back?x=private"]}`
+	}
 	return &http.Response{
 		StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
 		Body: io.NopCloser(strings.NewReader(doc)),
@@ -414,4 +418,41 @@ func TestRefuseSendsAccessDenied(t *testing.T) {
 		t.Fatal("wrong refusal")
 	}
 	wantAppFault(t, second(w.apps.Refuse(t.Context(), w.session, c.Handle)), app.AppFaultEnded)
+}
+
+func TestConsentFallsBackToHost(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newAppWorld(t)
+	w.metadata = `{"client_id":"https://example.com/","client_name":"Pen\ue000",
+ "redirect_uris":["https://return.example/back"]}`
+	q := appQuery()
+	wantAppFault(t, second(w.apps.Begin(t.Context(), w.session, q)), app.AppFaultRedirect)
+	q.Set("redirect_uri", "https://return.example/back")
+	for _, scope := range []string{"", "read"} {
+		q.Set("scope", scope)
+		c, err := w.apps.Begin(t.Context(), w.session, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.App.Unnamed || c.App.Name != "" || c.App.Host != "example.com" {
+			t.Errorf("scope %q did not show the host alone", scope)
+		}
+		d := app.ConsentDecision{Handle: c.Handle, Blog: c.Blogs[0].ID}
+		if scope != "" {
+			d.Scopes = []string{scope}
+			d.Life = "90"
+		}
+		if _, err := w.apps.Approve(t.Context(), w.session, d); err != nil {
+			t.Errorf("scope %q: %v", scope, err)
+		}
+	}
+	if w.calls != 1 {
+		t.Errorf("fetched %d times", w.calls)
+	}
+	if count(t, w.s, "SELECT count(*) FROM app_codes WHERE client_name='' AND life IS NULL") != 1 ||
+		count(t, w.s, "SELECT count(*) FROM app_codes WHERE client_name='' AND life='90' AND may_read=1") != 1 ||
+		count(t, w.s, "SELECT count(*) FROM security_events WHERE kind='app-signed-in' AND detail='example.com'") != 1 {
+		t.Error("missing host-only sign-in or token grant")
+	}
 }

@@ -119,6 +119,11 @@ func (a *Apps) choices(ctx context.Context, s Session) (Consent, error) {
 
 func (c *Consent) describe(req indieauth.AuthRequest, d ClientDetails) {
 	name := strings.TrimSpace(d.Client.Name)
+	// The security log and token must be able to name the app as shown.
+	// A client can publish text that a token name cannot hold.
+	if _, err := appTokenName(name, req.ClientID.Host()); err != nil {
+		name = ""
+	}
 	c.App = ClientShown{Name: name, Host: req.ClientID.Host(), Loopback: d.Loopback, Unnamed: name == ""}
 	if d.Client.URIElsewhere(req.ClientID) {
 		if home, err := url.Parse(d.Client.URI); err == nil {
