@@ -4,9 +4,11 @@
 package api_test
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -153,5 +155,47 @@ func TestRouteNameInTelemetry(t *testing.T) {
 		if strings.Contains(string(text), leak) {
 			t.Errorf("/metrics shows %q", leak)
 		}
+	}
+}
+
+// hangingUp is an answer whose client hangs up, by hangUp, as soon as the
+// answer starts.
+type hangingUp struct {
+	*httptest.ResponseRecorder
+	hangUp context.CancelFunc
+}
+
+func (h hangingUp) WriteHeader(code int) {
+	h.hangUp()
+	h.ResponseRecorder.WriteHeader(code)
+}
+
+func (h hangingUp) Write(b []byte) (int, error) {
+	h.hangUp()
+	return h.ResponseRecorder.Write(b)
+}
+
+// TestLastUseKeptWhenTheClientHangsUp: a call whose client hangs up as
+// soon as its answer starts still stores its token's last use.
+func TestLastUseKeptWhenTheClientHangsUp(t *testing.T) {
+	t.Parallel()
+	w := newLightWorld(t)
+	alice := w.writer("alice")
+	tok := w.token(alice, "read")
+	ctx, hangUp := context.WithCancel(t.Context())
+	defer hangUp()
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/token", nil)
+	r.Header.Set("Authorization", "Bearer "+tok)
+	rec := hangingUp{ResponseRecorder: httptest.NewRecorder(), hangUp: hangUp}
+	w.h.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the call: %d %s", rec.Code, rec.Body.String())
+	}
+	list, err := w.tokens.List(t.Context(), w.session(alice))
+	if err != nil || len(list.Tokens) != 1 {
+		t.Fatalf("List = %d tokens, %v; want 1", len(list.Tokens), err)
+	}
+	if got := list.Tokens[0].LastUsed; !got.Equal(worldStart) {
+		t.Errorf("the token was last used at %v, want %v", got, worldStart)
 	}
 }

@@ -157,7 +157,9 @@ func (f *front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.r = r
 	f.s.serveRecovering(ctx, aw, r, route, f.gen)
 	if c.authed {
-		f.s.d.Tokens.Used(ctx, c.caller)
+		// A client that hangs up once its answer starts has still used
+		// its token.
+		f.s.d.Tokens.Used(context.WithoutCancel(ctx), c.caller)
 	}
 }
 
