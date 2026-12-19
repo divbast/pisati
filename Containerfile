@@ -41,6 +41,7 @@ ENV GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY api/ api/
 COPY cmd/ cmd/
 COPY internal/ internal/
 # go:embed compiles the front end's build into the binary: the one the
