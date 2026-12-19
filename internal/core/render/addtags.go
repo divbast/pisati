@@ -62,30 +62,44 @@ func dropSpace(r rune) rune {
 	return r
 }
 
-// DropTags removes matching hashtags from the final line in AddTags' format.
-func DropTags(text string, font Font, tags []string, tagsIn func(string, Font) ([]string, error)) (string, error) {
+// SplitTags separates a final line in AddTags' format from the prose.
+// It returns every hashtag on the line, including its #, even when the
+// post's index is full. Without such a line it returns text unchanged.
+func SplitTags(text string, font Font, tagsIn func(string, Font) ([]string, error)) (string, []string, error) {
 	base, line := "", text
 	if i := strings.LastIndex(text, "\n\n"); i >= 0 {
 		base, line = text[:i], text[i+2:]
 	}
 	words := strings.Split(line, " ")
+	for _, word := range words {
+		name, ok := strings.CutPrefix(word, "#")
+		if !ok || name == "" {
+			return text, nil, nil
+		}
+		got, err := tagsIn(word, font)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(got) != 1 || got[0] != name {
+			return text, nil, nil
+		}
+	}
+	return base, words, nil
+}
+
+// DropTags removes matching hashtags from the final line in AddTags' format.
+func DropTags(text string, font Font, tags []string, tagsIn func(string, Font) ([]string, error)) (string, error) {
+	base, words, err := SplitTags(text, font, tagsIn)
+	if err != nil {
+		return "", err
+	}
 	remove := make(map[string]bool, len(tags))
 	for _, tag := range tags {
 		remove[TagKey(tag)] = true
 	}
 	kept := make([]string, 0, len(words))
 	for _, word := range words {
-		name, ok := strings.CutPrefix(word, "#")
-		if !ok || name == "" {
-			return text, nil
-		}
-		got, err := tagsIn(word, font)
-		if err != nil {
-			return "", err
-		}
-		if len(got) != 1 || got[0] != name {
-			return text, nil
-		}
+		name := strings.TrimPrefix(word, "#")
 		if !remove[TagKey(name)] {
 			kept = append(kept, word)
 		}
@@ -96,5 +110,5 @@ func DropTags(text string, font Font, tags []string, tagsIn func(string, Font) (
 	if len(kept) == 0 {
 		return base, nil
 	}
-	return strings.TrimSuffix(text, line) + strings.Join(kept, " "), nil
+	return strings.TrimSuffix(text, strings.Join(words, " ")) + strings.Join(kept, " "), nil
 }

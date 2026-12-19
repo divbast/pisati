@@ -56,3 +56,17 @@ func TestDropTags(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitTags(t *testing.T) {
+	read := tagsIn(t)
+	base, words, err := render.SplitTags("Prose #tag\n\n#One #Two", render.FontSerif, read)
+	if err != nil || base != "Prose #tag" || !slices.Equal(words, []string{"#One", "#Two"}) {
+		t.Fatal("wrong trailing hashtags", err)
+	}
+	for _, text := range []string{"Prose #tag", "Prose\n\n#One #", "Prose\n\n#One #Two!"} {
+		base, words, err = render.SplitTags(text, render.FontSerif, read)
+		if err != nil || base != text || len(words) != 0 {
+			t.Fatal("changed prose", err)
+		}
+	}
+}

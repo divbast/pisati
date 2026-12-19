@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -59,8 +60,17 @@ func (c mpCall) tags(text string, font render.Font) ([]string, error) {
 	return out, nil
 }
 
+// time.Parse also accepts one-digit hours, comma fractions and offsets
+// such as +24:00 or +01:60. Check the wire form before parsing the instant.
+var zonedDate = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+
 func setDate(e *app.Edit, value string) error {
-	if at, err := time.Parse(time.RFC3339, value); err == nil {
+	if zonedDate.MatchString(value) {
+		at, err := time.Parse(time.RFC3339, strings.ToUpper(value))
+		if err != nil {
+			return &app.InvalidError{Field: app.FieldDate, Reason: app.Malformed}
+		}
+
 		e.Date = post.NewAt(at)
 		return nil
 	}

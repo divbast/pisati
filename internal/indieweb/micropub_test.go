@@ -5,18 +5,22 @@ package indieweb_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/indieweb"
 	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 func TestRecommendationExamplesMakePosts(t *testing.T) {
@@ -81,7 +85,14 @@ func TestCreateDates(t *testing.T) {
 	p := newPublisher(t)
 	_, err := p.db.DB().ExecContext(t.Context(), "UPDATE blogs SET time_zone='Asia/Tokyo',lang='ja',dir='rtl'")
 	must(t, err)
-	for value, want := range map[string]string{"2020-01-02T12:45:56+02:00": "2020-01-02T10:45:56Z", "2020-01-02T12:45:56": "2020-01-02T03:45:56Z", "2020-01-02": "2020-01-01T15:00:00Z"} {
+	dates := map[string]string{
+		"2020-01-02T12:45:56+02:00": "2020-01-02T10:45:56Z",
+		"2020-01-02T12:45:56":       "2020-01-02T03:45:56Z",
+		"2020-01-02":                "2020-01-01T15:00:00Z",
+		"2020-01-02t12:45:56.123z":  "2020-01-02T12:45:56Z",
+		"2020-01-02T12:45:56-23:59": "2020-01-03T12:44:56Z",
+	}
+	for value, want := range dates {
 		at := p.create("content=data&published=" + url.QueryEscape(value))
 		if !strings.Contains(p.send(200, source(at)).Body.String(), want) {
 			t.Fatal("date", value)
@@ -89,7 +100,7 @@ func TestCreateDates(t *testing.T) {
 	}
 	var n int
 	must(t, p.db.DB().QueryRowContext(t.Context(), "SELECT count(*) FROM posts WHERE lang='ja' AND dir='rtl' AND font='serif'").Scan(&n))
-	if n != 3 {
+	if n != len(dates) {
 		t.Fatal("blog defaults")
 	}
 	if !strings.Contains(p.send(400, "h=entry&content=a&published=invalid").Body.String(), "published") {
@@ -355,5 +366,73 @@ func TestUnsupportedValuesDoNotClearProperties(t *testing.T) {
 	s = p.send(200, source(at)).Body.String()
 	if strings.Contains(s, "World") || strings.Contains(s, "#red") {
 		t.Fatal("empty replacements ignored")
+	}
+}
+
+func TestCategoryBeyondIndexLimit(t *testing.T) {
+	testtier.Slow(t)
+	var text strings.Builder
+	text.WriteString("Prose")
+	for i := range render.MaxTags {
+		text.WriteString(" #tag" + strconv.Itoa(i))
+	}
+	prose := text.String()
+	for name, op := range map[string]struct{ change, suffix string }{
+		"clear":   {`"delete":["category"]`, ""},
+		"replace": {`"replace":{"category":["new"]}`, "\n\n#new"},
+		"remove":  {`"delete":{"category":["old"]}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPublisher(t)
+			at := p.create("content=" + url.QueryEscape(prose) + "&category=old")
+			content := func() string {
+				var item struct {
+					Properties struct {
+						Content []string `json:"content"`
+					} `json:"properties"`
+				}
+				must(t, json.Unmarshal(p.send(200, source(at)).Body.Bytes(), &item))
+				if len(item.Properties.Content) != 1 {
+					t.Fatal("expected one content value")
+				}
+				return item.Properties.Content[0]
+			}
+			if content() != prose+"\n\n#old" {
+				t.Fatal("missing initial category")
+			}
+			p.send(204, update(at, op.change))
+			if content() != prose+op.suffix {
+				t.Fatal("wrong category line or changed prose")
+			}
+		})
+	}
+}
+
+func TestMalformedZonedDate(t *testing.T) {
+	testtier.Slow(t)
+	for _, date := range []string{"2020-01-02T12:45:56+24:00", "2020-01-02T12:45:56-01:60", "2020-01-02T1:45:56Z", "2020-01-02T12:45:56,123Z"} {
+		for _, action := range []string{"create", "update"} {
+			t.Run(action+"/"+date, func(t *testing.T) {
+				p := newPublisher(t)
+				at := p.create("content=original&published=2020-01-01")
+				body := "h=entry&content=extra&published=" + url.QueryEscape(date)
+				if action == "update" {
+					body = update(at, `"replace":{"published":["`+date+`"],"content":["changed"]}`)
+				}
+				var refusal struct {
+					Description string `json:"error_description"`
+				}
+				must(t, json.Unmarshal(p.send(400, body).Body.Bytes(), &refusal))
+				if refusal.Description != "published: "+msg.DateMalformed(msg.English) {
+					t.Fatal("expected the date field refusal")
+				}
+				var count int
+				must(t, p.db.DB().QueryRowContext(t.Context(), "SELECT count(*) FROM posts").Scan(&count))
+				s := p.send(200, source(at)).Body.String()
+				if count != 1 || !strings.Contains(s, "original") || !strings.Contains(s, "2020-01-01T00:00:00Z") {
+					t.Fatal("malformed date changed posts")
+				}
+			})
+		}
 	}
 }

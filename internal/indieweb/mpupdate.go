@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -114,25 +113,18 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 		return false, nil
 	}
 	// Keep successive additions on one final line, so a later deletion
-	// can still reach them. DropTags alone decides whether the last line
-	// belongs to the categories or to the prose.
-	held, err := c.tags(e.Text, e.Font)
+	// can still reach them even after the index reaches its tag limit.
+	base, words, err := render.SplitTags(e.Text, e.Font, c.tags)
 	if err != nil {
 		return false, err
 	}
-	base, err := render.DropTags(e.Text, e.Font, held, c.tags)
-	if err != nil {
-		return false, err
-	}
-	var words []string
-	if !replace && base != e.Text {
-		words = strings.Fields(strings.TrimPrefix(e.Text, base))
+	if replace {
+		words = categories(op.Replace)
 	}
 	if dropAll {
 		e.Text = base
 		return true, nil
 	}
-	words = append(words, categories(op.Replace)...)
 	words = append(words, add...)
 	e.Text, _, err = render.AddTags(base, e.Font, words, c.tags)
 	if err != nil {
