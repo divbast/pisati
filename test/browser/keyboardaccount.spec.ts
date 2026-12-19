@@ -81,6 +81,7 @@ function securityPageOrder(page: Page): Locator[] {
     button(page, "Make new codes"),
     button(page, "Sign out everywhere else"),
     page.getByRole("link", { name: "Your blogs" }),
+    page.getByRole("link", { name: "Tokens", exact: true }),
     page.getByRole("link", { name: "Export your data" }),
     page.getByRole("link", { name: "Delete your account" }),
   ];
