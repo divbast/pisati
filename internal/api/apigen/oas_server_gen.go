@@ -49,7 +49,8 @@ type Handler interface {
 	ListBlogs(ctx context.Context, params ListBlogsParams) (*BlogList, error)
 	// ListPosts implements listPosts operation.
 	//
-	// List a blog's posts and pages, drafts included.
+	// A page may hold fewer posts than `limit`, even when more follow: it stops after the post whose text
+	// takes the page past 1 MiB, and always holds at least one. Follow `next` until it is null.
 	//
 	// GET /blogs/{blog}/posts
 	ListPosts(ctx context.Context, params ListPostsParams) (*PostList, error)

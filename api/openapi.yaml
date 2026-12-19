@@ -86,6 +86,10 @@ paths:
       operationId: listPosts
       tags: [posts]
       summary: List a blog's posts and pages, drafts included
+      description: |
+        A page may hold fewer posts than `limit`, even when more follow:
+        it stops after the post whose text takes the page past 1 MiB, and
+        always holds at least one. Follow `next` until it is null.
       security:
         - bearerAuth: [read]
       parameters:

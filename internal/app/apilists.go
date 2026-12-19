@@ -23,6 +23,10 @@ const (
 	ListDefault = 50
 	// ListMax is the most items a page holds.
 	ListMax = 100
+	// ListMaxText is how many bytes of text a page of posts holds
+	// before it stops: at the post that takes it past this, so a page
+	// holds at least one post, and may hold fewer than its limit.
+	ListMaxText = 1 << 20
 )
 
 // The inputs of a list the API reads, as the API names them.
@@ -115,8 +119,9 @@ func (b *Blogs) ListFor(ctx context.Context, c Caller, cursor string, limit int)
 
 // ListFor returns a page of the posts and pages, drafts among them, of
 // the blog blogID of the account of c that f keeps, the newest made
-// first: limit of them at most, from the start or after cursor, the Next
-// of the page before with the same blog and f. Each item is what Get
+// first: limit of them at most, and none after the one whose text takes
+// the page past ListMaxText, from the start or after cursor, the Next of
+// the page before with the same blog and f. Each item is what Get
 // returns for it. It returns ownedBlogAs's errors for apitoken.ActRead,
 // and *InvalidError for a limit outside 1 to ListMax and for a cursor
 // this list, of this blog and f, did not give.
@@ -169,7 +174,7 @@ func (p *Posts) ListFor(ctx context.Context, c Caller, blogID account.PublicID, 
 		if err != nil {
 			return err
 		}
-		page, err = cutPage(rows, limit, list, func(r storedb.PostsPageRow) int64 { return r.ID },
+		page, err = cutPage(rows, textCut(rows, limit), list, func(r storedb.PostsPageRow) int64 { return r.ID },
 			func(r storedb.PostsPageRow) (PostView, error) { return view(storedb.OwnedPostRow(r)) })
 		return err
 	})
@@ -210,6 +215,20 @@ func pageStart(cursor, list string, limit int) (int64, bool, error) {
 		return 0, false, &InvalidError{Field: FieldCursor, Reason: Malformed}
 	}
 	return c.After(), true, nil
+}
+
+// textCut returns how many of rows, read with one more than limit asked
+// for, a page of posts holds: limit at most, and none after the one whose
+// text takes the page past ListMaxText, so that one call never encodes
+// a hundred of the longest posts at once.
+func textCut(rows []storedb.PostsPageRow, limit int) int {
+	text := 0
+	for i, r := range rows[:min(limit, len(rows))] {
+		if text += len(r.Body); text > ListMaxText {
+			return i + 1
+		}
+	}
+	return limit
 }
 
 // cutPage returns the first limit of rows, read with one more than limit

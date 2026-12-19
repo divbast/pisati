@@ -917,7 +917,8 @@ func (s *Server) handleListBlogsRequest(args [0]string, argsEscaped bool, w http
 
 // handleListPostsRequest handles listPosts operation.
 //
-// List a blog's posts and pages, drafts included.
+// A page may hold fewer posts than `limit`, even when more follow: it stops after the post whose text
+// takes the page past 1 MiB, and always holds at least one. Follow `next` until it is null.
 //
 // GET /blogs/{blog}/posts
 func (s *Server) handleListPostsRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {

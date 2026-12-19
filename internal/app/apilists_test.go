@@ -15,6 +15,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/testtier"
 )
 
@@ -81,12 +82,16 @@ func TestListsPageWhole(t *testing.T) {
 	}
 
 	var blogs []account.PublicID
+	second := alice
 	for _, name := range []string{"second", "third"} {
 		b, err := w.blogs.Make(ctx, s, name)
 		if err != nil {
 			t.Fatalf("Make(%s): %v", name, err)
 		}
 		blogs = append(blogs, b.PublicID)
+		if name == "second" {
+			second.blog = b
+		}
 	}
 	first, err := w.blogs.ListFor(ctx, s, "", 2)
 	if err != nil || first.Next == "" {
@@ -105,6 +110,32 @@ func TestListsPageWhole(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(v, want) {
 			t.Errorf("listed as %+v, Get gives %+v, %v", v, want, err)
 		}
+	}
+	wantTextCut(t, w, s, second)
+}
+
+// wantTextCut fails the test unless six posts of the longest text, made
+// in bw's blog, which had none, list as pages of 5 and 1: four fill a
+// page's text exactly, and the fifth takes it past app.ListMaxText, so
+// the page stops after it.
+func wantTextCut(t *testing.T, w *postWorld, s app.Session, bw blogWriter) {
+	t.Helper()
+	ctx := t.Context()
+	if 4*render.MaxTextBytes != app.ListMaxText {
+		t.Fatalf("app.ListMaxText is %d, not four posts of the longest text", app.ListMaxText)
+	}
+	long := strings.Repeat("a", render.MaxTextBytes)
+	for range 6 {
+		w.create(t, bw, text(long), app.HowSave)
+	}
+	full, err := w.posts.ListFor(ctx, s, bw.blog.PublicID, app.PostFilter{}, "", app.ListDefault)
+	if err != nil || len(full.Items) != 5 || full.Next == "" {
+		t.Fatalf("a page of long posts: %d posts, next %q, %v; want 5 and a next page", len(full.Items), full.Next, err)
+	}
+	rest, err := w.posts.ListFor(ctx, s, bw.blog.PublicID, app.PostFilter{}, full.Next, app.ListDefault)
+	if err != nil || len(rest.Items) != 1 || rest.Next != "" {
+		t.Errorf("the page after it: %d posts, next %q, %v; want the last 1 and no next page", len(rest.Items),
+			rest.Next, err)
 	}
 }
 
