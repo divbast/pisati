@@ -26,6 +26,7 @@ type pageMeta struct {
 	canonical, description string
 	// feeds are the page's feeds, which feed readers find by their links.
 	feeds []feedLink
+	links []relLink
 	// alternate is the address of the page's ActivityPub document, and
 	// creator the handle of the account that wrote the page, "" for none.
 	alternate, creator string
@@ -34,6 +35,16 @@ type pageMeta struct {
 	// ownerLinks are the links the blog's owner alone sees on the page,
 	// as to edit a post.
 	ownerLinks []ownerLink
+}
+
+type relLink struct{ rel, href, mime string }
+
+func (l relLink) header() string {
+	value := "<" + l.href + ">; rel=" + strconv.Quote(l.rel)
+	if l.mime != "" {
+		value += "; type=" + strconv.Quote(l.mime)
+	}
+	return value
 }
 
 // feedLink is a link to one of a page's feeds: its title, its address and

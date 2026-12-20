@@ -25,6 +25,8 @@ const (
 	ActUpdate
 	// ActDelete is deleting a post or page. It needs ScopeDelete.
 	ActDelete
+	// ActDraft is making a draft post or page. It needs ScopeCreate or ScopeDraft.
+	ActDraft
 )
 
 // On is what an Action is done on: AnyBlog, or one Blog.
@@ -73,7 +75,7 @@ const (
 // a Blog, and when on is nil once the scope is held: each is a bug in
 // the caller.
 func May(g Grant, act Action, on On) Verdict {
-	if need, ok := act.scope(); ok && !g.Scopes.Has(need) {
+	if need := act.scope(); need.bits != 0 && g.Scopes.bits&need.bits == 0 {
 		return NoScope
 	}
 	switch o := on.(type) {
@@ -91,20 +93,22 @@ func May(g Grant, act Action, on On) Verdict {
 	panic(fmt.Sprintf("apitoken: May on %T", on))
 }
 
-// scope returns the scope a needs, and true; or false for ActSelf, which
+// scope returns the scopes that can authorize a, or none for ActSelf, which
 // needs none. It panics when a is not one of the constants.
-func (a Action) scope() (Scope, bool) {
+func (a Action) scope() Scopes {
 	switch a {
 	case ActSelf:
-		return 0, false
+		return Scopes{}
 	case ActRead:
-		return ScopeRead, true
+		return Scopes{bits: 1 << ScopeRead}
 	case ActCreate:
-		return ScopeCreate, true
+		return Scopes{bits: 1 << ScopeCreate}
 	case ActUpdate:
-		return ScopeUpdate, true
+		return Scopes{bits: 1 << ScopeUpdate}
+	case ActDraft:
+		return Scopes{bits: 1<<ScopeCreate | 1<<ScopeDraft}
 	case ActDelete:
-		return ScopeDelete, true
+		return Scopes{bits: 1 << ScopeDelete}
 	}
 	panic(fmt.Sprintf("apitoken: action %d is not one of the actions", a))
 }

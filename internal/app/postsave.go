@@ -194,6 +194,15 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 	return b, nil
 }
 
+// CreateAction returns the action Create checks, including on replay.
+// Only HowSave requests a draft.
+func (h How) CreateAction() apitoken.Action {
+	if h == HowSave {
+		return apitoken.ActDraft
+	}
+	return apitoken.ActCreate
+}
+
 // Create makes a post in the blog blogID of the account of c, or in the
 // blog e names, another of the account's, from e, saved as h: its copy,
 // its settings and, as Save does for h, the core's decision. Its date is
@@ -207,7 +216,7 @@ func blogOfPost(ctx context.Context, q *storedb.Queries, row storedb.OwnedPostRo
 // under the key is *Stale, as is one the rules refuse now, since they are
 // not asked of a form sent again; either is Again. A new post is at
 // version 1.
-// It returns ownedBlogAs's errors for apitoken.ActCreate; a
+// It returns ownedBlogAs's errors for the creation action; a
 // *ForbiddenError for a TokenCaller's autosave or move; Save's refusals;
 // and a *ConflictError wrapping post.ErrPostLimit or post.ErrPageLimit
 // for a blog with as many posts or pages as it may have.
@@ -220,7 +229,7 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 	if h.String() == "" {
 		return Created{}, fmt.Errorf("app.Posts.Create was given the way to save %d, which is none, %s", h, bug)
 	}
-	acct, err := saverAs(c, apitoken.ActCreate, e, h)
+	acct, err := saverAs(c, h.CreateAction(), e, h)
 	if err != nil {
 		return Created{}, err
 	}
@@ -243,11 +252,11 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 	now := p.clock()
 	out := Created{ID: public}
 	err = inSQLTx(ctx, p.store, func(tx *sql.Tx, q *storedb.Queries, _ *opLog) error {
-		form, err := ownedBlogAs(ctx, q, c, apitoken.ActCreate, blogID)
+		form, err := ownedBlogAs(ctx, q, c, h.CreateAction(), blogID)
 		if err != nil {
 			return err
 		}
-		inTx, err := place(ctx, q, c, apitoken.ActCreate, form, e.Blog, h)
+		inTx, err := place(ctx, q, c, h.CreateAction(), form, e.Blog, h)
 		if err != nil {
 			return err
 		}
@@ -263,7 +272,7 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 		}); err != nil {
 			return fmt.Errorf("a new post cannot be stored in the database: %w", err)
 		}
-		row, err := ownedPostAs(ctx, q, c, apitoken.ActCreate, public)
+		row, err := ownedPostAs(ctx, q, c, h.CreateAction(), public)
 		if err != nil {
 			return err
 		}
@@ -318,10 +327,10 @@ func (p *Posts) createPlaced(ctx context.Context, c Caller, blogID account.Publi
 	var pl placed
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		if form, err = ownedBlogAs(ctx, q, c, apitoken.ActCreate, blogID); err != nil {
+		if form, err = ownedBlogAs(ctx, q, c, h.CreateAction(), blogID); err != nil {
 			return err
 		}
-		pl, err = place(ctx, q, c, apitoken.ActCreate, form, e.Blog, h)
+		pl, err = place(ctx, q, c, h.CreateAction(), form, e.Blog, h)
 		return err
 	})
 	return form, pl, err
@@ -339,7 +348,7 @@ func (p *Posts) createdBefore(ctx context.Context, c Caller, form storedb.Blog, 
 	var out Created
 	var found bool
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
-		row, ok, err := madeUnder(ctx, q, c, pl.target.ID, key)
+		row, ok, err := madeUnder(ctx, q, c, h.CreateAction(), pl.target.ID, key)
 		if err != nil || !ok {
 			return err
 		}
@@ -368,7 +377,7 @@ func (p *Posts) createdBefore(ctx context.Context, c Caller, form storedb.Blog, 
 func (p *Posts) createSentAgain(ctx context.Context, q *storedb.Queries, c Caller, blogID int64, key CreateKey,
 	pe parsedEdit, h How,
 ) (account.PublicID, SaveResult, bool, error) {
-	row, ok, err := madeUnder(ctx, q, c, blogID, key)
+	row, ok, err := madeUnder(ctx, q, c, h.CreateAction(), blogID, key)
 	if err != nil || !ok {
 		return account.PublicID{}, nil, false, err
 	}
@@ -385,7 +394,8 @@ type keyedPost struct {
 // madeUnder returns, through q, the post the account of c made in the
 // blog blogID under key, and true; false for the zero CreateKey and when
 // no post was made under key.
-func madeUnder(ctx context.Context, q *storedb.Queries, c Caller, blogID int64, key CreateKey) (keyedPost, bool, error) {
+func madeUnder(ctx context.Context, q *storedb.Queries, c Caller, act apitoken.Action, blogID int64, key CreateKey,
+) (keyedPost, bool, error) {
 	if key == (CreateKey{}) {
 		return keyedPost{}, false, nil
 	}
@@ -400,7 +410,7 @@ func madeUnder(ctx context.Context, q *storedb.Queries, c Caller, blogID int64, 
 	if !ok {
 		return keyedPost{}, false, errors.New("a post's public ID in the database is not one")
 	}
-	row, err := ownedPostAs(ctx, q, c, apitoken.ActCreate, first)
+	row, err := ownedPostAs(ctx, q, c, act, first)
 	if err != nil {
 		return keyedPost{}, false, err
 	}

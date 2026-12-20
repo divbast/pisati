@@ -26,10 +26,12 @@ const (
 	ScopeUpdate
 	// ScopeDelete is deleting posts and pages.
 	ScopeDelete
+	// ScopeDraft is making draft posts and pages.
+	ScopeDraft
 )
 
 // String spells s as the token pages and the database do: "read",
-// "create", "update" or "delete"; "" for any other value.
+// "create", "update", "delete" or "draft"; "" for any other value.
 func (s Scope) String() string {
 	switch s {
 	case ScopeRead:
@@ -38,6 +40,8 @@ func (s Scope) String() string {
 		return "create"
 	case ScopeUpdate:
 		return "update"
+	case ScopeDraft:
+		return "draft"
 	case ScopeDelete:
 		return "delete"
 	}
@@ -123,6 +127,16 @@ func OnlyBlogs(ids ...int64) Reach {
 // All reports whether r reaches every blog of the writer's.
 func (r Reach) All() bool {
 	return r.all
+}
+
+// One returns the chosen blog ID when r reaches exactly one chosen blog.
+func (r Reach) One() (int64, bool) {
+	if len(r.ids) == 1 {
+		for id := range r.ids {
+			return id, true
+		}
+	}
+	return 0, false
 }
 
 // reaches reports whether r reaches the blog whose row ID is id.

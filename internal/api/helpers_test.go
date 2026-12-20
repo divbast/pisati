@@ -283,7 +283,7 @@ func (w *world) token(wr writer, scopes ...string) string {
 }
 
 // every is every scope a token may have.
-var every = []string{"read", "create", "update", "delete"}
+var every = []string{"read", "create", "update", "delete", "draft"}
 
 // request is one call of the API.
 type request struct {

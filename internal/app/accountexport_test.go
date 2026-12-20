@@ -81,6 +81,10 @@ type exportedSession struct {
 // exportedToken is one live token of exportedDoc; LastUsed is nil when
 // the document leaves it out.
 type exportedToken struct {
+	App *struct {
+		ClientID string `json:"client_id"`
+		Name     string `json:"name"`
+	} `json:"app"`
 	Name     string     `json:"name"`
 	Scopes   []string   `json:"scopes"`
 	AllBlogs bool       `json:"all_blogs"`

@@ -1662,6 +1662,7 @@ const (
 	ScopeCreate Scope = "create"
 	ScopeUpdate Scope = "update"
 	ScopeDelete Scope = "delete"
+	ScopeDraft  Scope = "draft"
 )
 
 // AllValues returns all Scope values.
@@ -1671,6 +1672,7 @@ func (Scope) AllValues() []Scope {
 		ScopeCreate,
 		ScopeUpdate,
 		ScopeDelete,
+		ScopeDraft,
 	}
 }
 
@@ -1684,6 +1686,8 @@ func (s Scope) MarshalText() ([]byte, error) {
 	case ScopeUpdate:
 		return []byte(s), nil
 	case ScopeDelete:
+		return []byte(s), nil
+	case ScopeDraft:
 		return []byte(s), nil
 	default:
 		return nil, errors.Errorf("invalid value: %q", s)
@@ -1704,6 +1708,9 @@ func (s *Scope) UnmarshalText(data []byte) error {
 		return nil
 	case ScopeDelete:
 		*s = ScopeDelete
+		return nil
+	case ScopeDraft:
+		*s = ScopeDraft
 		return nil
 	default:
 		return errors.Errorf("invalid value: %q", data)

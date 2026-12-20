@@ -841,8 +841,8 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	// Every table is named, or a later migration made one. Stage 6's
 	// made none: it added the Gopher switch to blogs, which blog.json
 	// holds.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 9 {
-		t.Fatalf("the schema is at version %d, and this test knows the API's, 9: name each table of the later "+
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 10 {
+		t.Fatalf("the schema is at version %d, and this test knows the apps schema, 10: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {
@@ -859,6 +859,10 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {
 			t.Errorf("stage5Stores names %s, which is no table", name)
 		}
+	}
+	// App approval codes are temporary credentials and belong in no export.
+	if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'app_codes'`); n != 1 {
+		t.Fatal("no app_codes table")
 	}
 	for name := range stage7bStores {
 		if n := count(t, w.s, `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?`, name); n != 1 {

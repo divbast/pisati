@@ -376,3 +376,28 @@ func TestNoScript(t *testing.T) {
 		})
 	}
 }
+
+func TestEmbedCardPolicyOnlyHere(t *testing.T) {
+	t.Parallel()
+	h := httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpx.WithCSP(r.Context(), func(c *httpx.CSP) {
+			if r.URL.Path == "/card" {
+				c.EmbedCard([32]byte{})
+			}
+			rich(c)
+		})
+		w.WriteHeader(http.StatusOK)
+	}), httpx.SecurityHeaders(baseURL(t, "https://blog.example"), config.HSTSHostOnly, config.Dev{}))
+	for _, path := range []string{"/card", "/post"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
+		got := w.Header().Get("Content-Security-Policy")
+		if path == "/card" {
+			if got != "default-src 'none'; style-src 'self' 'sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; img-src data:; frame-ancestors *; base-uri 'none'; form-action 'none'; report-uri /_/csp-report; report-to csp" {
+				t.Errorf("card policy = %q", got)
+			}
+		} else if !strings.Contains(got, "frame-ancestors 'none'") {
+			t.Errorf("post policy = %q", got)
+		}
+	}
+}

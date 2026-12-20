@@ -128,7 +128,7 @@ func (s *service) CreatePost(ctx context.Context, req *apigen.PostCreate, params
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.d.Posts.GetAfter(ctx, c, apitoken.ActCreate, made.ID)
+	v, err := s.d.Posts.GetAfter(ctx, c, how.CreateAction(), made.ID)
 	if err != nil {
 		return nil, err
 	}

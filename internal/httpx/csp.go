@@ -45,7 +45,8 @@ type CSP struct {
 	httpsImages bool
 	httpsFonts  bool
 	// dataOnly makes the policy DataOnlyPolicy, whatever else it holds.
-	dataOnly bool
+	dataOnly  bool
+	cardStyle string
 	// frames and media are the origins frame-src and media-src name,
 	// each once, sorted, while https: does not stand for them all.
 	frames, media []string
@@ -125,6 +126,9 @@ func (c *CSP) AllowMediaSources(o []SourceOrigin) {
 func (c *CSP) value() string {
 	if c.dataOnly {
 		return DataOnlyPolicy
+	}
+	if c.cardStyle != "" {
+		return "default-src 'none'; style-src 'self' 'sha256-" + c.cardStyle + "'; img-src data:; frame-ancestors *; base-uri 'none'; form-action 'none'; report-uri /_/csp-report; report-to csp"
 	}
 	var b strings.Builder
 	b.WriteString("default-src 'none'; script-src")
@@ -228,4 +232,11 @@ func WithCSP(ctx context.Context, widen func(*CSP)) bool {
 func newNonce() string {
 	b := random128()
 	return base64.StdEncoding.EncodeToString(b[:])
+}
+
+// EmbedCard allows other sites to frame a public card. Its styles are local
+// or hashed. The blank inline icon needs no request to the site.
+func (c *CSP) EmbedCard(styleHash [32]byte) {
+	c.cardStyle = base64.StdEncoding.EncodeToString(styleHash[:])
+	c.nonce = ""
 }

@@ -24,47 +24,8 @@ func addTags(text string, font render.Font, n *yaml.Node, tagsIn func(string, re
 	if !ok {
 		return text, nil, false, nil
 	}
-	var tags []string
-	for _, w := range words {
-		tag := strings.Map(dropSpace, strings.TrimPrefix(w, "#"))
-		if tag == "" {
-			continue
-		}
-		got, err := tagsIn("#"+tag, font)
-		if err != nil {
-			return "", nil, false, err
-		}
-		if len(got) != 1 || render.TagKey(got[0]) != render.TagKey(tag) {
-			leftOut = append(leftOut, tag)
-			continue
-		}
-		tags = append(tags, tag)
-	}
-	if len(tags) == 0 {
-		return text, leftOut, true, nil
-	}
-	held, err := tagsIn(text, font)
-	if err != nil {
-		return "", nil, false, err
-	}
-	keys := make(map[string]bool, len(held)+len(tags))
-	for _, h := range held {
-		keys[render.TagKey(h)] = true
-	}
-	var line []string
-	for _, tag := range tags {
-		if k := render.TagKey(tag); !keys[k] {
-			keys[k] = true
-			line = append(line, "#"+tag)
-		}
-	}
-	if len(line) == 0 {
-		return text, leftOut, true, nil
-	}
-	if base := strings.TrimRight(text, "\n"); base != "" {
-		return base + "\n\n" + strings.Join(line, " "), leftOut, true, nil
-	}
-	return strings.Join(line, " "), leftOut, true, nil
+	out, leftOut, err := render.AddTags(text, font, words, tagsIn)
+	return out, leftOut, err == nil, err
 }
 
 // tagWords returns the tags n names before they are cleaned, and false
@@ -85,12 +46,4 @@ func tagWords(n *yaml.Node) ([]string, bool) {
 		words = append(words, s)
 	}
 	return words, true
-}
-
-// dropSpace drops white space from a tag.
-func dropSpace(r rune) rune {
-	if unicode.IsSpace(r) {
-		return -1
-	}
-	return r
 }

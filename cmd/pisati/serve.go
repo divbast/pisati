@@ -31,11 +31,14 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/federation"
 	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/divbast/pisati/internal/core/render"
 	coresite "github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/crypto"
+	"github.com/divbast/pisati/internal/embed"
 	"github.com/divbast/pisati/internal/explain"
 	"github.com/divbast/pisati/internal/gopher/gopherserver"
 	"github.com/divbast/pisati/internal/httpx"
+	"github.com/divbast/pisati/internal/indieweb"
 	"github.com/divbast/pisati/internal/jobs"
 	"github.com/divbast/pisati/internal/outbound"
 	"github.com/divbast/pisati/internal/store"
@@ -501,6 +504,9 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	if err := startPublishing(ctx, h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
+	if err := startApps(h, cfg, st, log, l, &uc); err != nil {
+		return nil, err
+	}
 	if err := startFederation(h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
 	}
@@ -652,6 +658,7 @@ func startAccounts(ctx context.Context, h Host, cfg config.Config, st *state, b 
 	if err != nil {
 		return err
 	}
+	uc.core = core
 	uc.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: st.db, Sessions: uc.sessions, Log: uc.securityLog, Clock: h.Clock, Rand: h.Rand, Logger: log,
 		Provider: cfg.OIDC, Ways: uc.ways, Jobs: b.queue, Core: core, Keyring: b.keyring, Mode: cfg.Site.Mode,
@@ -816,6 +823,27 @@ func startNewAccounts(h Host, cfg config.Config, token auth.SetupToken, st *stat
 	return err
 }
 
+// startApps shares a guarded client with no exempt hosts across consent requests.
+func startApps(h Host, cfg config.Config, st *state, log *slog.Logger, l *life, uc *accountUseCases) error {
+	opts := app.IndieAuthClientOptions()
+	if h.appTransport != nil {
+		h.appTransport(&opts)
+	}
+	client, err := outbound.New(opts)
+	if err != nil {
+		return err
+	}
+	l.opened(func() error {
+		client.CloseIdleConnections()
+		return nil
+	})
+	uc.apps, err = app.NewApps(app.AppsDeps{
+		Store: st.db, Tokens: uc.tokens, Settings: uc.settings, Log: uc.securityLog, Clients: client,
+		Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode, Clock: h.Clock, Rand: h.Rand, Logger: log, Version: version,
+	})
+	return err
+}
+
 // startPublishing makes, in order, into uc, the share links, the tokens,
 // the blogs and posts, the reader, the search, the use cases that send mail, the
 // feeds and the sitemaps.
@@ -957,6 +985,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "expired notices", Run: uc.notices.Sweep},
 		{What: "invites ended 30 days ago", Run: uc.invites.Sweep},
 		{What: "expired share links", Run: uc.shares.Sweep},
+		{What: "app codes older than a day", Run: uc.apps.Sweep},
 		{What: "tokens ended 30 days ago", Run: uc.tokens.Sweep},
 		{What: "expired unlocks of password blogs", Run: uc.unlocks.Sweep},
 		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},
@@ -1121,6 +1150,7 @@ func listen(ctx context.Context, lc *net.ListenConfig, l listener, others []list
 // accountUseCases are the use cases of the accounts that serve's site
 // serves.
 type accountUseCases struct {
+	core        *render.Renderer
 	sessions    *app.Sessions
 	accounts    *app.Accounts
 	settings    *app.Settings
@@ -1153,6 +1183,7 @@ type accountUseCases struct {
 	imports     *app.Import
 	shares      *app.Shares
 	tokens      *app.Tokens
+	apps        *app.Apps
 	reading     *app.Reading
 	reader      *app.Reader
 	feeds       *app.Feeds
@@ -1273,7 +1304,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
-		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
+		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Apps: uc.apps, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
 		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
@@ -1284,7 +1315,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	apiHandler, err := newAPI(h, cfg, clientIP, uc, site.Missing(), log)
+	programs, err := newProgramHandlers(h, cfg, clientIP, uc, site.Missing(), assets, log)
 	if err != nil {
 		return nil, err
 	}
@@ -1295,15 +1326,27 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 	if err != nil {
 		return nil, err
 	}
-	// Under /api/v1 the outer refusals are problems, as every answer of
-	// the API is; anywhere else they are the site's pages.
-	refuse := api.Refusals(site)
-	// The API sits outside the session middleware: nothing under /api/v1
-	// reads, renews or sets the session's cookie.
+	// Refusals before dispatch still use the endpoint's own error form.
+	refuse := embed.Refusals(indieweb.Refusals(api.Refusals(site)))
+	// Only website requests may read or renew a session.
 	website := web.SessionMiddleware(uc.sessions, uc.badCookies, log)(site.Handler())
+	cardStyle, built := assets.CardTag()
+	files := assets.Handler()
 	split := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if embed.Under(r) {
+			programs.embeds.ServeHTTP(w, r)
+			return
+		}
+		if built && r.URL.Path == cardStyle.URL() {
+			files.ServeHTTP(w, r)
+			return
+		}
 		if api.Under(r) {
-			apiHandler.ServeHTTP(w, r)
+			programs.api.ServeHTTP(w, r)
+			return
+		}
+		if indieweb.Under(r) {
+			programs.apps.ServeHTTP(w, r)
 			return
 		}
 		website.ServeHTTP(w, r)
@@ -1322,31 +1365,60 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 // headerless reports whether r may come with neither Sec-Fetch-Site nor
 // Origin, as a program sends it: other servers' posts to the inboxes and
 // mail clients' servers' to an unsubscribe link (RFC 8058), by POST
-// alone, and every call of the API, by any method, whose token comes in
-// a header and never in a cookie. The federation's routes have limiters
-// of their own; the unsubscribe link and the API keep the page limiter.
+// alone, and calls of the API and app endpoints. These programs need no
+// session cookie. They are still subject to the site's page limiter.
 func headerless(r *http.Request) bool {
-	return (r.Method == http.MethodPost && web.HeaderlessPost(r)) || api.Under(r)
+	return (r.Method == http.MethodPost && web.HeaderlessPost(r)) || api.Under(r) || indieweb.Under(r)
 }
 
-// newAPI returns the API's handler over uc's use cases, with its limiters
-// made from their presets, reading the time from h's clock, and missing,
-// which answers while the site has the API off.
-func newAPI(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler,
+type programHandlers struct {
+	api, apps, embeds http.Handler
+}
+
+// A token and an address presenting bad tokens each have one budget
+// across the API and Micropub. Exchanges and revocations have their own.
+func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc accountUseCases, missing http.Handler, assets *web.Assets,
 	log *slog.Logger,
-) (http.Handler, error) {
+) (programHandlers, error) {
 	byToken, err := httpx.NewLimiter(httpx.APITokenLimiterOptions(), h.Clock)
 	if err != nil {
-		return nil, err
+		return programHandlers{}, err
 	}
-	byAddress, err := httpx.NewLimiter(httpx.APIBadTokenLimiterOptions(), h.Clock)
+	byBadToken, err := httpx.NewLimiter(httpx.APIBadTokenLimiterOptions(), h.Clock)
 	if err != nil {
-		return nil, err
+		return programHandlers{}, err
 	}
-	return api.New(api.Deps{
+	byAddress, err := httpx.NewLimiter(httpx.AppEndpointLimiterOptions(), h.Clock)
+	if err != nil {
+		return programHandlers{}, err
+	}
+	apiHandler, err := api.New(api.Deps{
 		Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
-		Mode: cfg.Site.Mode, ByToken: byToken, ByAddress: byAddress, ClientIP: clientIP, Log: log, Missing: missing,
+		Mode: cfg.Site.Mode, ByToken: byToken, ByAddress: byBadToken, ClientIP: clientIP, Log: log, Missing: missing,
 	})
+	if err != nil {
+		return programHandlers{}, err
+	}
+	apps, err := indieweb.New(indieweb.Deps{
+		Tags: uc.core.Tags, Apps: uc.apps, Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
+		Mode: cfg.Site.Mode, ByToken: byToken, ByBadToken: byBadToken, ByAddress: byAddress,
+		ClientIP: clientIP, Log: log, Missing: missing,
+	})
+	if err != nil {
+		return programHandlers{}, err
+	}
+	embeds, err := embed.New(embed.Deps{
+		Reading: uc.reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Single: uc.blogs.Single,
+		Style: func() (embed.Style, bool) {
+			tag, ok := assets.CardTag()
+			sri, has := tag.Integrity()
+			return embed.Style{URL: tag.URL(), Integrity: sri}, ok && has
+		},
+	})
+	if err != nil {
+		return programHandlers{}, err
+	}
+	return programHandlers{api: apiHandler, apps: apps, embeds: embeds}, nil
 }
 
 // gopherOrigin returns where g has Pisati serve Gopher, as its items and

@@ -3,9 +3,9 @@
 -- is digest, with the four things it may do and whether it reaches every
 -- blog of its account, made at created_at and working until expires_at,
 -- and returns its row ID.
-INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete, all_blogs,
+INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs,
     created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: InsertTokenBlog :exec
@@ -18,10 +18,10 @@ INSERT INTO api_token_blogs (token_id, blog_id) VALUES (?, ?);
 -- account's public ID, username, role, state and when it was made, and
 -- the site's switch for the API, in one read: no row when no token has
 -- the digest.
-SELECT t.id, t.public_id, t.user_id, t.name, t.may_read, t.may_create, t.may_update, t.may_delete, t.all_blogs,
+SELECT t.id, t.public_id, t.user_id, t.name, t.may_read, t.may_create, t.may_update, t.may_delete, t.may_draft, t.app_client_id, t.app_name, t.all_blogs,
     t.created_at, t.expires_at, t.last_used_at, t.ended_at, t.ended_why, t.refused_logged_at,
     u.public_id AS user_public_id, u.username AS user_username, u.role AS user_role, u.state AS user_state,
-    u.created_at AS user_created_at, s.api AS site_api
+    u.created_at AS user_created_at, s.api AS site_api, s.apps AS site_apps
 FROM api_tokens AS t
 JOIN users AS u ON u.id = t.user_id
 JOIN site_settings AS s ON s.id = 1
@@ -30,7 +30,7 @@ WHERE t.digest = ?;
 -- name: TokenBlogs :many
 -- TokenBlogs returns the ID, public ID and name of each blog the token
 -- token_id is limited to, the lowest ID first.
-SELECT b.id, b.public_id, b.name
+SELECT b.id, b.public_id, b.name, b.lang, b.dir, b.maths, b.time_zone
 FROM api_token_blogs AS tb
 JOIN blogs AS b ON b.id = tb.blog_id
 WHERE tb.token_id = ?
@@ -39,14 +39,14 @@ ORDER BY tb.blog_id;
 -- name: TokenOfUser :one
 -- TokenOfUser returns the token whose public ID is public_id when it is
 -- one of user_id: no row for another account's token, or none.
-SELECT id, public_id, name, may_read, may_create, may_update, may_delete, all_blogs, created_at, expires_at,
+SELECT id, public_id, name, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs, created_at, expires_at,
     last_used_at, ended_at, ended_why
 FROM api_tokens
 WHERE public_id = ? AND user_id = ?;
 
 -- name: TokensOfUser :many
 -- TokensOfUser returns the tokens of user_id, the newest first.
-SELECT id, public_id, name, may_read, may_create, may_update, may_delete, all_blogs, created_at, expires_at,
+SELECT id, public_id, name, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs, created_at, expires_at,
     last_used_at, ended_at, ended_why
 FROM api_tokens
 WHERE user_id = ?

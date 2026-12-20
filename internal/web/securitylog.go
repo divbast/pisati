@@ -13,7 +13,7 @@ import (
 // logLine is one entry of the security log as the page lists it, each
 // part in the catalogue's words: what happened, when, from which browser
 // and system, "" for the operator's, which have none, and who did it, "" for
-// a token used after it ended, which names neither.
+// events from app servers and ended tokens, which name neither.
 type logLine struct {
 	text, when, agent, by string
 }
@@ -31,10 +31,9 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 		line := logLine{text: text, when: msg.DateTime(l, e.At)}
 		switch e.Actor {
 		case app.ActorAccount:
-			// A token used after it ended was most likely used by someone
-			// else holding an old copy, from no browser of the account's:
-			// its entry names neither.
-			if e.Kind == app.EventTokenRefused {
+			// A call using a token or exchanging a code does not come
+			// from a signed-in browser. Never attribute it to the writer.
+			if e.Kind == app.EventTokenRefused || e.Kind == app.EventAppApproved || e.Kind == app.EventTokenCodeReused {
 				break
 			}
 			// The account's own events always name the browser and system,
@@ -123,6 +122,15 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 		text = msg.EventPasswordReset(l)
 	case app.EventNewBlogsAllowed:
 		text = msg.EventNewBlogsAllowed(l)
+	case app.EventAppApproved:
+		name, _ := e.Detail.Token()
+		text = msg.EventAppApproved(l, name.String())
+	case app.EventAppSignedIn:
+		name, _ := e.Detail.Token()
+		text = msg.EventAppSignedIn(l, name.String())
+	case app.EventTokenCodeReused:
+		name, _ := e.Detail.Token()
+		text = msg.EventTokenCodeReused(l, name.String())
 	case app.EventTokenMade:
 		name, _ := e.Detail.Token()
 		text = msg.EventTokenMade(l, name.String())

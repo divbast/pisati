@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package embed
+
+import "github.com/divbast/pisati/internal/web/msg"
+
+templ card(v cardView) {
+	<!DOCTYPE html>
+	<html lang={ v.lang } dir={ v.dir }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="robots" content="noindex"/>
+			<title>{ v.title }</title>
+			<link rel="icon" href="data:,"/>
+			if v.style.URL != "" {
+				<link rel="stylesheet" href={ v.style.URL } integrity={ v.style.Integrity } crossorigin="anonymous"/>
+			}
+			@templ.Raw("<style>" + v.accent + "</style>")
+		</head>
+		<body>
+			<main>
+				if v.link == "" {
+					<h1>{ v.title }</h1>
+				} else {
+					<h1>{ v.title }</h1>
+					<p>{ v.summary }</p>
+					<footer>
+						<span><bdi>{ v.blog }</bdi> · <bdi>{ v.host }</bdi></span>
+						<a href={ v.link } target="_blank" rel="noopener" lang="en">{ msg.CardRead(msg.English) }</a>
+					</footer>
+				}
+			</main>
+		</body>
+	</html>
+}

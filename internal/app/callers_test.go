@@ -25,6 +25,7 @@ var takesACaller = []string{
 	"Posts.Delete",
 	"Posts.Get",
 	"Posts.GetAfter",
+	"Posts.IDAt",
 	"Posts.ListFor",
 	"Posts.Save",
 	"Tokens.Info",

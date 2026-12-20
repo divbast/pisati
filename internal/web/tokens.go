@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/site"
+	"github.com/divbast/pisati/internal/indieauth"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -55,7 +56,10 @@ func tokenRevokePath(id string) string {
 
 // tokenScopes returns the scopes the form offers, in their order.
 func tokenScopes() []apitoken.Scope {
-	return []apitoken.Scope{apitoken.ScopeRead, apitoken.ScopeCreate, apitoken.ScopeUpdate, apitoken.ScopeDelete}
+	return []apitoken.Scope{
+		apitoken.ScopeRead, apitoken.ScopeCreate,
+		apitoken.ScopeUpdate, apitoken.ScopeDelete, apitoken.ScopeDraft,
+	}
 }
 
 // tokenLives returns the lives the form offers, the shortest first.
@@ -69,6 +73,7 @@ func tokenLives() []apitoken.Life {
 // ended; live says whether it still works, and so has a Revoke button.
 type tokenRow struct {
 	id, name, scopes, reach, made, used, end string
+	appsOff                                  bool
 	live                                     bool
 }
 
@@ -137,12 +142,14 @@ func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := tokensView{apiOff: s.apiOff(r)}
+	appsOff := s.siteSettings(r).Apps != site.On
 	for _, info := range list.Tokens {
 		row, err := tokenRowOf(l, info, list.At)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
+		row.appsOff = appsOff && info.App.ClientID != ""
 		if row.live {
 			v.live = append(v.live, row)
 		} else {
@@ -159,6 +166,14 @@ func tokenRowOf(l msg.Lang, info app.TokenInfo, now time.Time) (tokenRow, error)
 	row := tokenRow{
 		id: info.PublicID.String(), name: info.Name.String(), scopes: msg.TokenScopes(l, info.Scopes),
 		reach: msg.TokenAllBlogs(l), made: msg.TokenMade(l, info.Made, now), used: msg.TokenNeverUsed(l),
+	}
+	if info.App.ClientID != "" {
+		// A token name may be shortened. Always show the whole host.
+		client, err := indieauth.ParseClientID(info.App.ClientID)
+		if err != nil {
+			return tokenRow{}, fmt.Errorf("read the app address for a token: %w", err)
+		}
+		row.name = msg.AppTokenName(l, info.App.Name, client.Host())
 	}
 	if !info.AllBlogs {
 		row.reach = msg.TokenBlogNames(l, info.Blogs)

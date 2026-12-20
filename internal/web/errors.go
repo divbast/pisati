@@ -273,7 +273,7 @@ func (s *Site) isPage(path string) bool {
 	// No route names a host, so the request needs none.
 	_, get := s.mux.Handler(&http.Request{Method: http.MethodGet, URL: u})
 	switch get {
-	case staticRoute, blogCSSRoute, mathsRoute:
+	case staticRoute, blogCSSRoute, mathsRoute, consentGet:
 		return false
 	case pagesMissing:
 		_, post := s.mux.Handler(&http.Request{Method: http.MethodPost, URL: u})

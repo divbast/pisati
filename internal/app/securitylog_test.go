@@ -27,7 +27,7 @@ var eventSpellings = []string{
 	"other-sessions-revoked", "signed-out-everywhere", "exported", "role-changed", "disabled", "enabled", "reset",
 	"became-owner", "gave-ownership", "approved", "share-made", "share-withdrawn", "address-added",
 	"address-changed", "address-removed", "address-reported", "password-reset", "new-blogs-allowed", "token-made",
-	"token-revoked", "tokens-ended", "token-refused",
+	"token-revoked", "tokens-ended", "token-refused", "app-approved", "app-signed-in", "token-code-reused",
 }
 
 // allKinds returns every event kind, in the order of the constants.
@@ -56,7 +56,8 @@ func shaped(k app.EventKind) app.Event {
 	if k == app.EventReset {
 		e.Detail = app.DetailReset(app.ResetMethods)
 	}
-	if k == app.EventTokenMade || k == app.EventTokenRevoked || k == app.EventTokenRefused {
+	if k == app.EventTokenMade || k == app.EventTokenRevoked || k == app.EventTokenRefused ||
+		k == app.EventAppApproved || k == app.EventAppSignedIn || k == app.EventTokenCodeReused {
 		name, err := apitoken.NewName("a script")
 		if err != nil {
 			panic(err)
@@ -119,7 +120,7 @@ func TestEventKinds(t *testing.T) {
 	if !slices.Equal(got, eventSpellings) {
 		t.Errorf("the event kinds are spelt %v, want %v", got, eventSpellings)
 	}
-	for _, k := range []app.EventKind{0, app.EventTokenRefused + 1} {
+	for _, k := range []app.EventKind{0, app.EventTokenCodeReused + 1} {
 		if s := k.String(); s != "" {
 			t.Errorf("EventKind(%d).String() = %q, want \"\"", k, s)
 		}
@@ -234,7 +235,7 @@ func TestSecurityLogRecordsActorAndAgent(t *testing.T) {
 		before := count(t, w.store, `SELECT count(*) FROM security_events`)
 		for name, e := range map[string]app.Event{
 			"no kind":                   {Actor: app.ActorAccount},
-			"a kind past the last":      {Kind: app.EventTokenRefused + 1, Actor: app.ActorAccount},
+			"a kind past the last":      {Kind: app.EventTokenCodeReused + 1, Actor: app.ActorAccount},
 			"no actor":                  {Kind: app.EventExported},
 			"an actor past the last":    {Kind: app.EventExported, Actor: app.ActorAdmin + 1},
 			"a sign-in with no method":  {Kind: app.EventSignedIn, Actor: app.ActorAccount},

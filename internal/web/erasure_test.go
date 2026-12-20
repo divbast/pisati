@@ -315,6 +315,10 @@ func (p *pisati) holds(a account.Account) *http.Cookie {
 		public(), a.ID, hash("token"), now, later)
 	p.exec(`INSERT INTO api_token_blogs (token_id, blog_id) SELECT t.id, b.id FROM api_tokens AS t, blogs AS b
 		WHERE t.user_id = ? AND b.public_id = ?`, a.ID, blog)
+	p.exec(`INSERT INTO app_codes (digest,user_id,blog_id,client_id,client_name,redirect_uri,challenge,
+        may_read,may_create,may_update,may_delete,may_draft,profile,created_at,expires_at)
+        SELECT ?, ?, id, 'client', 'name', 'uri', 'challenge', 0,0,0,0,0,1,?,? FROM blogs WHERE public_id = ?`,
+		hash("app code"), a.ID, now, later, blog)
 	deleted := "d" + blog[:12]
 	p.exec(`INSERT INTO username_tombstones (username) VALUES (?)`, deleted)
 	p.exec(`INSERT INTO blog_tombstones (user_id, name) VALUES (?, ?)`, a.ID, deleted)

@@ -136,12 +136,13 @@ func get(t testing.TB, h http.Handler, method, target string, header ...string) 
 	return w
 }
 
-// tags are the three ways a page asks for an entry's tag.
+// tags are the ways a page asks for an entry's tag.
 var tags = []struct {
 	name string
 	of   func(*web.Assets) (web.AssetTag, bool)
 }{
 	{name: "StyleTag", of: (*web.Assets).StyleTag},
+	{name: "CardTag", of: (*web.Assets).CardTag},
 	{name: "ScriptTag", of: (*web.Assets).ScriptTag},
 	{name: "PasswordTag", of: (*web.Assets).PasswordTag},
 	{name: "PasskeyTag", of: (*web.Assets).PasskeyTag},
@@ -339,6 +340,7 @@ func TestNewAssetsRefusesABadBuild(t *testing.T) {
 func TestNewAssetsRefusesAnInputOfTheWrongKind(t *testing.T) {
 	t.Parallel()
 	for input, m := range map[string]string{
+		"web/css/card.css":   `{"web/css/card.css": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"web/css/layers.css": `{"web/css/layers.css": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
 		"web/ts/main.ts":     `{"web/ts/main.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 		"web/ts/password.ts": `{"web/ts/password.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
@@ -459,9 +461,8 @@ func viteInputs(t *testing.T) []string {
 	return inputs
 }
 
-// TestTagsAreViteInputs checks that StyleTag, ScriptTag, PasswordTag and
-// PasskeyTag answer for exactly the inputs vite.config.ts builds: a
-// stylesheet and three scripts, by the keys Vite's manifest gives them.
+// TestTagsAreViteInputs checks that the tags answer for exactly the
+// inputs vite.config.ts builds, by the keys Vite's manifest gives them.
 func TestTagsAreViteInputs(t *testing.T) {
 	t.Parallel()
 	inputs := viteInputs(t)
@@ -493,7 +494,8 @@ func TestTagsOnlyForTheBuildInputs(t *testing.T) {
 	for name, m := range map[string]string{
 		"other entries": `{"web/css/other.css": {"file": "assets/layers-CzttEyLW.css", "isEntry": true},
 			"web/ts/other.ts": {"file": "assets/main-BvRk9kiK.js", "isEntry": true}}`,
-		"the inputs, as chunks alone": `{"web/css/layers.css": {"file": "assets/layers-CzttEyLW.css"},
+		"the inputs, as chunks alone": `{"web/css/card.css":{"file":"assets/layers-CzttEyLW.css"},
+"web/css/layers.css": {"file": "assets/layers-CzttEyLW.css"},
 			"web/ts/main.ts": {"file": "assets/main-BvRk9kiK.js"},
 			"web/ts/password.ts": {"file": "assets/password-Dk3s9aQ1.js"},
 			"web/ts/passkey.ts": {"file": "assets/passkey-Hq7v2LmT.js"},

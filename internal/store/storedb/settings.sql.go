@@ -59,6 +59,20 @@ func (q *Queries) SetSiteAPI(ctx context.Context, api int64) error {
 	return err
 }
 
+const setSiteApps = `-- name: SetSiteApps :exec
+UPDATE site_settings SET apps = ?1, changed_at = max(changed_at, ?2) WHERE id = 1
+`
+
+type SetSiteAppsParams struct {
+	Apps      int64
+	ChangedAt interface{}
+}
+
+func (q *Queries) SetSiteApps(ctx context.Context, arg SetSiteAppsParams) error {
+	_, err := q.db.ExecContext(ctx, setSiteApps, arg.Apps, arg.ChangedAt)
+	return err
+}
+
 const setSiteReading = `-- name: SetSiteReading :execrows
 UPDATE site_settings
 SET site_name = ?1, site_description = ?2, reader = ?3,
@@ -129,6 +143,17 @@ func (q *Queries) SiteAPI(ctx context.Context) (int64, error) {
 	var api int64
 	err := row.Scan(&api)
 	return api, err
+}
+
+const siteApps = `-- name: SiteApps :one
+SELECT apps FROM site_settings WHERE id = 1
+`
+
+func (q *Queries) SiteApps(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, siteApps)
+	var apps int64
+	err := row.Scan(&apps)
+	return apps, err
 }
 
 const siteChanged = `-- name: SiteChanged :exec

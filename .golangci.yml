@@ -95,6 +95,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
         - 'github\.com/divbast/pisati/internal/gopher\.(Ask|Answer)$'
         - 'github\.com/divbast/pisati/internal/api/apigen\.CreatePostRes$'
+        - 'github\.com/divbast/pisati/internal/micropub\.(Request|Query)$'
     iface:
       enable:
         - identical
@@ -315,6 +316,50 @@ linters:
           allow:
             - $gostd
             - github.com/divbast/pisati/internal/throttle$
+            - go.uber.org/goleak
+        micropub:
+          list-mode: strict
+          files:
+            - "**/internal/micropub/**"
+            - "!$test"
+          allow:
+            - $gostd
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        micropub-tests:
+          list-mode: strict
+          files:
+            - "**/internal/micropub/*_test.go"
+            - "**/internal/micropub/**/*_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati/internal/micropub$
+            - go.uber.org/goleak
+        indieauth:
+          list-mode: strict
+          files:
+            - "**/internal/indieauth/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - golang.org/x/oauth2$
+            - golang.org/x/net/html$
+            - github.com/peterhellberg/link$
+          deny:
+            - pkg: log$
+              desc: use log/slog
+        indieauth-tests:
+          list-mode: strict
+          files:
+            - "**/internal/indieauth/*_test.go"
+            - "**/internal/indieauth/**/*_test.go"
+          allow:
+            - $gostd
+            - golang.org/x/oauth2$
+            - golang.org/x/net/html$
+            - github.com/peterhellberg/link$
+            - github.com/divbast/pisati/internal/indieauth$
             - go.uber.org/goleak
         # internal/maths, the maths library, becomes a library of its own
         # too, and these two rules hold it as the ones above hold
@@ -592,6 +637,17 @@ linters:
           deny:
             - pkg: github.com/divbast/pisati/internal/api/apigen
               desc: only internal/api uses the generated server
+        indieweb:
+          list-mode: strict
+          files:
+            - "**/internal/indieweb/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati
+          deny:
+            - pkg: log$
+              desc: use log/slog
         # internal/api, the handlers over the generated server, imports
         # what the shell does not, and the shell rule leaves it out: the
         # standard library, Pisati's packages, and exactly the two ogen
@@ -616,11 +672,14 @@ linters:
             - $all
             - "!$test"
             - "!**/internal/core/**"
+            - "!**/internal/micropub/**"
+            - "!**/internal/indieauth/**"
             - "!**/internal/maths/**"
             - "!**/internal/tokenizer/**"
             - "!**/internal/mailkit/**"
             - "!**/internal/activitypub/**"
             - "!**/internal/relay/relaytest/**"
+            - "!**/internal/indieweb/**"
             - "!**/internal/api/**"
             - "!**/internal/importfile/**"
             - "!**/cmd/genicons/**"
@@ -720,6 +779,7 @@ linters:
             - "!**/cmd/genicons/**"
             - "!**/cmd/genchroma/**"
             - "!**/internal/app/callers_test.go"
+            - "!**/cmd/pisati/appsproof_test.go"
           allow:
             - $gostd
             - github.com/divbast/pisati
@@ -745,6 +805,16 @@ linters:
             - github.com/alecthomas/chroma/v3$ # reads chroma's per-match limit, which New sets
             - github.com/emersion/go-smtp$ # the in-process relay's server, which the relay's tests script
             - github.com/emersion/go-sasl$ # the relay's sign-in mechanisms, PLAIN among them
+        # Only the listener proof acts as a writing app, using the same
+        # OAuth client as the site's sign-in with an OIDC provider.
+        writing-app-tests:
+          list-mode: strict
+          files:
+            - "**/cmd/pisati/appsproof_test.go"
+          allow:
+            - $gostd
+            - github.com/divbast/pisati
+            - golang.org/x/oauth2$
         # internal/app/callers_test.go reads package app's own source with
         # go/types, to hold the use cases a token can call to their list.
         # $gostd leaves out the go/ packages, so this rule allows the ones

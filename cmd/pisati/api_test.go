@@ -168,6 +168,11 @@ type answer struct {
 // call sends c to s's public listener and returns the answer.
 func call(t *testing.T, s *site, c apiCall) answer {
 	t.Helper()
+	return callWith(t, s, c, client)
+}
+
+func callWith(t *testing.T, s *site, c apiCall, httpClient *http.Client) answer {
+	t.Helper()
 	var body io.Reader = http.NoBody
 	if c.body != "" {
 		body = strings.NewReader(c.body)
@@ -183,7 +188,7 @@ func call(t *testing.T, s *site, c apiCall) answer {
 	if c.cookie != nil {
 		req.AddCookie(c.cookie)
 	}
-	resp, err := client.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", c.method, c.path, err)
 	}
@@ -417,14 +422,7 @@ func sameServed(t *testing.T, what string, a, b answer) {
 	if a.status != b.status {
 		t.Errorf("%s: status %d, want %d", what, a.status, b.status)
 	}
-	unique := func(x answer) string {
-		body := nonce.ReplaceAllString(x.body, "nonce")
-		if id := x.header.Get("X-Request-Id"); id != "" {
-			body = strings.ReplaceAll(body, id, "request-id")
-		}
-		return body
-	}
-	if unique(a) != unique(b) {
+	if stableBody(a) != stableBody(b) {
 		t.Errorf("%s: the body differs:\n%s\n---\n%s", what, a.body, b.body)
 	}
 	for k := range a.header {
@@ -450,4 +448,12 @@ func stripNonces(vs []string) []string {
 		out[i] = nonce.ReplaceAllString(v, "nonce")
 	}
 	return out
+}
+
+func stableBody(x answer) string {
+	body := nonce.ReplaceAllString(x.body, "nonce")
+	if id := x.header.Get("X-Request-Id"); id != "" {
+		body = strings.ReplaceAll(body, id, "request-id")
+	}
+	return body
 }

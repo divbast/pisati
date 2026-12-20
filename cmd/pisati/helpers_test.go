@@ -133,6 +133,7 @@ func (r result) lines(t *testing.T) []string {
 // and configuration directories, and the free loopback ports its two
 // listeners take.
 type site struct {
+	configureServe   func(*Host)
 	state            string
 	public, internal int
 	env              map[string]string
@@ -411,6 +412,9 @@ func (s *site) serve(t *testing.T) *serving {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	h, stdout, stderr := s.host("serve")
+	if s.configureServe != nil {
+		s.configureServe(&h)
+	}
 	v := &serving{t: t, cancel: cancel, halted: make(chan struct{}), done: make(chan struct{}), stdout: stdout, stderr: stderr}
 	h.Halt = v.halted
 	go func() {

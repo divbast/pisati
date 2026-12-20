@@ -12,6 +12,8 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 // tokenOf returns a TokenCaller of bw's account that may do scopes on
@@ -231,5 +233,65 @@ func TestCreateAgain(t *testing.T) {
 	}
 	if r := w.row(t, made[0].ID); r.body != "First" || r.version != 1 {
 		t.Errorf("the post holds %q at %d, want the first text at 1", r.body, r.version)
+	}
+}
+
+// TestIDAt covers both generations of a slug and the caller rules on each lookup.
+func TestIDAt(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newPostWorld(t)
+	w.perAccount(t, "2")
+	alice := w.writer(t, "alice", account.RoleUser)
+	bob := w.writer(t, "bob", account.RoleUser)
+	other, err := w.blogs.Make(t.Context(), w.sess(t, alice), "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := titled("Original", "Body")
+	id := w.create(t, alice, edit, app.HowPublish)
+	edit.Slug = "renamed"
+	w.saved(t, alice, id, 1, edit, app.HowPublish)
+	w.create(t, bob, edit, app.HowPublish)
+	w.createIn(t, alice, other, edit)
+	reach := apitoken.OnlyBlogs(int64(alice.blog.ID))
+	caller := w.tokenOf(t, alice, reach, apitoken.ScopeUpdate)
+	at := func(c app.Caller, b blog.Blog, s string) (account.PublicID, error) {
+		slug, err := post.ParseSlug(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.posts.IDAt(t.Context(), c, apitoken.ActUpdate, b.Name, slug)
+	}
+	for _, s := range []string{"original", "renamed"} {
+		got, err := at(caller, alice.blog, s)
+		if got != id || err != nil {
+			t.Errorf("IDAt(%s) = %v, %v; want %v", s, got, err, id)
+		}
+	}
+	for _, c := range []struct {
+		blog blog.Blog
+		slug string
+	}{{bob.blog, "renamed"}, {other, "renamed"}, {alice.blog, "absent"}} {
+		got, err := at(caller, c.blog, c.slug)
+		if _, ok := errors.AsType[*app.NotFoundError](err); !ok || err.Error() != (&app.NotFoundError{}).Error() || got != (account.PublicID{}) {
+			t.Errorf("IDAt(%v, %s) = %v, %v; want not found", c.blog.Name, c.slug, got, err)
+		}
+	}
+	moved := w.create(t, alice, titled("Moved", "Body"), app.HowPublish)
+	w.saved(t, alice, moved, 1, e2(titled("Moved", "Body"), other.PublicID), app.HowPublish)
+	onlyDestination := w.tokenOf(t, alice, apitoken.OnlyBlogs(int64(other.ID)), apitoken.ScopeUpdate)
+	for _, token := range []app.TokenCaller{caller, onlyDestination} {
+		if _, err := at(token, alice.blog, "moved"); err == nil {
+			t.Error("resolved moved post with access to just one blog")
+		} else if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+			t.Errorf("moved post: %v; want not found", err)
+		}
+	}
+	if got, err := at(w.sess(t, alice), alice.blog, "moved"); got != moved || err != nil {
+		t.Errorf("moved post by its old address: %v, %v", got, err)
+	}
+	if _, err := at(w.tokenOf(t, alice, reach, apitoken.ScopeRead), bob.blog, "absent"); !isForbidden(err) {
+		t.Errorf("IDAt without update scope: %v", err)
 	}
 }

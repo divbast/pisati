@@ -1509,6 +1509,8 @@ func tokenScope(sc apitoken.Scope) string {
 		return "update"
 	case apitoken.ScopeDelete:
 		return "delete"
+	case apitoken.ScopeDraft:
+		return "draft"
 	}
 	return ""
 }
@@ -1575,6 +1577,16 @@ func (english) eventAddressRemoved() string  { return "Email address removed" }
 func (english) eventAddressReported() string { return "Email change reported as not yours, and undone" }
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
 func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" }
+
+func (english) eventAppApproved(name string) string { return `Approved the app "` + name + `"` }
+
+func (english) eventAppSignedIn(name string) string {
+	return `Let the app "` + name + `" know that you own a blog`
+}
+
+func (english) eventTokenCodeReused(name string) string {
+	return `The token of the app "` + name + `" was ended, because its sign-in code was used twice`
+}
 
 func (english) eventTokenMade(name string) string    { return "Made the token \"" + name + "\"" }
 func (english) eventTokenRevoked(name string) string { return "Revoked the token \"" + name + "\"" }
@@ -1663,6 +1675,8 @@ func (english) tokenScopeHint(sc apitoken.Scope) string {
 		return "change, publish and unpublish posts and pages"
 	case apitoken.ScopeDelete:
 		return "delete posts and pages"
+	case apitoken.ScopeDraft:
+		return "make new posts and pages as drafts only"
 	}
 	return ""
 }
@@ -2426,6 +2440,7 @@ func settingTexts(name string) (settingText, bool) {
 		"chorus":        {label: "Chorus: the reader as the site's front page", choices: onOff},
 		"members-only":  {label: "Only people with an account can read the site", choices: onOff},
 		"subscriptions": {label: "Readers can subscribe to blogs by email", choices: onOff},
+		"apps":          {label: "Writers can approve writing apps", choices: onOff},
 		"api":           {label: "Programs can use the API with a token", choices: onOff},
 		"federation":    {label: "Blogs can be followed from the fediverse", choices: onOff},
 		"federation-mode": {label: "Which servers may connect", choices: []SettingChoice{
@@ -2702,3 +2717,93 @@ func (english) importTooMuch(files, mb int) string {
 	return "Too many files, or too much at once. Send up to " + strconv.Itoa(files) + " files and " +
 		strconv.Itoa(mb) + " MB."
 }
+
+func (english) mailAppSubject(site string) string { return "An app was approved on " + site }
+
+func (e english) mailAppBody(t app.TokenInfo, host, base string) string {
+	label := "at " + host
+	if t.App.Name != "" {
+		label = "\"" + t.App.Name + "\" (" + host + ")"
+	}
+	reach := e.tokenBlogNames(t.Blogs)
+	if len(t.Blogs) == 1 {
+		reach = "your blog \"" + reach + "\""
+	}
+	return "The app " + label + " was approved to use " + reach + ". It may: " + e.tokenScopes(t.Scopes) +
+		". Its token ends on " + e.adminDate(t.Ends) + ".\n\nIf this wasn't you, revoke it and change your password:\n" + base + "/account/tokens"
+}
+func (english) consentTitle() string      { return "Approve an app" }
+func (english) consentErrorTitle() string { return "This app can't be approved" }
+func (english) consentUnnamed() string {
+	return "This app doesn't publish its name, so only its address is shown."
+}
+func (english) consentLoopback() string { return "This app runs on your own computer." }
+func (english) consentLegend() string   { return "Allow it to" }
+func (english) consentAllow() string    { return "Allow" }
+func (english) consentRefuse() string   { return "Refuse" }
+func (english) consentIdentity() string {
+	return "This app asks only to learn that you own this blog. It can't read or change anything."
+}
+func (english) consentProfile() string  { return "It also learns the blog's title and address." }
+func (english) consentIdentify() string { return "Let it know this is my blog" }
+func (english) consentReturn(address string) string {
+	return "After this, it will return you to " + address
+}
+
+func (english) consentElsewhere(home, host string) string {
+	return "This app says its home page is at " + home + ", which is not where the app is. Approve it only if you trust " + host + "."
+}
+
+func (english) consentLimit(n int) string {
+	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before approving this app."
+}
+
+func (english) consentUnknown(names []string) string {
+	return "It also asked for these, which this site doesn't give: " + strings.Join(names, ", ") + "."
+}
+
+func (english) consentHeading(c app.Consent) string {
+	who := `"` + c.App.Name + `"`
+	if c.App.Unnamed {
+		who = "The app at " + c.App.Host
+	}
+	if len(c.Blogs) == 1 {
+		return who + ` wants to use your blog "` + c.Blogs[0].Name.String() + `"`
+	}
+	return who + " wants to use one of your blogs"
+}
+
+func (english) consentProblem(why app.ConsentFault) string {
+	switch why {
+	case app.AppFaultMissing:
+		return "The app's request doesn't say which app it is, or where to return you."
+	case app.AppFaultClientID:
+		return "The app's address isn't one this site accepts."
+	case app.AppFaultRedirect:
+		return "The address the app wants to return you to isn't one it has shown to be its own."
+	case app.AppFaultTooLong:
+		return "The app's request is too long."
+	case app.AppFaultNoBlog:
+		return "None of your blogs can be used with apps. A blog that is private or behind a password can't be."
+	case app.AppFaultSuspended:
+		return "This blog is suspended, so no app can be approved for it."
+	case app.AppFaultEnded:
+		return "This request has ended. Go back to the app and start again."
+	default:
+		panic("unknown consent fault")
+	}
+}
+
+func (english) appTokenName(name, host string) string {
+	if name == "" {
+		return host + ", an app"
+	}
+	return name + " (" + host + "), an app"
+}
+
+func (english) tokenAppsOff() string {
+	return "Writing apps are turned off on this site, so this app's token doesn't work now."
+}
+
+func (english) cardRead() string        { return "Read post" }
+func (english) cardUnavailable() string { return "This post isn't available." }

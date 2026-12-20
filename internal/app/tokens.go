@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/store"
 	"github.com/divbast/pisati/internal/store/storedb"
@@ -69,10 +70,15 @@ type MadeToken struct {
 
 // TokenBlog is one blog a token is limited to: its public ID, which the
 // API names it by, and its name, which the token pages and the export
-// show.
+// show. The editing defaults let a writing app make posts without
+// permission to read the blog.
 type TokenBlog struct {
 	PublicID account.PublicID
 	Name     blog.Name
+	Lang     string             `json:"-"`
+	Dir      render.Dir         `json:"-"`
+	Maths    render.MathsSwitch `json:"-"`
+	Zone     string             `json:"-"`
 }
 
 // TokenInfo is a token as its account sees it, never its secret or its
@@ -82,6 +88,7 @@ type TokenBlog struct {
 // the zero time for never, and its Standing; EndedAt is when it stopped
 // working, the zero time while it is Live.
 type TokenInfo struct {
+	App      ClientRef
 	PublicID account.PublicID
 	Name     apitoken.Name
 	Scopes   apitoken.Scopes
@@ -237,14 +244,7 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 	if err != nil {
 		return MadeToken{}, err
 	}
-	ends := f.life.End(now)
-	if ends.Sub(now) > apitoken.LongestLife {
-		return MadeToken{}, fmt.Errorf("a token's life of %s is longer than the longest, %s", ends.Sub(now), bug)
-	}
-	secret, public, err := t.draw()
-	if err != nil {
-		return MadeToken{}, err
-	}
+	var made MadeToken
 	err = inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
 		if err := sessionLiveIn(ctx, q, s); err != nil {
 			return err
@@ -253,36 +253,72 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 		if err != nil {
 			return err
 		}
-		digest := secret.Digest()
-		p := storedb.InsertTokenParams{
-			PublicID: public.String(), UserID: int64(user), Name: f.name.String(), Digest: digest[:],
-			MayRead: f.mayFlag(apitoken.ScopeRead), MayCreate: f.mayFlag(apitoken.ScopeCreate),
-			MayUpdate: f.mayFlag(apitoken.ScopeUpdate), MayDelete: f.mayFlag(apitoken.ScopeDelete),
-			CreatedAt: now.UnixMilli(), ExpiresAt: ends.UnixMilli(),
-		}
-		if f.all {
-			p.AllBlogs = 1
-		}
-		id, err := q.InsertToken(ctx, p)
-		if err != nil {
-			return fmt.Errorf("a token cannot be stored in the database: %w", err)
-		}
-		for _, b := range blogs {
-			if err := q.InsertTokenBlog(ctx, storedb.InsertTokenBlogParams{TokenID: id, BlogID: b}); err != nil {
-				return fmt.Errorf("a token's blog cannot be stored in the database: %w", err)
-			}
-		}
-		log := t.log.in(q, ops)
-		ev := Event{Kind: EventTokenMade, Detail: DetailToken(f.name), Actor: ActorAccount, Agent: s.Agent()}
-		if err := log.record(ctx, user, ev); err != nil {
-			return err
-		}
-		return log.queueMail(ctx, OutboxMessage{Kind: mail.KindTokenMade, User: user, Detail: public.String()})
+		made, _, err = t.makeIn(ctx, t.log.in(q, ops), tokenGrant{form: f, user: user, blogs: blogs, agent: s.Agent()}, now)
+		return err
 	})
 	if err != nil {
 		return MadeToken{}, err
 	}
-	return MadeToken{Secret: secret, Ends: ends.UTC()}, nil
+	return made, nil
+}
+
+type tokenGrant struct {
+	form  tokenForm
+	user  auth.UserID
+	blogs []int64
+	agent auth.Agent
+	app   ClientRef
+}
+
+// makeIn writes the same grant and notification for either kind of token.
+// The caller has checked ownership and the live limit in this transaction.
+func (t *Tokens) makeIn(ctx context.Context, log *logTx, g tokenGrant, now time.Time) (MadeToken, int64, error) {
+	f, user := g.form, g.user
+	ends := f.life.End(now)
+	if ends.Sub(now) > apitoken.LongestLife {
+		return MadeToken{}, 0, fmt.Errorf("a token's life of %s is longer than the longest, %s", ends.Sub(now), bug)
+	}
+	secret, public, err := t.draw()
+	if err != nil {
+		return MadeToken{}, 0, err
+	}
+	digest := secret.Digest()
+	p := storedb.InsertTokenParams{
+		PublicID: public.String(), UserID: int64(user), Name: f.name.String(), Digest: digest[:],
+		MayRead: f.mayFlag(apitoken.ScopeRead), MayCreate: f.mayFlag(apitoken.ScopeCreate),
+		MayUpdate: f.mayFlag(apitoken.ScopeUpdate), MayDelete: f.mayFlag(apitoken.ScopeDelete),
+		MayDraft:  f.mayFlag(apitoken.ScopeDraft),
+		CreatedAt: now.UnixMilli(), ExpiresAt: ends.UnixMilli(),
+	}
+	if g.app.ClientID != "" {
+		p.AppClientID = sql.NullString{String: g.app.ClientID, Valid: true}
+		p.AppName = sql.NullString{String: g.app.Name, Valid: true}
+	}
+	if f.all {
+		p.AllBlogs = 1
+	}
+	id, err := log.q.InsertToken(ctx, p)
+	if err != nil {
+		return MadeToken{}, 0, fmt.Errorf("a token cannot be stored in the database: %w", err)
+	}
+	for _, b := range g.blogs {
+		if err := log.q.InsertTokenBlog(ctx, storedb.InsertTokenBlogParams{TokenID: id, BlogID: b}); err != nil {
+			return MadeToken{}, 0, fmt.Errorf("a token's blog cannot be stored in the database: %w", err)
+		}
+	}
+	kind := EventTokenMade
+	if g.app.ClientID != "" {
+		kind = EventAppApproved
+	}
+	ev := Event{Kind: kind, Detail: DetailToken(f.name), Actor: ActorAccount, Agent: g.agent}
+	if err := log.record(ctx, user, ev); err != nil {
+		return MadeToken{}, 0, err
+	}
+	err = log.queueMail(ctx, OutboxMessage{Kind: mail.KindTokenMade, User: user, Detail: public.String()})
+	if err != nil {
+		return MadeToken{}, 0, err
+	}
+	return MadeToken{Secret: secret, Ends: ends.UTC()}, id, nil
 }
 
 // sessionLiveIn returns nil when s, a session Load returned, is there
@@ -428,7 +464,7 @@ func tokenInfoOf(r storedb.TokensOfUserRow, blogs []storedb.TokenBlogsRow, now t
 	if err != nil {
 		errs = append(errs, err)
 	}
-	scopes, err := scopesOf(r.MayRead, r.MayCreate, r.MayUpdate, r.MayDelete)
+	scopes, err := scopesOf(r)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -447,7 +483,7 @@ func tokenInfoOf(r storedb.TokensOfUserRow, blogs []storedb.TokenBlogsRow, now t
 		return TokenInfo{}, fmt.Errorf("a token in the database cannot be read: %w", err)
 	}
 	info := TokenInfo{
-		PublicID: public, Name: name, Scopes: scopes, AllBlogs: r.AllBlogs == 1, Blogs: tb,
+		App: ClientRef{ClientID: r.AppClientID.String, Name: r.AppName.String}, PublicID: public, Name: name, Scopes: scopes, AllBlogs: r.AllBlogs == 1, Blogs: tb,
 		Made: time.UnixMilli(r.CreatedAt).UTC(), Ends: time.UnixMilli(r.ExpiresAt).UTC(),
 	}
 	if r.LastUsedAt.Valid {
@@ -468,14 +504,20 @@ func tokenInfoOf(r storedb.TokensOfUserRow, blogs []storedb.TokenBlogsRow, now t
 	return info, nil
 }
 
-// scopesOf returns the scopes the four may_ flags of a token's row say
+// scopesOf returns the scopes the may_ flags of a token's row say
 // it has, or an error for none, or a flag that is not 0 or 1.
-func scopesOf(read, create, update, del int64) (apitoken.Scopes, error) {
+func scopesOf(r storedb.TokensOfUserRow) (apitoken.Scopes, error) {
 	var set []apitoken.Scope
 	for _, f := range []struct {
 		flag  int64
 		scope apitoken.Scope
-	}{{read, apitoken.ScopeRead}, {create, apitoken.ScopeCreate}, {update, apitoken.ScopeUpdate}, {del, apitoken.ScopeDelete}} {
+	}{
+		{r.MayRead, apitoken.ScopeRead},
+		{r.MayCreate, apitoken.ScopeCreate},
+		{r.MayUpdate, apitoken.ScopeUpdate},
+		{r.MayDelete, apitoken.ScopeDelete},
+		{r.MayDraft, apitoken.ScopeDraft},
+	} {
 		switch f.flag {
 		case 1:
 			set = append(set, f.scope)
@@ -521,7 +563,15 @@ func tokenBlogsOf(rows []storedb.TokenBlogsRow) ([]TokenBlog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("a token's blog has a name this version of Pisati does not write: %w", err)
 		}
-		out = append(out, TokenBlog{PublicID: id, Name: name})
+		dir, ok := render.ParseDir(r.Dir)
+		if !ok {
+			return nil, errors.New("a token blog has an unknown direction")
+		}
+		maths := render.MathsOff
+		if r.Maths != 0 {
+			maths = render.MathsOn
+		}
+		out = append(out, TokenBlog{PublicID: id, Name: name, Lang: r.Lang, Dir: dir, Maths: maths, Zone: r.TimeZone})
 	}
 	return out, nil
 }
@@ -564,21 +614,48 @@ func (t *Tokens) Revoke(ctx context.Context, s Session, id account.PublicID) err
 		if err != nil {
 			return fmt.Errorf("a token cannot be read from the database: %w", err)
 		}
-		info, err := tokenInfoOf(storedb.TokensOfUserRow(row), nil, now)
-		if err != nil || info.Standing != apitoken.Live {
-			return err
+		return revokeIn(ctx, t.log.in(q, ops), user, storedb.TokensOfUserRow(row), now, s.Agent())
+	})
+}
+
+// RevokePresented ends a live token by its secret. Unknown and ended tokens
+// have no effect. An API switch cannot prevent a holder ending a token.
+func (t *Tokens) RevokePresented(ctx context.Context, presented string) error {
+	if err := t.Made(); err != nil {
+		return err
+	}
+	secret, ok := apitoken.ParseSecret(presented)
+	if !ok {
+		return nil
+	}
+	digest := secret.Digest()
+	return inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
+		row, err := q.TokenByDigest(ctx, digest[:])
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
 		}
-		switch n, err := q.RevokeToken(ctx, storedb.RevokeTokenParams{
-			Now: now.UnixMilli(), PublicID: id.String(), UserID: int64(user),
-		}); {
-		case err != nil:
-			return fmt.Errorf("a token cannot be revoked in the database: %w", err)
-		case n != 1:
-			return fmt.Errorf("the token %d, which the transaction read, was not revoked, %s", row.ID, bug)
+		if err != nil {
+			return fmt.Errorf("read a token for revocation: %w", err)
 		}
-		return t.log.in(q, ops).record(ctx, user, Event{
-			Kind: EventTokenRevoked, Detail: DetailToken(info.Name), Actor: ActorAccount, Agent: s.Agent(),
-		})
+		return revokeIn(ctx, t.log.in(q, ops), auth.UserID(row.UserID), tokenRowOf(row), t.clock(), auth.Agent{})
+	})
+}
+
+func revokeIn(ctx context.Context, log *logTx, user auth.UserID, row storedb.TokensOfUserRow, now time.Time, agent auth.Agent) error {
+	info, err := tokenInfoOf(row, nil, now)
+	if err != nil || info.Standing != apitoken.Live {
+		return err
+	}
+	switch n, err := log.q.RevokeToken(ctx, storedb.RevokeTokenParams{
+		Now: now.UnixMilli(), PublicID: row.PublicID, UserID: int64(user),
+	}); {
+	case err != nil:
+		return fmt.Errorf("a token cannot be revoked in the database: %w", err)
+	case n != 1:
+		return fmt.Errorf("the token %d, which the transaction read, was not revoked, %s", row.ID, bug)
+	}
+	return log.record(ctx, user, Event{
+		Kind: EventTokenRevoked, Detail: DetailToken(info.Name), Actor: ActorAccount, Agent: agent,
 	})
 }
 
@@ -586,18 +663,44 @@ func (t *Tokens) Revoke(ctx context.Context, s Session, id account.PublicID) err
 const (
 	tokenUnknownMsg = "a call was refused, as the token it gave is not one"
 	tokenEndedMsg   = "a call was refused, as the token it gave has ended"
-	tokenHeldMsg    = "a call was refused, as the token's account is turned off or not yet approved, or the API is off"
+	tokenHeldMsg    = "a call was refused, as the token's account is turned off or not yet approved, or the requested service is off"
 	tokenUsedMsg    = "the last use of a token cannot be stored"
 	tokenMarkMsg    = "a token's refused use cannot be recorded"
 	tokenBadRowMsg  = "a call was refused, as the database holds its token or the token's account in a form " +
 		"this Pisati does not write"
 )
 
-// Caller returns the TokenCaller of the token presented, as the
+// TokenSurface names the service on which a token is presented.
+type TokenSurface uint8
+
+const (
+	// SurfaceAPI is Pisati's /api/v1.
+	SurfaceAPI TokenSurface = iota + 1
+	// SurfaceMicropub is the site's Micropub endpoint.
+	SurfaceMicropub
+)
+
+// Caller authenticates a token for /api/v1.
+func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, error) {
+	return t.CallerFor(ctx, presented, SurfaceAPI)
+}
+
+func (on TokenSurface) enabled(row storedb.TokenByDigestRow) bool {
+	switch on {
+	case SurfaceAPI:
+		return row.SiteAPI == 1 && (!row.AppClientID.Valid || row.SiteApps == 1)
+	case SurfaceMicropub:
+		return row.SiteApps == 1
+	}
+	return false
+}
+
+// CallerFor returns the TokenCaller of the token presented, as the
 // Authorization header gave it, as the database holds it now, read in
 // one read transaction: when it is spelt as a token, a token of the site
-// has it, that token is live, its account is active, and the site's API
-// is on. Every other token is the same *UnauthenticatedError, which says
+// has it, that token is live, its account is active, and the site permits
+// this token on the requested service. Every other token is the same
+// *UnauthenticatedError, which says
 // nothing of why; the operator's log tells why each time, naming the
 // token by its public ID, never the token, and nothing of a token the
 // site does not know. A token whose row, or its account's, holds a value
@@ -605,7 +708,7 @@ const (
 // log tells the error. A use of a token that has ended, by its end, its
 // revocation or a reset, is also recorded in its account's security log,
 // once in apitoken.RefusedLogEvery for each token.
-func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, error) {
+func (t *Tokens) CallerFor(ctx context.Context, presented string, on TokenSurface) (TokenCaller, error) {
 	if err := t.Made(); err != nil {
 		return TokenCaller{}, err
 	}
@@ -657,8 +760,8 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 	case acct.State != account.StateActive:
 		t.logger.InfoContext(ctx, tokenHeldMsg, "token", info.PublicID.String(), "why", "account "+acct.State.String())
 		return TokenCaller{}, &UnauthenticatedError{}
-	case row.SiteAPI != 1:
-		t.logger.InfoContext(ctx, tokenHeldMsg, "token", info.PublicID.String(), "why", "api off")
+	case !on.enabled(row):
+		t.logger.InfoContext(ctx, tokenHeldMsg, "token", info.PublicID.String(), "why", "service off", "surface", on)
 		return TokenCaller{}, &UnauthenticatedError{}
 	}
 	reach := apitoken.AllBlogs()
@@ -671,14 +774,15 @@ func (t *Tokens) Caller(ctx context.Context, presented string) (TokenCaller, err
 	}
 	c := newTokenCaller(acct, apitoken.Grant{Scopes: info.Scopes, Reach: reach}, row.ID, info.PublicID, info.Name)
 	c.info = info
+	c.surface = on
 	return c, nil
 }
 
 // tokenRowOf returns the columns of r that TokensOfUser reads too.
 func tokenRowOf(r storedb.TokenByDigestRow) storedb.TokensOfUserRow {
 	return storedb.TokensOfUserRow{
-		ID: r.ID, PublicID: r.PublicID, Name: r.Name, MayRead: r.MayRead, MayCreate: r.MayCreate,
-		MayUpdate: r.MayUpdate, MayDelete: r.MayDelete, AllBlogs: r.AllBlogs, CreatedAt: r.CreatedAt,
+		ID: r.ID, PublicID: r.PublicID, Name: r.Name, AppClientID: r.AppClientID, AppName: r.AppName, MayRead: r.MayRead, MayCreate: r.MayCreate,
+		MayUpdate: r.MayUpdate, MayDelete: r.MayDelete, MayDraft: r.MayDraft, AllBlogs: r.AllBlogs, CreatedAt: r.CreatedAt,
 		ExpiresAt: r.ExpiresAt, LastUsedAt: r.LastUsedAt, EndedAt: r.EndedAt, EndedWhy: r.EndedWhy,
 	}
 }

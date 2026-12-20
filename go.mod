@@ -26,6 +26,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/ogen-go/ogen v1.27.0
 	github.com/pelletier/go-toml/v2 v2.4.3
+	github.com/peterhellberg/link v1.3.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/riverqueue/river v0.51.2

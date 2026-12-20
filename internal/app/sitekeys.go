@@ -200,8 +200,12 @@ func siteSettings() []siteSetting {
 		switchSetting("subscriptions", func(s *siteValues) *site.Switch { return &s.site.Subscriptions }),
 		// Turning the API on lets programs with a token reach the site again.
 		withHelp(switchSetting("api", func(s *siteValues) *site.Switch { return &s.site.API }, site.Off, site.On),
-			"Whether programs can use the API at /api/v1 with a token. Turning it off stops every token from working; "+
+			"Whether programs can use the API at /api/v1 with a token. Turning it off stops every token from working on /api/v1; "+
 				"turning it on again lets them work as before."),
+		withHelp(switchSetting("apps", func(s *siteValues) *site.Switch { return &s.site.Apps }, site.Off, site.On),
+			"Whether writers can let a writing app post to a blog (IndieAuth and Micropub). "+
+				"While it is on, Pisati fetches an app's address when a writer is asked to approve the app. "+
+				"Turning it off stops every app's token from working; turning it on again lets them work as before."),
 	}
 }
 

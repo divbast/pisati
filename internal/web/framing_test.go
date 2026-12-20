@@ -4,10 +4,13 @@
 package web_test
 
 import (
+	"fmt"
 	"net/http"
 	"path"
 	"strings"
 	"testing"
+
+	"github.com/divbast/pisati/internal/testtier"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -60,8 +63,55 @@ func TestNoResponseMayBeFramed(t *testing.T) {
 			t.Errorf("GET %s: %d, want %d", req.target, w.Code, want)
 		}
 		csp := w.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "frame-ancestors 'none'") {
+		if !hasFrameAncestors(w.Header(), "'none'") {
 			t.Errorf("GET %s (%d): Content-Security-Policy %q lets an origin frame it", req.target, w.Code, csp)
+		}
+	}
+}
+
+// Site.Patterns is available only to this package's tests. The listener
+// proof covers the protocol handlers mounted alongside the website.
+func TestWebsitePatternsForbidFraming(t *testing.T) {
+	testtier.Slow(t)
+	p := newPisati(t, options{})
+	for i, pat := range p.site.Patterns() {
+		method, path := filled(pat)
+		w := p.do(request{method: method, target: path, remote: fmt.Sprintf("10.0.%d.1:4000", i)})
+		if !hasFrameAncestors(w.Header(), "'none'") {
+			t.Error(pat, "allows framing")
+		}
+	}
+}
+
+func hasFrameAncestors(h http.Header, source string) bool {
+	found := false
+	for _, field := range h.Values("Content-Security-Policy") {
+		for policy := range strings.SplitSeq(field, ",") {
+			for directive := range strings.SplitSeq(policy, ";") {
+				fields := strings.Fields(directive)
+				if len(fields) == 0 || !strings.EqualFold(fields[0], "frame-ancestors") {
+					continue
+				}
+				if found || len(fields) != 2 || fields[1] != source {
+					return false
+				}
+				found = true
+			}
+		}
+	}
+	return found
+}
+
+func TestFrameAncestorsAcrossPolicies(t *testing.T) {
+	t.Parallel()
+	const first = "frame-ancestors 'none'; default-src 'none'"
+	const second = "FRAME-ANCESTORS *"
+	for name, fields := range map[string][]string{
+		"combined": {first + ", " + second},
+		"separate": {first, second},
+	} {
+		if hasFrameAncestors(http.Header{"Content-Security-Policy": fields}, "'none'") {
+			t.Errorf("%s policies hid a second frame-ancestors directive", name)
 		}
 	}
 }

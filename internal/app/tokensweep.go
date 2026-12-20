@@ -34,10 +34,9 @@ func (t *Tokens) Sweep(ctx context.Context) (int, error) {
 	return int(n), nil
 }
 
-// endTokens ends every live token of the account user, as a recovery or a
-// reset of it does, in the transaction log runs in, at the log's now, and
-// records tokens-ended in its security log, by by, from agent's browser,
-// when it ended at least one.
+// endTokens invalidates pending app codes and ends every live token of
+// the account in the recovery transaction. It records tokens-ended only
+// when at least one token was live.
 func endTokens(ctx context.Context, log *logTx, user auth.UserID, by Actor, agent auth.Agent) error {
 	now := log.log.clock()
 	n, err := log.q.EndTokensOfUser(ctx, storedb.EndTokensOfUserParams{
@@ -45,6 +44,12 @@ func endTokens(ctx context.Context, log *logTx, user auth.UserID, by Actor, agen
 	})
 	if err != nil {
 		return fmt.Errorf("an account's tokens cannot be ended in the database: %w", err)
+	}
+	// Even a writer with no tokens may have approved an outstanding grant.
+	if err := log.q.InvalidateAppCodesOfUser(ctx, storedb.InvalidateAppCodesOfUserParams{
+		Now: now.UnixMilli(), UserID: int64(user),
+	}); err != nil {
+		return fmt.Errorf("an account's app codes cannot be invalidated in the database: %w", err)
 	}
 	if n == 0 {
 		return nil

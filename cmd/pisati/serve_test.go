@@ -151,9 +151,9 @@ func TestServeMakesTheDatabase(t *testing.T) {
 		t.Fatalf("serve exited %d:\n%s", code, v.stderr.String())
 	}
 	mustOwnerOnly(t, s.state, "pisati.db", "pisati.lock", filepath.Join("keys", "main.key"))
-	if r := s.run(t, "migrate"); r.code != 0 || r.stdout != "schema 9 -> 9\n" {
+	if r := s.run(t, "migrate"); r.code != 0 || r.stdout != "schema 10 -> 10\n" {
 		t.Errorf("pisati migrate after serve's first start = %d, %q, %q; want 0 and %q", r.code, r.stdout, r.stderr,
-			"schema 9 -> 9\n")
+			"schema 10 -> 10\n")
 	}
 }
 

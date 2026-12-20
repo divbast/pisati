@@ -43,6 +43,12 @@ SELECT api FROM site_settings WHERE id = 1;
 -- changes, so changed_at stays.
 UPDATE site_settings SET api = ? WHERE id = 1;
 
+-- name: SiteApps :one
+SELECT apps FROM site_settings WHERE id = 1;
+
+-- name: SetSiteApps :exec
+UPDATE site_settings SET apps = sqlc.arg(apps), changed_at = max(changed_at, sqlc.arg(changed_at)) WHERE id = 1;
+
 -- name: SiteChanged :exec
 -- SiteChanged records that what the site's own pages list changed at
 -- changed_at: a blog joined or left them with no post of its own

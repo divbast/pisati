@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+templ consentError(l msg.Lang, why app.ConsentFault) {
+	<h1>{ msg.ConsentErrorTitle(l) }</h1>
+	<p>{ msg.ConsentProblem(l, why) }</p>
+}
+
+templ consentContent(l msg.Lang, c app.Consent, query string, unknown []string) {
+	<h1>{ msg.ConsentHeading(l, c) }</h1>
+	<p>{ c.App.Host }</p>
+	<p>{ msg.ConsentReturn(l, c.Return) }</p>
+	if c.App.Unnamed {
+		<p>{ msg.ConsentUnnamed(l) }</p>
+	}
+	if c.App.Loopback {
+		<p>{ msg.ConsentLoopback(l) }</p>
+	}
+	if c.App.ElsewhereHost != "" {
+		<p>{ msg.ConsentElsewhere(l, c.App.ElsewhereHost, c.App.Host) }</p>
+	}
+	<form class="consent" method="post" action={ templ.SafeURL(consentPath) }>
+		<input type="hidden" name="handle" value={ c.Handle }/>
+		<input type="hidden" name="request" value={ query }/>
+		if len(c.Blogs) == 1 {
+			<input type="hidden" name="blog" value={ c.Blogs[0].ID.String() }/>
+		} else {
+			<fieldset>
+				<legend>{ msg.BlogLabel(l) }</legend>
+				for _, b := range c.Blogs {
+					<div>
+						<input id={ "blog-" + b.ID.String() } type="radio" name="blog" value={ b.ID.String() } checked?={ b.Hinted } required/>
+						<label for={ "blog-" + b.ID.String() }>{ b.Name.String() }</label>
+					</div>
+				}
+			</fieldset>
+		}
+		if !c.SignInOnly {
+			<fieldset>
+				<legend>{ msg.ConsentLegend(l) }</legend>
+				for _, sc := range c.Asked {
+					if sc.Known {
+						<div>
+							<input id={ "scope-" + sc.Name } type="checkbox" name="scope" value={ sc.Name } checked aria-describedby={ "hint-" + sc.Name }/>
+							<label for={ "scope-" + sc.Name }>{ msg.TokenScope(sc.Scope) }</label>
+							<p id={ "hint-" + sc.Name }>{ msg.TokenScopeHint(l, sc.Scope) }</p>
+						</div>
+					}
+				}
+			</fieldset>
+		}
+		if len(unknown) > 0 {
+			<p>{ msg.ConsentUnknown(l, unknown) }</p>
+		}
+		<p class="identity-only" hidden?={ !c.SignInOnly }>{ msg.ConsentIdentity(l) }</p>
+		if c.Profile {
+			<p>{ msg.ConsentProfile(l) }</p>
+		}
+		if !c.SignInOnly {
+			if c.AtLimit {
+				<p role="alert" class="with-token">{ msg.ConsentLimit(l, apitoken.MaxLive) } <a href={ templ.SafeURL(accountTokensPath) }>{ msg.TokensTitle(l) }</a></p>
+			} else {
+				<fieldset class="with-token">
+					<legend>{ msg.TokenLifeLegend(l) }</legend>
+					for _, life := range tokenLives() {
+						<div>
+							<input id={ "life-" + life.String() } type="radio" name="life" value={ life.String() } checked?={ life == apitoken.Life90Days }/>
+							<label for={ "life-" + life.String() }>{ msg.TokenLife(l, life) }</label>
+						</div>
+					}
+				</fieldset>
+				<button class="with-token" type="submit" name="decision" value="allow">{ msg.ConsentAllow(l) }</button>
+			}
+		}
+		<button class="identity-only" hidden?={ !c.SignInOnly } type="submit" name="decision" value="allow">{ msg.ConsentIdentify(l) }</button>
+		<button type="submit" name="decision" value="refuse" formnovalidate>{ msg.ConsentRefuse(l) }</button>
+	</form>
+}

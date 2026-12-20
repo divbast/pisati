@@ -2373,6 +2373,8 @@ func (s *Scope) Decode(d *jx.Decoder) error {
 		*s = ScopeUpdate
 	case ScopeDelete:
 		*s = ScopeDelete
+	case ScopeDraft:
+		*s = ScopeDraft
 	default:
 		*s = Scope(v)
 	}

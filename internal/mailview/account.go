@@ -11,6 +11,7 @@ import (
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/divbast/pisati/internal/indieauth"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -111,8 +112,7 @@ func securityText(l msg.Lang, k mail.Kind, v AccountValues) (subject, body strin
 	case mail.KindAddressTaken:
 		return msg.MailAddressTakenSubject(l, v.Site), msg.MailAddressTakenBody(l, v.Site, v.At), need(k, at)
 	case mail.KindTokenMade:
-		return msg.MailTokenMadeSubject(l, v.Site), msg.MailTokenMadeBody(l, v.Token, v.Base),
-			need(k, v.Token.Name.String() != "", len(v.Token.Scopes.List()) > 0, !v.Token.Ends.IsZero())
+		return tokenText(l, k, v)
 	case mail.KindReset, mail.KindAddressConfirm, mail.KindAddressReported, mail.KindBlogStanding,
 		mail.KindAdminDigest, mail.KindSubscribeConfirm, mail.KindReplyToConfirm, mail.KindTest, mail.KindNewsletter,
 		mail.KindAdminMessage:
@@ -169,4 +169,19 @@ func Admin(l msg.Lang, site, subject, text string) (Parts, error) {
 		return Parts{}, fmt.Errorf("%w for %s", ErrMissing, mail.KindAdminMessage)
 	}
 	return Parts{Subject: subject, Flowed: flowed(mail.Unquoted(text + "\n\n" + msg.MailAdminFooter(l, site)))}, nil
+}
+
+func tokenText(l msg.Lang, k mail.Kind, v AccountValues) (string, string, error) {
+	t := v.Token
+	if err := need(k, t.Name.String() != "", len(t.Scopes.List()) > 0, !t.Ends.IsZero()); err != nil {
+		return "", "", err
+	}
+	if t.App == (app.ClientRef{}) {
+		return msg.MailTokenMadeSubject(l, v.Site), msg.MailTokenMadeBody(l, t, v.Base), nil
+	}
+	id, err := indieauth.ParseClientID(t.App.ClientID)
+	if err := need(k, err == nil, !t.AllBlogs, len(t.Blogs) <= 1); err != nil {
+		return "", "", err
+	}
+	return msg.MailAppSubject(l, v.Site), msg.MailAppBody(l, t, id.Host(), v.Base), nil
 }

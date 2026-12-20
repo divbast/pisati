@@ -114,6 +114,7 @@ type exportSession struct {
 // made, when it was last used, left out when it never was, and when it
 // ends. Neither the token nor its digest is ever exported.
 type exportToken struct {
+	App      ClientRef `json:"app,omitzero"`
 	Name     string    `json:"name"`
 	Scopes   []string  `json:"scopes"`
 	AllBlogs bool      `json:"all_blogs"`
@@ -458,6 +459,7 @@ func gatherTokens(ctx context.Context, q *storedb.Queries, user auth.UserID, now
 			continue
 		}
 		x := exportToken{
+			App:  info.App,
 			Name: info.Name.String(), Scopes: []string{}, AllBlogs: info.AllBlogs, Blogs: []string{}, Made: info.Made,
 			LastUsed: info.LastUsed, Ends: info.Ends,
 		}

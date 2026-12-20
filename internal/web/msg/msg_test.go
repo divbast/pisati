@@ -21,6 +21,8 @@ import (
 
 // messages is every message without arguments, by its function's name.
 var messages = map[string]func(msg.Lang) string{
+	"CardRead":               msg.CardRead,
+	"CardUnavailable":        msg.CardUnavailable,
 	"SiteName":               msg.SiteName,
 	"SkipToContent":          msg.SkipToContent,
 	"ThemeLabel":             msg.ThemeLabel,
@@ -2086,6 +2088,7 @@ func TestAdminSettingLabelsApproved(t *testing.T) {
 		"chorus":             {"Chorus: the reader as the site's front page", onOff, ""},
 		"members-only":       {"Only people with an account can read the site", onOff, ""},
 		"subscriptions":      {"Readers can subscribe to blogs by email", onOff, ""},
+		"apps":               {"Writers can approve writing apps", onOff, ""},
 		"api":                {"Programs can use the API with a token", onOff, ""},
 		"federation":         {"Blogs can be followed from the fediverse", onOff, ""},
 		"federation-mode":    {"Which servers may connect", "open=Any server not blocked · allow-list=Only the allowed servers", ""},
@@ -2299,6 +2302,23 @@ func TestImportTextsApproved(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("%s = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestConsentTexts(t *testing.T) {
+	t.Parallel()
+	for why, want := range map[app.ConsentFault]string{
+		app.AppFaultMissing:   "The app's request doesn't say which app it is, or where to return you.",
+		app.AppFaultClientID:  "The app's address isn't one this site accepts.",
+		app.AppFaultRedirect:  "The address the app wants to return you to isn't one it has shown to be its own.",
+		app.AppFaultTooLong:   "The app's request is too long.",
+		app.AppFaultNoBlog:    "None of your blogs can be used with apps. A blog that is private or behind a password can't be.",
+		app.AppFaultSuspended: "This blog is suspended, so no app can be approved for it.",
+		app.AppFaultEnded:     "This request has ended. Go back to the app and start again.",
+	} {
+		if got := msg.ConsentProblem(msg.English, why); got != want {
+			t.Errorf("fault %d: %q", why, got)
 		}
 	}
 }

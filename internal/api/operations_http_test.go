@@ -6,6 +6,7 @@ package api_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func TestEveryOperationHappyPath(t *testing.T) {
 	var info apigen.TokenInfo
 	wantDecoded(t, "getToken", w.do(request{method: http.MethodGet, target: "/api/v1/token", token: tok}),
 		http.StatusOK, &info)
-	if info.Name != "script" || !info.AllBlogs || len(info.Scopes) != 4 {
+	if info.Name != "script" || !info.AllBlogs || !slices.Equal(info.Scopes, apigen.Scope("").AllValues()) {
 		t.Errorf("getToken = %+v", info)
 	}
 	var blogs apigen.BlogList

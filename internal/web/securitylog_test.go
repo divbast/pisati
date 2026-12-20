@@ -223,6 +223,9 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		you("tokens-ended", "", "", "", "Every token was ended, because the account was recovered or reset"),
 		operator("tokens-ended", "", "Every token was ended, because the account was recovered or reset"),
 		{"token-refused", "", "", "laptop script", by, "", "", `The token "laptop script" was used after it ended`},
+		{"app-approved", "", "", "Pen", by, "", "", `Approved the app "Pen"`},
+		you("app-signed-in", "", "", "Pen", `Let the app "Pen" know that you own a blog`),
+		{"token-code-reused", "", "", "Pen", by, "", "", `The token of the app "Pen" was ended, because its sign-in code was used twice`},
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)
