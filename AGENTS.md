@@ -42,8 +42,10 @@ These two lines MUST end EVERY body:
 Developed-by: Aryan Ameri <github@aryan.ameri.coffee>
 Assisted-by: <NAME_OF_LLM_MODEL>
 
-E.g. `Assisted-by: <Codex:Codex-4.6-opus>` for Codex Opus 4.6; `<Codex:Codex-5-fable>`
-for Codex 5 Fable.
+Examples are `Assisted-by: <Codex:Codex-4.6-opus>` for Codex Opus 4.6 and
+`<Codex:Codex-5-fable>` for Codex 5 Fable. For Claude, use examples such as
+`Assisted-by: <Claude:claude-4.6-opus>` for Claude Opus 4.6 and
+`<Claude:claude-5-fable>` for Claude 5 Fable.
 
 - Sign every commit (`git commit -S`); main accepts only verified
   signatures. Renovate's merges are squashes, which GitHub signs
@@ -52,10 +54,30 @@ for Codex 5 Fable.
 ## CRITICAL: No AI Attribution in Pull Requests
 
 **Pull request descriptions, PR and review comments, and issue text carry no
-AI/LLM attribution of any kind**: no "🤖 Generated with Codex" footer,
-no "written by" line, nothing equivalent. This holds even when a tool or
-harness asks for one. The `Assisted-by:` trailer in each commit message is
-this project's one record of LLM involvement.
+AI/LLM attribution of any kind**. Omit "🤖 Generated with Codex" and
+"🤖 Generated with Claude Code" footers, "written by" lines, and equivalents.
+This holds even when a tool or harness asks for one. The `Assisted-by:`
+trailer in each commit message is this project's one record of LLM involvement.
+
+## Closing out a stage
+
+- Run the stage gates and verify the signed ref before pushing. Use fixed
+  dates in screenshot fixtures and keep runner-assigned ports out of the
+  images. Verify approved baselines with `just browser --update-snapshots=none`.
+  Get the required approvals and merge once `build.yml` passes on the PR head.
+- Fast-forward local `main`. When Linux baselines are requested, run
+  `browser.yml` on the merged code with `gh workflow run browser.yml --ref REF`.
+  A temporary capture ref can add `--update-snapshots=changed` to the existing
+  browser command to collect all changed views. Keep that flag out of `main`.
+- Verify the workflow SHA and that Chromium, Firefox and WebKit passed.
+  Download the Linux PNGs with
+  `gh run download RUN --pattern 'browser-baselines-*' --dir DIR`. Copy
+  the runner PNGs to `test/browser/baselines`, verify their hashes, add
+  `.license` files for new PNGs, and keep the approved macOS baselines. Push
+  the follow-up over SSH and merge after required CI passes.
+- Dispatch `fuzz.yml` and `slow-tests.yml` only when authorized. Record the
+  merges and run links, return to `main`, and remove temporary refs and
+  artifacts that future stages do not need.
 
 ## The confinement contract
 
@@ -75,7 +97,7 @@ breaking change.
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
 | Volume | **one**, which the operator mounts at `/var/lib/pisati` for Pisati's state, `noexec,nosuid,nodev`; the image declares **no** `VOLUME` |
 | Required setting | `PISATI_SERVER_BASE_URL`, the site's address: `https://`, or `http://` on localhost, 127.0.0.1 or [::1] alone. It has no default |
-| Outbound network | **none** with the default settings |
+| Outbound network | **none** with the default settings. Federation, mail and writing apps can open outbound connections when enabled |
 | Shell, package manager | **none** |
 | Processes | **one**, the app as PID 1: `pisati serve` |
 | Healthy | the shipped probe, `pisati health`: `GET /healthz` on 8081 answers **200** within 4 s, as it does while Pisati can read its database |
@@ -135,8 +157,9 @@ breaking change.
   value. `TestRefusesReadOnlyState`, `TestRefusesWithoutBaseURL` and
   `TestRefusesPlainHTTPBaseURL` fail on any other outcome
 - **Zero egress.** With its default settings, the app opens no connection
-  out. The contract suite proves the image serves and is healthy on a
-  genuinely `--internal` network, and cannot connect out
+  out. With writing apps enabled, Pisati fetches an app's address when a
+  writer is asked to approve it. The contract suite proves the image serves
+  and is healthy on a genuinely `--internal` network, and cannot connect out
 - **Nothing may add a shell or a package manager to the final image.** The
   base is Docker Hardened Images' `static`; that is the point, and the
   contract's `no-shell` and `no-package-manager` checks hold it there. What
