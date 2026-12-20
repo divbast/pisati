@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import type { Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { tabTo } from "./admin.ts";
 import { allowBlogs, giveRole, makeBlog, signedInWriter, writer } from "./blogs.ts";
@@ -105,6 +106,18 @@ test("app errors, the token form and the operator's apps setting", async ({ page
   expect(seen).toEqual([]);
 });
 
+/** Keep the grant live while its two calendar dates stay fixed in screenshots. */
+async function stillTokenDates(page: Page): Promise<void> {
+  async function show(label: string, date: string): Promise<void> {
+    const line = page.getByRole("listitem").getByText(new RegExp(`^${label} `, "u"));
+    await expect(line).toHaveText(new RegExp(`^${label} \\d{1,2} [A-Z][a-z]{2}(?: \\d{4})?$`, "u"));
+    await line.evaluate((element, text) => {
+      element.textContent = text;
+    }, `${label} ${date}`);
+  }
+  await Promise.all([show("made", "19 Dec"), show("ends", "19 Mar 2027")]);
+}
+
 test("a writer approves draft access with the keyboard and JavaScript disabled", async ({
   page,
   pisati,
@@ -150,7 +163,8 @@ test("a writer approves draft access with the keyboard and JavaScript disabled",
   await page.goto("/account/tokens");
   await expect(page.getByText("127.0.0.1, an app", { exact: true })).toBeVisible();
   await expect(page.getByText(/draft/u).first()).toBeVisible();
-  await expectEveryLook(page, "app-token-list", { retheme: reload });
+  await stillTokenDates(page);
+  await expectEveryLook(page, "app-token-list", { retheme: { again: stillTokenDates } });
   expect(seen).toEqual([]);
 });
 
