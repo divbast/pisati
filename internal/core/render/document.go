@@ -92,19 +92,33 @@ type documentMapper struct {
 // cannot be mapped makes its whole top-level block fall back with it.
 func (d documentMapper) blocks(parent ast.Node) ([]richdoc.Block, bool) {
 	var blocks []richdoc.Block
-	for child := range parent.Children() {
-		block, ok := d.block(child)
-		if !ok {
-			if parent.Kind() != ast.KindDocument {
-				return nil, false
+	top := parent.Kind() == ast.KindDocument
+	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
+		first := child
+		var scope spaceScope
+		if top {
+			// Keep an element spanning several blocks together, including
+			// the exact whitespace between them, through its closing tag.
+			scope.visit(child, d.source)
+			for scope.depth > 0 && child.NextSibling() != nil {
+				child = child.NextSibling()
+				scope.visit(child, d.source)
 			}
-			source, known := d.lines(child)
-			if !known {
-				return nil, false
-			}
-			block = richdoc.Kept{Source: source}
 		}
-		blocks = append(blocks, block)
+		if !scope.found {
+			if block, ok := d.block(child); ok {
+				blocks = append(blocks, block)
+				continue
+			}
+			if !top {
+				return nil, false
+			}
+		}
+		source, known := d.lines(first, child)
+		if !known {
+			return nil, false
+		}
+		blocks = append(blocks, richdoc.Kept{Source: source})
 	}
 	if len(blocks) == 0 {
 		blocks = []richdoc.Block{richdoc.Paragraph{}}
@@ -238,8 +252,8 @@ func withoutLastBreak(s string) string {
 
 // lines preserves indentation, trailing spaces and internal line endings,
 // dropping only the final line break and blank lines between blocks.
-func (d documentMapper) lines(n ast.Node) (string, bool) {
-	start, end := d.lineStart(n), d.lineStart(n.NextSibling())
+func (d documentMapper) lines(n, through ast.Node) (string, bool) {
+	start, end := d.lineStart(n), d.lineStart(through.NextSibling())
 	if start < 0 || end <= start {
 		return "", false
 	}

@@ -469,3 +469,45 @@ func TestDocumentKeepsHiddenImageSource(t *testing.T) {
 	checkDocument(t, r, note+"\n\n[^1]: b", render.MathsOff, richdoc.Kept{Source: note},
 		richdoc.FootnoteText{Label: "1", Blocks: []richdoc.Block{richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: "b"}}}}})
 }
+
+func TestDocumentKeepsStyledWhitespace(t *testing.T) {
+	r := newRenderer(t)
+	before := richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: "before"}}}
+	after := richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: "after"}}}
+	for _, block := range []string{
+		"<span style=\"white-space: pre\">left\nright</span>",
+		"> - a <b STYLE='color:red; WHITE-SPACE: Pre-Wrap'>one\r\n>   two</b>  ",
+		"a <span style='white-space:pre&#45;line'>one&#10;two</span>",
+		"<div style='white-space:pre'>\r\n\r\n<div>nested</div>\r\n\r\n\r\nleft\r\nright\r\n\r\n</div>",
+		"a <span style='white-space:pre'><span>one</span>\n\nleft\nright</span>",
+		"<div style='white-space:pre-wrap'>\n\n> one\n> two\n\n</div>",
+	} {
+		checkDocument(t, r, "before\n\n"+block+"\n\nafter", render.MathsOff,
+			before, richdoc.Kept{Source: block}, after)
+		in := input(t, block, render.TrustRich)
+		if ok, err := r.Kept(in, block, nil); !ok || err != nil {
+			t.Errorf("unchanged %q: kept=%t, err=%v", block, ok, err)
+		}
+	}
+	for _, style := range []string{
+		"color:red", "white-space:normal", "white-space:nowrap",
+		"white-space:break-spaces", "white-space:preserve nowrap", "white-space:pre;white-space:normal",
+		`font-family:"white-space:pre"`, `font-family:"name;white-space:pre;"`,
+	} {
+		tag := "<span style='" + style + "'>"
+		checkDocument(t, r, tag+"a\nb</span>", render.MathsOff, richdoc.Paragraph{Inlines: []richdoc.Inline{
+			richdoc.HTMLInline{Source: tag}, richdoc.Text{Text: "a b"}, richdoc.HTMLInline{Source: "</span>"},
+		}})
+	}
+	for _, tag := range []string{"<br style='white-space:pre'>", "<custom style='white-space:pre'>"} {
+		checkDocument(t, r, "a "+tag+"b\nc", render.MathsOff, richdoc.Paragraph{Inlines: []richdoc.Inline{
+			richdoc.Text{Text: "a "}, richdoc.HTMLInline{Source: tag}, richdoc.Text{Text: "b c"},
+		}})
+	}
+	for _, value := range []string{"pre", "pre-wrap", "pre-line"} {
+		in := input(t, "<span style='white-space:"+value+"'>a\nb</span>", render.TrustRich)
+		if ok, err := r.Kept(in, strings.ReplaceAll(in.Text, "\n", " "), nil); ok || err != nil {
+			t.Errorf("newline in %q: kept=%t, err=%v", in.Text, ok, err)
+		}
+	}
+}
