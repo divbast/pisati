@@ -117,7 +117,7 @@ export const handMade: readonly Made[] = [
   made("display", p(math("x", true), math("y"), math("z", true))),
 ];
 
-const tex = ["x", "x^2", "a+b", "a|b", "a\\|b"];
+export const tex = ["x", "x^2", "a+b", "a|b", "a\\|b"];
 const words = [
   "one",
   "two",

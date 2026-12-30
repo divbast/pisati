@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import type { Plugin } from "@tiptap/pm/state";
+import { Plugin } from "@tiptap/pm/state";
 import { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { code, formula, type View } from "./views.ts";
+import { Drawer } from "./draw.ts";
+import { colours, codeRuns, decorations, remap } from "./runs.ts";
 import { footnotes } from "./footnotes.ts";
 import { keys } from "./keys.ts";
 import { triggers, words, typing, settleChanges } from "./rules.ts";
@@ -13,7 +17,8 @@ import type { Mount, MountParts } from "./page.ts";
 import { extensions } from "./schema.ts";
 
 /** Each post gets its own editor, including selection and undo history. */
-export function mountOn({ form, area }: MountParts): Mount {
+export function mountOn(parts: MountParts): Mount {
+  const { form, area } = parts;
   let editor: Editor | undefined;
   let change: ((doc: PMNode) => void) | undefined;
   const destroy = () => {
@@ -46,7 +51,7 @@ export function mountOn({ form, area }: MountParts): Mount {
           if (editor) change?.(editor.state.doc);
         },
       });
-      connect(editor, form, maths, schemes);
+      connect(editor, parts, maths, schemes);
     },
     onChange(run) {
       change = run;
@@ -60,18 +65,64 @@ export function mountOn({ form, area }: MountParts): Mount {
 
 function connect(
   editor: Editing & Pick<Editor, "registerPlugin">,
-  form: HTMLFormElement,
+  parts: MountParts,
   maths: boolean,
   schemes: readonly string[],
 ) {
+  const { form } = parts;
   editor.registerPlugin(keys(form), (key, plugins: readonly Plugin[]) => [
     key,
     typing(maths),
     words(form, () => editor.view.composing),
     settleChanges(form, maths),
     footnotes(form),
+    drawings(parts, maths),
     ...plugins,
     triggers(),
   ]);
   toolbar(form, editor, maths, schemes);
+}
+
+/** Keep colours mapped across typing. Only the original nodes can
+ * supply a first drawing, even after deletion, undo or a paste. */
+function drawings({ form, browser, endpoint }: MountParts, maths: boolean) {
+  const drawer = new Drawer(browser, endpoint);
+  const opened = new WeakSet<PMNode>();
+  let count = 0;
+  const box = (node: PMNode, view: View, pos: () => number | undefined) => ({
+    view,
+    pos,
+    data: form.dataset,
+    drawer,
+    key: String(count++),
+    opened: opened.has(node),
+  });
+  const math = (node: PMNode, view: View, pos: () => number | undefined) =>
+    formula(node, box(node, view, pos));
+  return new Plugin<DecorationSet>({
+    key: colours,
+    state: {
+      init: (_: unknown, state) => {
+        const initial: Decoration[] = [];
+        state.doc.descendants((node, pos) => {
+          if (node.type.name === "codeBlock") {
+            const runs = codeRuns(String(node.attrs["html"]), node.textContent);
+            for (const token of decorations(runs, pos + 1)) initial.push(token);
+          }
+          if (["codeBlock", "maths", "mathsBlock"].includes(node.type.name)) opened.add(node);
+        });
+        return DecorationSet.create(state.doc, initial);
+      },
+      apply: remap,
+    },
+    props: {
+      nodeViews: {
+        ...(maths ? { maths: math, mathsBlock: math } : {}),
+        codeBlock: (node, view: View, pos) => code(node, box(node, view, pos)),
+      },
+      decorations(state) {
+        return this.getState(state);
+      },
+    },
+  });
 }

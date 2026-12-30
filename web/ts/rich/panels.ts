@@ -5,7 +5,7 @@ import type { Editor } from "@tiptap/core";
 import { selectionCell } from "@tiptap/pm/tables";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { imageAllowed, linkAllowed } from "./nodes/stock.ts";
-import { inlineExpression } from "./rules.ts";
+import { oneExpression } from "./mathsrule.ts";
 
 export interface Editing extends Pick<Editor, "isActive" | "getAttributes" | "chain" | "on"> {
   readonly state: EditorState;
@@ -243,7 +243,8 @@ export function formula(state: EditorState) {
   const tex = state.doc.textBetween(from, to);
   if (
     !selection.empty &&
-    (tex.length !== to - from || !inlineExpression(tex, $from.parent.type.name.startsWith("table")))
+    (tex.length !== to - from ||
+      !oneExpression(tex, "inline", $from.parent.type.name.startsWith("table")))
   )
     return null;
   tr.replaceSelectionWith(schema.node("maths", { tex }), false);

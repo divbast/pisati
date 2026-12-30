@@ -3,6 +3,7 @@
 
 import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { token, readable, plainToken } from "./atoms.ts";
+import { barePipe } from "./mathsrule.ts";
 import { needsBlank, write } from "./write.ts";
 
 const emphasis = new Set(["bold", "italic", "strike"]);
@@ -110,7 +111,7 @@ function tokens(parent: PMNode, rest: boolean): readonly PMNode[] {
 function formula(node: PMNode, maths: boolean, cell: boolean): PMNode {
   if (node.type.name !== "maths") return node;
   const tex = String(node.attrs["tex"]);
-  if (maths && (!cell || !/(?<!\\)\|/u.test(tex))) return node;
+  if (maths && (!cell || !barePipe(tex))) return node;
   const dollar = node.attrs["display"] === true ? "$$" : "$";
   return node.type.schema.text(dollar + tex + dollar, node.marks);
 }

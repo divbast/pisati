@@ -6,6 +6,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import { tagAt, mentionAt, readable, plainToken, token } from "./atoms.ts";
+import { oneExpression } from "./mathsrule.ts";
 import { settled } from "./atrest.ts";
 
 interface LiveView {
@@ -187,15 +188,6 @@ export function settleChanges(form: HTMLFormElement, maths: boolean) {
   });
 }
 
-export function inlineExpression(tex: string, inCell: boolean) {
-  return (
-    tex !== "" &&
-    tex.trim() === tex &&
-    !/(?<!\\)\$|\n\s*\n/u.test(tex) &&
-    (!inCell || !/(?<!\\)\|/u.test(tex))
-  );
-}
-
 export function typing(maths: boolean) {
   return new Plugin({
     props: {
@@ -230,8 +222,8 @@ export function typing(maths: boolean) {
         }
         if (!maths || text !== "$" || at.nodeBefore?.isText !== true) return false;
         const tex = /(?<![\\$])\$((?:[^$\\]|\\.)+)$/u.exec(before)?.[1];
-        if (tex === undefined || !inlineExpression(tex, at.parent.type.name.startsWith("table")))
-          return false;
+        const cell = at.parent.type.name.startsWith("table");
+        if (tex === undefined || !oneExpression(tex, "inline", cell)) return false;
         view.dispatch(
           state.tr.replaceWith(
             from - tex.length - 1,

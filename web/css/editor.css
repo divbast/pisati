@@ -69,6 +69,46 @@
       background-color: var(--color-surface);
     }
 
+    [data-rich-area] .rich-note:empty {
+      display: none;
+    }
+
+    [data-rich-area] .rich-display {
+      display: block;
+    }
+
+    [data-rich-area] .rich-expression:not([hidden]) {
+      display: grid;
+      gap: var(--space-2xs);
+      padding: var(--space-xs);
+      margin-block: var(--space-2xs);
+      color: var(--color-text);
+      background-color: var(--color-surface);
+      border-radius: var(--radius-s);
+    }
+
+    [data-rich-area] .rich-field {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2xs);
+      align-items: center;
+      font-size: var(--step--1);
+    }
+
+    [data-rich-area] .rich-field input:not([type="checkbox"]) {
+      inline-size: auto;
+      max-inline-size: 100%;
+    }
+
+    [data-rich-area] .rich-field textarea {
+      min-block-size: auto;
+      font-family: var(--font-mono);
+    }
+
+    [data-rich-area] .rich-field textarea[aria-invalid="true"] {
+      border-color: var(--color-danger);
+    }
+
     [data-rich-area] .rich-center {
       text-align: center;
     }

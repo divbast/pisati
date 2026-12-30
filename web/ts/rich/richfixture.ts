@@ -27,7 +27,7 @@ export function article(text: string) {
 export const kept = ok({ kept: true });
 
 export class FakeBrowser implements RichBrowser {
-  readonly sent: { url: string; fields: Readonly<Record<string, string>> }[] = [];
+  readonly sent: { readonly url: string; readonly fields: Readonly<Record<string, string>> }[] = [];
   readonly answers: (Answer | Promise<Answer>)[] = [];
 
   post(url: string, fields: Readonly<Record<string, string>>) {
@@ -70,7 +70,7 @@ const insert = '<button data-rich-act="insert">Insert</button>';
 const title = '<input data-rich-field="title">';
 
 export function editing(doc = post(""), maths = true) {
-  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell"
+  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell" data-rich-tex="TeX" data-rich-own-line="own line" data-rich-stale="stale" data-rich-not-one="one" data-rich-language="Language" data-rich-plain="plain"
     data-rich-footnote="Footnote {label}" data-rich-footnote-missing="missing" data-rich-footnote-unused="unused">
     <div data-rich-toolbar role="toolbar">${buttons("bold italic strike heading bullet-list ordered-list task-list quote code maths link image table footnote rule more undo redo")}</div>
     <div data-rich-menu="heading" id="rich-menu-heading" role="menu" popover>${buttons("heading-0 heading-2")}</div>
@@ -87,7 +87,8 @@ export function editing(doc = post(""), maths = true) {
   const form = document.querySelector("form");
   const area = document.querySelector<HTMLElement>("[data-rich-area]");
   if (!form || !area) throw new Error("Missing form");
-  const mount = mountOn({ area, form, browser: new FakeBrowser(), endpoint: () => "" });
+  const browser = new FakeBrowser();
+  const mount = mountOn({ area, form, browser, endpoint: () => "/blog/" });
   mount.setDoc(doc, maths);
   onTestFinished(() => {
     mount.destroy();
@@ -106,5 +107,5 @@ export function editing(doc = post(""), maths = true) {
         view.dispatch(insertText());
     }
   };
-  return { editor, dom, form, type, first: () => editor.state.doc.firstChild };
+  return { editor, dom, form, type, browser, mount, first: () => editor.state.doc.firstChild };
 }
