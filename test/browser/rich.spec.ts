@@ -278,6 +278,7 @@ test("a rich post keeps its formatting through autosave, reload and publication"
   await expect(area.locator("li")).toHaveText("Thames");
   await expect(area.locator("table")).toBeVisible();
   await send(page, "publish");
+  await expect(area.getByRole("heading", { name: "At the river", level: 2 })).toBeVisible();
   await page.goto("/uma/water-levels");
   await expectPublished(page.locator(".post-body"));
 });
