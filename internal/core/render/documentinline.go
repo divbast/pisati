@@ -12,7 +12,7 @@ import (
 )
 
 func (d documentMapper) inlines(parent ast.Node) ([]richdoc.Inline, bool) {
-	b := inlineBuilder{source: d.source, singleLine: parent.Kind() != ast.KindParagraph}
+	b := inlineBuilder{source: d.source, html: d.html, singleLine: parent.Kind() != ast.KindParagraph}
 	if !b.children(parent, richdoc.Marks{}) {
 		return nil, false
 	}
@@ -27,6 +27,7 @@ func (d documentMapper) inlines(parent ast.Node) ([]richdoc.Inline, bool) {
 // paragraph into thousands of adjacent pieces with the same marks.
 type inlineBuilder struct {
 	source     []byte
+	html       map[ast.Node]string
 	singleLine bool
 	nodes      []richdoc.Inline
 	run        strings.Builder
@@ -105,7 +106,7 @@ func (b *inlineBuilder) leaf(node ast.Node, m richdoc.Marks) bool {
 	case *east.FootnoteReference:
 		b.push(richdoc.FootnoteMark{Label: n.Label.Str(b.source), Marks: m})
 	case mathsNode:
-		b.push(richdoc.Maths{TeX: b.literal(n.MathTeX()), Display: n.MathDisplay(), Marks: m})
+		b.push(richdoc.Maths{TeX: b.literal(n.MathTeX()), Display: n.MathDisplay(), HTML: b.html[node], Marks: m})
 	case *ast.RawHTML:
 		b.push(richdoc.HTMLInline{Source: b.literal(n.Value.Str(b.source)), Marks: m})
 	default:

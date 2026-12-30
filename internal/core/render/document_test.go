@@ -320,3 +320,97 @@ func TestDocumentLongRun(t *testing.T) {
 		t.Fatal("expected one unchanged text run")
 	}
 }
+
+const drawingSource = "$x^2$ $$y$$ $fail$\n\n```math\nz\n```\n\n```go\npackage a\n```\n"
+
+func documentDrawings(t *testing.T, doc richdoc.Doc) []string {
+	t.Helper()
+	p, ok := doc.Blocks[0].(richdoc.Paragraph)
+	if !ok {
+		t.Fatal(doc)
+	}
+	var drawings []string
+	for _, n := range p.Inlines {
+		if m, ok := n.(richdoc.Maths); ok {
+			drawings = append(drawings, m.HTML)
+		}
+	}
+	block, ok := doc.Blocks[1].(richdoc.MathsBlock)
+	if !ok {
+		t.Fatal(doc)
+	}
+	code, ok := doc.Blocks[2].(richdoc.CodeBlock)
+	if !ok || len(drawings) != 3 {
+		t.Fatal(doc)
+	}
+	return append(drawings, block.HTML, code.HTML)
+}
+
+func TestDocumentDrawsAsPublished(t *testing.T) {
+	r := newRenderer(t)
+	body := renderMaths(t, r, drawingSource).Body.String()
+	doc, err := r.Document(render.DocumentInput{Text: drawingSource, Maths: render.MathsOn, Draw: true}, render.MathsFunc(fakeMaths))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fakeMaths([]render.MathSpan{{TeX: "x^2", Mode: render.MathInline}, {TeX: "y", Mode: render.MathDisplay}, {TeX: "fail", Mode: render.MathInline}, {TeX: "z", Mode: render.MathDisplay}})
+	for i, html := range documentDrawings(t, doc) {
+		if i < len(want) && html != want[i].MathML {
+			t.Errorf("drawing %d = %q, want %q", i, html, want[i].MathML)
+		}
+		if (html == "") != (i == 2) || !strings.Contains(body, html) {
+			t.Errorf("drawing %d = %q in %q", i, html, body)
+		}
+	}
+}
+
+func TestDocumentWithoutDrawDrawsNothing(t *testing.T) {
+	doc, err := newRenderer(t).Document(render.DocumentInput{Text: drawingSource, Maths: render.MathsOn}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, html := range documentDrawings(t, doc) {
+		if html != "" {
+			t.Errorf("unexpected drawing %q", html)
+		}
+	}
+}
+
+func TestDocumentColoursCodeWithMathsOff(t *testing.T) {
+	r := rendererWith(t, clockFrom(10*time.Millisecond))
+	doc, err := r.Document(render.DocumentInput{Text: blocks(30), Draw: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range doc.Blocks {
+		code, ok := n.(richdoc.CodeBlock)
+		if !ok || i == 0 && code.HTML == "" || i == len(doc.Blocks)-1 && code.HTML != "" {
+			t.Fatalf("block %d: %+v", i, n)
+		}
+	}
+}
+
+func TestDocumentBoundsDrawings(t *testing.T) {
+	calls := 0
+	m := render.MathsFunc(func(spans []render.MathSpan) []render.MathResult {
+		calls++
+		if len(spans) != 1 || spans[0].TeX != "x" {
+			t.Fatalf("batch = %v", spans)
+		}
+		return fakeMaths(spans)
+	})
+	source := strings.Repeat("$x$ ", render.MaxMathSpans) + "$y$"
+	doc, err := newRenderer(t).Document(render.DocumentInput{Text: source, Maths: render.MathsOn, Draw: true}, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := doc.Blocks[0].(richdoc.Paragraph)
+	if !ok || calls != 1 {
+		t.Fatalf("batch calls = %d, first block %T", calls, doc.Blocks[0])
+	}
+	for i, n := range p.Inlines {
+		if span, ok := n.(richdoc.Maths); ok && (span.HTML == "") != (i == len(p.Inlines)-1) {
+			t.Fatalf("drawing %d: %+v", i, span)
+		}
+	}
+}

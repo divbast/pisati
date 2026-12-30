@@ -23,8 +23,9 @@ type DocumentInput struct {
 }
 
 // Document returns the editor's document of in.Text, read by the parser
-// Render uses. Drawings are left empty.
-func (r *Renderer) Document(in DocumentInput, _ Maths) (richdoc.Doc, error) {
+// Render uses. Draw requests published maths and code drawings. With
+// maths on, drawing requires a non-nil m.
+func (r *Renderer) Document(in DocumentInput, m Maths) (richdoc.Doc, error) {
 	if len(in.Text) > MaxTextBytes {
 		return richdoc.Doc{}, ErrTextTooLong
 	}
@@ -33,12 +34,18 @@ func (r *Renderer) Document(in DocumentInput, _ Maths) (richdoc.Doc, error) {
 	}
 	p := r.plain
 	if in.Maths == MathsOn {
-		if r.maths == nil {
+		if r.maths == nil || in.Draw && isNoMaths(m) {
 			return richdoc.Doc{}, ErrNoMaths
 		}
 		p = r.maths
 	}
 	d := documentMapper{source: []byte(in.Text)}
+	if in.Draw {
+		d.draw = r.drawingWalk(d.source)
+		if in.Maths == MathsOn {
+			d.maths = m
+		}
+	}
 	return d.document(p.Parse(d.source))
 }
 
@@ -46,6 +53,9 @@ func (d documentMapper) document(root ast.Node) (richdoc.Doc, error) {
 	// Check even descendants of blocks that will be kept as source.
 	if tooDeep(root, 0) {
 		return richdoc.Doc{}, fmt.Errorf("render: editor document: %w", ErrTooDeep)
+	}
+	if d.draw != nil {
+		d.html = d.draw.drawings(root, d.maths)
 	}
 	blocks, ok := d.blocks(root)
 	if !ok {
@@ -71,7 +81,12 @@ func tooDeep(n ast.Node, depth int) bool {
 	return false
 }
 
-type documentMapper struct{ source []byte }
+type documentMapper struct {
+	source []byte
+	maths  Maths
+	html   map[ast.Node]string
+	draw   *walk
+}
 
 // Only the outermost sequence can keep a block as source. A child that
 // cannot be mapped makes its whole top-level block fall back with it.
@@ -113,14 +128,15 @@ func (d documentMapper) block(node ast.Node) (richdoc.Block, bool) {
 	case *ast.List:
 		return d.list(n)
 	case *ast.CodeBlock:
-		return richdoc.CodeBlock{Info: n.Info.Str(d.source), Text: withoutLastBreak(n.Value.Str(d.source))}, true
+		code := n.Value.Str(d.source)
+		return richdoc.CodeBlock{Info: n.Info.Str(d.source), Text: withoutLastBreak(code), HTML: d.html[node]}, true
 	case *east.Table:
 		return d.table(n)
 	case *east.FootnoteDefinition:
 		blocks, ok := d.blocks(n)
 		return richdoc.FootnoteText{Label: n.Label.Str(d.source), Blocks: blocks}, ok
 	case mathsNode:
-		return richdoc.MathsBlock{TeX: n.MathTeX()}, true
+		return richdoc.MathsBlock{TeX: n.MathTeX(), HTML: d.html[node]}, true
 	case *ast.HTMLBlock:
 		return d.htmlBlock(n), true
 	default:
