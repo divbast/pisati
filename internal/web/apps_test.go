@@ -160,12 +160,7 @@ func TestStateComesBackUnchanged(t *testing.T) {
 			q.Del("response_type")
 			w = p.do(request{target: authorizeURL + "?" + q.Encode(), cookies: []*http.Cookie{b.cookie}})
 		}
-		to := w.Header().Get("Location")
-		if decision != "error" {
-			to = consentCallback(t, w)
-		} else if w.Code != http.StatusSeeOther {
-			t.Fatal("authorization error did not redirect")
-		}
+		to := consentCallback(t, w)
 		u, err := url.Parse(to)
 		if err != nil || u.Scheme != "https" || u.Host != "quill.example" || u.Path != "/back" || u.Query().Get("iss") != origin || u.Query().Get("state") != appState || w.Header().Get("Referrer-Policy") != "no-referrer" || u.Query().Has("code") != (decision == "allow") {
 			t.Errorf("wrong response for %s (%d)", decision, w.Code)
