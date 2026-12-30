@@ -14,7 +14,7 @@ import { triggers, words, typing, settleChanges } from "./rules.ts";
 import type { Editing } from "./panels.ts";
 import { toolbar } from "./toolbar.ts";
 import { fileEvents, type Mount, type MountParts } from "./page.ts";
-import { cleanPasted } from "./paste.ts";
+import { cleanPasted, plainPaste } from "./paste.ts";
 import { extensions } from "./schema.ts";
 
 /** Each post gets its own editor, including selection and undo history. */
@@ -43,6 +43,7 @@ export function mountOn(parts: MountParts): Mount {
         enableContentCheck: true,
         content,
         editorProps: {
+          clipboardTextParser: plainPaste,
           transformPastedHTML: cleanPasted,
           handleDOMEvents: fileEvents(form),
           attributes: {

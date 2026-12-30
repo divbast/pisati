@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import { Fragment, Slice, type ResolvedPos } from "@tiptap/pm/model";
+
+/** Keep one paragraph per line, including empty ones. ProseMirror handles
+ * code as a single text node before it invokes this parser. */
+export function plainPaste(text: string, context: Pick<ResolvedPos, "parent" | "marks">): Slice {
+  const { schema } = context.parent.type;
+  const marks = context.marks();
+  const lines = text
+    .split(/\r\n?|\n/u)
+    .map((line) => schema.node("paragraph", null, line ? schema.text(line, marks) : undefined));
+  return Slice.maxOpen(Fragment.fromArray(lines));
+}
+
 /** Also recognise transfers where the browser only advertises the file type. */
 export function hasFiles(
   data: { readonly files: { readonly length: number }; readonly types: readonly string[] } | null,
@@ -18,7 +31,9 @@ const elements = new Set(
 const empty = new Set(
   "area base br col embed hr img input link meta param source track wbr".split(" "),
 );
-const attributes = new Set("href title alt src start class data-pm-slice".split(" "));
+// ProseMirror reads data-pm-slice separately to reconstruct node context.
+// Only the ordinary HTML should determine the pasted document.
+const attributes = new Set("href title alt src start class".split(" "));
 
 function readTag(html: string, start: number) {
   const tag = /<(\/?)([a-z][^\t\n\f\r /<>]*)/iuy;

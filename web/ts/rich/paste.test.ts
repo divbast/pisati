@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { schema } from "./schema.ts";
 import { editing, post } from "./richfixture.ts";
 import { cleanPasted, hasFiles } from "./paste.ts";
 
@@ -12,8 +13,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function paste(type: string, value: string) {
-  const view = editing();
+function pastedDoc(type: string, value: string, initial = post("")) {
+  const view = editing(initial);
   const data = new DataTransfer();
   data.setData(type, value);
   const event = new ClipboardEvent("paste", {
@@ -23,7 +24,11 @@ function paste(type: string, value: string) {
   });
   view.dom.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
-  return view.first();
+  return view.editor.state.doc;
+}
+
+function paste(type: string, value: string) {
+  return pastedDoc(type, value).firstChild;
 }
 
 it.each([
@@ -138,9 +143,29 @@ it("keeps Markdown punctuation in pasted plain text", () => {
 });
 
 it("keeps numbered plain text literal", () => {
-  const line = paste("text/plain", "1. one\n2. two");
-  expect(line?.type.name).toBe("paragraph");
-  expect(line?.textContent).toBe("1. one");
+  expect(pastedDoc("text/plain", "1. one\n2. two").toJSON()).toEqual(
+    post("1. one", "2. two").toJSON(),
+  );
+});
+
+it.each(["\n", "\r\n", "\r"])("keeps every line and literal numbering with %j", (eol) => {
+  const lines = ["1. one", "", "2. two", "", "", "3. three", "4. four", ""];
+  expect(pastedDoc("text/plain", lines.join(eol)).toJSON()).toEqual(post(...lines).toJSON());
+});
+
+it("keeps newlines inside code as text", () => {
+  const doc = schema.node("doc", null, [schema.node("codeBlock")]);
+  const line = pastedDoc("text/plain", "one\r\n\r\ntwo", doc).firstChild;
+  expect(line?.type.name).toBe("codeBlock");
+  expect(line?.textContent).toBe("one\n\ntwo");
+});
+
+it("ignores clipboard slice metadata while retaining ordinary formatting", () => {
+  const source = '<p data-pm-slice="1 1 []"><strong>words</strong></p>';
+  expect(cleanPasted(source)).toBe("<p><strong>words</strong></p>");
+  const first = paste("text/html", source)?.firstChild;
+  expect(first?.text).toBe("words");
+  expect(first?.marks[0]?.type.name).toBe("bold");
 });
 
 it("keeps pasted addresses as links", () => {
