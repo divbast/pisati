@@ -84,7 +84,7 @@ it("each is written as committed", () => {
 });
 
 it("the made documents are as committed", () => {
-  expect(handMade).toHaveLength(42);
+  expect(handMade).toHaveLength(44);
   const random = generated(8, 200);
   expect(random).toHaveLength(200);
   const covered = new Set<string>();

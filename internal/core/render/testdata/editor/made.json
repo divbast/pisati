@@ -201,6 +201,69 @@
     }
   },
   {
+    "name": "code mailbox",
+    "maths": true,
+    "markdown": "fo&#111;`a@e.org`bar",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "foo"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "a@e.org"
+            },
+            {
+              "type": "text",
+              "text": "bar"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "formula mailbox",
+    "maths": true,
+    "markdown": "fo&#111;$a@e.org$bar",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "foo"
+            },
+            {
+              "type": "maths",
+              "attrs": {
+                "tex": "a@e.org",
+                "display": false,
+                "html": ""
+              }
+            },
+            {
+              "type": "text",
+              "text": "bar"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "name": "digit",
     "maths": true,
     "markdown": "$x$&#50;",

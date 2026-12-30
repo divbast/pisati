@@ -72,6 +72,8 @@ export const handMade: readonly Made[] = [
   made("address", p(t("https://e.org/a"))),
   made("host", p(t("www.example.org"))),
   made("email", p(t("x@example.org"))),
+  made("code mailbox", p(t("foo"), t("a@e.org", code), t("bar"))),
+  made("formula mailbox", p(t("foo"), math("a@e.org"), t("bar"))),
   made("digit", p(math("x"), t("2"))),
   made("after letter", p(t("a"), tag("tag"))),
   made("bold tag", p(tag("tag").mark([bold]), t(" b", bold))),

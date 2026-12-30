@@ -111,6 +111,13 @@ export function emphasisMarks() {
   };
 }
 
+// Backticks and dollars are valid in an email local part. A reference
+// ends the preceding text before goldmark can link across the delimiter.
+function mailbox(node: PMNode): boolean {
+  if (node.type.name === "maths") return String(node.attrs["tex"]).includes("@");
+  return node.marks.some((mark) => mark.type.name === "code") && node.textContent.includes("@");
+}
+
 export function textOf(
   state: Pick<MarkdownSerializerState, "esc">,
   node: PMNode,
@@ -132,7 +139,10 @@ export function textOf(
     before !== null &&
     ((before.type.name === "maths" && /\d/u.test(first)) ||
       (word.test(first) && (afterUnderscore || punctuationEdge(before, node, false))));
-  const right = after !== null && word.test(last) && punctuationEdge(after, node, true);
+  const right =
+    after !== null &&
+    ((word.test(last) && punctuationEdge(after, node, true)) ||
+      (/\S/u.test(last) && mailbox(after)));
   if (left && first === text) return reference(first);
   const body = text.slice(left ? first.length : 0, right ? -last.length : undefined);
   let escaped = literal(state, body, maths, start);
