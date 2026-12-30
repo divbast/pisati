@@ -58,7 +58,11 @@ func (b *inlineBuilder) node(node ast.Node, m richdoc.Marks) bool {
 		if !imageText(&alt, n, b.source) {
 			return false
 		}
-		b.push(richdoc.Image{Src: n.Destination.Value(b.source), Alt: alt.String(), Title: n.Title.Value(b.source), Marks: m})
+		// HTML normalises line endings in the published attribute. A
+		// CRLF pair can span two text nodes separated by emphasis.
+		description := strings.ReplaceAll(alt.String(), "\r\n", "\n")
+		description = strings.ReplaceAll(description, "\r", "\n")
+		b.push(richdoc.Image{Src: n.Destination.Value(b.source), Alt: description, Title: n.Title.Value(b.source), Marks: m})
 		return true
 	default:
 		return !node.HasChildren() && b.leaf(node, m)

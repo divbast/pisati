@@ -263,7 +263,10 @@ func TestDocumentInlines(t *testing.T) {
 func TestDocumentImageAlt(t *testing.T) {
 	r := newRenderer(t)
 	const img = "https://e.example/i.png"
-	for _, s := range []string{"alt *x*", "a `b`", "#t", "$y$", "a &copy; -- @a@e.example", "a\nb", "a  \nb"} {
+	for _, s := range []string{
+		"alt *x*", "a `b`", "#t", "$y$", "a &copy; -- @a@e.example", "a\nb", "a  \nb",
+		"a&#13;b", "a&#13;&#10;b", "a&#13;*&#10;b*",
+	} {
 		t.Run(s, func(t *testing.T) {
 			source := "![" + s + "](" + img + ` "t")`
 			for _, e := range elements(t, renderMaths(t, r, source).Body.String()) {
