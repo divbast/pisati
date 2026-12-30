@@ -95,7 +95,7 @@ func newWorld(t testing.TB, on site.Switch) *world {
 	must(t, err)
 	w.d = indieweb.Deps{
 		Posts: &app.Posts{}, Tags: core.Tags,
-		Apps: apps, Tokens: tokens, Settings: settings, Base: base, Mode: site.ModeMulti,
+		Apps: apps, Tokens: tokens, Base: base, Mode: site.ModeMulti,
 		ByAddress: limit, ByBadToken: limit, ByToken: limit, ClientIP: httpx.NewClientIP(nil), Log: log,
 		Missing: http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Cookie") != "" {

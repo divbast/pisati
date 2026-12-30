@@ -579,6 +579,8 @@ func TestSecretsNeverShown(t *testing.T) {
 	checkOutputs(p, a.cookie, collector, look, indieweb.MicropubPath)
 }
 
+// hasFrameAncestors is the function of that name in internal/web, whose
+// tests cover it.
 func hasFrameAncestors(h http.Header, source string) bool {
 	found := false
 	for _, field := range h.Values("Content-Security-Policy") {
@@ -596,18 +598,4 @@ func hasFrameAncestors(h http.Header, source string) bool {
 		}
 	}
 	return found
-}
-
-func TestFrameAncestorsAcrossPolicies(t *testing.T) {
-	t.Parallel()
-	const first = "frame-ancestors 'none'; default-src 'none'"
-	const second = "FRAME-ANCESTORS *"
-	for name, fields := range map[string][]string{
-		"combined": {first + ", " + second},
-		"separate": {first, second},
-	} {
-		if hasFrameAncestors(http.Header{"Content-Security-Policy": fields}, "'none'") {
-			t.Errorf("%s policies hid a second frame-ancestors directive", name)
-		}
-	}
 }

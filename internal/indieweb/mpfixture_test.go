@@ -79,11 +79,11 @@ func newPublisher(t testing.TB) *publisher {
 	log := w.d.Log
 	renderer, err := app.NewRenderer(app.RendererDeps{Store: s, Core: core, Engine: engine, Log: log, Clock: clock, Mode: site.ModeMulti})
 	must(t, err)
-	w.d.Blogs, err = app.NewBlogs(app.BlogsDeps{Store: s, Renderer: renderer, Hasher: noHasher{}, Jobs: jobs, Zones: time.LoadLocation, Clock: clock, Rand: rand.Reader, Log: log, Mode: site.ModeMulti})
+	blogs, err := app.NewBlogs(app.BlogsDeps{Store: s, Renderer: renderer, Hasher: noHasher{}, Jobs: jobs, Zones: time.LoadLocation, Clock: clock, Rand: rand.Reader, Log: log, Mode: site.ModeMulti})
 	must(t, err)
 	shares, err := app.NewShares(app.SharesDeps{Store: s, Log: w.security, Clock: clock, Rand: rand.Reader})
 	must(t, err)
-	w.d.Posts, err = app.NewPosts(app.PostsDeps{Store: s, Renderer: renderer, Blogs: w.d.Blogs, Shares: shares, Jobs: jobs, Clock: clock, Rand: rand.Reader, Base: w.d.Base, MailOn: true})
+	w.d.Posts, err = app.NewPosts(app.PostsDeps{Store: s, Renderer: renderer, Blogs: blogs, Shares: shares, Jobs: jobs, Clock: clock, Rand: rand.Reader, Base: w.d.Base, MailOn: true})
 	must(t, err)
 	options := httpx.LimiterOptions{Rate: 1e6, Burst: 10000, MaxEntries: 100, Idle: time.Hour}
 	w.d.ByToken, err = httpx.NewLimiter(options, clock)

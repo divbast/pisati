@@ -129,16 +129,6 @@ func (r Reach) All() bool {
 	return r.all
 }
 
-// One returns the chosen blog ID when r reaches exactly one chosen blog.
-func (r Reach) One() (int64, bool) {
-	if len(r.ids) == 1 {
-		for id := range r.ids {
-			return id, true
-		}
-	}
-	return 0, false
-}
-
 // reaches reports whether r reaches the blog whose row ID is id.
 func (r Reach) reaches(id int64) bool {
 	if r.all {
