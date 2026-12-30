@@ -90,3 +90,36 @@ it("keeps autolinks after inline source in bounds", () => {
     editor.destroy();
   }
 });
+
+it("aligns links in a retained paragraph inside a whole-document replacement", () => {
+  const first = {
+    type: "paragraph",
+    content: [
+      { type: "htmlInline", content: [{ type: "text", text: "<br>" }] },
+      { type: "mention", attrs: { text: "@writer@example.org" } },
+      { type: "text", text: "https://example.org " },
+    ],
+  };
+  const editor = new Editor({
+    element: document.createElement("div"),
+    injectCSS: false,
+    extensions: extensions(["https"]),
+    content: { type: "doc", content: [first, { type: "paragraph" }] },
+  });
+  try {
+    expect(editor.state.doc.firstChild?.child(2).marks).toHaveLength(0);
+    editor.commands.setContent({
+      type: "doc",
+      content: [first, { type: "paragraph", content: [{ type: "text", text: "changed" }] }],
+    });
+    editor.state.doc.check();
+    const paragraph = editor.state.doc.firstChild;
+    expect(paragraph?.firstChild?.textContent).toBe("<br>");
+    expect(paragraph?.child(1).marks).toHaveLength(0);
+    expect(paragraph?.child(2).text).toBe("https://example.org");
+    expect(paragraph?.child(2).marks[0]?.type.name).toBe("link");
+    expect(editor.state.doc.lastChild?.textContent).toBe("changed");
+  } finally {
+    editor.destroy();
+  }
+});
