@@ -6,10 +6,10 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"runtime"
 	"runtime/debug"
+
+	"github.com/divbast/pisati/internal/httpx"
 )
 
 // serveRecovering serves r, whose context is ctx and which route names, through next, and answers
@@ -30,21 +30,11 @@ func (s *service) serveRecovering(ctx context.Context, w *apiWriter, r *http.Req
 			panic(http.ErrAbortHandler)
 		}
 		s.d.Log.ErrorContext(ctx, "request handler crashed with a panic", "request_id", requestID(ctx),
-			"method", r.Method, "route", route, "panic", describePanic(v), "stack", string(debug.Stack()))
+			"method", r.Method, "route", route, "panic", httpx.DescribePanic(v), "stack", string(debug.Stack()))
 		if w.wrote {
 			panic(http.ErrAbortHandler)
 		}
 		writeProblem(w, serverProblem())
 	}()
 	next.ServeHTTP(w, r)
-}
-
-// describePanic returns what the log says of a panic's value v: the
-// message of a runtime error, which holds nothing of a request, and only
-// the type of anything else, which might.
-func describePanic(v any) string {
-	if err, ok := v.(runtime.Error); ok {
-		return err.Error()
-	}
-	return fmt.Sprintf("a value of type %T", v)
 }

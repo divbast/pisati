@@ -2219,7 +2219,7 @@ func TestTokenTextsApproved(t *testing.T) {
 		"TokenNoBlog":            {msg.TokenNoBlog(en), "Choose at least one blog, or all blogs."},
 		"TokenBadName":           {msg.TokenBadName(en, apitoken.MaxNameChars), "Give the token a name of up to 60 characters."},
 		"TokenTooMany":           {msg.TokenTooMany(en, apitoken.MaxLive), "You have 25 tokens. Revoke one before making another."},
-		"TokenAPIOff": {msg.TokenAPIOff(en), "The API is turned off on this site, so new tokens can't be made. " +
+		"TokensOff": {msg.TokensOff(en), "The API and writing apps are turned off on this site, so new tokens can't be made. " +
 			"You can still revoke the ones below."},
 		"MailTokenMadeSubject": {msg.MailTokenMadeSubject(en, "Notes"), "A new token was made on Notes"},
 		"MailTokenMadeBody(all)": {msg.MailTokenMadeBody(en, all, "https://blog.example"), `A token named "laptop" was ` +
@@ -2313,7 +2313,7 @@ func TestConsentTexts(t *testing.T) {
 		app.AppFaultClientID:  "The app's address isn't one this site accepts.",
 		app.AppFaultRedirect:  "The address the app wants to return you to isn't one it has shown to be its own.",
 		app.AppFaultTooLong:   "The app's request is too long.",
-		app.AppFaultNoBlog:    "None of your blogs can be used with apps. A blog that is private or behind a password can't be.",
+		app.AppFaultNoBlog:    "None of your blogs can be used with apps. A blog can't be when it is private, behind a password, or on a site that only members can read.",
 		app.AppFaultSuspended: "This blog is suspended, so no app can be approved for it.",
 		app.AppFaultEnded:     "This request has ended. Go back to the app and start again.",
 	} {

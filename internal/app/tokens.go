@@ -44,8 +44,9 @@ var (
 	// ErrTooManyTokens is a new token asked for by an account that has
 	// apitoken.MaxLive live tokens.
 	ErrTooManyTokens = errors.New("the account has as many live tokens as it may have")
-	// ErrAPIOff is a new token asked for while the site's API is off.
-	ErrAPIOff = errors.New("the API is turned off on this site, so new tokens can't be made")
+	// ErrTokensOff is a new token asked for while the site has both its API
+	// and writing apps off, so that nothing would take it.
+	ErrTokensOff = errors.New("the API and writing apps are turned off on this site, so new tokens can't be made")
 )
 
 // TokenRequest is the form that makes a token, as a request gave it: its
@@ -225,8 +226,8 @@ func parseTokenRequest(r TokenRequest) (tokenForm, error) {
 // that is not 1 to apitoken.MaxNameChars characters of one line; no
 // scope, or one that is none; all blogs and some together, or neither,
 // and among some a blog that is not the account's own, alike with none;
-// and a life that is not offered. With the site's API off it is a
-// *ConflictError wrapping ErrAPIOff, and with apitoken.MaxLive live
+// and a life that is not offered. With the site's API and writing apps off it is a
+// *ConflictError wrapping ErrTokensOff, and with apitoken.MaxLive live
 // tokens one wrapping ErrTooManyTokens. In one write transaction it
 // stores the token's digest, never the token, records token-made in the
 // account's security log, and queues the mail that tells the account's
@@ -338,7 +339,7 @@ func sessionLiveIn(ctx context.Context, q *storedb.Queries, s Session) error {
 
 // tokenMayBegin returns, through q, the row IDs of the blogs f limits a
 // new token of user to, at now, or why the token may not be made: the
-// API off, as many live tokens as an account may have, or a blog f names
+// API and writing apps off, as many live tokens as an account may have, or a blog f names
 // that is not the account's own, the same *InvalidError as no blog.
 func tokenMayBegin(ctx context.Context, q *storedb.Queries, user auth.UserID, f tokenForm, now time.Time,
 ) ([]int64, error) {
@@ -346,8 +347,8 @@ func tokenMayBegin(ctx context.Context, q *storedb.Queries, user auth.UserID, f 
 	if err != nil {
 		return nil, err
 	}
-	if set.API != site.On {
-		return nil, fmt.Errorf("%w: %w", &ConflictError{}, ErrAPIOff)
+	if set.API != site.On && set.Apps != site.On {
+		return nil, fmt.Errorf("%w: %w", &ConflictError{}, ErrTokensOff)
 	}
 	live, err := q.CountLiveTokens(ctx, storedb.CountLiveTokensParams{UserID: int64(user), Now: now.UnixMilli()})
 	if err != nil {

@@ -5,8 +5,10 @@ import type { Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { tabTo } from "./admin.ts";
 import { allowBlogs, giveRole, makeBlog, signedInWriter, writer } from "./blogs.ts";
+import { giveCode } from "./enrolment.ts";
 import { expect, test } from "./fixtures.ts";
 import { nextKey } from "./focus.ts";
+import { phrase, signOut } from "./journeys.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
 import { setSite, setVisibility } from "./reading.ts";
 import { fillTokenQuota, withLoopbackPage } from "./appseed.ts";
@@ -104,6 +106,22 @@ test("app errors, the token form and the operator's apps setting", async ({ page
   ).toBeChecked();
   await expectEveryLook(page, "app-settings", { retheme: reload });
   expect(seen).toEqual([]);
+});
+
+test("a faulty app request returns to the app after signing in", async ({ page, pisati }) => {
+  await setSite(pisati, "apps", "on");
+  const { key } = await signedInWriter(page);
+  await signOut(page);
+  await withLoopbackPage("<title>Writing app</title>", async (origin) => {
+    const faulty = address("draft", origin + "/callback").replace("response_type=code", "");
+    await page.goto(faulty);
+    await page.getByLabel("Username").fill(writer.username);
+    await page.getByLabel("Password").fill(phrase);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await giveCode(page, key);
+    await expect(page).toHaveTitle("Writing app");
+    expect(new URL(page.url()).searchParams.get("error")).toBe("unsupported_response_type");
+  });
 });
 
 /** Keep the grant live while its two calendar dates stay fixed in screenshots. */

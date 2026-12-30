@@ -773,7 +773,7 @@ func TestNoCORS(t *testing.T) {
 // TestAPIAndWebsiteAgree: a post published through the API and one
 // published through the pad, from the same input, each in a blog made
 // alike, are stored alike in every column but their IDs and times, and
-// queue the same jobs.
+// queue the same jobs of a site that neither federates nor sends mail.
 func TestAPIAndWebsiteAgree(t *testing.T) {
 	testtier.Slow(t)
 	p := newProof(t)

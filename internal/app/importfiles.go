@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/divbast/pisati/internal/core/account"
@@ -94,9 +95,9 @@ func (i *Import) Made() error {
 // of files, in order, and says what became of each. Each file is read
 // by importfile.Read and made through Posts.Create, saved as HowSave
 // under a key of its own, each in its own transaction, so that one
-// file's refusal leaves the others: the first 16 bytes of the SHA-256 of
-// key and the file's place in files, as 8 bytes, big-endian, so that the
-// same files sent again under the same key find the drafts they made.
+// file's refusal leaves the others. The key is made by fileKey, of key and
+// the file, so that the same files sent again under the same key find the
+// drafts they made, and another file makes its own.
 // The zero key is none, and gives each file none. A page takes the
 // place in the blog's menu after its last page's, and each page made
 // after it the next, in the order of files; past MaxMenuPlace, they share
@@ -153,7 +154,7 @@ func (i *Import) Files(ctx context.Context, s Session, blogID account.PublicID, 
 	}
 	out := make([]Imported, 0, len(files))
 	for n, f := range files {
-		im, err := i.file(ctx, s, blogID, fileKey(key, n), f, min(top+1, post.MaxMenuPlace), tagsIn)
+		im, err := i.file(ctx, s, blogID, fileKey(key, n, f), f, min(top+1, post.MaxMenuPlace), tagsIn)
 		if err != nil {
 			return nil, err
 		}
@@ -214,16 +215,18 @@ func fileRefused(err error) bool {
 	return conflict && (errors.Is(err, post.ErrPostLimit) || errors.Is(err, post.ErrPageLimit))
 }
 
-// fileKey returns the key of the file at place n of an import sent
-// under key: the first 16 bytes of the SHA-256 of key and n, as 8 bytes,
-// big-endian; the zero CreateKey for the zero key.
-func fileKey(key CreateKey, n int) CreateKey {
+// fileKey returns the key of f, the file at place n of an import sent under
+// key: the first 16 bytes of the SHA-256 of key; n and the length of f's
+// name, each as 8 bytes, big-endian; the name; and f's bytes. It is the zero
+// CreateKey for the zero key.
+func fileKey(key CreateKey, n int, f ImportFile) CreateKey {
 	if key == (CreateKey{}) {
 		return CreateKey{}
 	}
-	var b [len(key) + 8]byte
-	copy(b[:], key[:])
-	binary.BigEndian.PutUint64(b[len(key):], uint64(n)) //nolint:gosec // G115: n is a place in a slice, never negative
-	sum := sha256.Sum256(b[:])
+	b := slices.Clone(key[:])
+	b = binary.BigEndian.AppendUint64(b, uint64(n)) //nolint:gosec // G115: n is a place in a slice, never negative
+	b = binary.BigEndian.AppendUint64(b, uint64(len(f.Name)))
+	b = slices.Concat(b, []byte(f.Name), f.Data)
+	sum := sha256.Sum256(b)
 	return CreateKey(sum[:16])
 }

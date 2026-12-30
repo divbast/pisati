@@ -13,8 +13,8 @@ import (
 )
 
 // addTags returns text with the tags n names that it does not hold yet
-// added, in order and each once, as one last line of hashtags after a
-// blank line, and the tags that are no hashtag. n is a list of text, or
+// added, in order and each once, as render.AddTags adds them, on one last
+// line of hashtags, and the tags that are no hashtag. n is a list of text, or
 // one text split at commas and white space; each tag loses a leading #
 // and its white space. A tag that tagsIn does not give back as one
 // hashtag in font, the same by its key, is left out, as every tag is in a

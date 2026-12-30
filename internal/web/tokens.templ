@@ -12,7 +12,7 @@ import (
 )
 
 // tokensContent is the list of the account's tokens: its heading and what
-// a token is; while the site's API is off, the line that says so, and
+// a token is; while the site's API and apps are off, the line that says so, and
 // otherwise the link to the form that makes one; then the tokens, the
 // live ones first, each with a button that revokes it, described by its
 // name, then those that ended, until the sweep removes them. Every form
@@ -20,8 +20,8 @@ import (
 templ tokensContent(l msg.Lang, v tokensView) {
 	<h1>{ msg.TokensTitle(l) }</h1>
 	<p>{ msg.TokensIntro(l) }</p>
-	if v.apiOff {
-		<p>{ msg.TokenAPIOff(l) }</p>
+	if v.tokensOff {
+		<p>{ msg.TokensOff(l) }</p>
 	} else {
 		<p><a href={ templ.SafeURL(accountTokenNewPath) }>{ msg.NewTokenTitle(l) }</a></p>
 	}

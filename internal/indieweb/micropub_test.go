@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/indieweb"
 	"github.com/divbast/pisati/internal/testtier"
@@ -40,7 +41,7 @@ func TestRecommendationExamplesMakePosts(t *testing.T) {
 			p.send(204, example(op, at))
 		}
 		s := p.send(200, source(at)).Body.String()
-		for _, field := range []string{"Pier", "Lake", "#blue"} {
+		for _, field := range []string{"Pier", "Lake", `"blue"`} {
 			if !strings.Contains(s, field) {
 				t.Fatal("missing property", field)
 			}
@@ -138,10 +139,21 @@ func TestPostStatusDraft(t *testing.T) {
 	p.checkState("draft")
 }
 
+// TestDraftTokenAlwaysDrafts: a token that may only draft makes drafts, and
+// queues nothing for the fediverse or mail, which a published post does.
 func TestDraftTokenAlwaysDrafts(t *testing.T) {
 	testtier.Slow(t)
 
 	p := newPublisher(t)
+	p.create("content=a")
+	var kinds []string
+	for _, job := range p.jobs.queued {
+		kinds = append(kinds, job.Kind())
+	}
+	if !slices.Contains(kinds, app.FederateArgs{}.Kind()) || !slices.Contains(kinds, app.MailingArgs{}.Kind()) {
+		t.Fatal("a published post queued only", kinds)
+	}
+	p.jobs.queued = nil
 	p.key = p.makeToken("draft")
 
 	for _, extra := range []string{"", "&post-status=published"} {
@@ -200,7 +212,7 @@ func TestHTMLContentIsKept(t *testing.T) {
 	testtier.Slow(t)
 
 	p := newPublisher(t)
-	p.send(201, `{"type":["h-entry"],"properties":{"content":[{"html":"<p>x</p><script>y</script>","value":"y"},"ignored"]}}`)
+	p.send(201, `{"type":["h-entry"],"properties":{"content":[{"html":"<p>x</p><script>y</script>","value":"y"}]}}`)
 	var body, html string
 	must(t, p.db.DB().QueryRowContext(t.Context(), "SELECT body,html FROM revisions LIMIT 1").Scan(&body, &html))
 	if body != "<p>x</p><script>y</script>" || strings.Contains(html, "<script>") {
@@ -213,7 +225,7 @@ func TestCategoriesBecomeHashtags(t *testing.T) {
 
 	p := newPublisher(t)
 	at := p.create("content=hello&category[]=red&category[]=blue")
-	if !strings.Contains(p.send(200, source(at)).Body.String(), "#red #blue") {
+	if !strings.Contains(p.send(200, source(at)).Body.String(), `"red","blue"`) {
 		t.Fatal("categories")
 	}
 }
@@ -262,19 +274,61 @@ func TestOneBlogTokens(t *testing.T) {
 	}
 }
 
+// TestUnfinishedTextStaysPrivate: while a published post has an autosaved
+// text its readers don't see, an app's edit is refused and changes
+// nothing; turning the post into a draft is not.
+func TestUnfinishedTextStaysPrivate(t *testing.T) {
+	testtier.Slow(t)
+	p := newPublisher(t)
+	at := p.create("content=finished")
+	var raw string
+	must(t, p.db.DB().QueryRowContext(t.Context(), "SELECT public_id FROM posts").Scan(&raw))
+	id, ok := account.ParsePublicID(raw)
+	if !ok {
+		t.Fatal("post ID")
+	}
+	view := func() app.PostView {
+		t.Helper()
+		v, err := p.d.Posts.Get(t.Context(), p.session(), id)
+		must(t, err)
+		return v
+	}
+	v := view()
+	e := v.Copy.Edit
+	e.Blog, e.Text = account.PublicID{}, "half written"
+	_, err := p.d.Posts.Save(t.Context(), p.session(), id, v.Copy.Version, e, app.HowAutosave)
+	must(t, err)
+	before := view()
+
+	p.send(409, update(at, `"add":{"category":["red"]}`))
+	p.send(409, update(at, `"replace":{"content":["new"]}`))
+	if after := view(); after.Copy.Version != before.Copy.Version || !after.Changed {
+		t.Fatal("a refused edit changed the post")
+	}
+	p.send(201, update(at, `"replace":{"post-status":["draft"]}`))
+	p.checkState("draft")
+	if text := view().Copy.Text; text != "half written" {
+		t.Fatalf("the draft's text is %q", text)
+	}
+}
+
 func TestUpdateOperations(t *testing.T) {
 	testtier.Slow(t)
 
 	p := newPublisher(t)
 	at := p.create("content=hello&name=First&post-status=draft&mp-slug=first")
 	p.send(204, update(at, `"add":{"category":["red","blue"]},"delete":["name"]`))
-	p.send(204, update(at, `"delete":{"category":["blue"]},"replace":{"content":[{"unsupported":true}]}`))
+	p.send(204, update(at, `"delete":{"category":["blue"]},"replace":{"photo":[{"unsupported":true}]}`))
 	s := p.send(200, source(at)).Body.String()
-	if strings.Contains(s, "blue") || strings.Contains(s, "First") || !strings.Contains(s, "#red") || !strings.Contains(s, "hello") {
+	if strings.Contains(s, "blue") || strings.Contains(s, "First") || !strings.Contains(s, `"red"`) || !strings.Contains(s, "hello") {
 		t.Fatal("properties")
 	}
 	p.send(400, update(at, `"add":{"content":["bad"]}`))
 	p.send(400, update(at, `"replace":{"content":[]}`))
+	for _, name := range []string{"content", "published", "mp-slug", "post-status"} {
+		p.send(400, update(at, `"delete":["`+name+`"]`))
+		p.send(400, update(at, `"delete":{"`+name+`":["hello"]}`))
+	}
 	pub := p.send(201, update(at, `"replace":{"post-status":["published"]}`)).Header().Get("Location")
 	if pub != baseURL+"/alice/first" {
 		t.Fatal("published URL")
@@ -318,23 +372,32 @@ func (p *publisher) sourceProperties(at string) map[string][]string {
 	return item.Properties
 }
 
-func TestReplaceContentPreservesCategories(t *testing.T) {
+// TestTextAndTagsRoundTrip: an app reads a post's text without its last
+// line of hashtags, and those as its categories, so that what it sends
+// back of either changes that alone; and a text it sends keeps every
+// hashtag in it.
+func TestTextAndTagsRoundTrip(t *testing.T) {
 	testtier.Slow(t)
 	p := newPublisher(t)
-	at := p.create("content=old+%23inline+text&category=red")
-	for _, tc := range []struct {
-		change, suffix string
-		tags           []string
+	at := p.create("content=" + url.QueryEscape("Old #inline text\n\n#red #blue\n") + "&category=New+York")
+	for _, step := range []struct {
+		change, text string
+		tags         []string
 	}{
-		{`"replace":{"content":["New #prose here"]}`, "\n\n#red", []string{"prose", "red"}},
-		{`"replace":{"content":["New #prose here"]},"add":{"category":["blue"]}`, "\n\n#red #blue", []string{"prose", "red", "blue"}},
-		{`"replace":{"content":["New #prose here"],"category":["green"]}`, "\n\n#green", []string{"prose", "green"}},
-		{`"replace":{"content":["New #prose here"]},"delete":["category"]`, "", []string{"prose"}},
+		{"", "Old #inline text", []string{"red", "blue", "NewYork"}},
+		{`"delete":{"category":["New York"]}`, "Old #inline text", []string{"red", "blue"}},
+		{`"replace":{"content":["Old #inline text"],"category":["red"]}`, "Old #inline text", []string{"red"}},
+		{`"replace":{"content":["New #red #prose here"]}`, "New #red #prose here", []string{"red"}},
+		{`"add":{"category":["prose"]}`, "New #red #prose here", []string{"red", "prose"}},
+		{`"replace":{"content":["Newer\r\n\r\n#typed"]},"add":{"category":["green"]}`, "Newer", []string{"typed", "red", "prose", "green"}},
+		{`"replace":{"content":["Newest"]},"delete":["category"]`, "Newest", []string{}},
 	} {
-		p.send(204, update(at, tc.change))
+		if step.change != "" {
+			p.send(204, update(at, step.change))
+		}
 		props := p.sourceProperties(at)
-		if !slices.Equal(props["content"], []string{"New #prose here" + tc.suffix}) || !slices.Equal(props["category"], tc.tags) {
-			t.Errorf("after %s got %v", tc.change, props)
+		if !slices.Equal(props["content"], []string{step.text}) || !slices.Equal(props["category"], step.tags) {
+			t.Errorf("after %s got %q", step.change, props)
 		}
 	}
 }
@@ -374,6 +437,19 @@ func TestSourceQuery(t *testing.T) {
 	}
 }
 
+// TestFaultIsLogged: a fault of the server's is logged with its cause.
+func TestFaultIsLogged(t *testing.T) {
+	testtier.Slow(t)
+	p := newPublisher(t)
+	at := p.create("content=hello")
+	_, err := p.db.DB().ExecContext(t.Context(), "ALTER TABLE post_slugs RENAME TO gone")
+	must(t, err)
+	p.send(500, source(at))
+	if logs := p.logs.String(); !strings.Contains(logs, "post_slugs") {
+		t.Fatalf("logged %q", logs)
+	}
+}
+
 func TestSuspendedBlog(t *testing.T) {
 	testtier.Slow(t)
 
@@ -391,11 +467,11 @@ func TestCategoryEditsKeepTheLastLine(t *testing.T) {
 	p.send(204, update(at, `"add":{"category":["blue"]}`))
 	p.send(204, update(at, `"delete":{"category":["red","prose"]}`))
 	s := p.send(200, source(at)).Body.String()
-	if !strings.Contains(s, "#prose") || !strings.Contains(s, "#blue") || strings.Contains(s, "#red") {
+	if !strings.Contains(s, "#prose") || !strings.Contains(s, `"blue"`) || strings.Contains(s, `"red"`) {
 		t.Fatal("wrong line changed")
 	}
 	p.send(204, update(at, `"replace":{"category":["green"]}`))
-	if !strings.Contains(p.send(200, source(at)).Body.String(), "#green") {
+	if !strings.Contains(p.send(200, source(at)).Body.String(), `"green"`) {
 		t.Fatal("missing replacement")
 	}
 }
@@ -407,12 +483,12 @@ func TestUnsupportedValuesDoNotClearProperties(t *testing.T) {
 	at := p.create("content=hello&category=red&name=World")
 	p.send(204, update(at, `"replace":{"name":[{"html":"unsupported"}],"category":[{"html":"unsupported"}],"in-reply-to":["elsewhere"]}`))
 	s := p.send(200, source(at)).Body.String()
-	if !strings.Contains(s, "World") || !strings.Contains(s, "#red") {
+	if !strings.Contains(s, "World") || !strings.Contains(s, `"red"`) {
 		t.Fatal("unsupported values cleared fields")
 	}
 	p.send(204, update(at, `"replace":{"name":[],"category":[]}`))
 	s = p.send(200, source(at)).Body.String()
-	if strings.Contains(s, "World") || strings.Contains(s, "#red") {
+	if strings.Contains(s, "World") || strings.Contains(s, `"red"`) {
 		t.Fatal("empty replacements ignored")
 	}
 }
@@ -425,33 +501,27 @@ func TestCategoryBeyondIndexLimit(t *testing.T) {
 		text.WriteString(" #tag" + strconv.Itoa(i))
 	}
 	prose := text.String()
-	for name, op := range map[string]struct{ change, suffix string }{
-		"clear":   {`"delete":["category"]`, ""},
-		"replace": {`"replace":{"category":["new"]}`, "\n\n#new"},
-		"remove":  {`"delete":{"category":["old"]}`, ""},
+	for name, op := range map[string]struct {
+		change string
+		tags   []string
+	}{
+		"clear":   {`"delete":["category"]`, []string{}},
+		"replace": {`"replace":{"category":["new"]}`, []string{"new"}},
+		"remove":  {`"delete":{"category":["old"]}`, []string{}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPublisher(t)
 			at := p.create("content=" + url.QueryEscape(prose) + "&category=old")
-			content := func() string {
-				var item struct {
-					Properties struct {
-						Content []string `json:"content"`
-					} `json:"properties"`
+			check := func(tags []string) {
+				t.Helper()
+				props := p.sourceProperties(at)
+				if !slices.Equal(props["content"], []string{prose}) || !slices.Equal(props["category"], tags) {
+					t.Fatalf("got %q", props)
 				}
-				must(t, json.Unmarshal(p.send(200, source(at)).Body.Bytes(), &item))
-				if len(item.Properties.Content) != 1 {
-					t.Fatal("expected one content value")
-				}
-				return item.Properties.Content[0]
 			}
-			if content() != prose+"\n\n#old" {
-				t.Fatal("missing initial category")
-			}
+			check([]string{"old"})
 			p.send(204, update(at, op.change))
-			if content() != prose+op.suffix {
-				t.Fatal("wrong category line or changed prose")
-			}
+			check(op.tags)
 		})
 	}
 }

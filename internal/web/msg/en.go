@@ -1660,8 +1660,8 @@ func (english) tokenTooMany(n int) string {
 	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before making another."
 }
 
-func (english) tokenAPIOff() string {
-	return "The API is turned off on this site, so new tokens can't be made. You can still revoke the ones below."
+func (english) tokensOff() string {
+	return "The API and writing apps are turned off on this site, so new tokens can't be made. You can still revoke the ones below."
 }
 
 // tokenScopeHint says what a token with the scope sc may do.
@@ -2784,7 +2784,7 @@ func (english) consentProblem(why app.ConsentFault) string {
 	case app.AppFaultTooLong:
 		return "The app's request is too long."
 	case app.AppFaultNoBlog:
-		return "None of your blogs can be used with apps. A blog that is private or behind a password can't be."
+		return "None of your blogs can be used with apps. A blog can't be when it is private, behind a password, or on a site that only members can read."
 	case app.AppFaultSuspended:
 		return "This blog is suspended, so no app can be approved for it."
 	case app.AppFaultEnded:

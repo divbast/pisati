@@ -68,7 +68,7 @@ func (a *appClients) details(ctx context.Context, id indieauth.ClientID) ClientD
 			if ctx.Err() != nil {
 				return ClientDetails{}
 			}
-			a.log.WarnContext(ctx, "could not fetch app details", "host", id.Host(), "kind", req.kind)
+			a.log.WarnContext(ctx, "could not fetch app details", "host", id.Host(), "kind", req.kind, "status", req.status)
 		}
 		a.remember(key, c)
 	}
@@ -111,6 +111,8 @@ type appTransport interface {
 type appRequest struct {
 	d           appTransport
 	agent, kind string
+	// status is the answer's, 0 for none.
+	status int
 }
 
 func (r *appRequest) Do(req *http.Request) (*http.Response, error) {
@@ -125,6 +127,10 @@ func (r *appRequest) Do(req *http.Request) (*http.Response, error) {
 		r.kind = "timeout"
 	case err != nil:
 		r.kind = "transport"
+	default:
+		if r.status = resp.StatusCode; r.status != http.StatusOK {
+			r.kind = "status"
+		}
 	}
 	return resp, err
 }

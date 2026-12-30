@@ -49,8 +49,10 @@ func TestDropTags(t *testing.T) {
 		{"Text\n#tag", "Text\n#tag"},
 		{"Text\n\n#tag prose", "Text\n\n#tag prose"},
 		{"Text\n\n#tag #bad!", "Text\n\n#tag #bad!"},
+		{"Text\n\n#tag #other\n", "Text\n\n#other"},
+		{"Text\n\n#NewYork", "Text"},
 	} {
-		got, err := render.DropTags(c.text, render.FontSerif, []string{"TAG"}, read)
+		got, err := render.DropTags(c.text, render.FontSerif, []string{"TAG", "New York"}, read)
 		if err != nil || got != c.want {
 			t.Errorf("DropTags(%q) = %q, %v; want %q", c.text, got, err, c.want)
 		}

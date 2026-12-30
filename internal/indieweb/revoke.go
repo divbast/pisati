@@ -17,7 +17,7 @@ func (s *server) revoke(w http.ResponseWriter, r *http.Request, form url.Values)
 		return
 	}
 	if err := s.d.Tokens.RevokePresented(r.Context(), token); err != nil {
-		s.failed(w, r)
+		s.failed(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)

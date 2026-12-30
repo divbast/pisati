@@ -16,7 +16,7 @@ func (s *server) metadata(w *writer, r *http.Request) {
 		Scopes: []string{"read", "create", "update", "delete", "draft"},
 	}).JSON()
 	if err != nil {
-		s.failed(w, r)
+		s.failed(w, r, err)
 		return
 	}
 	w.public = true

@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/micropub"
 )
 
@@ -26,10 +27,15 @@ func first(p micropub.Properties, k string) string {
 		return ""
 	}
 	v := p[k][0]
-	if k == "content" && v.IsHTML {
-		return v.HTML
+	if k != "content" {
+		return v.Text
 	}
-	return v.Text
+	// A form sends CR LF line breaks, which would hide a last line of
+	// hashtags until the post is stored.
+	if v.IsHTML {
+		return post.LineFeeds(v.HTML)
+	}
+	return post.LineFeeds(v.Text)
 }
 
 func categories(p micropub.Properties) []string {
@@ -110,7 +116,7 @@ func (c mpCall) create(ctx context.Context, w http.ResponseWriter, op micropub.C
 	if err := setDate(&e, first(op.Props, "published")); err != nil {
 		return err
 	}
-	text, _, err := render.AddTags(e.Text, e.Font, categories(op.Props), c.tags)
+	text, _, err := render.AddLineTags(e.Text, e.Font, categories(op.Props), c.tags)
 	if err != nil {
 		return err
 	}
@@ -119,5 +125,16 @@ func (c mpCall) create(ctx context.Context, w http.ResponseWriter, op micropub.C
 	if err != nil {
 		return err
 	}
-	return c.written(ctx, w, made.ID, h.CreateAction(), "")
+	// The post is stored. An error now would have the app send it again,
+	// so a failed read answers the address that always names the post.
+	at := c.d.Base.String() + c.draftPrefix() + made.ID.String()
+	if v, err := c.read(ctx, made.ID, h.CreateAction()); err != nil {
+		id, _ := httpx.RequestIDFrom(ctx)
+		c.d.Log.ErrorContext(ctx, "a post made by a writing app cannot be read back", "request_id", id, "error", err)
+	} else {
+		at = c.location(v)
+	}
+	w.Header().Set("Location", at)
+	w.WriteHeader(http.StatusCreated)
+	return nil
 }

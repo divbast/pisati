@@ -98,19 +98,21 @@ func (s *Site) consent(w http.ResponseWriter, r *http.Request) {
 		s.answerConsent(w, r, app.Consent{}, err, f.Get("request"))
 		return
 	}
-	// A browser applies form-action to a POST redirect, including its
-	// external destination. A fresh document can navigate there itself.
+	//nolint:contextcheck // templ takes the request context at Render in renderPage, not when it builds the component.
+	s.returnToApp(w, r, to)
+}
+
+// returnToApp answers with a page that sends the browser on to the app, at
+// to. A browser applies form-action to every redirect that follows a form,
+// so one to the app would be blocked after the consent form, and after the
+// sign-in and confirm forms that lead back here. A fresh document can
+// navigate there itself.
+func (s *Site) returnToApp(w http.ResponseWriter, r *http.Request, to string) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	text := msg.ContinueButton(msg.English)
 	p := s.consentPage(r, text)
 	p.refresh = to
-	//nolint:contextcheck // templ receives the request context at Render in renderPage.
 	s.renderPage(w, r, http.StatusOK, p, providerRedirect(text, to))
-}
-
-func returnToApp(w http.ResponseWriter, to string) {
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	redirectTo(w, to)
 }
 
 func (s *Site) answerConsent(w http.ResponseWriter, r *http.Request, c app.Consent, err error, query string) {
@@ -132,7 +134,7 @@ func (s *Site) answerConsent(w http.ResponseWriter, r *http.Request, c app.Conse
 		return
 	}
 	if e, ok := errors.AsType[*app.ConsentRedirectError](err); ok {
-		returnToApp(w, e.To)
+		s.returnToApp(w, r, e.To)
 		return
 	}
 	if e, ok := errors.AsType[*app.ConsentLimitError](err); ok {

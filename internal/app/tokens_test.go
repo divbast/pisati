@@ -211,9 +211,9 @@ func TestMakeRefusesHandBuiltForms(t *testing.T) {
 
 	exec(t, w.s, `UPDATE site_settings SET api = 0`)
 	_, err := w.tokens.Make(t.Context(), w.sess(t, w.alice), readAll("script"))
-	conflict(app.ErrAPIOff)(t, err)
+	conflict(app.ErrTokensOff)(t, err)
 	if got := trail(t, w.s, w.alice.acct.ID); got != (tokenTrail{}) {
-		t.Errorf("a token asked for with the API off left %+v", got)
+		t.Errorf("a token asked for with the API and apps off left %+v", got)
 	}
 	exec(t, w.s, `UPDATE site_settings SET api = 1`)
 

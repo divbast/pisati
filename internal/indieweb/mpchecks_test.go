@@ -83,7 +83,7 @@ func TestUpdateMeetsANewerVersion(t *testing.T) {
 		}
 		p.send(status, update(at, `"add":{"category":["added"]}`))
 		s := p.send(200, source(at)).Body.String()
-		if left != 0 || !strings.Contains(s, "next") || strings.Contains(s, "#added") != (n == 1) {
+		if left != 0 || !strings.Contains(s, "next") || strings.Contains(s, `"added"`) != (n == 1) {
 			t.Fatal("stale save", n)
 		}
 	}

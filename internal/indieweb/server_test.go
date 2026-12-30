@@ -255,7 +255,7 @@ func TestPanicStaysPrivate(t *testing.T) {
 	a := w.call("POST", indieweb.TokenPath, "", func(r *http.Request) { r.Body = io.NopCloser(failedBody{credential}) })
 	wantError(t, a, 500, "server_error")
 	logs := w.logs.String()
-	if strings.Contains(logs+a.Body.String(), credential) || !strings.Contains(logs, indieweb.TokenPath) || !strings.Contains(logs, "server_error") {
+	if strings.Contains(logs+a.Body.String(), credential) || !strings.Contains(logs, indieweb.TokenPath) || !strings.Contains(logs, "a value of type *errors.errorString") {
 		t.Fatal("unsafe or missing diagnostics")
 	}
 }

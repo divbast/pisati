@@ -100,6 +100,34 @@ func TestImportMakesDraftsOnly(t *testing.T) {
 	}
 }
 
+// TestImportSentAgainKnowsItsFiles: under one form's key, a file sent again
+// finds the draft it made, though the writer has edited it since, and one
+// with another text or name makes a draft of its own.
+func TestImportSentAgainKnowsItsFiles(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	i, key := w.newImport(t), newKey(t)
+	send := func(f app.ImportFile) account.PublicID {
+		t.Helper()
+		got, err := i.Files(t.Context(), w.sess(t, alice), alice.blog.PublicID, key, []app.ImportFile{f})
+		if err != nil {
+			t.Fatalf("Files: %v", err)
+		}
+		wantMade(t, got[0])
+		return got[0].Post
+	}
+	first := send(file("trip.md", "We went north."))
+	exec(t, w.s, `UPDATE posts SET body = 'Edited.', version = version + 1 WHERE public_id = ?`, first.String())
+	if again := send(file("trip.md", "We went north.")); again != first {
+		t.Errorf("the same file made %s, want the first draft, %s", again, first)
+	}
+	other, renamed := send(file("trip.md", "We went south.")), send(file("notes.md", "We went north."))
+	if other == first || renamed == first || other == renamed {
+		t.Errorf("another text made %s and another name %s, want drafts apart from %s", other, renamed, first)
+	}
+}
+
 // TestImportEachFileOnItsOwn: a file refused among three leaves the other
 // two made; two files of one name make two drafts, the second's slug
 // ending -2, while a slug the front matter names that another post has

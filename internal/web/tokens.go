@@ -77,11 +77,11 @@ type tokenRow struct {
 	live                                     bool
 }
 
-// tokensView is what the list of tokens shows: whether the site's API is
-// off, which says so in place of the link to the form, and the account's
+// tokensView is what the list of tokens shows: whether the site's API
+// and writing apps are both off, which it says in place of the link to the form, and the account's
 // tokens, the live ones first, then those that ended.
 type tokensView struct {
-	apiOff      bool
+	tokensOff   bool
 	live, ended []tokenRow
 }
 
@@ -121,9 +121,11 @@ type tokenShown struct {
 	ends  time.Time
 }
 
-// apiOff reports whether the site's API is off for the answer to r.
-func (s *Site) apiOff(r *http.Request) bool {
-	return s.siteSettings(r).API != site.On
+// tokensOff reports whether no token can be made on the site, for the answer to
+// r: its API and writing apps are both off.
+func (s *Site) tokensOff(r *http.Request) bool {
+	set := s.siteSettings(r)
+	return set.API != site.On && set.Apps != site.On
 }
 
 // tokensPage serves the list of the signed-in account's tokens.
@@ -132,7 +134,7 @@ func (s *Site) tokensPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // showTokens answers 200 with the list of the account's tokens, as
-// app.Tokens.List gives them, saying so when the site's API is off.
+// app.Tokens.List gives them, saying so when no new one can be made.
 func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	sess, _ := SessionFrom(r.Context())
@@ -141,7 +143,7 @@ func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
-	v := tokensView{apiOff: s.apiOff(r)}
+	v := tokensView{tokensOff: s.tokensOff(r)}
 	appsOff := s.siteSettings(r).Apps != site.On
 	for _, info := range list.Tokens {
 		row, err := tokenRowOf(l, info, list.At)
@@ -200,10 +202,10 @@ func tokenRowOf(l msg.Lang, info app.TokenInfo, now time.Time) (tokenRow, error)
 // newTokenPage serves the form that makes a token: every scope unticked,
 // all the account's blogs chosen, and 90 days. A session that is not
 // fresh is sent to confirm it is its user first, and back here, as the
-// form's answer would be; with the site's API off, the list of tokens
+// form's answer would be; with the site's API and apps off, the list of tokens
 // says so in its place.
 func (s *Site) newTokenPage(w http.ResponseWriter, r *http.Request) {
-	if s.apiOff(r) {
+	if s.tokensOff(r) {
 		s.showTokens(w, r)
 		return
 	}
@@ -243,13 +245,13 @@ func (s *Site) showTokenForm(w http.ResponseWriter, r *http.Request, f tokenForm
 // many tokens as an account may have, the form again, saying so; a life
 // the form does not offer, 400. A session that has not just stepped up
 // is sent to confirm it is its user, and back to the form, as WriteError
-// sends it. With the site's API off, the list of tokens says so.
+// sends it. With the site's API and apps off, the list of tokens says so.
 func (s *Site) makeToken(w http.ResponseWriter, r *http.Request) {
 	form, ok := s.readForm(w, r, tokenNameField, tokenScopesField, tokenReachField, tokenBlogsField, tokenLifeField)
 	if !ok {
 		return
 	}
-	if s.apiOff(r) {
+	if s.tokensOff(r) {
 		s.showTokens(w, r)
 		return
 	}
@@ -291,7 +293,7 @@ func (s *Site) makeToken(w http.ResponseWriter, r *http.Request) {
 		s.showTokenForm(w, r, again, chosen)
 		return
 	}
-	if errors.Is(err, app.ErrAPIOff) {
+	if errors.Is(err, app.ErrTokensOff) {
 		s.showTokens(w, r)
 		return
 	}

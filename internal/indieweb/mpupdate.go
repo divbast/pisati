@@ -5,6 +5,8 @@ package indieweb
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -15,6 +17,10 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/micropub"
 )
+
+// errUnpublished refuses an edit of a post whose working copy holds changes
+// its readers don't see: saving the edit would make them public too.
+var errUnpublished = errors.New("the post has changes that are not public")
 
 func (c mpCall) update(ctx context.Context, w http.ResponseWriter, op micropub.Update) error {
 	id, err := c.resolve(ctx, op.URL, apitoken.ActUpdate)
@@ -36,6 +42,9 @@ func (c mpCall) update(ctx context.Context, w http.ResponseWriter, op micropub.U
 		if h == 0 {
 			w.WriteHeader(http.StatusNoContent)
 			return nil
+		}
+		if v.Changed && h != app.HowUnpublish {
+			return fmt.Errorf("%w: %w", &app.ConflictError{}, errUnpublished)
 		}
 		result, err := c.d.Posts.Save(ctx, c.caller, id, v.Copy.Version, edit, h)
 		if err != nil {
@@ -63,18 +72,31 @@ func how(v app.PostView, status string) app.How {
 	return app.HowPublish
 }
 
+// settles reports whether op replaces a property that holds one value. It
+// refuses adding to such a property, and deleting one a post always has.
+func settles(op micropub.Update) (bool, error) {
+	replaced := false
+	for _, key := range []string{"content", "name", "mp-slug", "published", "post-status"} {
+		if len(op.Add[key]) != 0 {
+			return false, invalid("This property takes one value, so it can't be added to")
+		}
+		if _, ok := op.Delete[key]; key != "name" && (ok || slices.Contains(op.DeleteAll, key)) {
+			return false, invalid("This property can't be deleted")
+		}
+		if _, ok := op.Replace[key]; ok {
+			replaced = true
+		}
+	}
+	return replaced, nil
+}
+
 func (c mpCall) apply(v app.PostView, op micropub.Update) (app.Edit, app.How, error) {
 	e := v.Copy.Edit
 	// A destination in the edit would request a move.
 	e.Blog = account.PublicID{}
-	changed := false
-	for _, key := range []string{"content", "name", "mp-slug", "published", "post-status"} {
-		if len(op.Add[key]) != 0 {
-			return e, 0, invalid("This property takes one value, so it can't be added to")
-		}
-		if _, ok := op.Replace[key]; ok {
-			changed = true
-		}
+	changed, err := settles(op)
+	if err != nil {
+		return e, 0, err
 	}
 	for k, dst := range map[string]*string{"name": &e.Title, "mp-slug": &e.Slug} {
 		if _, ok := op.Replace[k]; ok {
@@ -111,17 +133,16 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 	if !content && !replace && !dropAll && len(add)+len(drop) == 0 {
 		return false, nil
 	}
-	// Keep successive additions on one final line, so a later deletion
-	// can still reach them even after the index reaches its tag limit.
-	base, words, err := render.SplitTags(e.Text, e.Font, c.tags)
+	// The post's categories are its final line of hashtags, which source
+	// leaves out of the text: a new text keeps them, after its own.
+	text, words, err := render.SplitTags(e.Text, e.Font, c.tags)
 	if err != nil {
 		return false, err
 	}
-	// Replacing prose leaves the previous managed category line intact.
 	if content {
-		base = first(op.Replace, "content")
+		text = first(op.Replace, "content")
 		// As on creation, categories alone cannot supply the post.
-		if empty(app.Edit{Title: e.Title, Text: base}) {
+		if empty(app.Edit{Title: e.Title, Text: text}) {
 			return false, invalid(noContent)
 		}
 	}
@@ -129,11 +150,9 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 		words = categories(op.Replace)
 	}
 	if dropAll {
-		e.Text = base
-		return true, nil
+		words = nil
 	}
-	words = append(words, add...)
-	e.Text, _, err = render.AddTags(base, e.Font, words, c.tags)
+	e.Text, _, err = render.AddLineTags(text, e.Font, append(words, add...), c.tags)
 	if err != nil {
 		return false, err
 	}

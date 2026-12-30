@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/post"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/micropub"
 )
 
@@ -54,15 +56,21 @@ func (c mpCall) source(ctx context.Context, q micropub.SourceQuery) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	tags, err := c.tags(v.Copy.Text, v.Copy.Font)
+	// The final line of hashtags is the categories alone, so that an app
+	// sending back the text does not bring back one it removed.
+	text, words, err := render.SplitTags(v.Copy.Text, v.Copy.Font, c.tags)
 	if err != nil {
 		return nil, err
+	}
+	tags := make([]string, 0, len(words))
+	for _, word := range words {
+		tags = append(tags, strings.TrimPrefix(word, "#"))
 	}
 	status := "published"
 	if _, draft := v.Post.State.(post.Draft); draft {
 		status = "draft"
 	}
-	props := map[string][]string{"content": {v.Copy.Text}, "category": tags, "mp-slug": {v.Copy.Slug}, "post-status": {status}}
+	props := map[string][]string{"content": {text}, "category": tags, "mp-slug": {v.Copy.Slug}, "post-status": {status}}
 	if v.Copy.Title != "" {
 		props["name"] = []string{v.Copy.Title}
 	}

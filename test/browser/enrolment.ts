@@ -70,7 +70,7 @@ export async function signIn(page: Page, username: string, password: string): Pr
 
 /** Gives the code page the app's code now, for key, and sends it. */
 export async function giveCode(page: Page, key: string): Promise<void> {
-  await expect(page).toHaveURL("/login/code");
+  await expect(page).toHaveURL(/\/login\/code(?:\?|$)/u);
   await page.getByLabel("Code", { exact: true }).fill(totpCode(key, Date.now()));
   await page.getByRole("button", { name: "Sign in" }).click();
 }

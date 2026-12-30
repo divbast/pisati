@@ -80,11 +80,17 @@ func ParseText(s string) (Text, error) {
 	if !utf8.ValidString(s) {
 		return Text{}, ErrTextForm
 	}
-	t := strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	t := LineFeeds(s)
 	if len(t) > MaxTextBytes {
 		return Text{}, ErrTextLength
 	}
 	return Text{text: t}, nil
+}
+
+// LineFeeds returns s with each line break a line feed, as a Text has them:
+// each CR LF pair, and each carriage return alone, read as one.
+func LineFeeds(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
 // String returns the text, as Markdown.
