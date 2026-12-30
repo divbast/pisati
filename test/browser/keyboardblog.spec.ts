@@ -13,7 +13,7 @@ import { signedInWriter, writer } from "./blogs.ts";
 import { expect, test } from "./fixtures.ts";
 import { expectFocusShown, header, nextKey } from "./focus.ts";
 import { loaded } from "./posts.ts";
-import { command, editor, newRich } from "./richkit.ts";
+import { command, editor, newRich, test as richTest } from "./richkit.ts";
 
 test.use({ users: [writer] });
 
@@ -145,17 +145,17 @@ test("focus moves through the pad: title, text, settings, Save, Preview, Publish
   );
 });
 
-test("focus moves through the whole rich writing page in both directions", async ({
-  page,
-  browserName,
-}) => {
-  await newRich(page);
-  await expectOrder(
-    page,
-    browserName,
-    writingStops(page, [command(page, "bold"), editor(page)], "Open in the plain pad"),
-  );
-});
+richTest(
+  "focus moves through the whole rich writing page in both directions",
+  async ({ page, browserName }) => {
+    await newRich(page);
+    await expectOrder(
+      page,
+      browserName,
+      writingStops(page, [command(page, "bold"), editor(page)], "Open in the plain pad"),
+    );
+  },
+);
 
 test("focus moves through a blog's settings", async ({ page, browserName }) => {
   const { blog } = await signedInWriter(page);
