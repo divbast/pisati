@@ -51,7 +51,15 @@ it("debounces to 2 s and caps at 20 s", async () => {
   expect(f.sent).toEqual([
     {
       url: `/posts/${post}/autosave`,
-      fields: { version: "3", "post-title": "", text: "ab", lang: "en", do: "autosave" },
+      fields: {
+        version: "3",
+        editor: "",
+        wrote: "pad",
+        "post-title": "",
+        text: "ab",
+        lang: "en",
+        do: "autosave",
+      },
       timeout: 15_000,
     },
   ]);
@@ -150,16 +158,19 @@ it("removes the copy once saved", async () => {
   expect(f.store.has(copyKey)).toBe(false);
 });
 
+function otherCopy(): Promise<Response> {
+  return json(409, {
+    version: 7,
+    title: "Theirs",
+    text: "Saved in the other tab.",
+    saved: "1 December 2026, 09:59 UTC",
+    settings: [],
+    yours: [],
+  });
+}
+
 it("shows both texts on 409 and keeps the copy", async () => {
-  f.answer = () =>
-    json(409, {
-      version: 7,
-      title: "Theirs",
-      text: "Saved in the other tab.",
-      saved: "1 December 2026, 09:59 UTC",
-      settings: [],
-      yours: [],
-    });
+  f.answer = otherCopy;
   enhancePad(document, f.browser);
   type("Mine, typed here.");
   await vi.advanceTimersByTimeAsync(autosaveDelay);
@@ -257,4 +268,33 @@ it("counts the words once typing pauses, not at each key", async () => {
   expect(wordCount().textContent).toBe("1 word");
   await vi.advanceTimersByTimeAsync(1);
   expect(wordCount().textContent).toBe("3 words");
+});
+
+it("a fill tells the page", async () => {
+  const seen: string[] = [];
+  const form = element("form[data-pad]");
+  form.addEventListener(
+    "pisati-pad-filled",
+    (event: Readonly<{ bubbles: boolean; target: unknown }>) => {
+      expect(event.bubbles).toBe(true);
+      expect(event.target).toBe(form);
+      seen.push(field("text").value);
+    },
+  );
+  f.store.set(copyKey, JSON.stringify({ version: "2", title: "", text: "Restored" }));
+  f.answer = otherCopy;
+  enhancePad(document, f.browser);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toEqual(["Restored"]);
+  element("[data-pad-conflict] button[value=theirs]").click();
+  expect(seen).toEqual(["Restored", "Saved in the other tab."]);
+});
+
+it("a new post's address keeps editor, and no other part of the query", async () => {
+  render("new");
+  field("editor").value = "rich";
+  enhancePad(document, f.browser);
+  type("First words");
+  await vi.advanceTimersByTimeAsync(autosaveDelay);
+  expect(f.urls).toEqual([`/posts/${post}/edit?editor=rich`]);
 });

@@ -231,6 +231,15 @@ func (english) editorHelp() string {
 	return "Posts are stored as Markdown with either editor. " +
 		"You can open any post in the other editor from the writing page."
 }
+func (english) openRich() string { return "Open in the rich editor" }
+func (english) openPad() string  { return "Open in the plain pad" }
+func (english) richCodeFont() string {
+	return "Posts in the Code font are always written in the plain editor."
+}
+
+func (english) richSaveRefused() string {
+	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."
+}
 func (english) editorSaved() string { return "Your editor choice is saved." }
 
 func (english) securityTitle() string   { return "Sign-in and security" }

@@ -29,6 +29,8 @@ templ conflictContent(l msg.Lang, v conflictView) {
 	</div>
 	<form method="post" action={ templ.SafeURL(v.action) }>
 		<input type="hidden" name={ string(versionField) } value={ v.version }/>
+		@hiddenField(wroteField, v.yours.wrote.String())
+		@hiddenField(editorField, v.yours.asked)
 		@hiddenField(app.FieldPostTitle, v.yours.title)
 		@hiddenField(app.FieldBlog, v.yours.blog)
 		@hiddenField(kindField, v.yours.kind)

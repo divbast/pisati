@@ -53,6 +53,10 @@ var messages = map[string]func(msg.Lang) string{
 	"EditorPadLabel":         msg.EditorPadLabel,
 	"EditorRichLabel":        msg.EditorRichLabel,
 	"EditorHelp":             msg.EditorHelp,
+	"OpenRich":               msg.OpenRich,
+	"OpenPad":                msg.OpenPad,
+	"RichCodeFont":           msg.RichCodeFont,
+	"RichSaveRefused":        msg.RichSaveRefused,
 	"EditorSaved":            msg.EditorSaved,
 	"SessionsHeading":        msg.SessionsHeading,
 	"UnknownBrowser":         msg.UnknownBrowser,
@@ -828,6 +832,21 @@ func TestSecurityTextsApproved(t *testing.T) {
 		"SignOutOthersOffer": {
 			msg.SignOutOthersOffer(en), "Your sign-in methods changed. Sign out everywhere else too?",
 		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestRichTextsApproved(t *testing.T) {
+	t.Parallel()
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"OpenRich":        {msg.OpenRich(en), "Open in the rich editor"},
+		"OpenPad":         {msg.OpenPad(en), "Open in the plain pad"},
+		"RichCodeFont":    {msg.RichCodeFont(en), "Posts in the Code font are always written in the plain editor."},
+		"RichSaveRefused": {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

@@ -97,6 +97,7 @@ export function fill(doc: Document, form: HTMLFormElement, copy: Copy): void {
   if (copy.version !== "") {
     setVersion(doc, form, copy.version);
   }
+  form.dispatchEvent(new Event("pisati-pad-filled", { bubbles: true }));
 }
 
 /** Puts words in doc's element selector names, when it has one. */

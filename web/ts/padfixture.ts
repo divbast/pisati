@@ -79,6 +79,8 @@ export function render(which: "post" | "new" = "post", text = "Old text."): void
     <section hidden data-pad-kept></section>
     <form method="post" action="${which === "post" ? `/posts/${post}` : `/blogs/${blog}/write`}" ${data(which)}>
       ${hidden}
+      <input type="hidden" name="editor" value="">
+      <input type="hidden" name="wrote" value="pad">
       <input id="post-title" name="post-title" type="text" value="">
       <textarea id="text" name="text">${text}</textarea>
       <p hidden aria-live="polite" data-word-count></p>

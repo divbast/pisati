@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
@@ -1084,10 +1085,27 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title 
 
 // renderPad answers as render does, for the pad, which loads the pad's
 // script beside the page's own.
-func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
-	p := s.page(r, title)
+func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, v padView) {
+	if !v.suspended {
+		sess, _ := SessionFrom(r.Context())
+		setting, err := s.writing.Editor(r.Context(), sess)
+		if err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		font, _ := render.ParseFont(v.values.font)
+		v.rich = editorFor(setting, v.values.asked, font) == account.EditorRich
+		v.codeLine = font == render.FontCode && (setting == account.EditorRich || v.values.asked == account.EditorRich.String())
+	}
+	p := s.page(r, v.heading)
 	p.pad = assetOf(s.assets.PadTag)
-	s.renderPage(w, r, status, p, content)
+	if v.rich {
+		httpx.WithCSP(r.Context(), (*httpx.CSP).AllowHTTPSImages)
+		p.rich = assetOf(s.assets.RichTag)
+		p.styles = append(p.styles, s.maths.stylesheet())
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.renderPage(w, r, status, p, padContent(msg.English, v))
 }
 
 // renderPage answers with status and the page content shows, inside the
@@ -1127,8 +1145,8 @@ type page struct {
 	// password is the script of a page that sets a password, which the
 	// page loads beside script: none for any other page; passkey that
 	// of a page with a passkey ceremony, while the site offers passkeys;
-	// and pad the pad's.
-	password, passkey, pad asset
+	// and pad and rich the writing page's.
+	password, passkey, pad, rich asset
 	// refresh is where a meta refresh sends the browser at once, as the
 	// page that sends it to the OIDC provider does: "" for none.
 	refresh string

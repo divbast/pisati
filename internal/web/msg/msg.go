@@ -458,6 +458,18 @@ func EditorRichLabel(l Lang) string { return l.text().editorRichLabel() }
 // EditorHelp explains how the editors share posts.
 func EditorHelp(l Lang) string { return l.text().editorHelp() }
 
+// OpenRich labels the switch to the rich editor.
+func OpenRich(l Lang) string { return l.text().openRich() }
+
+// OpenPad labels the switch to the plain pad.
+func OpenPad(l Lang) string { return l.text().openPad() }
+
+// RichCodeFont explains why Code posts open in the pad.
+func RichCodeFont(l Lang) string { return l.text().richCodeFont() }
+
+// RichSaveRefused explains how to save when the earlier copy cannot be kept.
+func RichSaveRefused(l Lang) string { return l.text().richSaveRefused() }
+
 // EditorSaved confirms the editor preference was saved.
 func EditorSaved(l Lang) string { return l.text().editorSaved() }
 

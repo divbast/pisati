@@ -75,6 +75,9 @@ templ layout(p page) {
 			if p.pad.url != "" {
 				@scriptTag(p.pad, nonce)
 			}
+			if p.rich.url != "" {
+				@scriptTag(p.rich, nonce)
+			}
 		</head>
 		<body
 			if p.blogPage {
@@ -133,4 +136,3 @@ templ themeButton(p page, t theme, icon icons.Icon, label string) {
 		<span>{ label }</span>
 	</button>
 }
-

@@ -241,7 +241,9 @@ class Pad {
     this.post = post;
     moveForm(this.form, post);
     moveCopy(this.browser.store, before, this.key(), this.browser.tab);
-    this.browser.replaceURL(`/posts/${post}/edit`);
+    const editor = value(this.form, "editor");
+    const query = editor === "rich" || editor === "pad" ? `?editor=${editor}` : "";
+    this.browser.replaceURL(`/posts/${post}/edit${query}`);
     this.lock();
   }
 
