@@ -147,6 +147,13 @@ it("draws no address the renderer removes", () => {
     ["/post", true, false],
     ["https://", false, false],
     ["https://e.example/%zz", false, false],
+    ["https://%65.example/i", false, false],
+    ["//%65.example/i", false, false],
+    ["https://example.org/a b", false, false],
+    ["https://example.org/a\tb", false, false],
+    ["https://example.org/a\nb", false, false],
+    ["http\u017F://example.org/i", false, false],
+    ["HTTPS://example.org/a%20b", true, true],
   ] as const) {
     const node = configured.nodeFromJSON({
       ...paragraph,

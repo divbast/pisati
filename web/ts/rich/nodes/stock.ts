@@ -6,6 +6,7 @@ import { Image } from "@tiptap/extension-image";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { StarterKit } from "@tiptap/starter-kit";
 import type { Mark as PMMark } from "@tiptap/pm/model";
+import { alignLinks } from "./autolink.ts";
 import { choice, textAttribute, type NodeProps } from "./custom.ts";
 
 const line = "(text | image | footnoteMark | maths | hashtag | mention | htmlInline)*";
@@ -63,7 +64,15 @@ function block(node: Node): Node {
 // Keep the original address in the document, even when it cannot be
 // used in the page. URL alone repairs some malformed addresses.
 function parseable(value: string): boolean {
-  return !/[\p{Cc}\\]|%(?![\da-f]{2})/iu.test(value) && URL.canParse(value, "https://example.org/");
+  if (/[ \p{Cc}\\]|%(?![\da-f]{2})/iu.test(value)) return false;
+  // Go rejects percent escapes for ASCII bytes in the host. Browsers
+  // decode them, so check the original authority before parsing it.
+  const authority = /^(?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/([^/?#]*)/u.exec(value)?.[1];
+  if (authority !== undefined) {
+    const host = authority.slice(authority.lastIndexOf("@") + 1);
+    if (/%[0-7]/u.test(host)) return false;
+  }
+  return URL.canParse(value, "https://example.org/");
 }
 
 function linkAllowed(value: string, schemes: readonly string[]): boolean {
@@ -78,7 +87,7 @@ export const image = Image.configure({ inline: true }).extend({
   addAttributes: () => ({ src: textAttribute, alt: textAttribute, title: textAttribute }),
   renderHTML({ node }: NodeProps) {
     const src = String(node.attrs["src"]);
-    const allowed = /^https:\/\/[^/?#\\\s\p{Z}\p{Cc}]/iu.test(src) && parseable(src);
+    const allowed = /^[Hh][Tt][Tt][Pp][Ss]:\/\/[^/?#\\\s\p{Z}\p{Cc}]/u.test(src) && parseable(src);
     return [
       "img",
       {
@@ -126,6 +135,9 @@ export function kit(schemes: readonly string[]): AnyExtension {
             case "link":
               return part.extend({
                 priority: 99,
+                addProseMirrorPlugins() {
+                  return (this.parent?.() ?? []).map((plugin) => alignLinks(plugin));
+                },
                 addInputRules: () => [],
                 addAttributes: () => ({ href: textAttribute, title: textAttribute }),
                 renderHTML({ mark }: { readonly mark: PMMark }) {

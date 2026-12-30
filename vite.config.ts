@@ -239,12 +239,17 @@ export default defineConfig({
             {
               from: "package",
               package: "@tiptap/core",
-              name: ["Node", "Mark", "AnyExtension"],
+              name: ["Node", "Mark", "AnyExtension", "CommandProps"],
+            },
+            {
+              from: "package",
+              package: "prosemirror-state",
+              name: ["EditorState", "Transaction", "Plugin"],
             },
             {
               from: "package",
               package: "prosemirror-model",
-              name: ["Node", "Mark", "Fragment", "Schema"],
+              name: ["Node", "Mark", "MarkType", "Fragment", "Schema"],
             },
             // Vite's types, as Vite+ ships them.
             {
