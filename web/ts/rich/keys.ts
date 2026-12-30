@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { goToNextCell, isInTable } from "@tiptap/pm/tables";
 import { addRow } from "./panels.ts";
 
 interface TableView {
@@ -12,17 +13,11 @@ interface TableView {
 // Leave ordinary cell navigation to the table keymap. At the end,
 // build the same row as the panel and enter its first cell.
 function nextRow(view: TableView) {
-  const { $from } = view.state.selection;
-  if (
-    !["tableCell", "tableHeader"].includes($from.parent.type.name) ||
-    $from.index(-1) + 1 !== $from.node(-1).childCount ||
-    $from.index(-2) + 1 !== $from.node(-2).childCount
-  )
-    return false;
-  const tr = addRow(view.state);
-  view.dispatch(
-    tr.setSelection(TextSelection.near(tr.doc.resolve($from.after(-1)))).scrollIntoView(),
-  );
+  // Stock navigation starts at the later cell of a range, even
+  // when the writer dragged backwards from the final cell.
+  if (!isInTable(view.state) || goToNextCell(1)(view.state)) return false;
+  const { tr, at } = addRow(view.state);
+  view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(at))).scrollIntoView());
   return true;
 }
 

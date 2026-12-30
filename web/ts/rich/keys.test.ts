@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import { CellSelection } from "@tiptap/pm/tables";
 import { schema } from "./schema.ts";
 import { expect, it } from "vite-plus/test";
 import { editing, press } from "./richfixture.ts";
@@ -39,3 +40,37 @@ it("Tab moves through a table, then adds an aligned row unless Escape came first
   expect(editor.state.selection.$from.parent.attrs["align"]).toBe("center");
   editor.state.doc.check();
 });
+it.each([0, 1])(
+  "Tab appends an aligned row after a backwards cell selection spanning %i extra rows",
+  (span: number) => {
+    const header = schema.node("tableHeader", { align: "center" });
+    const cell = schema.node("tableCell", { align: "center" });
+    const row = (...cells: readonly (typeof cell)[]) => schema.node("tableRow", null, cells);
+    const table = schema.node("table", null, [
+      row(header, header),
+      row(cell, cell),
+      row(cell, cell),
+    ]);
+    const { dom, editor, first } = editing(schema.node("doc", null, table));
+    const positions: number[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === "tableCell") positions.push(pos);
+    });
+    const anchor = positions[3];
+    const head = positions[span === 0 ? 2 : 0];
+    if (anchor === undefined || head === undefined) throw new Error("Missing table cells");
+    editor.view.dispatch(
+      editor.state.tr.setSelection(CellSelection.create(editor.state.doc, anchor, head)),
+    );
+    expect(editor.state.selection.$from.index(-1)).toBe(0);
+    expect(press(dom, "Tab")).toBe(false);
+    expect(first()?.childCount).toBe(4);
+    expect(first()?.lastChild?.content.content.map((node) => String(node.attrs["align"]))).toEqual([
+      "center",
+      "center",
+    ]);
+    expect(editor.state.selection.$from.index(-2)).toBe(3);
+    expect(editor.state.selection.$from.index(-1)).toBe(0);
+    editor.state.doc.check();
+  },
+);

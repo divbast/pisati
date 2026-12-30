@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import type { Editor } from "@tiptap/core";
+import { selectionCell } from "@tiptap/pm/tables";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { imageAllowed, linkAllowed } from "./nodes/stock.ts";
 import { inlineExpression } from "./rules.ts";
@@ -108,13 +109,14 @@ function align(editor: Editing, choice: string) {
 }
 
 export function addRow(state: EditorState) {
-  const { schema, tr, selection } = state;
-  const { $from } = selection;
-  const header = $from.node(-2).child(0);
+  const { schema, tr } = state;
+  const cellPos = selectionCell(state);
+  const at = cellPos.after();
+  const header = cellPos.node(-1).child(0);
   const cells = header.content.content.map((cell) =>
     schema.node("tableCell", { align: cell.attrs["align"] as unknown }),
   );
-  return tr.insert($from.after(-1), schema.node("tableRow", null, cells));
+  return { tr: tr.insert(at, schema.node("tableRow", null, cells)), at };
 }
 
 // A single row has only headers, including its new last column.
@@ -135,7 +137,7 @@ function tableAction(panel: Panel, editor: Editing, action: string) {
       return cols > 0 && rows > 0 && commands.insertTable({ rows, cols });
     }
     case "add-row":
-      editor.view.dispatch(addRow(editor.state));
+      editor.view.dispatch(addRow(editor.state).tr);
       return true;
     case "add-column":
       return addColumn(editor);
