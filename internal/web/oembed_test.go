@@ -72,6 +72,27 @@ func TestEmbedFaultIsLogged(t *testing.T) {
 	}
 }
 
+// TestEmbedOfAPostBeingDrawnIsBusy: a post whose render is stale, and can't
+// be drawn at once, is no fault: both forms ask to be tried again.
+func TestEmbedOfAPostBeingDrawnIsBusy(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	p, _, _ := publishedEmbed(t)
+	var logs strings.Builder
+	h := embedSiteLogging(t, p, slog.New(slog.NewTextHandler(&logs, nil)))
+	p.exec(`UPDATE revisions SET renderer_version = 1, renderer_fingerprint = 'old', render_stamp = 'old'`)
+	// A closed Reading draws nothing, so the answer waits for no draw.
+	if err := p.reading.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{oembedURL(helloURL), embed.CardPrefix + "/uma/hello"} {
+		w := embedGet(t, h, path)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" || logs.Len() != 0 {
+			t.Errorf("%s = %d %v, logged %q", path, w.Code, w.Header(), logs.String())
+		}
+	}
+}
+
 const helloURL = origin + "/uma/hello"
 
 func oembedURL(raw string) string { return embed.OEmbedPath + "?url=" + url.QueryEscape(raw) }
