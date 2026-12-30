@@ -75,7 +75,7 @@ func (p *Posts) EditorKept(ctx context.Context, s Session, blog account.PublicID
 }
 
 // editorInput reads the settings a save uses, with the blog's own language
-// and direction. Until there is a post, there are no heading IDs or mention links.
+// and direction. The ID prefix and mention links use their zero values.
 func (p *Posts) editorInput(ctx context.Context, q *storedb.Queries, s Session, row storedb.Blog) (render.Input, error) {
 	role, err := roleOf(ctx, q, s.Account().ID)
 	if err != nil {

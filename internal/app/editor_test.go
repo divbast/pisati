@@ -14,6 +14,7 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/richdoc"
 	"github.com/divbast/pisati/internal/maths"
+	"github.com/divbast/pisati/internal/testtier"
 )
 
 func TestEditorDocument(t *testing.T) {
@@ -78,6 +79,7 @@ func TestEditorForAnotherBlog(t *testing.T) {
 }
 
 func TestEditorBusy(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
 	w.renderer, _ = newRendererOf(t, w.s, testFingerprint(), noTimeEngineOptions())
@@ -130,9 +132,6 @@ func TestEditorDrawRefuses(t *testing.T) {
 func TestEditorUncheckedMathsLogsBlog(t *testing.T) {
 	t.Parallel()
 	w := newPostWorld(t)
-	r, logs := newRenderer(t, w.s)
-	w.renderer = r
-	w.posts = w.newPosts(t, w.postJobs)
 	alice := w.writer(t, "alice", account.RoleUser)
 	s, id := w.sess(t, alice), alice.blog.PublicID
 	exec(t, w.s, `UPDATE blogs SET maths = 1 WHERE public_id = ?`, id.String())
@@ -140,7 +139,7 @@ func TestEditorUncheckedMathsLogsBlog(t *testing.T) {
 	if err != nil || d.State != render.StatePlain {
 		t.Fatalf("drawing = %+v, %v, want plain", d, err)
 	}
-	records := logRecords(t, logs, "a maths expression could not be checked")
+	records := logRecords(t, w.rendererLogs, "a maths expression could not be checked")
 	want := map[string]any{
 		"level": "WARN", "msg": "a maths expression could not be checked", "blog": id.String(),
 		"reason": maths.ErrUnchecked.Error(),
