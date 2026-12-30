@@ -187,6 +187,10 @@ function menu(element: HTMLElement, editor: Editing, signal: AbortSignal) {
   const trigger = element.ownerDocument.querySelector<HTMLButtonElement>(
     `[popovertarget="${element.id}"]`,
   );
+  signal.addEventListener("abort", () => {
+    if (element.isConnected) element.hidePopover?.();
+    trigger?.setAttribute("aria-expanded", "false");
+  });
   element.addEventListener(
     "toggle",
     () => {

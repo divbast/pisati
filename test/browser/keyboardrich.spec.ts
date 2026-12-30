@@ -119,6 +119,12 @@ test("a writer opens toolbar menus, chooses a heading and dismisses More", async
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(command(page, "more")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(command(page, "more")).toHaveAttribute("aria-expanded", "true");
+  // Reopening the post without light dismissal must also close old controls.
+  await page.locator("#blog").dispatchEvent("change");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(command(page, "more")).toHaveAttribute("aria-expanded", "false");
 });
 
 test("the formula field accepts TeX and returns focus by keyboard", async ({
