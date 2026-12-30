@@ -117,3 +117,11 @@ export function watchText(form: HTMLFormElement): void {
     if (box.hidden === false) setValue(form, "wrote", "pad");
   });
 }
+
+/** Return to the mounted editor after a choice without replacing its history. */
+export function focusText(form: HTMLFormElement): void {
+  const box = field(form, "text");
+  if (box?.hidden === true)
+    form.querySelector<HTMLElement>('[data-rich-area] [role="textbox"]')?.focus();
+  else box?.focus();
+}

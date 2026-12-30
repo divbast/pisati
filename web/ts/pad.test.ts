@@ -198,11 +198,17 @@ it("shows both texts on 409 and keeps the copy", async () => {
   await vi.advanceTimersByTimeAsync(autosaveCap);
   expect(f.sent).toHaveLength(1);
 
-  // Keep mine: the writer's text goes on the other version's version.
+  // Keep mine returns to the still-mounted editing host.
+  field("text").hidden = true;
+  element("form[data-pad]").insertAdjacentHTML(
+    "beforeend",
+    '<div data-rich-area><div role="textbox" tabindex="0"></div></div>',
+  );
   f.answer = () => json(200, { version: 8, saved: "1 December 2026, 10:08 UTC", post });
   element("[data-pad-conflict] button[value=mine]").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(panel().hidden).toBe(true);
+  expect(document.activeElement).toBe(element("[role=textbox]"));
   expect(panel().hasAttribute("aria-labelledby")).toBe(false);
   expect(f.sent[1]?.fields).toMatchObject({ version: "7", text: "Mine, typed here, and more." });
   expect(f.store.has(copyKey)).toBe(false);
@@ -281,10 +287,8 @@ it("a fill tells the page", async () => {
       seen.push(field("text").value);
     },
   );
-  f.store.set(
-    copyKey,
-    JSON.stringify({ version: "2", title: "", text: "Restored", wrote: "rich" }),
-  );
+  const copy = { version: "2", title: "", text: "Restored", wrote: "rich" };
+  f.store.set(copyKey, JSON.stringify(copy));
   f.answer = otherCopy;
   enhancePad(document, f.browser);
   await vi.advanceTimersByTimeAsync(0);

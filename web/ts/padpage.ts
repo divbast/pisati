@@ -19,7 +19,7 @@ import { askWhichToKeep, isTheirs, type Choice, type Theirs } from "./padconflic
 import { confirmed, copyKey, keep, moveCopy, sameText, type Copy } from "./padcopy.ts";
 import {
   copyOf,
-  field,
+  focusText,
   fill,
   formBody,
   holdSubmits,
@@ -291,7 +291,7 @@ class Pad {
       this.status(this.phrase("savedAt").replace("{date}", theirs.saved));
       this.words?.now();
     }
-    field(this.form, "text")?.focus();
+    focusText(this.form);
     if (choice === "mine") {
       setVersion(this.doc, this.form, String(theirs.version));
       this.save();

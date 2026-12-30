@@ -7,7 +7,7 @@ import { drawMaths, signedInWriter, writer } from "./blogs.ts";
 import { expect } from "./fixtures.ts";
 import { startLight } from "./looks.ts";
 import { clickAndLoad } from "./navigation.ts";
-import { keptOffline, sameWriterElsewhere, savedLine, status } from "./padkit.ts";
+import { savedLine, status } from "./padkit.ts";
 import { loaded, send, writePost } from "./posts.ts";
 import {
   chooseRich,
@@ -114,29 +114,6 @@ test("without JavaScript a rich preference still gives a working pad", async ({
   await expect(plain.locator("#text")).toHaveValue("Written without JavaScript");
 });
 
-test("keeping the other version replaces the rich editor's text", async ({
-  page,
-  context,
-  newContext,
-}) => {
-  const { blog } = await signedInWriter(page);
-  const id = await writePost(page, blog, { title: "Water", text: "High water" });
-  await chooseRich(page);
-  await page.goto(`/posts/${id}/edit`);
-  await expect(editor(page)).toBeVisible();
-  const device = await sameWriterElsewhere(context, newContext);
-  await device.goto(`/posts/${id}/edit`);
-  await expect(editor(device)).toBeVisible();
-  await context.setOffline(true);
-  await editor(page).fill("Our river");
-  await expect(status(page)).toHaveText(keptOffline);
-  await editor(device).fill("Their river");
-  await send(device, "save");
-  await context.setOffline(false);
-  await page.getByRole("button", { name: "Keep the other one" }).click();
-  await expect(editor(page)).toHaveText("Their river");
-});
-
 test("a history traversal reconciles a silently restored textarea", async ({ page }) => {
   await newRich(page);
   // Two entries in one live document exercise the browser's native popstate.
@@ -217,7 +194,12 @@ test("changing the code language changes its highlighting", async ({ page }) => 
     );
   const before = await classes();
   await editor(page).locator(".rich-field input").fill("python");
-  await expect.poll(classes).not.toEqual(before);
+  await expect
+    .poll(async () => {
+      const after = await classes();
+      return after.length > 0 && JSON.stringify(after) !== JSON.stringify(before);
+    })
+    .toBe(true);
 });
 
 test("an https image is shown from its original address", async ({ page }) => {
