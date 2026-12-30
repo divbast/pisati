@@ -27,6 +27,9 @@ const (
 	// before it stops: at the post that takes it past this, so a page
 	// holds at least one post, and may hold fewer than its limit.
 	ListMaxText = 1 << 20
+	// postsAtOnce is how many posts a page reads from the database at
+	// once: as many of the longest as take it past ListMaxText.
+	postsAtOnce = ListMaxText/post.MaxTextBytes + 1
 )
 
 // The inputs of a list the API reads, as the API names them.
@@ -159,16 +162,16 @@ func (p *Posts) ListFor(ctx context.Context, c Caller, blogID account.PublicID, 
 		if !given {
 			before = math.MaxInt64
 		}
-		args := storedb.PostsPageParams{BlogID: b.ID, Before: before, Most: int64(limit) + 1}
+		args := storedb.PostsPageParams{BlogID: b.ID, Before: before}
 		if f.Kind.only {
 			args.Kind = kind
 		}
 		if f.State != nil {
 			args.State = state
 		}
-		rows, err := q.PostsPage(ctx, args)
+		rows, err := postRows(ctx, q, args, limit)
 		if err != nil {
-			return fmt.Errorf("a page of a blog's posts cannot be read from the database: %w", err)
+			return err
 		}
 		view, err := p.postViews(ctx, q, b.ID, now)
 		if err != nil {
@@ -217,10 +220,32 @@ func pageStart(cursor, list string, limit int) (int64, bool, error) {
 	return c.After(), true, nil
 }
 
-// textCut returns how many of rows, read with one more than limit asked
-// for, a page of posts holds: limit at most, and none after the one whose
-// text takes the page past ListMaxText, so that one call never encodes
-// a hundred of the longest posts at once.
+// postRows reads, through q, the rows of a page of at most limit posts, as
+// args names it, and one after them when there is one: postsAtOnce at a
+// time, until the page is full or its text is past ListMaxText, so that a
+// page of the longest posts reads few that it does not hold.
+func postRows(ctx context.Context, q *storedb.Queries, args storedb.PostsPageParams, limit int,
+) ([]storedb.PostsPageRow, error) {
+	var rows []storedb.PostsPageRow
+	for {
+		most := min(postsAtOnce, textCut(rows, limit)+1-len(rows))
+		args.Most = int64(most)
+		more, err := q.PostsPage(ctx, args)
+		if err != nil {
+			return nil, fmt.Errorf("a page of a blog's posts cannot be read from the database: %w", err)
+		}
+		rows = append(rows, more...)
+		if len(more) < most || len(rows) > textCut(rows, limit) {
+			return rows, nil
+		}
+		args.Before = rows[len(rows)-1].ID
+	}
+}
+
+// textCut returns how many of rows, read by postRows, a page of posts
+// holds: limit at most, and none after the one whose text takes the page
+// past ListMaxText, so that one call never encodes a hundred of the longest
+// posts at once.
 func textCut(rows []storedb.PostsPageRow, limit int) int {
 	text := 0
 	for i, r := range rows[:min(limit, len(rows))] {
