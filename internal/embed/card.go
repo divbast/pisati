@@ -30,10 +30,10 @@ func (s *server) card(w http.ResponseWriter, r *http.Request) {
 			v.style = style
 		}
 	}
-	status := http.StatusNotFound
 	hue := blog.DefaultAccentHue()
-	if page, ok := s.public(r.Context(), strings.TrimPrefix(r.URL.EscapedPath(), CardPrefix)); ok {
-		status = http.StatusOK
+	page, err := s.public(r.Context(), strings.TrimPrefix(r.URL.EscapedPath(), CardPrefix))
+	status := s.statusOf(w, r, err)
+	if err == nil {
 		v.title = displayTitle(page.Post)
 		v.summary = page.Post.Summary
 		v.blog = page.Blog.Blog.Settings.Title.String()
@@ -46,7 +46,8 @@ func (s *server) card(w http.ResponseWriter, r *http.Request) {
 	v.accent = ":root{--accent-hue:" + hue.String() + "}"
 	var body bytes.Buffer
 	if err := s.renderCard(v).Render(r.Context(), &body); err != nil {
-		panic(http.ErrAbortHandler)
+		answer(w, r, s.statusOf(w, r, err), nil)
+		return
 	}
 	httpx.WithCSP(r.Context(), func(c *httpx.CSP) { c.EmbedCard(sha256.Sum256([]byte(v.accent))) })
 	h := w.Header()

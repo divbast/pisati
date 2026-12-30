@@ -8,12 +8,15 @@ import (
 	"net/http"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/indieauth"
 	"github.com/divbast/pisati/internal/micropub"
 )
 
-func (s *server) failed(w http.ResponseWriter, r *http.Request) {
-	s.d.Log.ErrorContext(r.Context(), "writing app request failed", "route", r.URL.Path, "code", indieauth.ErrServerError)
+// failed logs err, with the request's ID, and answers the server's error.
+func (s *server) failed(w http.ResponseWriter, r *http.Request, err error) {
+	id, _ := httpx.RequestIDFrom(r.Context())
+	s.d.Log.ErrorContext(r.Context(), "writing app request failed", "request_id", id, "route", r.URL.Path, "error", err)
 	refusal(w, r, http.StatusInternalServerError)
 }
 
@@ -22,7 +25,7 @@ func (s *server) exchangeError(w http.ResponseWriter, r *http.Request, err error
 		oauthError(w, http.StatusBadRequest, indieauth.EndpointError{Code: indieauth.ErrInvalidGrant, Description: "The code is not valid"})
 		return
 	}
-	s.failed(w, r)
+	s.failed(w, r, err)
 }
 
 func oauthError(w http.ResponseWriter, status int, e indieauth.EndpointError) {

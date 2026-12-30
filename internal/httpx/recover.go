@@ -47,7 +47,7 @@ func Recover(log *slog.Logger, mask PathMask) Middleware {
 				}
 				id, _ := RequestIDFrom(ctx)
 				log.ErrorContext(ctx, "request handler crashed with a panic", "request_id", id, "method", r.Method,
-					"path", mask.pathOf(r), "panic", describePanic(v), "stack", string(debug.Stack()))
+					"path", mask.pathOf(r), "panic", DescribePanic(v), "stack", string(debug.Stack()))
 				if rec.wroteHeader {
 					panic(http.ErrAbortHandler)
 				}
@@ -74,10 +74,10 @@ func forError(h http.Header) {
 	h.Set("Cache-Control", "no-store")
 }
 
-// describePanic describes the value a handler panicked with, for the log.
+// DescribePanic describes the value a handler panicked with, for the log.
 // A runtime error's message holds no data of the request's. Any other
 // value might, so only its type is given.
-func describePanic(v any) string {
+func DescribePanic(v any) string {
 	if re, ok := v.(runtime.Error); ok {
 		return re.Error()
 	}

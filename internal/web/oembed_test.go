@@ -6,6 +6,7 @@ package web_test
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,9 +27,14 @@ import (
 
 func embedSite(t testing.TB, p *pisati) http.Handler {
 	t.Helper()
+	return embedSiteLogging(t, p, slog.New(slog.DiscardHandler))
+}
+
+func embedSiteLogging(t testing.TB, p *pisati, log *slog.Logger) http.Handler {
+	t.Helper()
 	h, err := embed.New(embed.Deps{Style: func() (embed.Style, bool) {
 		return embed.Style{URL: "/static/assets/card.css", Integrity: "sha384-example"}, true
-	}, Reading: p.reading, Single: p.blogs.Single, Mode: p.deps.Mode, Base: p.deps.Base})
+	}, Reading: p.reading, Single: p.blogs.Single, Mode: p.deps.Mode, Base: p.deps.Base, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +53,23 @@ func embedGet(t testing.TB, h http.Handler, path string, cookies ...*http.Cookie
 		t.Fatal(w.Header())
 	}
 	return w
+}
+
+// TestEmbedFaultIsLogged: a fault of the server's is no missing post: both
+// forms of an embed answer 500 and log its cause.
+func TestEmbedFaultIsLogged(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	p, _, _ := publishedEmbed(t)
+	var logs strings.Builder
+	h := embedSiteLogging(t, p, slog.New(slog.NewTextHandler(&logs, nil)))
+	p.exec(`ALTER TABLE revisions RENAME TO gone`)
+	for _, path := range []string{oembedURL(helloURL), embed.CardPrefix + "/uma/hello"} {
+		logs.Reset()
+		if w := embedGet(t, h, path); w.Code != http.StatusInternalServerError || !strings.Contains(logs.String(), "revisions") {
+			t.Errorf("%s = %d, logged %q", path, w.Code, logs.String())
+		}
+	}
 }
 
 const helloURL = origin + "/uma/hello"

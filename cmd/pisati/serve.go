@@ -1408,7 +1408,7 @@ func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc a
 		return programHandlers{}, err
 	}
 	embeds, err := embed.New(embed.Deps{
-		Reading: uc.reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Single: uc.blogs.Single,
+		Reading: uc.reading, Mode: cfg.Site.Mode, Base: cfg.Server.BaseURL, Single: uc.blogs.Single, Log: log,
 		Style: func() (embed.Style, bool) {
 			tag, ok := assets.CardTag()
 			sri, has := tag.Integrity()

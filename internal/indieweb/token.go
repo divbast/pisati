@@ -24,7 +24,7 @@ func (s *server) token(w http.ResponseWriter, r *http.Request, req indieauth.Cod
 		ExpiresIn: got.ExpiresIn, Me: got.Me, Profile: profile(got.Profile),
 	}).JSON()
 	if err != nil {
-		s.failed(w, r)
+		s.failed(w, r, err)
 		return
 	}
 	w.Header().Set("Pragma", "no-cache")

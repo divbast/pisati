@@ -57,9 +57,9 @@ func (s *server) oembed(w http.ResponseWriter, r *http.Request) {
 		answer(w, r, http.StatusNotFound, nil)
 		return
 	}
-	page, ok := s.public(r.Context(), u.EscapedPath())
-	if !ok {
-		answer(w, r, http.StatusNotFound, nil)
+	page, err := s.public(r.Context(), u.EscapedPath())
+	if err != nil {
+		answer(w, r, s.statusOf(w, r, err), nil)
 		return
 	}
 	base := s.deps.Base.String()
@@ -74,13 +74,13 @@ func (s *server) oembed(w http.ResponseWriter, r *http.Request) {
 		Source string
 		rich
 	}{base + CardPrefix + s.path(page), data}); err != nil {
-		answer(w, r, http.StatusNotFound, nil)
+		answer(w, r, s.statusOf(w, r, err), nil)
 		return
 	}
 	data.HTML = frame.String()
 	body, err := json.Marshal(data)
 	if err != nil {
-		answer(w, r, http.StatusNotFound, nil)
+		answer(w, r, s.statusOf(w, r, err), nil)
 		return
 	}
 	answer(w, r, http.StatusOK, body)

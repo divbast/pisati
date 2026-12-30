@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -19,7 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/core/address"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/site"
-
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -30,6 +31,7 @@ type Deps struct {
 	Single  func(context.Context) (blog.Name, bool, error)
 	Mode    site.Mode
 	Base    config.BaseURL
+	Log     *slog.Logger
 }
 
 type server struct {
@@ -42,8 +44,8 @@ type server struct {
 // New builds the public handler without a session or an unlock cookie.
 func New(d Deps) (http.Handler, error) {
 	u, err := url.Parse(d.Base.String())
-	if err != nil || u.Host == "" || d.Reading.Made() != nil || d.Mode == site.ModeSingle && d.Single == nil {
-		return nil, errors.New("the public post reader needs the site address and blog lookup")
+	if err != nil || u.Host == "" || d.Log == nil || d.Reading.Made() != nil || d.Mode == site.ModeSingle && d.Single == nil {
+		return nil, errors.New("the public post reader needs the site address, blog lookup and log")
 	}
 	frame, err := template.New("iframe").Parse(iframe)
 	if err != nil {
@@ -72,22 +74,22 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Both representations use the same public revision and site settings.
 // A moved slug gets one more read, with the same stranger's permissions.
-func (s *server) public(ctx context.Context, path string) (app.PostPage, bool) {
+func (s *server) public(ctx context.Context, path string) (app.PostPage, error) {
 	var own blog.Name
 	if s.deps.Mode == site.ModeSingle {
 		name, ok, err := s.deps.Single(ctx)
-		if err != nil || !ok {
-			return app.PostPage{}, false
+		if err != nil {
+			return app.PostPage{}, err
+		}
+		if !ok {
+			return app.PostPage{}, &app.NotFoundError{}
 		}
 		own = name
 	}
-	a, ok := address.Parse(s.deps.Mode, own, path)
-	if !ok {
-		return app.PostPage{}, false
-	}
+	a, _ := address.Parse(s.deps.Mode, own, path)
 	p, ok := a.(address.Post)
 	if !ok {
-		return app.PostPage{}, false
+		return app.PostPage{}, &app.NotFoundError{}
 	}
 	ask := app.Asking{Who: access.Stranger{}}
 	page, err := s.deps.Reading.Post(ctx, ask, p.Blog, p.Slug)
@@ -96,7 +98,34 @@ func (s *server) public(ctx context.Context, path string) (app.PostPage, bool) {
 			page, err = s.deps.Reading.Post(ctx, ask, to.Blog, to.Slug)
 		}
 	}
-	return page, err == nil
+	return page, err
+}
+
+// busyRetrySeconds is how long a program is told to wait for a post that is
+// being drawn again.
+const busyRetrySeconds = "5"
+
+// statusOf returns the status that answers err: 200 for nil; 503, with a
+// Retry-After on w, for a post being drawn again; 404 for any post a
+// stranger may not read, a locked blog's among them, which says nothing of
+// why; and 500 for a fault of the server's, which it logs.
+func (s *server) statusOf(w http.ResponseWriter, r *http.Request, err error) int {
+	if err == nil {
+		return http.StatusOK
+	}
+	if errors.Is(err, app.ErrRenderBusy) {
+		w.Header().Set("Retry-After", busyRetrySeconds)
+		return http.StatusServiceUnavailable
+	}
+	_, refused := errors.AsType[app.Error](err)
+	_, locked := errors.AsType[*app.LockedError](err)
+	_, moved := errors.AsType[*app.MovedError](err)
+	if refused || locked || moved || errors.Is(err, app.ErrSignInNeeded) {
+		return http.StatusNotFound
+	}
+	id, _ := httpx.RequestIDFrom(r.Context())
+	s.deps.Log.ErrorContext(r.Context(), "an embed request failed on the server", "request_id", id, "error", err)
+	return http.StatusInternalServerError
 }
 
 func (s *server) path(page app.PostPage) string {

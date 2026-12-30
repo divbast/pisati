@@ -54,7 +54,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	out := newWriter(w, r)
 	if err != nil {
-		s.failed(out, r)
+		s.failed(out, r, err)
 		return
 	}
 	// Under accepts only fixed paths. No other path may reach telemetry.

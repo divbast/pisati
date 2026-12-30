@@ -25,7 +25,7 @@ func (s *server) exchange(w http.ResponseWriter, r *http.Request, req indieauth.
 	}
 	data, err := (indieauth.ProfileAnswer{Me: me, Profile: profile(p)}).JSON()
 	if err != nil {
-		s.failed(w, r)
+		s.failed(w, r, err)
 		return
 	}
 	answer(w, http.StatusOK, data)

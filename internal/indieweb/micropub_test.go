@@ -426,6 +426,19 @@ func TestSourceQuery(t *testing.T) {
 	}
 }
 
+// TestFaultIsLogged: a fault of the server's is logged with its cause.
+func TestFaultIsLogged(t *testing.T) {
+	testtier.Slow(t)
+	p := newPublisher(t)
+	at := p.create("content=hello")
+	_, err := p.db.DB().ExecContext(t.Context(), "ALTER TABLE post_slugs RENAME TO gone")
+	must(t, err)
+	p.send(500, source(at))
+	if logs := p.logs.String(); !strings.Contains(logs, "post_slugs") {
+		t.Fatalf("logged %q", logs)
+	}
+}
+
 func TestSuspendedBlog(t *testing.T) {
 	testtier.Slow(t)
 

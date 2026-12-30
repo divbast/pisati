@@ -48,7 +48,7 @@ func (s *server) form(w http.ResponseWriter, r *http.Request) {
 			oauthError(w, http.StatusBadRequest, *e)
 			return
 		}
-		s.failed(w, r)
+		s.failed(w, r, err)
 		return
 	}
 	if r.URL.Path == AuthorizePath {

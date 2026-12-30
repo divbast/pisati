@@ -48,7 +48,7 @@ func (s *server) mpFailure(w http.ResponseWriter, r *http.Request, err error, zo
 	case *app.RateLimitedError:
 		httpx.RefuseTooMany(w, r, e.RetryAfter, Refuser{})
 	case *app.StepUpRequiredError, nil:
-		s.failed(w, r)
+		s.failed(w, r, err)
 	}
 }
 
