@@ -35,14 +35,14 @@ func check(t *testing.T, got, want any, err error) {
 
 func TestRecommendationExamples(t *testing.T) {
 	const u = "https://example.org/p"
-	note := mp.Create{Type: "h-entry", Props: mp.Properties{"content": {{Text: "Lake"}}}}
-	tag := mp.Properties{"category": {{Text: "blue"}}}
+	note := mp.Create{Type: "h-entry", Props: mp.Properties{"content": {mp.Text("Lake")}}}
+	tag := mp.Properties{"category": {mp.Text("blue")}}
 	cases := map[string]any{
 		"create.form":   note,
 		"create.json":   note,
 		"nested.json":   note,
-		"html.json":     mp.Create{Type: "h-entry", Props: mp.Properties{"content": {{HTML: "<b>Lake</b>", IsHTML: true}}}},
-		"replace.json":  mp.Update{URL: u, Replace: mp.Properties{"name": {{Text: "Pier"}}}},
+		"html.json":     mp.Create{Type: "h-entry", Props: mp.Properties{"content": {mp.HTML("<b>Lake</b>")}}},
+		"replace.json":  mp.Update{URL: u, Replace: mp.Properties{"name": {mp.Text("Pier")}}},
 		"add.json":      mp.Update{URL: u, Add: tag},
 		"remove.json":   mp.Update{URL: u, Delete: tag},
 		"clear.json":    mp.Update{URL: u, DeleteAll: []string{"category"}},
@@ -79,7 +79,7 @@ func TestRecommendationExamples(t *testing.T) {
 }
 
 func TestExtensions(t *testing.T) {
-	want := mp.Create{Type: "h-entry", Props: mp.Properties{"post-status": {{Text: "draft"}}}, Commands: map[string][]string{"mp-slug": {"lake"}}}
+	want := mp.Create{Type: "h-entry", Props: mp.Properties{"post-status": {mp.Text("draft")}}, Commands: map[string][]string{"mp-slug": {"lake"}}}
 	a, err := mp.ParseForm(url.Values{"h": {"entry"}, "post-status": {"draft"}, "mp-slug": {"lake"}}, limits)
 	check(t, a, want, err)
 	b, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"post-status":["draft"]},"mp-slug":["lake"]}`), limits)
@@ -90,9 +90,9 @@ func TestValueShapes(t *testing.T) {
 	dates := []string{"2026-01-04", "2026-01-04T12:00:00", "2026-01-04T12:00:00+10:00"}
 	v := url.Values{"h": {"entry"}, "published": dates, "category[]": {"blue", "water"}}
 	got, err := mp.ParseForm(v, limits)
-	check(t, got, mp.Create{Type: "h-entry", Props: mp.Properties{"published": {{Text: dates[0]}, {Text: dates[1]}, {Text: dates[2]}}, "category": {{Text: "blue"}, {Text: "water"}}}}, err)
+	check(t, got, mp.Create{Type: "h-entry", Props: mp.Properties{"published": {mp.Text(dates[0]), mp.Text(dates[1]), mp.Text(dates[2])}, "category": {mp.Text("blue"), mp.Text("water")}}}, err)
 	j, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":[{"html":"lake","value":"water"},""],"category":"blue"}}`), limits)
-	check(t, j, mp.Create{Type: "h-entry", Props: mp.Properties{"content": {{HTML: "lake", IsHTML: true}}, "category": {{Text: "blue"}}}}, err)
+	check(t, j, mp.Create{Type: "h-entry", Props: mp.Properties{"content": {mp.HTML("lake")}, "category": {mp.Text("blue")}}}, err)
 }
 
 // TestContentIsNeverLost: a text sent as an object's value, or as a form's
@@ -102,14 +102,16 @@ func TestContentIsNeverLost(t *testing.T) {
 		return mp.Create{Type: "h-entry", Props: mp.Properties{"content": {v}}}
 	}
 	got, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":[{"value":"lake"}]}}`), limits)
-	check(t, got, entry(mp.Value{Text: "lake"}), err)
+	check(t, got, entry(mp.Text("lake")), err)
 	got, err = mp.ParseForm(url.Values{"h": {"entry"}, "content[html]": {"<p>lake</p>"}}, limits)
-	check(t, got, entry(mp.Value{HTML: "<p>lake</p>", IsHTML: true}), err)
+	check(t, got, entry(mp.HTML("<p>lake</p>")), err)
 	got, err = mp.ParseForm(url.Values{"h": {"entry"}, "content": {"lake"}, "content[html]": {"<p>lake</p>"}}, limits)
-	check(t, got, entry(mp.Value{Text: "lake"}), err)
+	check(t, got, entry(mp.Text("lake")), err)
 
 	got, err = mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":["",{"html":"","value":"lake"}]}}`), limits)
-	check(t, got, entry(mp.Value{Text: "lake"}), err)
+	check(t, got, entry(mp.Text("lake")), err)
+	got, err = mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":[{"html":null,"value":""}]}}`), limits)
+	check(t, got, entry(mp.Text("")), err)
 
 	for _, form := range []url.Values{
 		{"h": {"entry"}, "content[text]": {"lake"}},
@@ -122,6 +124,7 @@ func TestContentIsNeverLost(t *testing.T) {
 		`{"type":["h-entry"],"properties":{"name":["pier"],"content":[{"text":"lake"}]}}`,
 		`{"type":["h-entry"],"properties":{"content":["pier","lake"]}}`,
 		`{"type":["h-entry"],"properties":{"content":["pier",{"text":"lake"}]}}`,
+		`{"type":["h-entry"],"properties":{"name":["pier"],"content":[{"html":["lake"],"value":""}]}}`,
 		`{"action":"update","url":"u","replace":{"content":[["lake"]]}}`,
 	} {
 		_, err = mp.ParseJSON([]byte(body), limits)
@@ -160,14 +163,24 @@ func body(t *testing.T, size int) (string, []byte) {
 	return w.Boundary(), buf.Bytes()
 }
 
+// parseMultipart reads a create's fields and parses them, as the server
+// does once it has taken the token out.
+func parseMultipart(r *multipart.Reader, l mp.Limits) (mp.Request, error) {
+	v, err := mp.ReadMultipart(r, l)
+	if err != nil {
+		return nil, err
+	}
+	return mp.ParseForm(v, l)
+}
+
 func TestMultipartFilesAreDropped(t *testing.T) {
 	boundary, b := body(t, 5<<20)
 	r := multipart.NewReader(bytes.NewReader(b), boundary)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	got, _, err := mp.ParseMultipart(r, limits)
+	got, err := parseMultipart(r, limits)
 	runtime.ReadMemStats(&after)
-	check(t, got, mp.Create{Type: "h-entry", Props: mp.Properties{"content": {{Text: "Lake"}}}}, err)
+	check(t, got, mp.Create{Type: "h-entry", Props: mp.Properties{"content": {mp.Text("Lake")}}}, err)
 	if n := after.TotalAlloc - before.TotalAlloc; n >= 1<<20 {
 		t.Fatalf("allocated %d bytes", n)
 	}
@@ -190,7 +203,7 @@ func TestLimits(t *testing.T) {
 	boundary, b := body(t, 100)
 	l := limits
 	l.MaxFields = 8
-	_, _, err = mp.ParseMultipart(multipart.NewReader(bytes.NewReader(b), boundary), l)
+	_, err = parseMultipart(multipart.NewReader(bytes.NewReader(b), boundary), l)
 	invalid(t, err)
 	reader := http.MaxBytesReader(nil, io.NopCloser(bytes.NewReader(b)), int64(len(b)/2))
 	defer func() {
@@ -293,7 +306,7 @@ func TestMultipartCredential(t *testing.T) {
 
 func TestUpdateOperations(t *testing.T) {
 	got, err := mp.ParseJSON([]byte(`{"action":"update","url":"u","replace":{"mp-slug":["lake"]},"add":{"category":["blue"]},"delete":["name","access_token"]}`), limits)
-	check(t, got, mp.Update{URL: "u", Replace: mp.Properties{"mp-slug": {{Text: "lake"}}}, Add: mp.Properties{"category": {{Text: "blue"}}}, DeleteAll: []string{"name"}}, err)
+	check(t, got, mp.Update{URL: "u", Replace: mp.Properties{"mp-slug": {mp.Text("lake")}}, Add: mp.Properties{"category": {mp.Text("blue")}}, DeleteAll: []string{"name"}}, err)
 	_, err = mp.ParseJSON([]byte(`{"action":"update","url":"u","delete":{"name":"lake"}}`), limits)
 	invalid(t, err)
 }
@@ -302,7 +315,7 @@ func TestLimitEdges(t *testing.T) {
 	boundary, b := body(t, 0)
 	l := limits
 	l.MaxFields = 9
-	_, _, err := mp.ParseMultipart(multipart.NewReader(bytes.NewReader(b), boundary), l)
+	_, err := parseMultipart(multipart.NewReader(bytes.NewReader(b), boundary), l)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +327,7 @@ func TestLimitEdges(t *testing.T) {
 
 func TestCreateURL(t *testing.T) {
 	const address = "https://example.org/p"
-	want := mp.Create{Type: "h-entry", Props: mp.Properties{"url": {{Text: address}}}}
+	want := mp.Create{Type: "h-entry", Props: mp.Properties{"url": {mp.Text(address)}}}
 	v := url.Values{"h": {"entry"}, "url": {address}}
 	t.Run("form", func(t *testing.T) {
 		got, err := mp.ParseForm(v, limits)
@@ -331,7 +344,7 @@ func TestCreateURL(t *testing.T) {
 		if err := w.Close(); err != nil {
 			t.Fatal(err)
 		}
-		got, _, err := mp.ParseMultipart(multipart.NewReader(&b, w.Boundary()), limits)
+		got, err := parseMultipart(multipart.NewReader(&b, w.Boundary()), limits)
 		check(t, got, want, err)
 	})
 	t.Run("json", func(t *testing.T) {
@@ -349,10 +362,5 @@ func TestEmptyReplacement(t *testing.T) {
 
 func TestNilMultipartReader(t *testing.T) {
 	_, err := mp.ReadMultipart(nil, limits)
-	invalid(t, err)
-}
-
-func TestNilMultipartParser(t *testing.T) {
-	_, _, err := mp.ParseMultipart(nil, limits)
 	invalid(t, err)
 }

@@ -26,23 +26,26 @@ func first(p micropub.Properties, k string) string {
 	if len(p[k]) == 0 {
 		return ""
 	}
-	v := p[k][0]
-	if k != "content" {
-		return v.Text
+	var s string
+	switch v := p[k][0].(type) {
+	case micropub.Text:
+		s = string(v)
+	case micropub.HTML:
+		s = string(v)
 	}
-	// A form sends CR LF line breaks, which would hide a last line of
-	// hashtags until the post is stored.
-	if v.IsHTML {
-		return post.LineFeeds(v.HTML)
+	if k == "content" {
+		// A form sends CR LF line breaks, which would hide a last line of
+		// hashtags until the post is stored.
+		return post.LineFeeds(s)
 	}
-	return post.LineFeeds(v.Text)
+	return s
 }
 
 func categories(p micropub.Properties) []string {
 	var out []string
 	for _, v := range p["category"] {
-		if !v.IsHTML {
-			out = append(out, v.Text)
+		if t, ok := v.(micropub.Text); ok {
+			out = append(out, string(t))
 		}
 	}
 	return out

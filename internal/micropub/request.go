@@ -15,11 +15,19 @@ type Limits struct {
 	MaxFields           int64
 }
 
-// Value holds text, or HTML when IsHTML is set.
-type Value struct {
-	Text, HTML string
-	IsHTML     bool
-}
+// Value is one value of a property: a Text or an HTML.
+//
+//sumtype:decl
+type Value interface{ value() }
+
+// Text is a value sent as plain text.
+type Text string
+
+// HTML is a value sent as HTML.
+type HTML string
+
+func (Text) value() {}
+func (HTML) value() {}
 
 // Properties keeps each property's supported values in request order.
 type Properties map[string][]Value

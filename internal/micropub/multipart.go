@@ -11,17 +11,6 @@ import (
 	"net/url"
 )
 
-// ParseMultipart parses the fields and returns the form credential separately.
-func ParseMultipart(r *multipart.Reader, l Limits) (Request, string, error) {
-	v, err := ReadMultipart(r, l)
-	if err != nil {
-		return nil, "", err
-	}
-	token, rest := FormToken(v)
-	req, err := ParseForm(rest, l)
-	return req, token, err
-}
-
 // ReadMultipart streams files to io.Discard and returns bounded form fields
 // so a caller can authenticate before interpreting a post. The caller owns
 // the reader and sets its byte limit, cancellation and deadline.

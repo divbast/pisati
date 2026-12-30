@@ -95,7 +95,7 @@ linters:
         - 'github\.com/divbast/pisati/internal/activitypub/webfinger\.Resource$'
         - 'github\.com/divbast/pisati/internal/gopher\.(Ask|Answer)$'
         - 'github\.com/divbast/pisati/internal/api/apigen\.CreatePostRes$'
-        - 'github\.com/divbast/pisati/internal/micropub\.(Request|Query)$'
+        - 'github\.com/divbast/pisati/internal/micropub\.(Request|Query|Value)$'
     iface:
       enable:
         - identical
