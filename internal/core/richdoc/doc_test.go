@@ -24,7 +24,7 @@ func TestJSONShape(t *testing.T) {
 			richdoc.HardBreak{},
 			richdoc.Image{Src: "https://example.com/photo.png", Alt: "Photo", Title: "A photo"},
 			richdoc.FootnoteMark{Label: "note"},
-			richdoc.Maths{TeX: "x", Display: true, HTML: "<math>x</math>"},
+			richdoc.Maths{TeX: "x", Display: true},
 			richdoc.Hashtag{Text: "garden"},
 			richdoc.Mention{Text: "@writer@example.com"},
 			richdoc.HTMLInline{Source: "<span>raw</span>"},
@@ -34,13 +34,13 @@ func TestJSONShape(t *testing.T) {
 		richdoc.Rule{},
 		richdoc.List{Tight: true, Items: []richdoc.Item{{Task: richdoc.Todo}}},
 		richdoc.List{Ordered: true, Start: 3, Items: []richdoc.Item{{Task: richdoc.Done}}},
-		richdoc.CodeBlock{Info: "go sample", Text: "line", HTML: "<pre>line</pre>"},
+		richdoc.CodeBlock{Info: "go sample", Text: "line"},
 		richdoc.Table{Rows: []richdoc.Row{
 			{Cells: []richdoc.Cell{{Align: richdoc.AlignLeft}, {Align: richdoc.AlignCenter}}},
 			{Cells: []richdoc.Cell{{Align: richdoc.AlignRight}, {Align: richdoc.AlignNone}}},
 		}},
 		richdoc.FootnoteText{Label: "note"},
-		richdoc.MathsBlock{TeX: "y", HTML: "<math>y</math>"},
+		richdoc.MathsBlock{TeX: "y"},
 		richdoc.Marker{Kind: richdoc.MarkerMore},
 		richdoc.Marker{Kind: richdoc.MarkerNoSignature},
 		richdoc.Marker{Kind: richdoc.MarkerEmailSignUp},
@@ -53,6 +53,53 @@ func TestJSONShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertJSON(t, doc, true, want)
+}
+
+func TestFixtureHasEmptyDrawings(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile("testdata/every.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type node struct {
+		Type  string `json:"type"`
+		Attrs struct {
+			HTML string `json:"html"`
+		} `json:"attrs"`
+		Content []node `json:"content"`
+	}
+	var fixture struct {
+		Doc node `json:"doc"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+
+	nodes := []node{fixture.Doc}
+	for len(nodes) > 0 {
+		current := nodes[0]
+		nodes = append(nodes[1:], current.Content...)
+		if current.Attrs.HTML != "" {
+			t.Errorf("%s fixture drawing = %q, want empty", current.Type, current.Attrs.HTML)
+		}
+	}
+}
+
+func TestJSONPreservesDrawings(t *testing.T) {
+	t.Parallel()
+
+	doc := richdoc.Doc{Blocks: []richdoc.Block{
+		richdoc.CodeBlock{HTML: "<pre>line</pre>"},
+		richdoc.MathsBlock{HTML: "<math>y</math>"},
+		richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Maths{HTML: "<math>x</math>"}}},
+	}}
+	assertJSON(t, doc, true, []byte(`{"version":1,"maths":true,"doc":{"type":"doc","content":[
+		{"type":"codeBlock","attrs":{"info":"","html":"<pre>line</pre>"}},
+		{"type":"mathsBlock","attrs":{"tex":"","html":"<math>y</math>"}},
+		{"type":"paragraph","content":[{"type":"maths","attrs":{"tex":"","display":false,"html":"<math>x</math>"}}]}
+	]}}`))
 }
 
 func TestEveryAttributeIsWritten(t *testing.T) {

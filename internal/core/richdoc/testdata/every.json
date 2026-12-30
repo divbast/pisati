@@ -24,7 +24,7 @@
             "attrs": { "src": "https://example.com/photo.png", "alt": "Photo", "title": "A photo" }
           },
           { "type": "footnoteMark", "attrs": { "label": "note" } },
-          { "type": "maths", "attrs": { "tex": "x", "display": true, "html": "<math>x</math>" } },
+          { "type": "maths", "attrs": { "tex": "x", "display": true, "html": "" } },
           { "type": "hashtag", "attrs": { "text": "garden" } },
           { "type": "mention", "attrs": { "text": "@writer@example.com" } },
           { "type": "htmlInline", "content": [{ "type": "text", "text": "<span>raw</span>" }] }
@@ -53,7 +53,7 @@
       },
       {
         "type": "codeBlock",
-        "attrs": { "info": "go sample", "html": "<pre>line</pre>" },
+        "attrs": { "info": "go sample", "html": "" },
         "content": [{ "type": "text", "text": "line" }]
       },
       {
@@ -80,7 +80,7 @@
         "attrs": { "label": "note" },
         "content": [{ "type": "paragraph" }]
       },
-      { "type": "mathsBlock", "attrs": { "tex": "y", "html": "<math>y</math>" } },
+      { "type": "mathsBlock", "attrs": { "tex": "y", "html": "" } },
       { "type": "marker", "attrs": { "kind": "more" } },
       { "type": "marker", "attrs": { "kind": "nosig" } },
       { "type": "marker", "attrs": { "kind": "emailsub" } },
