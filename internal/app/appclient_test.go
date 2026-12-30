@@ -77,15 +77,8 @@ func TestDetailsFromAServer(t *testing.T) {
 	lookup := app.AppLookup(d, slog.New(slog.DiscardHandler))
 	id := clientID(t, appURL)
 	got := lookup(t.Context(), id)
-	if got.Loopback || !got.Client.Fetched || got.Client.Name != "Pen" || len(got.Client.Redirects) != 1 {
+	if got.Loopback || !got.Client.Fetched() || got.Client.Name() != "Pen" || len(got.Client.Redirects()) != 1 {
 		t.Fatalf("details %+v", got)
-	}
-	for range 2 {
-		got.Client.Redirects[0] = indieauth.Redirect{}
-		got = lookup(t.Context(), id)
-		if got.Client.Redirects[0].String() != appURL+"back" {
-			t.Error("caller changed cached redirects")
-		}
 	}
 }
 
@@ -97,7 +90,7 @@ func TestRequestSaysNothingOfTheWriter(t *testing.T) {
 			t.Errorf("%s %v", r.Method, r.Header)
 		}
 	})
-	if !app.AppLookup(d, slog.New(slog.DiscardHandler))(t.Context(), clientID(t, appURL)).Client.Fetched {
+	if !app.AppLookup(d, slog.New(slog.DiscardHandler))(t.Context(), clientID(t, appURL)).Client.Fetched() {
 		t.Error("no request")
 	}
 }
@@ -147,7 +140,7 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 		w.Header().Set("Location", "https://other.example/")
 		w.WriteHeader(http.StatusFound)
 	})
-	if app.AppLookup(d, slog.New(slog.DiscardHandler))(t.Context(), clientID(t, appURL)).Client.Fetched || calls.Load() != 1 {
+	if app.AppLookup(d, slog.New(slog.DiscardHandler))(t.Context(), clientID(t, appURL)).Client.Fetched() || calls.Load() != 1 {
 		t.Errorf("redirect, %d calls", calls.Load())
 	}
 }
@@ -159,7 +152,7 @@ func TestCaps(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if app.AppLookup(d, slog.New(slog.DiscardHandler))(t.Context(), clientID(t, appURL)).Client.Fetched {
+	if app.AppLookup(d, slog.New(slog.DiscardHandler))(t.Context(), clientID(t, appURL)).Client.Fetched() {
 		t.Error("accepted large body")
 	}
 	synctest.Test(t, func(t *testing.T) {
@@ -173,7 +166,7 @@ func TestCaps(t *testing.T) {
 		lookup := app.AppLookup(guardedApp(t, o), slog.New(slog.DiscardHandler))
 		defer func() { <-done }()
 		start := time.Now()
-		if lookup(t.Context(), clientID(t, appURL)).Client.Fetched || time.Since(start) != 5*time.Second {
+		if lookup(t.Context(), clientID(t, appURL)).Client.Fetched() || time.Since(start) != 5*time.Second {
 			t.Errorf("timeout after %s", time.Since(start))
 		}
 	})
@@ -217,7 +210,7 @@ func TestCacheTimes(t *testing.T) {
 		id := clientID(t, appURL)
 		check := func(n int, good bool) {
 			t.Helper()
-			if got := lookup(t.Context(), id); got.Client.Fetched != good || d.calls != n {
+			if got := lookup(t.Context(), id); got.Client.Fetched() != good || d.calls != n {
 				t.Fatalf("details %+v after %d calls, want success %t after %d", got, d.calls, good, n)
 			}
 		}
@@ -265,7 +258,7 @@ func TestAppFetchCancelled(t *testing.T) {
 	cancel()
 	id := clientID(t, appURL)
 	lookup(ctx, id)
-	if !lookup(t.Context(), id).Client.Fetched {
+	if !lookup(t.Context(), id).Client.Fetched() {
 		t.Error("cached cancellation")
 	}
 }

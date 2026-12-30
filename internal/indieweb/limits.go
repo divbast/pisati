@@ -44,8 +44,8 @@ func (s *server) form(w http.ResponseWriter, r *http.Request) {
 	}
 	req, err := indieauth.ParseCodeRequest(form)
 	if err != nil {
-		if e, ok := errors.AsType[*indieauth.EndpointError](err); ok {
-			oauthError(w, http.StatusBadRequest, *e)
+		if e, ok := errors.AsType[indieauth.EndpointError](err); ok {
+			oauthError(w, http.StatusBadRequest, e)
 			return
 		}
 		s.failed(w, r, err)

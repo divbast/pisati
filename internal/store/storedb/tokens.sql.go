@@ -74,8 +74,9 @@ type InsertTokenParams struct {
 	ExpiresAt   int64
 }
 
-// InsertToken adds a personal token of user_id, named name, whose SHA-256
-// is digest, with the four things it may do and whether it reaches every
+// InsertToken adds a token of user_id, named name, whose SHA-256 is
+// digest, a personal one or, with app_client_id and app_name, the one of
+// that app, with the five things it may do and whether it reaches every
 // blog of its account, made at created_at and working until expires_at,
 // and returns its row ID.
 func (q *Queries) InsertToken(ctx context.Context, arg InsertTokenParams) (int64, error) {
@@ -267,8 +268,8 @@ type TokenByDigestRow struct {
 
 // TokenByDigest returns the token whose SHA-256 is digest, with its
 // account's public ID, username, role, state and when it was made, and
-// the site's switch for the API, in one read: no row when no token has
-// the digest.
+// the site's switches for the API and writing apps, in one read: no row
+// when no token has the digest.
 func (q *Queries) TokenByDigest(ctx context.Context, digest []byte) (TokenByDigestRow, error) {
 	row := q.db.QueryRowContext(ctx, tokenByDigest, digest)
 	var i TokenByDigestRow

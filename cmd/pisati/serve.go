@@ -1400,7 +1400,7 @@ func newProgramHandlers(h Host, cfg config.Config, clientIP httpx.ClientIP, uc a
 		return programHandlers{}, err
 	}
 	apps, err := indieweb.New(indieweb.Deps{
-		Tags: uc.core.Tags, Apps: uc.apps, Posts: uc.posts, Blogs: uc.blogs, Tokens: uc.tokens, Settings: uc.settings, Base: cfg.Server.BaseURL,
+		Tags: uc.core.Tags, Apps: uc.apps, Posts: uc.posts, Tokens: uc.tokens, Base: cfg.Server.BaseURL,
 		Mode: cfg.Site.Mode, ByToken: byToken, ByBadToken: byBadToken, ByAddress: byAddress,
 		ClientIP: clientIP, Log: log, Missing: missing,
 	})

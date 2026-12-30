@@ -75,14 +75,15 @@ func Dist() fs.FS {
 	return sub
 }
 
-// The front end's five entries, the inputs vite.config.ts builds, by
+// The front end's six entries, the inputs vite.config.ts builds, by
 // their paths from the repository's root, which are also the keys Vite's
 // manifest gives them.
 const (
 	// styleInput is the stylesheet every page links, a build of its own so
 	// that a page with no script loads it.
 	styleInput = "web/css/layers.css"
-	cardInput  = "web/css/card.css"
+	// cardInput is the stylesheet of an embed's card.
+	cardInput = "web/css/card.css"
 	// scriptInput is the script a page with something to enhance loads.
 	scriptInput = "web/ts/main.ts"
 	// passwordInput is the script a page that sets a password loads
@@ -160,17 +161,17 @@ func (t AssetTag) CrossOrigin() bool {
 	return t.crossOrigin
 }
 
-// Assets is the front end as pages load it: the tags of its five
-// entries, the stylesheet, the script, the script of the pages that set
-// a password, that of the pages with a passkey ceremony, and the pad's,
-// and the handler that serves its files.
+// Assets is the front end as pages load it: the tags of its six entries,
+// the stylesheet, that of an embed's card, the script, the script of the
+// pages that set a password, that of the pages with a passkey ceremony,
+// and the pad's, and the handler that serves its files.
 // Outside dev mode both come from a build's manifest; in dev mode, every
-// tag points at the Vite dev server. An Assets never changes once made,
-// and is safe for concurrent use. The zero Assets has no tags and serves
-// nothing, as for a build with no manifest.
+// tag but the card's, which has none, points at the Vite dev server. An
+// Assets never changes once made, and is safe for concurrent use. The zero
+// Assets has no tags and serves nothing, as for a build with no manifest.
 type Assets struct {
-	// style, script, password, passkey and pad are the entries' tags: the
-	// zero AssetTag where there is none.
+	// style, card, script, password, passkey and pad are the entries' tags:
+	// the zero AssetTag where there is none.
 	style, card, script, password, passkey, pad AssetTag
 	// files holds each file Handler serves, by its path in the build.
 	files map[string]file
@@ -188,7 +189,7 @@ type file struct {
 //
 // Outside dev mode, when dev.ViteURL is unset, it reads the build fsys
 // holds: Vite's manifest at .vite/manifest.json, and each file the manifest
-// names. The two entries' tags give each one's file's URL under /static/
+// names. The entries' tags give each one's file's URL under /static/
 // and its integrity value, which NewAssets computes from the bytes it read and
 // will serve, trusting nothing the manifest says about them. Only the
 // files the manifest names are served, so neither the manifest nor
@@ -200,11 +201,11 @@ type file struct {
 // there, or one it cannot check.
 //
 // In dev mode, when dev.ViteURL is set, fsys is not read, and each entry's
-// tag points at the Vite dev server's origin, with crossorigin and no
-// integrity value; DevClient gives Vite's client script, and Handler
-// serves nothing. Dev mode needs both the dev server and base on
-// localhost, 127.0.0.1 or [::1], as config.Load ensures, and is otherwise
-// an error wrapping ErrDevServer.
+// tag but the card's points at the Vite dev server's origin, with
+// crossorigin and no integrity value; DevClient gives Vite's client
+// script, and Handler serves nothing. Dev mode needs both the dev server
+// and base on localhost, 127.0.0.1 or [::1], as config.Load ensures, and
+// is otherwise an error wrapping ErrDevServer.
 //
 // It checks ctx before each file it reads, and returns ctx's error once
 // ctx is done.

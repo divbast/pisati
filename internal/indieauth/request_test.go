@@ -169,7 +169,7 @@ func TestParseCodeRequest(t *testing.T) {
 func checkCodeError(t *testing.T, q url.Values, want ia.ErrorCode) {
 	t.Helper()
 	_, err := ia.ParseCodeRequest(q)
-	if fault, ok := errors.AsType[*ia.EndpointError](err); !ok || fault.Code != want {
+	if fault, ok := errors.AsType[ia.EndpointError](err); !ok || fault.Code != want {
 		t.Error(err)
 	}
 }

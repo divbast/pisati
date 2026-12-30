@@ -58,7 +58,8 @@ const (
 	// KindAdminDigest tells an owner or an admin how many sign-ups and
 	// reports are waiting, at most once a day.
 	KindAdminDigest
-	// KindTokenMade tells an account a personal token was made on it.
+	// KindTokenMade tells an account a token was made on it, by its writer
+	// or for a writing app they approved.
 	KindTokenMade
 )
 

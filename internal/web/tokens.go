@@ -77,9 +77,10 @@ type tokenRow struct {
 	live                                     bool
 }
 
-// tokensView is what the list of tokens shows: whether the site's API
-// and writing apps are both off, which it says in place of the link to the form, and the account's
-// tokens, the live ones first, then those that ended.
+// tokensView is what the list of tokens shows: whether the site's API and
+// writing apps are both off, which it says in place of the link to the
+// form, and the account's tokens, the live ones first, then those that
+// ended.
 type tokensView struct {
 	tokensOff   bool
 	live, ended []tokenRow

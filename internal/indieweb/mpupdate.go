@@ -108,7 +108,7 @@ func (c mpCall) apply(v app.PostView, op micropub.Update) (app.Edit, app.How, er
 			return e, 0, err
 		}
 	}
-	if slices.Contains(op.DeleteAll, "name") || slices.ContainsFunc(op.Delete["name"], func(val micropub.Value) bool { return val.Text == e.Title }) {
+	if slices.Contains(op.DeleteAll, "name") || slices.Contains(op.Delete["name"], micropub.Value(micropub.Text(e.Title))) {
 		e.Title = ""
 		changed = true
 	}
@@ -169,7 +169,10 @@ func dropUnsupported(props micropub.Properties) {
 		if key == "content" || len(list) == 0 {
 			continue
 		}
-		plain := slices.DeleteFunc(list, func(v micropub.Value) bool { return v.IsHTML })
+		plain := slices.DeleteFunc(list, func(v micropub.Value) bool {
+			_, html := v.(micropub.HTML)
+			return html
+		})
 		if len(plain) == 0 {
 			delete(props, key)
 		} else {

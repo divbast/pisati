@@ -21,22 +21,39 @@ const MaxClientName = 60
 // MaxRedirects limits the number of return addresses kept per app.
 const MaxRedirects = 20
 
-// Doer makes one bounded request without cookies or following redirects.
+// MaxClientBody limits an app's document, in bytes.
+const MaxClientBody = 256 << 10
+
+// Doer makes one request without cookies. FetchClient refuses the answer of
+// a Doer that followed a redirect.
 type Doer interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
 // Client describes a fetched app. The zero value describes an unknown app.
 type Client struct {
-	Name, URI string
-	Redirects []Redirect
-	Fetched   bool
+	name, uri string
+	redirects []Redirect
+	fetched   bool
 	declared  bool
 }
 
+// Name returns the app's name as it gives it, cleaned, or "".
+func (c Client) Name() string { return c.name }
+
+// URI returns the app's home page as it gives it, unchecked, or "".
+func (c Client) URI() string { return c.uri }
+
+// Redirects returns the return addresses the app lists.
+func (c Client) Redirects() []Redirect { return slices.Clone(c.redirects) }
+
+// Fetched reports whether the app's document was read.
+func (c Client) Fetched() bool { return c.fetched }
+
 var errClient = errors.New("cannot read app details")
 
-// FetchClient reads a single app document. The caller bounds its size and duration.
+// FetchClient reads a single app document, of MaxClientBody bytes at most,
+// from the app's own address alone. The caller bounds its duration.
 func FetchClient(ctx context.Context, d Doer, id ClientID) (Client, error) {
 	if id.Loopback() || id.String() == "" {
 		return Client{}, errClient
@@ -50,9 +67,10 @@ func FetchClient(ctx context.Context, d Doer, id ClientID) (Client, error) {
 	if err != nil {
 		return Client{}, errClient
 	}
-	body, readErr := io.ReadAll(res.Body)
+	body, readErr := io.ReadAll(io.LimitReader(res.Body, MaxClientBody+1))
 	closeErr := res.Body.Close()
-	if readErr != nil || closeErr != nil || res.StatusCode != http.StatusOK {
+	moved := res.Request != nil && res.Request.URL.String() != id.String()
+	if readErr != nil || closeErr != nil || moved || len(body) > MaxClientBody || res.StatusCode != http.StatusOK {
 		return Client{}, errClient
 	}
 	kind, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
@@ -77,10 +95,10 @@ func clientDocument(base *url.URL, body []byte) (Client, error) {
 	if id, err := ParseClientID(doc.ID); err != nil || id.String() != base.String() {
 		return Client{}, errClient
 	}
-	c := Client{Name: cleanName(doc.Name), URI: doc.URI, Fetched: true}
+	c := Client{name: cleanName(doc.Name), uri: doc.URI, fetched: true}
 	for _, raw := range doc.Redirects {
 		addLink(&c, base, raw)
-		if len(c.Redirects) == MaxRedirects {
+		if len(c.redirects) == MaxRedirects {
 			break
 		}
 	}
@@ -104,26 +122,39 @@ func cleanName(raw string) string {
 }
 
 func addRedirect(c *Client, raw string) {
-	if r, err := ParseRedirect(raw); err == nil && len(c.Redirects) < MaxRedirects {
-		c.Redirects = append(c.Redirects, r)
+	if r, err := ParseRedirect(raw); err == nil && len(c.redirects) < MaxRedirects {
+		c.redirects = append(c.redirects, r)
 	}
 }
 
-// Allows checks whether the app may use r, even when its document was unavailable.
-func (c Client) Allows(id ClientID, r Redirect) bool {
+// ApprovedRedirect is a return address its app may use, as Client.Approve
+// alone gives it, so no answer can be sent to one nobody checked. The zero
+// ApprovedRedirect names no address.
+type ApprovedRedirect struct{ to Redirect }
+
+// Approve returns r as an address the app may use, and false when it may
+// not. It judges one whose document was unavailable too.
+func (c Client) Approve(id ClientID, r Redirect) (ApprovedRedirect, bool) {
+	if !c.allows(id, r) {
+		return ApprovedRedirect{}, false
+	}
+	return ApprovedRedirect{to: r}, true
+}
+
+func (c Client) allows(id ClientID, r Redirect) bool {
 	if id.Loopback() {
 		return r.Loopback()
 	}
 	// A list containing only invalid addresses grants no return address.
-	if c.declared || len(c.Redirects) > 0 {
-		return slices.Contains(c.Redirects, r)
+	if c.declared || len(c.redirects) > 0 {
+		return slices.Contains(c.redirects, r)
 	}
 	return SameOrigin(id, r)
 }
 
 // URIElsewhere reports whether the advertised home page names a different host.
 func (c Client) URIElsewhere(id ClientID) bool {
-	home, err := url.Parse(c.URI)
+	home, err := url.Parse(c.uri)
 	if err != nil || home.Hostname() == "" {
 		return false
 	}

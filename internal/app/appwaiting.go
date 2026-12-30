@@ -25,6 +25,7 @@ const (
 type pendingApp struct {
 	user                        auth.UserID
 	request                     indieauth.AuthRequest
+	to                          indieauth.ApprovedRedirect
 	clientID, redirectURI, name string
 	blogs                       []account.PublicID
 	profile                     bool

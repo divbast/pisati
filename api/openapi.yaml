@@ -7,9 +7,10 @@ info:
   version: "1"
   summary: Read your blogs and write your posts and pages.
   description: |
-    Every call needs a token, made on your account's Tokens page, in the
-    header `Authorization: Bearer <token>`. A token works only within its
-    scopes and its blogs, and only until it ends.
+    Every call needs a token in the header `Authorization: Bearer <token>`:
+    one made on your account's Tokens page, or one a writing app got when
+    you approved it. A token works only within its scopes and its blogs,
+    and only until it ends.
 
     Every error is `application/problem+json` (RFC 9457).
 
@@ -227,7 +228,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: A token from your account's Tokens page
+      description: A token from your account's Tokens page, or a writing app's
   parameters:
     Blog:
       name: blog

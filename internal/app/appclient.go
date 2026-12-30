@@ -8,7 +8,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -40,12 +39,11 @@ const (
 	appDetailsFailed = time.Minute
 	appDetailsMax    = 256
 	appTimeout       = 5 * time.Second
-	appMaxBody       = 256 << 10
 )
 
 // IndieAuthClientOptions limits the app lookup to one short, bounded exchange.
 func IndieAuthClientOptions() outbound.Options {
-	return outbound.Options{Timeout: appTimeout, MaxBody: appMaxBody, MaxRedirects: 0}
+	return outbound.Options{Timeout: appTimeout, MaxBody: indieauth.MaxClientBody, MaxRedirects: 0}
 }
 
 type appEntry struct {
@@ -72,7 +70,6 @@ func (a *appClients) details(ctx context.Context, id indieauth.ClientID) ClientD
 		}
 		a.remember(key, c)
 	}
-	c.Redirects = slices.Clone(c.Redirects)
 	return ClientDetails{Client: c}
 }
 
@@ -81,7 +78,7 @@ func (a *appClients) cached(key string) (indieauth.Client, bool) {
 	defer a.mu.Unlock()
 	entry, ok := a.cache[key]
 	lifetime := appDetailsFailed
-	if entry.client.Fetched {
+	if entry.client.Fetched() {
 		lifetime = appDetailsGood
 	}
 	return entry.client, ok && a.clock().Sub(entry.stored) < lifetime

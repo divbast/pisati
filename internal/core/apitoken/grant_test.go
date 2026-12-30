@@ -82,14 +82,3 @@ func TestReach(t *testing.T) {
 		t.Errorf("May(read, blog 4) with no blogs = %d, want OutOfReach", got)
 	}
 }
-
-func TestReachOne(t *testing.T) {
-	for _, r := range []apitoken.Reach{apitoken.AllBlogs(), apitoken.OnlyBlogs(), apitoken.OnlyBlogs(1, 2)} {
-		if id, ok := r.One(); ok {
-			t.Errorf("One() = %d, true; want false", id)
-		}
-	}
-	if id, ok := apitoken.OnlyBlogs(7).One(); !ok || id != 7 {
-		t.Errorf("One() = %d, %t; want 7, true", id, ok)
-	}
-}

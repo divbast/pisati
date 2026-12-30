@@ -61,8 +61,8 @@ func create(fields object) (Request, error) {
 
 func textCommand(c *Create, name string, list []Value) {
 	for _, v := range list {
-		if !v.IsHTML {
-			command(c, name, []string{v.Text})
+		if t, ok := v.(Text); ok {
+			command(c, name, []string{string(t)})
 		}
 	}
 }
@@ -129,8 +129,8 @@ func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
 }
 
 // values reads the values of the property name: a string, or an object's
-// html; for content, also an object's value, its plain text, when it has no
-// html. It drops any other, reporting whether it read all, and returns nil
+// html; for content, also an object's value, its plain text, when its html
+// is empty. It drops any other, reporting whether it read all, and returns nil
 // when that leaves none.
 func values(raw jsontext.Value, name string) (_ []Value, all bool) {
 	items := []jsontext.Value{raw}
@@ -146,27 +146,31 @@ func values(raw jsontext.Value, name string) (_ []Value, all bool) {
 	}
 	var result []Value
 	for _, item := range items {
-		if v, ok := value(item, name); ok {
+		if v, ok := readValue(item, name); ok {
 			result = append(result, v)
 		}
 	}
 	return result, len(result) == len(items)
 }
 
-// value reads one value of the property name, for values.
-func value(item jsontext.Value, name string) (Value, bool) {
+// readValue reads one value of the property name, for values. An empty
+// value beside an html it can't read is not read as an empty text.
+func readValue(item jsontext.Value, name string) (Value, bool) {
 	if s, ok := text(item); ok {
-		return Value{Text: s}, true
+		return Text(s), true
 	}
 	var obj object
 	if item.Kind() != '{' || json.Unmarshal(item, &obj) != nil {
-		return Value{}, false
+		return nil, false
 	}
 	html, isHTML := text(obj["html"])
-	if plain, ok := text(obj["value"]); name == "content" && ok && html == "" {
-		return Value{Text: plain}, true
+	plain, isPlain := text(obj["value"])
+	raw := obj["html"]
+	noHTML := len(raw) == 0 || raw.Kind() == 'n'
+	if name == "content" && isPlain && html == "" && (plain != "" || noHTML) {
+		return Text(plain), true
 	}
-	return Value{HTML: html, IsHTML: true}, isHTML
+	return HTML(html), isHTML
 }
 
 // text returns the string raw holds, and false when it holds none.
@@ -181,7 +185,7 @@ func text(raw jsontext.Value) (string, bool) {
 // soleText returns the one of list, the values of a content, that holds a
 // text, or an empty one when none does; and false when two do.
 func soleText(list []Value) ([]Value, bool) {
-	texts := slices.DeleteFunc(slices.Clone(list), func(v Value) bool { return v.Text == "" && v.HTML == "" })
+	texts := slices.DeleteFunc(slices.Clone(list), func(v Value) bool { return v == Text("") || v == HTML("") })
 	if len(texts) == 0 {
 		return list[:min(len(list), 1)], true
 	}

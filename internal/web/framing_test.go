@@ -16,11 +16,12 @@ import (
 	"github.com/divbast/pisati/internal/core/account"
 )
 
-// TestNoResponseMayBeFramed: every response Pisati sends, its pages, the
-// share page, its own files, a blog's CSS file, the maths files and the
-// not-found page alike, tells the browser that no origin may frame it.
-// A writer's frames may run scripts with their own origin, so a Pisati
-// page framed by one would give it Pisati's.
+// TestNoResponseMayBeFramed: every response Pisati sends but an embed's
+// card, which is made to be framed, its pages, the share page, its own
+// files, a blog's CSS file, the maths files and the not-found page alike,
+// tells the browser that no origin may frame it. A writer's frames may run
+// scripts with their own origin, so a Pisati page framed by one would give
+// it Pisati's.
 func TestNoResponseMayBeFramed(t *testing.T) {
 	t.Parallel()
 

@@ -12,13 +12,13 @@ type CodeRequest struct{ Code, ClientID, RedirectURI, Verifier string }
 // incorrect verifier consumes the code just like any other failed proof.
 func ParseCodeRequest(form url.Values) (CodeRequest, error) {
 	if repeated(form) || form.Get("grant_type") == "" {
-		return CodeRequest{}, &EndpointError{Code: ErrInvalidRequest, Description: invalidRequest}
+		return CodeRequest{}, EndpointError{Code: ErrInvalidRequest, Description: invalidRequest}
 	}
 	if form.Get("grant_type") != "authorization_code" {
-		return CodeRequest{}, &EndpointError{Code: ErrUnsupportedGrantType, Description: "Only the authorization_code grant is supported"}
+		return CodeRequest{}, EndpointError{Code: ErrUnsupportedGrantType, Description: "Only the authorization_code grant is supported"}
 	}
 	if form.Get("code") == "" {
-		return CodeRequest{}, &EndpointError{Code: ErrInvalidRequest, Description: invalidRequest}
+		return CodeRequest{}, EndpointError{Code: ErrInvalidRequest, Description: invalidRequest}
 	}
 	return CodeRequest{
 		Code:        form.Get("code"),
@@ -31,7 +31,7 @@ func ParseCodeRequest(form url.Values) (CodeRequest, error) {
 // ParseRevocation requires a single nonempty token.
 func ParseRevocation(form url.Values) (string, error) {
 	if repeated(form) || form.Get("token") == "" {
-		return "", &EndpointError{Code: ErrInvalidRequest, Description: invalidRequest}
+		return "", EndpointError{Code: ErrInvalidRequest, Description: invalidRequest}
 	}
 	return form.Get("token"), nil
 }

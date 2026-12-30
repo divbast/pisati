@@ -62,7 +62,7 @@ func ParseForm(v url.Values, l Limits) (Request, error) {
 			continue
 		}
 		for _, s := range values {
-			c.Props[name] = append(c.Props[name], Value{Text: s})
+			c.Props[name] = append(c.Props[name], Text(s))
 		}
 	}
 	content, ok := formContent(c.Props["content"], v[formHTML])
@@ -94,11 +94,11 @@ func formWithin(v url.Values, l Limits) bool {
 // values, or, when they hold none, of its html ones. It is false for two.
 func formContent(plain []Value, html []string) ([]Value, bool) {
 	list, ok := soleText(plain)
-	if !ok || len(list) > 0 && list[0].Text != "" {
+	if !ok || len(list) > 0 && list[0] != Text("") {
 		return list, ok
 	}
 	for _, s := range html {
-		list = append(list, Value{HTML: s, IsHTML: true})
+		list = append(list, HTML(s))
 	}
 	return soleText(list)
 }

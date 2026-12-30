@@ -205,8 +205,8 @@ func SameOrigin(c ClientID, r Redirect) bool {
 	return c.addr.host != "" && c.addr.scheme == r.addr.scheme && c.addr.host == r.addr.host
 }
 
-// With appends encoded parameters without changing the original query.
-func (r Redirect) With(params url.Values) string {
+// with appends encoded parameters without changing the original query.
+func (r Redirect) with(params url.Values) string {
 	if len(params) == 0 {
 		return r.String()
 	}

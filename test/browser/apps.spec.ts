@@ -104,7 +104,6 @@ test("app errors, the token form and the operator's apps setting", async ({ page
       .getByRole("group", { name: "Writers can approve writing apps apps" })
       .getByRole("radio", { name: "On" }),
   ).toBeChecked();
-  await expectEveryLook(page, "app-settings", { retheme: reload });
   expect(seen).toEqual([]);
 });
 

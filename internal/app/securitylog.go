@@ -121,13 +121,13 @@ const (
 	EventNewBlogsAllowed
 	// EventTokenMade is a personal token made, which its Detail names.
 	EventTokenMade
-	// EventTokenRevoked is a personal token revoked by the account,
-	// which its Detail names.
+	// EventTokenRevoked is a personal or an app's token revoked by the
+	// account, which its Detail names.
 	EventTokenRevoked
-	// EventTokensEnded is every personal token of the account ended, as
-	// a recovery or a reset of the account ends them.
+	// EventTokensEnded is every token of the account ended, apps' too, as a
+	// recovery or a reset of the account ends them.
 	EventTokensEnded
-	// EventTokenRefused is a personal token used after it ended, which
+	// EventTokenRefused is a token, an app's too, used after it ended, which
 	// its Detail names: recorded once in RefusedLogEvery for each token.
 	EventTokenRefused
 	// EventAppApproved records an exchange that made an app token.

@@ -21,8 +21,6 @@ type Deps struct {
 	Apps                           *app.Apps
 	Tokens                         *app.Tokens
 	Posts                          *app.Posts
-	Blogs                          *app.Blogs
-	Settings                       *app.Settings
 	Base                           config.BaseURL
 	Mode                           site.Mode
 	ByToken, ByBadToken, ByAddress *httpx.Limiter

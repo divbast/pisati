@@ -124,11 +124,12 @@ type TokensDeps struct {
 	Logger *slog.Logger
 }
 
-// Tokens makes, lists and revokes an account's personal tokens, finds the
-// token a call presents, and sweeps the tokens long ended. A token is 256
-// random bits, of which the database holds only the SHA-256, so a copy
-// of the database makes no call. Its methods are safe for concurrent use.
-// The zero Tokens has no database: its methods return an error.
+// Tokens makes an account's personal tokens, lists and revokes those and
+// its writing apps' tokens, finds the token a call presents, and sweeps
+// the tokens long ended. A token is 256 random bits, of which the database
+// holds only the SHA-256, so a copy of the database makes no call. Its
+// methods are safe for concurrent use. The zero Tokens has no database:
+// its methods return an error.
 type Tokens struct {
 	store  *store.Store
 	log    *SecurityLog
