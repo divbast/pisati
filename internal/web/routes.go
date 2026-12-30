@@ -281,6 +281,7 @@ type Site struct {
 	enrolment   *app.Enrolment
 	stepUp      *app.StepUp
 	manage      *app.Manage
+	writing     *app.Writing
 	links       *app.Links
 	setup       *app.Setup
 	signups     *app.Signups
@@ -376,7 +377,7 @@ func NewSite(d Deps) (*Site, error) {
 		newAccounts: d.Limiters.NewAccount, ip: d.IP,
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
-		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
+		stepUp: d.StepUp, manage: d.Manage, writing: d.Writing, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, tokens: d.Tokens, apps: d.Apps, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
@@ -515,6 +516,9 @@ func newSiteMissingUseCases(d Deps) []error {
 	}
 	if d.Log == nil {
 		errs = append(errs, siteDepMissing("Log", "the logger"))
+	}
+	if d.Writing == nil {
+		errs = append(errs, siteDepMissing("Writing", "the account editor preference use case"))
 	}
 	if d.Jobs == nil {
 		errs = append(errs, siteDepMissing("Jobs", "the queue of jobs, which a change of the embed hosts adds to"))
@@ -678,6 +682,8 @@ func (s *Site) routes(mux *http.ServeMux) {
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
+	s.Route(mux, "POST "+accountEditorPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.setEditor)))
 	// A step-up and every form of the account's page that checks a
 	// password or a code pass the sign-in's limiter, as a sign-in's steps
 	// do. The confirm page takes any session, which it sends to set up

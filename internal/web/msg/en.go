@@ -222,6 +222,17 @@ func (english) waitingBody() string {
 // dateTime is DateTime's form: 26 November 2026, 14:05 UTC.
 func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04 UTC") }
 
+func (english) writingHeading() string  { return "Writing" }
+func (english) editorLegend() string    { return "Editor" }
+func (english) editorPadLabel() string  { return "Plain pad: you write Markdown as text" }
+func (english) editorRichLabel() string { return "Rich editor: you see the formatting while you write" }
+
+func (english) editorHelp() string {
+	return "Posts are stored as Markdown with either editor. " +
+		"You can open any post in the other editor from the writing page."
+}
+func (english) editorSaved() string { return "Your editor choice is saved." }
+
 func (english) securityTitle() string   { return "Sign-in and security" }
 func (english) sessionsHeading() string { return "Where you're signed in" }
 func (english) unknownBrowser() string  { return "Unknown browser" }

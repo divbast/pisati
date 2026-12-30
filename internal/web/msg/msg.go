@@ -443,6 +443,24 @@ func SignOutButton(l Lang) string { return l.text().signOutButton() }
 // time zone t is in.
 func DateTime(l Lang, t time.Time) string { return l.text().dateTime(t) }
 
+// WritingHeading names the account's writing preferences.
+func WritingHeading(l Lang) string { return l.text().writingHeading() }
+
+// EditorLegend names the editor choices.
+func EditorLegend(l Lang) string { return l.text().editorLegend() }
+
+// EditorPadLabel describes the plain pad.
+func EditorPadLabel(l Lang) string { return l.text().editorPadLabel() }
+
+// EditorRichLabel describes the rich editor.
+func EditorRichLabel(l Lang) string { return l.text().editorRichLabel() }
+
+// EditorHelp explains how the editors share posts.
+func EditorHelp(l Lang) string { return l.text().editorHelp() }
+
+// EditorSaved confirms the editor preference was saved.
+func EditorSaved(l Lang) string { return l.text().editorSaved() }
+
 // SecurityTitle is the sign-in and security page's name and heading.
 func SecurityTitle(l Lang) string { return l.text().securityTitle() }
 

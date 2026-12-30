@@ -48,6 +48,12 @@ var messages = map[string]func(msg.Lang) string{
 	"BackHome":               msg.BackHome,
 	"SignOutButton":          msg.SignOutButton,
 	"SecurityTitle":          msg.SecurityTitle,
+	"WritingHeading":         msg.WritingHeading,
+	"EditorLegend":           msg.EditorLegend,
+	"EditorPadLabel":         msg.EditorPadLabel,
+	"EditorRichLabel":        msg.EditorRichLabel,
+	"EditorHelp":             msg.EditorHelp,
+	"EditorSaved":            msg.EditorSaved,
 	"SessionsHeading":        msg.SessionsHeading,
 	"UnknownBrowser":         msg.UnknownBrowser,
 	"UnknownSystem":          msg.UnknownSystem,
@@ -822,6 +828,25 @@ func TestSecurityTextsApproved(t *testing.T) {
 		"SignOutOthersOffer": {
 			msg.SignOutOthersOffer(en), "Your sign-in methods changed. Sign out everywhere else too?",
 		},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
+		}
+	}
+}
+
+func TestEditorPreferenceTextsApproved(t *testing.T) {
+	t.Parallel()
+
+	en := msg.English
+	for name, c := range map[string]struct{ got, want string }{
+		"WritingHeading":  {msg.WritingHeading(en), "Writing"},
+		"EditorLegend":    {msg.EditorLegend(en), "Editor"},
+		"EditorPadLabel":  {msg.EditorPadLabel(en), "Plain pad: you write Markdown as text"},
+		"EditorRichLabel": {msg.EditorRichLabel(en), "Rich editor: you see the formatting while you write"},
+		"EditorHelp":      {msg.EditorHelp(en), "Posts are stored as Markdown with either editor. You can open any post in the other editor from the writing page."},
+		"EditorSaved":     {msg.EditorSaved(en), "Your editor choice is saved."},
+		"SaveButton":      {msg.SaveButton(en), "Save"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

@@ -99,6 +99,8 @@ type Deps struct {
 	Signups     *app.Signups
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
+	// Writing reads and saves an account's editor preference.
+	Writing *app.Writing
 	// Tokens makes the account's personal tokens, and lists and revokes
 	// those and its writing apps' tokens, on the token pages.
 	Tokens     *app.Tokens

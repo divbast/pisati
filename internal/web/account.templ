@@ -14,8 +14,8 @@ import (
 // accountContent is the sign-in and security page: what was wrong with
 // the form it answers; after a change of how
 // the account signs in, the offer to sign out everywhere else; then the
-// password, the authenticator app and the recovery codes, each with the
-// forms that change it, each form asking first for the current
+// editor preference with its form, and the password, authenticator app
+// and recovery codes with forms asking first for the current
 // credential; while the site has an OIDC provider, whether the account is
 // linked to it, with the form that links or unlinks it; and where the
 // account is signed in, each session with its
@@ -41,6 +41,7 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 		<p>{ msg.SignOutOthersOffer(l) }</p>
 		@signOutOthersForm(l)
 	}
+	@accountWritingSection(l, v.editor, v.editorSaved)
 	if v.passkeys {
 		@passkeysSection(l, v)
 	}
@@ -130,6 +131,24 @@ templ accountContent(l msg.Lang, v accountView, levels templ.Attributes) {
 	}
 	<p><a href={ templ.SafeURL(accountExportPath) }>{ msg.ExportLink(l) }</a></p>
 	<p><a href={ templ.SafeURL(accountDeletePath) }>{ msg.DeleteLink(l) }</a></p>
+}
+
+// accountWritingSection shows the editor preference and confirms a save.
+templ accountWritingSection(l msg.Lang, editor account.Editor, saved bool) {
+	<section aria-labelledby="writing-heading">
+		<h2 id="writing-heading">{ msg.WritingHeading(l) }</h2>
+		if saved {
+			<p role="status">{ msg.EditorSaved(l) }</p>
+		}
+		<form method="post" action={ templ.SafeURL(accountEditorPath) }>
+			@radioGroup(string(editorField), msg.EditorLegend(l), editor.String(), []choice{
+				{account.EditorPad.String(), msg.EditorPadLabel(l)},
+				{account.EditorRich.String(), msg.EditorRichLabel(l)},
+			})
+			<p>{ msg.EditorHelp(l) }</p>
+			<button type="submit">{ msg.SaveButton(l) }</button>
+		</form>
+	</section>
 }
 
 // currentFieldWith is the field a form that changes how the account signs
