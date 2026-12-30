@@ -672,17 +672,21 @@ func (s *Site) answerSave(w http.ResponseWriter, r *http.Request, id account.Pub
 		if pf.act == actRich || pf.act == actPad {
 			asked = pf.act.String()
 		}
-		target := padPath(id)
-		if asked != "" {
-			target += "?editor=" + asked
-		}
-		redirectTo(w, target)
+		redirectTo(w, editorPath(id, asked))
 	case *app.Stale:
 		s.showConflict(w, r, id, pf, res.Theirs)
 	default:
 		s.serverError(w, r, fmt.Errorf("a save of a post came to %T, which web does not know, which is a bug in Pisati",
 			res))
 	}
+}
+
+// editorPath carries the validated editor choice back to the post.
+func editorPath(id account.PublicID, asked string) string {
+	if asked == "" {
+		return padPath(id)
+	}
+	return padPath(id) + "?editor=" + asked
 }
 
 // padRefused answers a save that err refused, with show, which answers
@@ -829,7 +833,7 @@ func (s *Site) showConflict(w http.ResponseWriter, r *http.Request, id account.P
 		action: postPath(id), theirs: theirs.Text, theirsSaved: msg.DateTime(l, theirs.Saved),
 		theirSettings: settingsShown(l, theirs, list),
 		version:       strconv.FormatUint(uint64(theirs.Version), 10), do: pf.act.String(), yours: pf.values,
-		back: padPath(id),
+		back: editorPath(id, pf.values.asked),
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusConflict, msg.TwoVersionsTitle(l), conflictContent(l, v))

@@ -391,3 +391,30 @@ func checkPanelFields(t *testing.T, doc *html.Node) {
 		}
 	}
 }
+
+func TestConflictKeepsTheAskedEditor(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	p := newPisati(t, options{})
+	u := p.writer("uma", account.RoleUser)
+	id := p.newPost(u, edit("first"), app.HowAutosave)
+	_, doc := p.page(padPath(id), http.StatusOK, u.cookie)
+	form := padOf(t, doc, postPath(id))
+	form.Set("do", "save")
+	form.Set("text", "second")
+	wantRedirect(t, p.post(postPath(id), form, u.cookie), padPath(id), "saving")
+	form.Set("text", "third")
+	for _, tc := range []struct{ asked, query string }{
+		{"pad", "?editor=pad"}, {"rich", "?editor=rich"}, {"other", ""},
+	} {
+		form.Set("editor", tc.asked)
+		w := p.post(postPath(id), form, u.cookie)
+		if w.Code != http.StatusConflict {
+			t.Fatalf("stale save = %d", w.Code)
+		}
+		got, ok := linkByText(parse(t, w), msg.KeepTheirsButton(msg.English))
+		if want := padPath(id) + tc.query; !ok || got != want {
+			t.Errorf("editor=%s: keep theirs returns to %q, want %q", tc.asked, got, want)
+		}
+	}
+}
