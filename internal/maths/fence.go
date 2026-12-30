@@ -41,6 +41,7 @@ func (fenceTransformer) Transform(doc *ast.Document, reader text.Reader, _ parse
 	for _, cb := range fences {
 		tex := strings.TrimSuffix(string(cb.Value.Bytes(source)), "\n")
 		d := newDisplay(tex)
+		d.SetPos(cb.Pos())
 		d.SetBlankPreviousLines(cb.HasBlankPreviousLines())
 		cb.Parent().ReplaceChild(cb, d)
 	}
