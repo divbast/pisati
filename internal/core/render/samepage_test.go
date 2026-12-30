@@ -117,6 +117,10 @@ func TestKept(t *testing.T) {
 		{"a\n\n[x]: u", "a", false},
 		{"**[a](u)**", "[**a**](u)", false},
 		{"$x$", "$y$", false},
+		{"![a [x](hidden)](i)", "![a x](i)", false},
+		{"![a <!-- hidden -->](i)", "![a ](i)", false},
+		{"![a $y$](i)", "![a ](i)", false},
+		{"![a [x](hidden)](i)", "![a [x](changed)](i)", false},
 	} {
 		in := input(t, tc.original, render.TrustSafe)
 		in.Maths = render.MathsOn

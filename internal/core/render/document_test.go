@@ -264,7 +264,7 @@ func TestDocumentImageAlt(t *testing.T) {
 	r := newRenderer(t)
 	const img = "https://e.example/i.png"
 	for _, s := range []string{
-		"alt *x*", "a `b`", "#t", "$y$", "a &copy; -- @a@e.example", "a\nb", "a  \nb",
+		"alt *x*", "#t", "a &copy; -- @a@e.example", "a\nb", "a  \nb",
 		"a&#13;b", "a&#13;&#10;b", "a&#13;*&#10;b*",
 	} {
 		t.Run(s, func(t *testing.T) {
@@ -418,8 +418,8 @@ func TestDocumentBoundsDrawings(t *testing.T) {
 func TestDocumentSkipsImageMaths(t *testing.T) {
 	r := newRenderer(t)
 	for _, source := range []string{
-		"![$hidden$](i.png) $visible$",
-		"![" + strings.Repeat("$hidden$ ", render.MaxMathSpans-1) + "](i.png) $visible$ $past$",
+		"![$hidden$](i.png)\n\n$visible$",
+		"![" + strings.Repeat("$hidden$ ", render.MaxMathSpans-1) + "](i.png)\n\n$visible$ $past$",
 	} {
 		var got []render.MathSpan
 		m := render.MathsFunc(func(spans []render.MathSpan) []render.MathResult {
@@ -433,13 +433,39 @@ func TestDocumentSkipsImageMaths(t *testing.T) {
 		if len(got) != 1 || got[0].TeX != "visible" {
 			t.Errorf("engine got %v, want only visible", got)
 		}
-		p, ok := doc.Blocks[0].(richdoc.Paragraph)
-		if !ok {
-			t.Fatalf("first block %T", doc.Blocks[0])
+		image, _, _ := strings.Cut(source, "\n\n")
+		if len(doc.Blocks) != 2 || doc.Blocks[0] != (richdoc.Kept{Source: image}) {
+			t.Fatalf("want image source and a separate formula, got %#v", doc.Blocks)
 		}
-		span, ok := p.Inlines[2].(richdoc.Maths)
+		p, ok := doc.Blocks[1].(richdoc.Paragraph)
+		if !ok || len(p.Inlines) == 0 {
+			t.Fatalf("expected formula in second block, got %#v", doc.Blocks[1])
+		}
+		span, ok := p.Inlines[0].(richdoc.Maths)
 		if !ok || span.HTML == "" || !strings.Contains(renderMaths(t, r, source).Body.String(), span.HTML) {
 			t.Errorf("visible drawing = %+v", span)
 		}
 	}
+}
+
+func TestDocumentKeepsHiddenImageSource(t *testing.T) {
+	r := newRenderer(t)
+	const image = "](https://e.example/i.png)"
+	for _, label := range []string{
+		"a [x](hidden)", "a <!-- hidden -->", "a `b`", "$y$", "<https://e.example>",
+		"![inner](hidden)", "*a [x](hidden)*",
+	} {
+		source := "![" + label + image
+		checkDocument(t, r, source, render.MathsOn, richdoc.Kept{Source: source})
+	}
+	const nested = "> - a\r\n>   ![a [x](hidden)](i.png)  "
+	before := richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: "before"}}}
+	after := richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: "after"}}}
+	checkDocument(t, r, "before\r\n\r\n"+nested+"\r\n\r\nafter", render.MathsOff,
+		before, richdoc.Kept{Source: nested}, after)
+	const table = "| heading |\n| --- |\n| ![a <!-- hidden -->](i) |"
+	checkDocument(t, r, table, render.MathsOff, richdoc.Kept{Source: table})
+	const note = "![a[^1]](i)"
+	checkDocument(t, r, note+"\n\n[^1]: b", render.MathsOff, richdoc.Kept{Source: note},
+		richdoc.FootnoteText{Label: "1", Blocks: []richdoc.Block{richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: "b"}}}}})
 }

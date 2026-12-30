@@ -140,8 +140,8 @@ func typed(n *ast.Text, source []byte) string {
 }
 
 // Goldmark renders only text descendants into alt. Render first turns
-// tags and mentions inside an image into text. Its other leaves, even
-// code spans and formulae, add nothing to the description.
+// tags and mentions inside an image into text. Keep the block as source
+// if alt would lose a destination, a formula or any other payload.
 func imageText(out *strings.Builder, parent ast.Node, source []byte) bool {
 	for child := range parent.Children() {
 		switch n := child.(type) {
@@ -156,12 +156,11 @@ func imageText(out *strings.Builder, parent ast.Node, source []byte) bool {
 			out.WriteString("#" + n.written)
 		case *mention:
 			out.WriteString(n.written)
-		case *ast.Emphasis, *ast.Strong, *east.Strikethrough, *ast.Link, *ast.Image:
+		case *ast.Emphasis, *ast.Strong, *east.Strikethrough:
 			if !imageText(out, n, source) {
 				return false
 			}
 			continue
-		case *ast.CodeSpan, *ast.AutoLink, *east.FootnoteReference, mathsNode, *ast.RawHTML:
 		default:
 			return false
 		}

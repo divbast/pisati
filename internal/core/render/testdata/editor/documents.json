@@ -1362,44 +1362,11 @@
           }
         },
         {
-          "type": "paragraph",
+          "type": "kept",
           "content": [
             {
               "type": "text",
-              "text": "In a link: "
-            },
-            {
-              "type": "maths",
-              "attrs": {
-                "html": "",
-                "tex": "x",
-                "display": false
-              },
-              "marks": [
-                {
-                  "type": "link",
-                  "attrs": {
-                    "href": "https://e.org",
-                    "title": ""
-                  }
-                }
-              ]
-            },
-            {
-              "type": "text",
-              "text": ", in an image: "
-            },
-            {
-              "type": "image",
-              "attrs": {
-                "src": "https://e.org/i.png",
-                "alt": "",
-                "title": ""
-              }
-            },
-            {
-              "type": "text",
-              "text": "."
+              "text": "In a link: [$x$](https://e.org), in an image: ![$y$](https://e.org/i.png)."
             }
           ]
         }
@@ -18860,15 +18827,11 @@
       "type": "doc",
       "content": [
         {
-          "type": "paragraph",
+          "type": "kept",
           "content": [
             {
-              "type": "image",
-              "attrs": {
-                "src": "uri3",
-                "alt": "[foo](uri2)",
-                "title": ""
-              }
+              "type": "text",
+              "text": "![[[foo](uri1)](uri2)](uri3)"
             }
           ]
         }
@@ -20943,15 +20906,11 @@
       "type": "doc",
       "content": [
         {
-          "type": "paragraph",
+          "type": "kept",
           "content": [
             {
-              "type": "image",
-              "attrs": {
-                "src": "/url2",
-                "alt": "foo bar",
-                "title": ""
-              }
+              "type": "text",
+              "text": "![foo ![bar](/url)](/url2)"
             }
           ]
         }
@@ -20965,15 +20924,11 @@
       "type": "doc",
       "content": [
         {
-          "type": "paragraph",
+          "type": "kept",
           "content": [
             {
-              "type": "image",
-              "attrs": {
-                "src": "/url2",
-                "alt": "foo bar",
-                "title": ""
-              }
+              "type": "text",
+              "text": "![foo [bar](/url)](/url2)"
             }
           ]
         }
