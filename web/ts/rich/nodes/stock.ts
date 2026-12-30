@@ -27,6 +27,8 @@ function block(node: Node): Node {
       return node.extend({ addAttributes: () => ({ tight }) });
     case "orderedList":
       return node.extend({
+        // The stock paste handler removes literal numbering from plain text.
+        addProseMirrorPlugins: () => [],
         addAttributes: () => ({
           tight,
           start: {

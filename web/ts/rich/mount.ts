@@ -13,7 +13,8 @@ import { keys } from "./keys.ts";
 import { triggers, words, typing, settleChanges } from "./rules.ts";
 import type { Editing } from "./panels.ts";
 import { toolbar } from "./toolbar.ts";
-import type { Mount, MountParts } from "./page.ts";
+import { fileEvents, type Mount, type MountParts } from "./page.ts";
+import { cleanPasted } from "./paste.ts";
 import { extensions } from "./schema.ts";
 
 /** Each post gets its own editor, including selection and undo history. */
@@ -37,9 +38,13 @@ export function mountOn(parts: MountParts): Mount {
         element: area,
         extensions: extensions(schemes),
         injectCSS: false,
+        // Keep pasted Markdown literal while recognising web addresses.
+        enablePasteRules: ["link"],
         enableContentCheck: true,
         content,
         editorProps: {
+          transformPastedHTML: cleanPasted,
+          handleDOMEvents: fileEvents(form),
           attributes: {
             role: "textbox",
             "aria-multiline": "true",

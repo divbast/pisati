@@ -4,6 +4,7 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { RichBrowser } from "./browser.ts";
 import { markdown, open, type Opened } from "./open.ts";
+import { hasFiles } from "./paste.ts";
 import { docVersion } from "./shape.ts";
 
 export interface MountParts {
@@ -226,5 +227,32 @@ function changes(
       last = next;
       controls.write(next);
     }
+  };
+}
+
+type Transfer = Parameters<typeof hasFiles>[0];
+
+/** Intercept files before the editor reads any text that came with them. */
+export function fileEvents(form: HTMLFormElement) {
+  const reject = (data: Transfer, event: Pick<Event, "preventDefault">) => {
+    if (!hasFiles(data)) return false;
+    event.preventDefault();
+    const note = form.querySelector("[data-rich-note]");
+    if (note) note.textContent = form.dataset["richFiles"] ?? "";
+    return true;
+  };
+  return {
+    paste(
+      _view: unknown,
+      event: Pick<Event, "preventDefault"> & { readonly clipboardData: Transfer },
+    ) {
+      return reject(event.clipboardData, event);
+    },
+    drop(
+      _view: unknown,
+      event: Pick<Event, "preventDefault"> & { readonly dataTransfer: Transfer },
+    ) {
+      return reject(event.dataTransfer, event);
+    },
   };
 }

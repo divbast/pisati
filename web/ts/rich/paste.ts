@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+/** Also recognise transfers where the browser only advertises the file type. */
+export function hasFiles(
+  data: { readonly files: { readonly length: number }; readonly types: readonly string[] } | null,
+): boolean {
+  return data !== null && (data.files.length > 0 || data.types.includes("Files"));
+}
+
+// Only emit markup the editor reads. Quoting each value anew keeps a stray
+// delimiter from turning part of a clipboard attribute into another one.
+const elements = new Set(
+  "article aside section main address header footer figure figcaption nav dl dt dd p div span a b strong i em s strike del blockquote pre code h1 h2 h3 h4 h5 h6 ol ul li table caption thead tbody tfoot tr th td br hr img".split(
+    " ",
+  ),
+);
+const empty = new Set(
+  "area base br col embed hr img input link meta param source track wbr".split(" "),
+);
+const attributes = new Set("href title alt src start class data-pm-slice".split(" "));
+
+function readTag(html: string, start: number) {
+  const tag = /<(\/?)([a-z][^\t\n\f\r /<>]*)/iuy;
+  tag.lastIndex = start;
+  const match = tag.exec(html);
+  if (match?.[2] === undefined) return null;
+  const name = match[2].toLowerCase();
+  const end = match[1] === "/";
+  let style = "";
+  let attrs = "";
+  const part =
+    /[\t\n\f\r /]*(?:>|([^\t\n\f\r /=<>]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r <>]*)))?)/uy;
+  part.lastIndex = tag.lastIndex;
+  for (;;) {
+    const item = part.exec(html);
+    if (!item) return null;
+    if (item[1] === undefined) return { name, end, style, attrs, next: part.lastIndex };
+    const key = item[1].toLowerCase();
+    const value = item[2] ?? item[3] ?? item[4] ?? "";
+    if (key === "style") style = value.toLowerCase();
+    else if (attributes.has(key))
+      attrs += ` ${key}="${value.replaceAll('"', "&quot;").replaceAll("<", "&lt;")}"`;
+  }
+}
+
+function formatting(name: string, style: string) {
+  const styles = new Map<string, string>();
+  for (const declaration of style.split(";")) {
+    const colon = declaration.indexOf(":");
+    if (colon < 0) continue;
+    styles.set(
+      declaration.slice(0, colon).trim(),
+      declaration
+        .slice(colon + 1)
+        .replace(/!\s*important\s*$/u, "")
+        .trim(),
+    );
+  }
+  const weight = styles.get("font-weight") ?? "";
+  // Google Docs uses a normal-weight b around the entire selection.
+  const tag = name === "b" && weight === "normal" ? "span" : name;
+  const marks = [];
+  if (/^(?:bold(?:er)?|[5-9]\d{2})$/u.test(weight)) marks.push("b");
+  if (styles.get("font-style") === "italic") marks.push("i");
+  const line = styles.get("text-decoration-line") ?? styles.get("text-decoration") ?? "";
+  if (line.split(/\s+/u).includes("line-through")) marks.push("s");
+  return {
+    tag,
+    open: marks.map((m) => `<${m}>`).join(""),
+    close: marks
+      .toReversed()
+      .map((m) => `</${m}>`)
+      .join(""),
+  };
+}
+
+function skipContent(html: string, name: string, start: number) {
+  const end = /<\/(style|script|iframe|title)(?=[\t\n\f\r />])/giu;
+  end.lastIndex = start;
+  for (let match = end.exec(html); match; match = end.exec(html)) {
+    if (match[1]?.toLowerCase() === name) return readTag(html, match.index)?.next ?? html.length;
+  }
+  return html.length;
+}
+
+/** Strip styles before the clipboard parser can apply them, keeping
+ * supported emphasis as ordinary elements. */
+export function cleanPasted(html: string): string {
+  const stack: { name: string; close: string }[] = [];
+  let result = "";
+  let pos = 0;
+  while (pos < html.length) {
+    const start = html.indexOf("<", pos);
+    if (start < 0) return result + html.slice(pos);
+    result += html.slice(pos, start);
+    if (html.startsWith("<!", start) || html.startsWith("<?", start)) {
+      const comment = html.startsWith("<!--", start);
+      const delimiter = comment ? "-->" : ">";
+      const end = html.indexOf(delimiter, start + (comment ? 4 : 2));
+      pos = end < 0 ? html.length : end + delimiter.length;
+      continue;
+    }
+    const token = readTag(html, start);
+    if (!token) {
+      result += "&lt;";
+      pos = start + 1;
+      continue;
+    }
+    const { name, end, style, attrs, next } = token;
+    pos = next;
+    if (!end && ["style", "script", "iframe", "title"].includes(name)) {
+      pos = skipContent(html, name, pos);
+      continue;
+    }
+    const emit = elements.has(name);
+    if (end) {
+      if (stack.at(-1)?.name === name) result += stack.pop()?.close;
+      else if (emit) result += `</${name}>`;
+      continue;
+    }
+    const { tag, open, close } = formatting(name, style);
+    if (emit) result += `<${tag}${attrs}>`;
+    if (empty.has(name)) continue;
+    result += open;
+    stack.push({ name, close: close + (emit ? `</${tag}>` : "") });
+  }
+  return result;
+}
