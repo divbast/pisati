@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/divbast/pisati/internal/app"
+	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/indieweb"
 	"github.com/divbast/pisati/internal/testtier"
@@ -259,6 +260,44 @@ func TestOneBlogTokens(t *testing.T) {
 	p.key = m.Secret.Reveal()
 	if !strings.Contains(p.send(403, "?q=config").Body.String(), "one blog") {
 		t.Fatal("missing explanation")
+	}
+}
+
+// TestUnfinishedTextStaysPrivate: while a published post has an autosaved
+// text its readers don't see, an app's edit is refused and changes
+// nothing; turning the post into a draft is not.
+func TestUnfinishedTextStaysPrivate(t *testing.T) {
+	testtier.Slow(t)
+	p := newPublisher(t)
+	at := p.create("content=finished")
+	var raw string
+	must(t, p.db.DB().QueryRowContext(t.Context(), "SELECT public_id FROM posts").Scan(&raw))
+	id, ok := account.ParsePublicID(raw)
+	if !ok {
+		t.Fatal("post ID")
+	}
+	view := func() app.PostView {
+		t.Helper()
+		v, err := p.d.Posts.Get(t.Context(), p.session(), id)
+		must(t, err)
+		return v
+	}
+	v := view()
+	e := v.Copy.Edit
+	e.Blog, e.Text = account.PublicID{}, "half written"
+	_, err := p.d.Posts.Save(t.Context(), p.session(), id, v.Copy.Version, e, app.HowAutosave)
+	must(t, err)
+	before := view()
+
+	p.send(409, update(at, `"add":{"category":["red"]}`))
+	p.send(409, update(at, `"replace":{"content":["new"]}`))
+	if after := view(); after.Copy.Version != before.Copy.Version || !after.Changed {
+		t.Fatal("a refused edit changed the post")
+	}
+	p.send(201, update(at, `"replace":{"post-status":["draft"]}`))
+	p.checkState("draft")
+	if text := view().Copy.Text; text != "half written" {
+		t.Fatalf("the draft's text is %q", text)
 	}
 }
 

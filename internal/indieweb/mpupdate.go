@@ -5,6 +5,8 @@ package indieweb
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 
@@ -15,6 +17,10 @@ import (
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/micropub"
 )
+
+// errUnpublished refuses an edit of a post whose working copy holds changes
+// its readers don't see: saving the edit would make them public too.
+var errUnpublished = errors.New("the post has changes that are not public")
 
 func (c mpCall) update(ctx context.Context, w http.ResponseWriter, op micropub.Update) error {
 	id, err := c.resolve(ctx, op.URL, apitoken.ActUpdate)
@@ -36,6 +42,9 @@ func (c mpCall) update(ctx context.Context, w http.ResponseWriter, op micropub.U
 		if h == 0 {
 			w.WriteHeader(http.StatusNoContent)
 			return nil
+		}
+		if v.Changed && h != app.HowUnpublish {
+			return fmt.Errorf("%w: %w", &app.ConflictError{}, errUnpublished)
 		}
 		result, err := c.d.Posts.Save(ctx, c.caller, id, v.Copy.Version, edit, h)
 		if err != nil {

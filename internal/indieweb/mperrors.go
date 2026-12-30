@@ -36,10 +36,13 @@ func (s *server) mpFailure(w http.ResponseWriter, r *http.Request, err error, zo
 		mpError(w, http.StatusBadRequest, micropub.ErrInvalidRequest, mpLine(err, e, zone))
 	case *app.ConflictError:
 		line := "The post changed while it was being saved. Try again."
-		if errors.Is(err, app.ErrBlogSuspended) {
+		switch {
+		case errors.Is(err, app.ErrBlogSuspended):
 			line = "This blog is suspended, so it can't be changed"
-		} else if errors.Is(err, post.ErrPostLimit) {
+		case errors.Is(err, post.ErrPostLimit):
 			line = "This blog has as many posts as it may have"
+		case errors.Is(err, errUnpublished):
+			line = "This post has changes on the website that aren't public yet. Publish them there, or restore an earlier version, then try again."
 		}
 		mpError(w, http.StatusConflict, micropub.ErrInvalidRequest, line)
 	case *app.RateLimitedError:
