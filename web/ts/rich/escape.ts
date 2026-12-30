@@ -25,6 +25,8 @@ export function punctuationEdge(node: PMNode, neighbour: PMNode, start: boolean)
   return punctuation.test(edge?.[0] ?? "");
 }
 
+const entity = /&(?=#(?:[0-9]{1,7}|[xX][a-fA-F0-9]{1,6});|[a-zA-Z][a-zA-Z0-9]+;)/gu;
+
 // Escape the dialect's openers only after the serializer has protected
 // ordinary Markdown, so those extra backslashes aren't doubled.
 export function literal(
@@ -35,10 +37,8 @@ export function literal(
 ): string {
   let escaped = state
     .esc(text)
-    .replaceAll(
-      /<(?=[a-zA-Z/!?])|&(?=#(?:[0-9]{1,7}|[xX][a-fA-F0-9]{1,6});|[a-zA-Z][a-zA-Z0-9]+;)|[#@]/gu,
-      "\\$&",
-    )
+    .replaceAll(entity, "\\$&")
+    .replaceAll(/<(?=[a-zA-Z/!?])|[#@]/gu, "\\$&")
     .replaceAll(
       /(\b(?:https?|ftp)):(?=\/\/)|(\bwww)\./giu,
       (match) => match.slice(0, -1) + "\\" + match.slice(-1),
@@ -93,7 +93,9 @@ function balanced(address: string): boolean {
 }
 
 export function destination(address: string, title: string): string {
-  const escaped = address.replaceAll(/[\\<>]/gu, "\\$&");
+  const escaped = address.replaceAll(/[\\<>]/gu, "\\$&").replaceAll(entity, "\\$&");
   const url = /[\s<>]/u.test(address) || !balanced(address) ? "<" + escaped + ">" : escaped;
-  return title === "" ? url : url + ' "' + title.replaceAll(/["\\]/gu, "\\$&") + '"';
+  return title === ""
+    ? url
+    : url + ' "' + title.replaceAll(/["\\]/gu, "\\$&").replaceAll(entity, "\\$&") + '"';
 }

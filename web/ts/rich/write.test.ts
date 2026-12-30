@@ -193,3 +193,14 @@ it("leaves ordinary punctuation alone and protects Markdown text", () => {
   check([p(t(input))], expected.replaceAll("\\$", "$"), false);
   check([heading("a #")], "## a \\#");
 });
+
+it("keeps later list markers within nine digits", () => {
+  check(
+    [{ ...ordered(item(a), item(b)), attrs: { start: 999999999 } }],
+    "999999999. a\n999999999. b",
+  );
+});
+
+it("protects literal references in destinations and titles", () => {
+  check([p(t("a", link("x&amp;", "&#65;")))], '[a](x\\&amp; "\\&#65;")');
+});

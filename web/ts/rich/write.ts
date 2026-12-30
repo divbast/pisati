@@ -114,11 +114,17 @@ function listMarker(parent: PMNode, index: number, orderedList: boolean): string
   return alternate ? "*" : "-";
 }
 
+// Only the first number sets the start. Keep every marker within
+// CommonMark's nine digits, including the continuation indent.
+function ordinal(node: PMNode, index: number): string {
+  return String(Math.min(999_999_999, Number(node.attrs["start"]) + index));
+}
+
 function list(state: State, node: PMNode, parent: PMNode, index: number): void {
   const numbered = node.type.name === "orderedList";
   const marker = listMarker(parent, index, numbered);
   node.forEach((item, _, i) => {
-    const prefix = (numbered ? String(Number(node.attrs["start"]) + i) : "") + marker + " ";
+    const prefix = (numbered ? ordinal(node, i) : "") + marker + " ";
     if (i > 0) state.write(node.attrs["tight"] === true ? "\n" : "\n\n");
     state.write(prefix);
     state.render(item, node, i);
@@ -272,10 +278,7 @@ export function write(doc: PMNode, maths: boolean): string {
     bulletList: block(list),
     orderedList: block(list),
     listItem(state, item, parent, index) {
-      const width =
-        parent.type.name === "orderedList"
-          ? String(Number(parent.attrs["start"]) + index).length + 2
-          : 2;
+      const width = parent.type.name === "orderedList" ? ordinal(parent, index).length + 2 : 2;
       const task = String(item.attrs["task"]);
       if (task === "done" || task === "todo") state.write(task === "done" ? "[x] " : "[ ] ");
       state.write(
