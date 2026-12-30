@@ -105,6 +105,8 @@ export const handMade: readonly Made[] = [
     table(["left", "center", "right", ""], () => [t("x")]),
   ),
   made("pairs", ...pairs),
+  made("crossing", p(t("a", bold), t("b", bold, italic), t("c", italic))),
+  made("opposite crossing", p(t("a", italic), t("b", bold, italic), t("c", bold))),
   made("linked formula", p(math("x").mark([link()]))),
   made("linked image", p(image.mark([link()]))),
   made("bulleted", single, single),
@@ -227,4 +229,20 @@ export function generated(seed: number, count: number): readonly Made[] {
     ...made("generated " + String(i + 1), ...repeat(4, () => block(0))),
     maths: roll(2) === 1,
   }));
+}
+
+// Exercise adjacent marked runs without perturbing the seeded corpus.
+export function adjacentMarks(seed: number): Made {
+  const { pick } = choices(seed);
+  const left = pick([bold, italic]);
+  const right = left === bold ? italic : bold;
+  const word = () => pick(["water", "漢字", "فارسی"]);
+  const adjacent = p(
+    t(word()),
+    t(word(), left),
+    t(word(), left, right),
+    t(word(), right),
+    t(word()),
+  );
+  return made("adjacent marks", adjacent);
 }

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
-import type { MarkdownSerializerState } from "prosemirror-markdown";
+import type { MarkdownSerializer, MarkdownSerializerState } from "prosemirror-markdown";
 
 // Sort by start first, then stably by descending end. This keeps the
 // earlier opening mark outside when both runs end together, and keeps
@@ -81,12 +81,43 @@ function reference(ch: string): string {
   return "&#" + String(ch.codePointAt(0)) + ";";
 }
 
+// Mixable marks keep the earlier run outside until it ends. A crossing
+// then closes both and reopens one. Change delimiter there to avoid
+// joining all three markers into a single run of asterisks.
+export function emphasisMarks() {
+  let after: { parent: PMNode; index: number } | undefined;
+  function run(stars: string): MarkdownSerializer["marks"][string] {
+    let delimiter = stars;
+    return {
+      mixable: true,
+      open(_state: unknown, mark, parent, index) {
+        delimiter = mark.isInSet(parent.maybeChild(index - 1)?.marks ?? [])
+          ? "_".repeat(stars.length)
+          : stars;
+        return delimiter;
+      },
+      close(_state: unknown, _mark, parent, index) {
+        // An underscore cannot close within a word.
+        if (delimiter !== stars) after = { parent, index };
+        return delimiter;
+      },
+    };
+  }
+  return {
+    bold: run("**"),
+    italic: run("*"),
+    afterUnderscore: (parent: PMNode, index: number) =>
+      after?.parent === parent && after.index === index,
+  };
+}
+
 export function textOf(
   state: Pick<MarkdownSerializerState, "esc">,
   node: PMNode,
   parent: PMNode,
   index: number,
   maths: boolean,
+  afterUnderscore: boolean,
 ): string {
   const before = parent.maybeChild(index - 1);
   const after = parent.maybeChild(index + 1);
@@ -100,7 +131,7 @@ export function textOf(
   const left =
     before !== null &&
     ((before.type.name === "maths" && /\d/u.test(first)) ||
-      (word.test(first) && punctuationEdge(before, node, false)));
+      (word.test(first) && (afterUnderscore || punctuationEdge(before, node, false))));
   const right = after !== null && word.test(last) && punctuationEdge(after, node, true);
   if (left && first === text) return reference(first);
   const body = text.slice(left ? first.length : 0, right ? -last.length : undefined);

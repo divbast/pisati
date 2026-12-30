@@ -1213,6 +1213,96 @@
     }
   },
   {
+    "name": "crossing",
+    "maths": true,
+    "markdown": "**a*b***_c_",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "a"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "b"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "c"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "opposite crossing",
+    "maths": true,
+    "markdown": "*a**b***__c__",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "a"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "b"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "c"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "name": "linked formula",
     "maths": true,
     "markdown": "[$x$](u)",
@@ -30242,6 +30332,59 @@
           "attrs": {
             "tight": false
           }
+        }
+      ]
+    }
+  },
+  {
+    "name": "adjacent marks",
+    "maths": true,
+    "markdown": "water**water*فارسی***_فارسی_&#28450;字",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "water"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                }
+              ],
+              "text": "water"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "فارسی"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "italic"
+                }
+              ],
+              "text": "فارسی"
+            },
+            {
+              "type": "text",
+              "text": "漢字"
+            }
+          ]
         }
       ]
     }
