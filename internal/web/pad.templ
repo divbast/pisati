@@ -54,7 +54,7 @@ templ padContent(l msg.Lang, v padView) {
 		}
 	>
 		if !v.suspended {
-			@hiddenField(wroteField, actPad.String())
+			@hiddenField(wroteField, v.values.wrote.String())
 			@hiddenField(editorField, v.values.asked)
 		}
 		if v.version != "" {

@@ -158,6 +158,15 @@ func TestWroteReachesTheSave(t *testing.T) {
 	form.Set("text", "second")
 	form.Set("editor", "rich")
 	form.Set("wrote", "rich")
+	form.Set("date", "soon")
+	form.Set("do", "save")
+	invalid := p.post(postPath(id), form, u.cookie)
+	if invalid.Code != http.StatusOK {
+		t.Fatalf("invalid date = %d, want the form again", invalid.Code)
+	}
+	// Correcting only a setting must still keep the earlier pad copy.
+	form = padOf(t, parse(t, invalid), postPath(id))
+	form.Set("date", "")
 	form.Set("do", "save")
 	wantRedirect(t, p.post(postPath(id), form, u.cookie), padPath(id)+"?editor=rich", "rich save")
 	if n := p.revisionCount(id); n != 2 {
@@ -213,6 +222,7 @@ func TestRichSaveRefusedIsShown(t *testing.T) {
 	p := newPisati(t, options{})
 	u := p.writer("uma", account.RoleUser)
 	id, f := deepPad(t, p, u)
+	before := p.view(u, id).Copy
 	const problem = `The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose "Open in the plain pad".`
 	wantJSON(t, p.post(autosavePath(id), f, u.cookie), http.StatusConflict, `{"field":"form","problem":`+jsonString(t, problem)+"}", "rich autosave")
 	f.Set("do", "save")
@@ -221,7 +231,23 @@ func TestRichSaveRefusedIsShown(t *testing.T) {
 	if w.Code != http.StatusConflict || !strings.Contains(text(doc), problem) || padOf(t, doc, postPath(id)).Get("text") != "my words" {
 		t.Errorf("refusal = %d, want the pad with the writer's text and the reason", w.Code)
 	}
+	retry := padOf(t, doc, postPath(id))
+	retry.Set("do", "save")
+	w = p.post(postPath(id), retry, u.cookie)
+	if after := p.view(u, id).Copy; after.Version != before.Version || after.Text != before.Text {
+		t.Errorf("retry replaced the earlier copy at version %d with version %d", before.Version, after.Version)
+	}
+	if w.Code != http.StatusConflict {
+		t.Fatalf("retry = %d, want another refusal", w.Code)
+	}
+	doc = parse(t, w)
 	button(t, doc, "pad")
+	switchBack := padOf(t, doc, postPath(id))
+	switchBack.Set("do", "pad")
+	wantRedirect(t, p.post(postPath(id), switchBack, u.cookie), padPath(id)+"?editor=pad", "choosing the pad after a refusal")
+	if after := p.view(u, id).Copy; after.Text != "my words" || after.Version != before.Version+1 {
+		t.Error("choosing the pad should save the submitted text")
+	}
 }
 
 func TestRichPage(t *testing.T) {

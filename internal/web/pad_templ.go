@@ -183,7 +183,7 @@ func padContent(l msg.Lang, v padView) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if !v.suspended {
-			templ_7745c5c3_Err = hiddenField(wroteField, actPad.String()).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = hiddenField(wroteField, v.values.wrote.String()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
