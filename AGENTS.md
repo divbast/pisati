@@ -42,10 +42,9 @@ These two lines MUST end EVERY body:
 Developed-by: Aryan Ameri <github@aryan.ameri.coffee>
 Assisted-by: <NAME_OF_LLM_MODEL>
 
-Examples are `Assisted-by: <Codex:Codex-4.6-opus>` for Codex Opus 4.6 and
-`<Codex:Codex-5-fable>` for Codex 5 Fable. For Claude, use examples such as
-`Assisted-by: <Claude:claude-4.6-opus>` for Claude Opus 4.6 and
-`<Claude:claude-5-fable>` for Claude 5 Fable.
+For Codex, an example is `Assisted-by: <Codex:gpt-6.3-astra>`. For Claude, use
+examples such as `Assisted-by: <Claude:claude-4.6-opus>` for Claude Opus 4.6
+and `<Claude:claude-5-fable>` for Claude 5 Fable.
 
 - Sign every commit (`git commit -S`); main accepts only verified
   signatures. Renovate's merges are squashes, which GitHub signs
