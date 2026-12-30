@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// formHTML is the field a form sends a text as HTML in.
+const formHTML = "content[html]"
+
 func single(values []string) string {
 	if len(values) == 1 {
 		return values[0]
@@ -30,11 +33,8 @@ func FormToken(v url.Values) (string, url.Values) {
 
 // ParseForm decodes a create, delete or undelete. Updates require JSON.
 func ParseForm(v url.Values, l Limits) (Request, error) {
-	for _, values := range v {
-		if len(values) > l.MaxValues {
-			return nil, invalid()
-		}
-		l.MaxValues -= len(values)
+	if !formWithin(v, l) {
+		return nil, invalid()
 	}
 	if v.Has("action") {
 		return removal(single(v["action"]), single(v["url"]))
@@ -65,12 +65,47 @@ func ParseForm(v url.Values, l Limits) (Request, error) {
 			c.Props[name] = append(c.Props[name], Value{Text: s})
 		}
 	}
+	content, ok := formContent(c.Props["content"], v[formHTML])
+	if !ok {
+		return nil, invalid()
+	}
+	if len(content) > 0 {
+		c.Props["content"] = content
+	}
 	return c, nil
+}
+
+// formWithin reports whether v has no more values than l allows, and no
+// content in a shape that is not read, as dropping it would lose a text.
+func formWithin(v url.Values, l Limits) bool {
+	for key, values := range v {
+		if len(values) > l.MaxValues {
+			return false
+		}
+		l.MaxValues -= len(values)
+		if strings.HasPrefix(key, "content[") && key != "content[]" && key != formHTML {
+			return false
+		}
+	}
+	return true
+}
+
+// formContent returns the one text of a form's content: of its plain
+// values, or, when they hold none, of its html ones. It is false for two.
+func formContent(plain []Value, html []string) ([]Value, bool) {
+	list, ok := soleText(plain)
+	if !ok || len(list) > 0 && list[0].Text != "" {
+		return list, ok
+	}
+	for _, s := range html {
+		list = append(list, Value{HTML: s, IsHTML: true})
+	}
+	return soleText(list)
 }
 
 func reserved(name string) bool {
 	switch name {
-	case "access_token", "h", "action":
+	case "access_token", "h", "action", formHTML:
 		return true
 	}
 	return false

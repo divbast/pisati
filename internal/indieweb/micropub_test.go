@@ -307,13 +307,17 @@ func TestUpdateOperations(t *testing.T) {
 	p := newPublisher(t)
 	at := p.create("content=hello&name=First&post-status=draft&mp-slug=first")
 	p.send(204, update(at, `"add":{"category":["red","blue"]},"delete":["name"]`))
-	p.send(204, update(at, `"delete":{"category":["blue"]},"replace":{"content":[{"unsupported":true}]}`))
+	p.send(204, update(at, `"delete":{"category":["blue"]},"replace":{"photo":[{"unsupported":true}]}`))
 	s := p.send(200, source(at)).Body.String()
 	if strings.Contains(s, "blue") || strings.Contains(s, "First") || !strings.Contains(s, `"red"`) || !strings.Contains(s, "hello") {
 		t.Fatal("properties")
 	}
 	p.send(400, update(at, `"add":{"content":["bad"]}`))
 	p.send(400, update(at, `"replace":{"content":[]}`))
+	for _, name := range []string{"content", "published", "mp-slug", "post-status"} {
+		p.send(400, update(at, `"delete":["`+name+`"]`))
+		p.send(400, update(at, `"delete":{"`+name+`":["hello"]}`))
+	}
 	pub := p.send(201, update(at, `"replace":{"post-status":["published"]}`)).Header().Get("Location")
 	if pub != baseURL+"/alice/first" {
 		t.Fatal("published URL")

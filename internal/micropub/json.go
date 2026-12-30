@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"slices"
 	"strings"
 )
 
@@ -45,7 +46,8 @@ func create(fields object) (Request, error) {
 	c.Props = props
 	for name, raw := range fields {
 		if strings.HasPrefix(name, "mp-") {
-			textCommand(&c, name, values(raw))
+			list, _ := values(raw, name)
+			textCommand(&c, name, list)
 		}
 	}
 	for name, list := range props {
@@ -95,6 +97,9 @@ const (
 	replacementLists
 )
 
+// properties reads the properties raw holds. It refuses a content with a
+// value that can't be read, or with two texts, as a post has one and
+// dropping the other would lose it.
 func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
 	var fields object
 	if raw.Kind() != '{' || json.Unmarshal(raw, &fields) != nil {
@@ -108,7 +113,14 @@ func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
 		if name == "access_token" {
 			continue
 		}
-		list := values(data)
+		list, all := values(data, name)
+		if name == "content" {
+			sole, ok := soleText(list)
+			if !ok || !all {
+				return nil, false
+			}
+			list = sole
+		}
 		if len(list) > 0 || (shape == replacementLists && list != nil) {
 			p[name] = list
 		}
@@ -116,33 +128,62 @@ func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
 	return p, true
 }
 
-func values(raw jsontext.Value) []Value {
+// values reads the values of the property name: a string, or an object's
+// html; for content, also an object's value, its plain text, when it has no
+// html. It drops any other, reporting whether it read all, and returns nil
+// when that leaves none.
+func values(raw jsontext.Value, name string) (_ []Value, all bool) {
 	items := []jsontext.Value{raw}
 	if raw.Kind() == '[' {
 		if err := json.Unmarshal(raw, &items); err != nil {
-			return nil
+			return nil, false
 		}
 	}
 	// Only an explicitly empty array can clear a property on replacement.
 	// A nonempty array of unsupported values must still yield nil.
 	if len(items) == 0 {
-		return []Value{}
+		return []Value{}, true
 	}
 	var result []Value
 	for _, item := range items {
-		switch {
-		case item.Kind() == '"':
-			var s string
-			if json.Unmarshal(item, &s) == nil {
-				result = append(result, Value{Text: s})
-			}
-		case item.Kind() == '{':
-			var obj object
-			var html string
-			if json.Unmarshal(item, &obj) == nil && obj["html"].Kind() == '"' && json.Unmarshal(obj["html"], &html) == nil {
-				result = append(result, Value{HTML: html, IsHTML: true})
-			}
+		if v, ok := value(item, name); ok {
+			result = append(result, v)
 		}
 	}
-	return result
+	return result, len(result) == len(items)
+}
+
+// value reads one value of the property name, for values.
+func value(item jsontext.Value, name string) (Value, bool) {
+	if s, ok := text(item); ok {
+		return Value{Text: s}, true
+	}
+	var obj object
+	if item.Kind() != '{' || json.Unmarshal(item, &obj) != nil {
+		return Value{}, false
+	}
+	html, isHTML := text(obj["html"])
+	if plain, ok := text(obj["value"]); name == "content" && ok && html == "" {
+		return Value{Text: plain}, true
+	}
+	return Value{HTML: html, IsHTML: true}, isHTML
+}
+
+// text returns the string raw holds, and false when it holds none.
+func text(raw jsontext.Value) (string, bool) {
+	var s string
+	if raw.Kind() != '"' || json.Unmarshal(raw, &s) != nil {
+		return "", false
+	}
+	return s, true
+}
+
+// soleText returns the one of list, the values of a content, that holds a
+// text, or an empty one when none does; and false when two do.
+func soleText(list []Value) ([]Value, bool) {
+	texts := slices.DeleteFunc(slices.Clone(list), func(v Value) bool { return v.Text == "" && v.HTML == "" })
+	if len(texts) == 0 {
+		return list[:min(len(list), 1)], true
+	}
+	return texts, len(texts) == 1
 }

@@ -91,8 +91,42 @@ func TestValueShapes(t *testing.T) {
 	v := url.Values{"h": {"entry"}, "published": dates, "category[]": {"blue", "water"}}
 	got, err := mp.ParseForm(v, limits)
 	check(t, got, mp.Create{Type: "h-entry", Props: mp.Properties{"published": {{Text: dates[0]}, {Text: dates[1]}, {Text: dates[2]}}, "category": {{Text: "blue"}, {Text: "water"}}}}, err)
-	j, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":[{"html":"lake","value":"water"},["hidden"],"pier"],"category":"blue"}}`), limits)
-	check(t, j, mp.Create{Type: "h-entry", Props: mp.Properties{"content": {{HTML: "lake", IsHTML: true}, {Text: "pier"}}, "category": {{Text: "blue"}}}}, err)
+	j, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":[{"html":"lake","value":"water"},""],"category":"blue"}}`), limits)
+	check(t, j, mp.Create{Type: "h-entry", Props: mp.Properties{"content": {{HTML: "lake", IsHTML: true}}, "category": {{Text: "blue"}}}}, err)
+}
+
+// TestContentIsNeverLost: a text sent as an object's value, or as a form's
+// content[html], is read, and one in a shape not read is refused.
+func TestContentIsNeverLost(t *testing.T) {
+	entry := func(v mp.Value) mp.Create {
+		return mp.Create{Type: "h-entry", Props: mp.Properties{"content": {v}}}
+	}
+	got, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":[{"value":"lake"}]}}`), limits)
+	check(t, got, entry(mp.Value{Text: "lake"}), err)
+	got, err = mp.ParseForm(url.Values{"h": {"entry"}, "content[html]": {"<p>lake</p>"}}, limits)
+	check(t, got, entry(mp.Value{HTML: "<p>lake</p>", IsHTML: true}), err)
+	got, err = mp.ParseForm(url.Values{"h": {"entry"}, "content": {"lake"}, "content[html]": {"<p>lake</p>"}}, limits)
+	check(t, got, entry(mp.Value{Text: "lake"}), err)
+
+	got, err = mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"content":["",{"html":"","value":"lake"}]}}`), limits)
+	check(t, got, entry(mp.Value{Text: "lake"}), err)
+
+	for _, form := range []url.Values{
+		{"h": {"entry"}, "content[text]": {"lake"}},
+		{"h": {"entry"}, "content[]": {"lake", "pier"}},
+	} {
+		_, err = mp.ParseForm(form, limits)
+		invalid(t, err)
+	}
+	for _, body := range []string{
+		`{"type":["h-entry"],"properties":{"name":["pier"],"content":[{"text":"lake"}]}}`,
+		`{"type":["h-entry"],"properties":{"content":["pier","lake"]}}`,
+		`{"type":["h-entry"],"properties":{"content":["pier",{"text":"lake"}]}}`,
+		`{"action":"update","url":"u","replace":{"content":[["lake"]]}}`,
+	} {
+		_, err = mp.ParseJSON([]byte(body), limits)
+		invalid(t, err)
+	}
 }
 
 func TestFormTokenIsTakenOut(t *testing.T) {
@@ -272,7 +306,7 @@ func TestLimitEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := `{"type":["h-entry"],"properties":{"content":` + strings.Repeat("[", 6) + strings.Repeat("]", 6) + `}}`
+	raw := `{"type":["h-entry"],"properties":{"photo":` + strings.Repeat("[", 6) + strings.Repeat("]", 6) + `}}`
 	if _, err := mp.ParseJSON([]byte(raw), limits); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +342,7 @@ func TestCreateURL(t *testing.T) {
 
 func TestEmptyReplacement(t *testing.T) {
 	got, err := mp.ParseJSON([]byte(`{"action":"update","url":"u",
- "replace":{"category":[ ],"name":[{"value":"ignored"}],"content":[["ignored"]],"access_token":[]},
+ "replace":{"category":[ ],"name":[{"value":"ignored"}],"photo":[["ignored"]],"access_token":[]},
  "add":{"category":[]},"delete":{"name":[]}}`), limits)
 	check(t, got, mp.Update{URL: "u", Replace: mp.Properties{"category": {}}, Add: mp.Properties{}, Delete: mp.Properties{}}, err)
 }

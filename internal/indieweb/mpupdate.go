@@ -72,18 +72,31 @@ func how(v app.PostView, status string) app.How {
 	return app.HowPublish
 }
 
+// settles reports whether op replaces a property that holds one value. It
+// refuses adding to such a property, and deleting one a post always has.
+func settles(op micropub.Update) (bool, error) {
+	replaced := false
+	for _, key := range []string{"content", "name", "mp-slug", "published", "post-status"} {
+		if len(op.Add[key]) != 0 {
+			return false, invalid("This property takes one value, so it can't be added to")
+		}
+		if _, ok := op.Delete[key]; key != "name" && (ok || slices.Contains(op.DeleteAll, key)) {
+			return false, invalid("This property can't be deleted")
+		}
+		if _, ok := op.Replace[key]; ok {
+			replaced = true
+		}
+	}
+	return replaced, nil
+}
+
 func (c mpCall) apply(v app.PostView, op micropub.Update) (app.Edit, app.How, error) {
 	e := v.Copy.Edit
 	// A destination in the edit would request a move.
 	e.Blog = account.PublicID{}
-	changed := false
-	for _, key := range []string{"content", "name", "mp-slug", "published", "post-status"} {
-		if len(op.Add[key]) != 0 {
-			return e, 0, invalid("This property takes one value, so it can't be added to")
-		}
-		if _, ok := op.Replace[key]; ok {
-			changed = true
-		}
+	changed, err := settles(op)
+	if err != nil {
+		return e, 0, err
 	}
 	for k, dst := range map[string]*string{"name": &e.Title, "mp-slug": &e.Slug} {
 		if _, ok := op.Replace[k]; ok {

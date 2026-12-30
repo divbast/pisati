@@ -16,6 +16,7 @@ import (
 	"github.com/divbast/pisati/internal/core/apitoken"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/micropub"
 )
 
@@ -124,5 +125,16 @@ func (c mpCall) create(ctx context.Context, w http.ResponseWriter, op micropub.C
 	if err != nil {
 		return err
 	}
-	return c.written(ctx, w, made.ID, h.CreateAction(), "")
+	// The post is stored. An error now would have the app send it again,
+	// so a failed read answers the address that always names the post.
+	at := c.d.Base.String() + c.draftPrefix() + made.ID.String()
+	if v, err := c.read(ctx, made.ID, h.CreateAction()); err != nil {
+		id, _ := httpx.RequestIDFrom(ctx)
+		c.d.Log.ErrorContext(ctx, "a post made by a writing app cannot be read back", "request_id", id, "error", err)
+	} else {
+		at = c.location(v)
+	}
+	w.Header().Set("Location", at)
+	w.WriteHeader(http.StatusCreated)
+	return nil
 }
