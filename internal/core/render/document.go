@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package render
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+
+	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	east "github.com/yuin/goldmark/v2/extension/ast"
+)
+
+// DocumentInput describes the text to open in the rich editor.
+type DocumentInput struct {
+	Text  string
+	Font  Font
+	Maths MathsSwitch
+	Draw  bool
+}
+
+// Document returns the editor's document of in.Text, read by the parser
+// Render uses. Drawings are left empty.
+func (r *Renderer) Document(in DocumentInput, _ Maths) (richdoc.Doc, error) {
+	if len(in.Text) > MaxTextBytes {
+		return richdoc.Doc{}, ErrTextTooLong
+	}
+	if in.Font == FontCode {
+		return richdoc.Doc{}, ErrNoDocument
+	}
+	p := r.plain
+	if in.Maths == MathsOn {
+		if r.maths == nil {
+			return richdoc.Doc{}, ErrNoMaths
+		}
+		p = r.maths
+	}
+	d := documentMapper{source: []byte(in.Text)}
+	root := p.Parse(d.source)
+	// Check even descendants of blocks that will be kept as source.
+	if tooDeep(root, 0) {
+		return richdoc.Doc{}, fmt.Errorf("render: editor document: %w", ErrTooDeep)
+	}
+	blocks, _ := d.blocks(root)
+	return richdoc.Doc{Blocks: blocks}, nil
+}
+
+// Match the nesting limit of x/net/html used to clean Render's output.
+const maxDocumentDepth = 512
+
+func tooDeep(n ast.Node, depth int) bool {
+	if depth > maxDocumentDepth {
+		return true
+	}
+	for child := range n.Children() {
+		if tooDeep(child, depth+1) {
+			return true
+		}
+	}
+	return false
+}
+
+type documentMapper struct{ source []byte }
+
+// Only the outermost sequence can keep a block as source. A child that
+// cannot be mapped makes its whole top-level block fall back with it.
+func (d documentMapper) blocks(parent ast.Node) ([]richdoc.Block, bool) {
+	var blocks []richdoc.Block
+	for child := range parent.Children() {
+		block, ok := d.block(child)
+		if !ok {
+			if parent.Kind() != ast.KindDocument {
+				return nil, false
+			}
+			block = richdoc.Kept{Source: d.lines(child)}
+		}
+		blocks = append(blocks, block)
+	}
+	if len(blocks) == 0 {
+		blocks = []richdoc.Block{richdoc.Paragraph{}}
+	}
+	return blocks, true
+}
+
+func (d documentMapper) block(node ast.Node) (richdoc.Block, bool) {
+	switch n := node.(type) {
+	case *ast.Paragraph:
+		content, ok := d.inlines(n)
+		return richdoc.Paragraph{Inlines: content}, ok
+	case *ast.Heading:
+		content, ok := d.inlines(n)
+		return richdoc.Heading{Level: n.Level, Inlines: content}, ok
+	case *ast.Blockquote:
+		blocks, ok := d.blocks(n)
+		return richdoc.Quote{Blocks: blocks}, ok
+	case *ast.ThematicBreak:
+		return richdoc.Rule{}, true
+	case *ast.List:
+		return d.list(n)
+	case *ast.CodeBlock:
+		return richdoc.CodeBlock{Info: n.Info.Str(d.source), Text: withoutLastBreak(n.Value.Str(d.source))}, true
+	case *east.Table:
+		return d.table(n)
+	case *east.FootnoteDefinition:
+		blocks, ok := d.blocks(n)
+		return richdoc.FootnoteText{Label: n.Label.Str(d.source), Blocks: blocks}, ok
+	case mathsNode:
+		return richdoc.MathsBlock{TeX: n.MathTeX()}, true
+	case *ast.HTMLBlock:
+		return d.htmlBlock(n), true
+	default:
+		return nil, false
+	}
+}
+
+func (d documentMapper) list(n *ast.List) (richdoc.List, bool) {
+	list := richdoc.List{Ordered: n.IsOrdered(), Start: n.Start, Tight: n.IsTight}
+	for item := range n.Children() {
+		if item.Kind() != ast.KindListItem {
+			return richdoc.List{}, false
+		}
+		blocks, ok := d.blocks(item)
+		if !ok {
+			return richdoc.List{}, false
+		}
+		task := richdoc.NoTask
+		if status, found := extension.TaskStatusOf(item); found {
+			task = richdoc.Todo
+			if status == extension.TaskStatusCompleted {
+				task = richdoc.Done
+			}
+		}
+		list.Items = append(list.Items, richdoc.Item{Task: task, Blocks: blocks})
+	}
+	return list, true
+}
+
+func (d documentMapper) table(n *east.Table) (richdoc.Table, bool) {
+	var table richdoc.Table
+	for section := range n.Children() {
+		switch section.(type) {
+		case *east.TableHeader:
+			row, ok := d.row(section)
+			if !ok {
+				return richdoc.Table{}, false
+			}
+			table.Rows = append(table.Rows, row)
+		case *east.TableBody:
+			for child := range section.Children() {
+				if child.Kind() != east.KindTableRow {
+					return richdoc.Table{}, false
+				}
+				row, ok := d.row(child)
+				if !ok {
+					return richdoc.Table{}, false
+				}
+				table.Rows = append(table.Rows, row)
+			}
+		default:
+			return richdoc.Table{}, false
+		}
+	}
+	return table, true
+}
+
+func (d documentMapper) row(n ast.Node) (richdoc.Row, bool) {
+	var row richdoc.Row
+	for child := range n.Children() {
+		cell, ok := child.(*east.TableCell)
+		if !ok {
+			return richdoc.Row{}, false
+		}
+		content, ok := d.inlines(cell)
+		if !ok {
+			return richdoc.Row{}, false
+		}
+		align := richdoc.AlignNone
+		if cell.Alignment != east.AlignNone {
+			align = richdoc.Align(cell.Alignment.String())
+		}
+		row.Cells = append(row.Cells, richdoc.Cell{Align: align, Inlines: content})
+	}
+	return row, true
+}
+
+func (d documentMapper) htmlBlock(n *ast.HTMLBlock) richdoc.Block {
+	source := n.Value.Str(d.source)
+	if n.Parent().Kind() == ast.KindDocument {
+		switch strings.TrimSpace(source) {
+		case moreMark:
+			return richdoc.Marker{Kind: richdoc.MarkerMore}
+		case nosigMark:
+			return richdoc.Marker{Kind: richdoc.MarkerNoSignature}
+		case subscribeMark:
+			return richdoc.Marker{Kind: richdoc.MarkerEmailSignUp}
+		}
+	}
+	return richdoc.HTMLBlock{Source: withoutLastBreak(source)}
+}
+
+func withoutLastBreak(s string) string {
+	if before, ok := strings.CutSuffix(s, "\n"); ok {
+		return strings.TrimSuffix(before, "\r")
+	}
+	return s
+}
+
+// lines preserves indentation, trailing spaces and internal line endings,
+// dropping only the final line break and blank lines between blocks.
+func (d documentMapper) lines(n ast.Node) string {
+	start, end := d.lineStart(n), d.lineStart(n.NextSibling())
+	s := string(d.source[start:max(start, end)])
+	for len(s) > 0 {
+		s = withoutLastBreak(s)
+		last := strings.LastIndexByte(s, '\n') + 1
+		if strings.Trim(s[last:], " \t") != "" {
+			break
+		}
+		s = s[:last]
+	}
+	return s
+}
+
+func (d documentMapper) lineStart(n ast.Node) int {
+	if n == nil {
+		return len(d.source)
+	}
+	// A table split out of a paragraph inherits the paragraph's
+	// position. Its header starts on the table's actual first line.
+	if n.Kind() == east.KindTable && n.HasChildren() {
+		n = n.FirstChild()
+	}
+	pos := min(max(n.Pos(), 0), len(d.source))
+	return bytes.LastIndexByte(d.source[:pos], '\n') + 1
+}
+
+func (d documentMapper) inlines(n ast.Node) ([]richdoc.Inline, bool) {
+	var b strings.Builder
+	for child := range n.Children() {
+		text, ok := child.(*ast.Text)
+		if !ok || text.HardLineBreak() || text.Value.IsOwned() {
+			return nil, false
+		}
+		b.WriteString(text.Value.Value(d.source))
+		if text.SoftLineBreak() {
+			b.WriteByte(' ')
+		}
+	}
+	if b.Len() == 0 {
+		return nil, true
+	}
+	return []richdoc.Inline{richdoc.Text{Text: b.String()}}, true
+}
