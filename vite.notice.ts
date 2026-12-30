@@ -22,6 +22,7 @@ const termsFiles = [
   "LICENSE",
   "LICENSE.md",
   "LICENSE.txt",
+  "LICENSE-MIT.txt",
   "NOTICE.md",
   "THIRD_PARTY_LICENSES.md",
 ] as const;

@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee> */
+
+@layer components {
+  @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
+    [data-rich-area] .ProseMirror {
+      position: relative;
+      min-block-size: var(--rows-text-box);
+      padding: var(--space-xs);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      border: var(--border-width) solid var(--color-border-field);
+      border-radius: var(--radius-s);
+    }
+
+    [data-rich-area] .ProseMirror > * + * {
+      margin-block-start: var(--space-s);
+    }
+
+    [data-rich-area] img {
+      display: inline;
+    }
+
+    [data-rich-area] .ProseMirror-selectednode {
+      outline: var(--focus-width) solid var(--color-accent);
+    }
+
+    [data-rich-hint],
+    [data-rich-note] {
+      font-size: var(--step--1);
+    }
+  }
+}

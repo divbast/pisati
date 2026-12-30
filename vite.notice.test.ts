@@ -217,3 +217,15 @@ it("refuses a package with no licence file and no added text", () => {
     ),
   ).toThrow("bare has no licence text");
 });
+
+it("includes a package's LICENSE-MIT.txt in the bundle", () => {
+  const dir = "/src/node_modules/punycode.js";
+  const notice = legalNotice(
+    [`${dir}/punycode.es6.js`],
+    files({
+      [`${dir}/package.json`]: '{"name":"punycode.js","version":"2.3.1","license":"MIT"}',
+      [`${dir}/LICENSE-MIT.txt`]: "MIT terms",
+    }),
+  );
+  expect(notice).toContain("LICENSE-MIT.txt:\n\nMIT terms");
+});
