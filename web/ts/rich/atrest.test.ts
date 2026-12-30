@@ -135,3 +135,19 @@ it("reads only the exact math fence as maths when enabled", () => {
 it("settles empty token attributes without creating an empty text node", () => {
   check([p({ type: "mention" }, { type: "hashtag" })], [p(t("#"))]);
 });
+
+it("settles a lone HTML tag as a block, keeping a tag beside text inline", () => {
+  const tagNode = source("htmlInline", "<br>");
+  check([p(tagNode)], [source("htmlBlock", "<br>")]);
+  check([p(tagNode, t("a"))], [p(tagNode, t("a"))]);
+});
+
+it("settles a single item whose only separator precedes a table as tight", () => {
+  const cells = table(t("x"));
+  for (const tight of [true, false]) check([list(tight, a, cells)], [list(true, a, cells)]);
+});
+
+it("keeps a tag spanning two lines inline", () => {
+  const tagLine = p(source("htmlInline", '<a href="foo  \nbar">'));
+  check([tagLine], [tagLine]);
+});

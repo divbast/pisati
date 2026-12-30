@@ -225,6 +225,9 @@ importers:
       browserslist:
         specifier: 4.29.6
         version: 4.29.6
+      commonmark-spec:
+        specifier: 0.31.2
+        version: 0.31.2
       happy-dom:
         specifier: 21.0.4
         version: 21.0.4
@@ -1168,6 +1171,9 @@ packages:
 
   colord@2.13.0:
     resolution: {integrity: sha512-2g8RPH6UvoD1ZXYmccAuo0zfMw4mxqzXbeToeVoMSm6na0QEDXggahcZdlTFnFdahlV3I158ipRb2AIvCcwiAQ==}
+
+  commonmark-spec@0.31.2:
+    resolution: {integrity: sha512-vXKxmclzJPymhOJYD26G0oBjVmIcKC8p5m2DvHIq1A1btr1m0r0dT/PzRA5/nwxUbCAPedMNPEoiQE+zvuOcOw==}
 
   convert-source-map@2.0.0:
     resolution: {integrity: sha512-Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg==}
@@ -2322,6 +2328,8 @@ snapshots:
   chai@6.3.0: {}
 
   colord@2.13.0: {}
+
+  commonmark-spec@0.31.2: {}
 
   convert-source-map@2.0.0: {}
 

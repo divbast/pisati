@@ -10,6 +10,11 @@ const fenceBlocks = new Set(["codeBlock", "mathsBlock", "heading", "horizontalRu
 /** Whether a tight item's two blocks need a blank line to stay separate. */
 export function needsBlank(before: PMNode, after: PMNode): boolean {
   if (fenceBlocks.has(before.type.name)) return false;
+  if (
+    before.type.name === "blockquote" &&
+    (after.type.name === "codeBlock" || after.type.name === "mathsBlock")
+  )
+    return false;
   if (before.type.name !== "paragraph") return true;
   if (fenceBlocks.has(after.type.name) || after.type.name === "blockquote") return false;
   if (
@@ -270,13 +275,18 @@ export function write(doc: PMNode, maths: boolean): string {
       );
     },
     footnoteText: block((state, node) => {
+      // A leading space before a fence, list or raw HTML becomes part
+      // of the block indentation, changing the source on later lines.
+      const gap = node.firstChild?.type.name === "paragraph" ? " " : "\n    ";
       state.write(
-        "[^" + String(node.attrs["label"]) + "]: " + indent(serializer.serialize(node), 4),
+        "[^" + String(node.attrs["label"]) + "]:" + gap + indent(serializer.serialize(node), 4),
       );
     }),
   };
   // atRest already trims emphasis around breaks. The serializer's
   // hardBreakNodeName filter would also strip a link ending on a break.
   const serializer = new MarkdownSerializer(nodes, marks);
-  return serializer.serialize(doc);
+  const markdown = serializer.serialize(doc);
+  // A raw HTML block includes its line ending in the published markup.
+  return doc.lastChild?.type.name === "htmlBlock" ? markdown + "\n" : markdown;
 }

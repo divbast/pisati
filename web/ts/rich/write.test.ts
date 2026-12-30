@@ -228,3 +228,31 @@ it("keeps a link open when emphasis starts later and ends with it", () => {
     "[a *b **c***](u)",
   );
 });
+
+it("terminates a final HTML block so the page keeps its last line break", () => {
+  check([source("htmlBlock", "<img>")], "<img>\n");
+});
+
+it("keeps a fenced block after a quote in a tight item", () => {
+  check(
+    [bullet(item(a, { type: "blockquote", content: [b] }, fence("", "c")), item(a))],
+    "- a\n  > b\n  ```\n  c\n  ```\n- a",
+  );
+});
+
+it("starts a footnote's leading block at the continuation indent", () => {
+  for (const [first, body] of [
+    [source("htmlBlock", "<div>x</div>"), "<div>x</div>"],
+    [fence("", "\tcode"), "```\n    \tcode\n    ```"],
+    [bullet(item(a), item(b)), "- a\n    - b"],
+  ] as const) {
+    check(
+      [{ type: "footnoteText", attrs: { label: "1" }, content: [first] }],
+      "[^1]:\n    " + body,
+    );
+  }
+});
+
+it("leaves dash runs that cannot open blocks for the page's typography", () => {
+  check([p(t("-- text")), p(t("---a---")), p(t("- - -"))], "-- text\n\n---a---\n\n\\- - -");
+});

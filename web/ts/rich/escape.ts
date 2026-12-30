@@ -73,7 +73,7 @@ export function literal(
   if (maths) escaped = escaped.replaceAll("$", "\\$");
   if (!start) return escaped;
   return escaped
-    .replace(/^[-+>=]|^(?=[|:])(?=[|: \t-]*-)[|:]/u, "\\$&")
+    .replace(/^[+>=]|^-(?!-)|^-(?=[- \t|:]*$)|^(?=[|:])(?=[|: \t-]*-)[|:]/u, "\\$&")
     .replace(/^(\d+)([.)])(?=\s|$)/u, "$1\\$2");
 }
 

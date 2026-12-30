@@ -181,6 +181,8 @@ export default defineConfig({
       "**/*.yaml",
       "internal/maths/temml.cjs",
       "internal/maths/assets/temml.css",
+      // The editor proofs write their own JSON on both sides of the boundary.
+      "internal/core/render/testdata/editor/**",
     ],
   },
   lint: {

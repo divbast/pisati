@@ -156,7 +156,11 @@ const blockTags = new Set(
 function opensHTML(parent: PMNode): boolean {
   const first = parent.firstChild;
   if (first?.type.name !== "htmlInline" || first.marks.length > 0) return false;
+  // A complete open or closing tag alone on its line starts a type 7
+  // HTML block, even for an inline element such as <br>.
   const html = first.textContent;
+  if (parent.childCount === 1 && /^<\/?[a-zA-Z][a-zA-Z0-9-]*(?:[\t ][^<>\r\n]*)?\/?>$/u.test(html))
+    return true;
   if (/^<(?:!--|\?|![a-zA-Z]|!\[CDATA\[|(?:script|pre|style|textarea)(?=[\s>]|$))/iu.test(html))
     return true;
   const name = /^<\/?([a-zA-Z0-9]+)(?=[\s>]|\/>|$)/u.exec(html)?.[1];
@@ -174,13 +178,19 @@ function inline(parent: PMNode, maths: boolean, rest: boolean): PMNode {
 }
 
 function list(node: PMNode, rest: boolean): PMNode {
-  const single = node.childCount === 1 && node.firstChild?.childCount === 1;
+  // Goldmark replaces a table's paragraph without carrying over
+  // its blank-line flag. A separator before a table cannot loosen a list.
+  const single =
+    node.childCount === 1 &&
+    node
+      .child(0)
+      .content.content.every((child, index) => index === 0 || child.type.name === "table");
   const tight =
     single ||
     (node.attrs["tight"] === true &&
       !node.content.content.some((item) =>
         item.content.content.some((after, index) => {
-          if (index === 0) return false;
+          if (index === 0 || after.type.name === "table") return false;
           const before = item.child(index - 1);
           // A new nested item is about to get its first word.
           if (
