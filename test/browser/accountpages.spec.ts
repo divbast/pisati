@@ -54,6 +54,7 @@ test("the sign-in and security page, with its sessions, log and notices", async 
 }) => {
   const { key } = await enrolled(page, "uma");
   await noticesAndSessions(page, newContext, key);
+  await expect(page.locator("#editor-pad")).toBeChecked();
   await expect(page.getByText(/^Someone gave your password on /u)).toBeVisible();
   await expect(page.getByText(/^New sign-in on /u)).toBeVisible();
   // This browser's session first, though the third was used since.

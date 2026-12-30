@@ -110,6 +110,10 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
   const note = message();
   const { tex, own, box, mark } = inputBox(inline, data);
   dom.append(drawing, note, box);
+  // Mouse selection focuses the editor again before delivering the click.
+  drawing.addEventListener("click", () => {
+    if (box.hidden === false) tex.focus();
+  });
   const fields = (value: Expression) => {
     if (tex.value !== value.tex) tex.value = value.tex;
     own.checked = value.display;
