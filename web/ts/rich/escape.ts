@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+import type { Node as PMNode } from "@tiptap/pm/model";
+import type { MarkdownSerializerState } from "prosemirror-markdown";
+
+// CommonMark punctuation also includes Unicode symbols.
+const punctuation = /[\p{P}\p{S}]/u;
+const word = /[^\p{P}\p{S}\p{White_Space}]/u;
+const emphasis = new Set(["bold", "italic", "strike"]);
+
+// A link, code span or atom also begins and ends with punctuation.
+export function punctuationEdge(node: PMNode, neighbour: PMNode, start: boolean): boolean {
+  if (!node.marks.some((mark) => emphasis.has(mark.type.name) && !mark.isInSet(neighbour.marks)))
+    return false;
+  if (
+    !node.isText ||
+    node.marks.some(
+      (mark) =>
+        (mark.type.name === "link" || mark.type.name === "code") && !mark.isInSet(neighbour.marks),
+    )
+  )
+    return true;
+  const edge = start ? /^./u.exec(node.textContent) : /.$/u.exec(node.textContent);
+  return punctuation.test(edge?.[0] ?? "");
+}
+
+// Escape the dialect's openers only after the serializer has protected
+// ordinary Markdown, so those extra backslashes aren't doubled.
+export function literal(
+  state: Pick<MarkdownSerializerState, "esc">,
+  text: string,
+  maths: boolean,
+  start = false,
+): string {
+  let escaped = state
+    .esc(text)
+    .replaceAll(
+      /<(?=[a-zA-Z/!?])|&(?=#(?:[0-9]{1,7}|[xX][a-fA-F0-9]{1,6});|[a-zA-Z][a-zA-Z0-9]+;)|[#@]/gu,
+      "\\$&",
+    )
+    .replaceAll(
+      /(\b(?:https?|ftp)):(?=\/\/)|(\bwww)\./giu,
+      (match) => match.slice(0, -1) + "\\" + match.slice(-1),
+    );
+  if (maths) escaped = escaped.replaceAll("$", "\\$");
+  if (!start) return escaped;
+  return escaped
+    .replace(/^[-+>=]|^(?=[|:])(?=[|: \t-]*-)[|:]/u, "\\$&")
+    .replace(/^(\d+)([.)])(?=\s|$)/u, "$1\\$2");
+}
+
+function reference(ch: string): string {
+  return "&#" + String(ch.codePointAt(0)) + ";";
+}
+
+export function textOf(
+  state: Pick<MarkdownSerializerState, "esc">,
+  node: PMNode,
+  parent: PMNode,
+  index: number,
+  maths: boolean,
+): string {
+  const before = parent.maybeChild(index - 1);
+  const after = parent.maybeChild(index + 1);
+  const start =
+    parent.type.name === "paragraph" && (index === 0 || before?.type.name === "hardBreak");
+  const text = node.textContent;
+  const first = /^./u.exec(text)?.[0] ?? "";
+  const last = /.$/u.exec(text)?.[0] ?? "";
+  // Punctuation on the inside edge needs punctuation or space on
+  // the outside. A reference supplies punctuation without adding space.
+  const left =
+    before !== null &&
+    ((before.type.name === "maths" && /\d/u.test(first)) ||
+      (word.test(first) && punctuationEdge(before, node, false)));
+  const right = after !== null && word.test(last) && punctuationEdge(after, node, true);
+  if (left && first === text) return reference(first);
+  const body = text.slice(left ? first.length : 0, right ? -last.length : undefined);
+  let escaped = literal(state, body, maths, start);
+  if (index === 1 && before?.type.name === "footnoteMark") escaped = escaped.replace(/^:/u, "\\:");
+  return (left ? reference(first) : "") + escaped + (right ? reference(last) : "");
+}
+
+function balanced(address: string): boolean {
+  let depth = 0;
+  for (const c of address) {
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+export function destination(address: string, title: string): string {
+  const escaped = address.replaceAll(/[\\<>]/gu, "\\$&");
+  const url = /[\s<>]/u.test(address) || !balanced(address) ? "<" + escaped + ">" : escaped;
+  return title === "" ? url : url + ' "' + title.replaceAll(/["\\]/gu, "\\$&") + '"';
+}
