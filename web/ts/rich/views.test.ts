@@ -215,3 +215,72 @@ it("keeps the previous code colours on mismatch and clears them on plain", async
   expect(dom.querySelector("pre code")?.textContent).toBe("gox");
   expect(dom.textContent).not.toContain("stale");
 });
+it("undo after rejection never restores the rejected source and reaches earlier edits", async () => {
+  const { editor, browser, mount } = editing(formula());
+  editor.view.dispatch(editor.state.tr.insertText("older", 2));
+  editor.commands.setNodeSelection(1);
+  browser.answers.push(ok({ state: "not-one", html: "" }), ok({ state: "not-one", html: "" }));
+  enter(field(), "z");
+  const before = Number(undoDepth(editor.state));
+  await vi.advanceTimersByTimeAsync(400);
+  expect(editor.state.doc.nodeAt(1)?.attrs["tex"]).toBe("x");
+  const changed: string[] = [];
+  mount.onChange((doc) => {
+    changed.push(String(doc.nodeAt(1)?.attrs["tex"]));
+  });
+  editor.commands.undo();
+  expect(editor.state.doc.nodeAt(1)?.attrs["tex"]).toBe("x");
+  await vi.advanceTimersByTimeAsync(400);
+  expect(browser.sent).toHaveLength(1);
+  expect(undoDepth(editor.state)).toBeLessThan(before);
+  if (editor.state.doc.textContent) editor.commands.undo();
+  expect(editor.state.doc.textContent).toBe("");
+  expect(changed).not.toContain("z");
+});
+
+it("keeps the accepted TeX and form through a mark that recreates the view", async () => {
+  const { editor, dom, browser } = editing(formula());
+  editor.commands.setNodeSelection(1);
+  browser.answers.push(ok({ state: "drawn", html: y }), ok({ state: "not-one", html: "" }));
+  enter(field(), "y");
+  dom.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  await vi.advanceTimersByTimeAsync(400);
+  const previous = field();
+  editor.commands.toggleBold();
+  expect(field()).not.toBe(previous);
+  enter(field(), "z");
+  dom.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(editor.state.doc.nodeAt(1)?.attrs).toMatchObject({ tex: "y", display: true, html });
+  expect(field().value).toBe("z");
+  expect(dom.querySelector("math")?.textContent).toBe("y");
+});
+
+it.each(["tex", "language"])("defers %s changes while composing", async (kind: string) => {
+  const tex = kind === "tex";
+  const code = schema.node("codeBlock", { info: "go" }, schema.text("x"));
+  const { editor, dom, browser, mount } = editing(tex ? formula() : schema.node("doc", null, code));
+  if (tex) editor.commands.setNodeSelection(1);
+  const box = tex ? field() : dom.querySelector("input");
+  if (!(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement))
+    throw new TypeError("field");
+  const { doc } = editor.state;
+  let updates = 0;
+  mount.onChange(() => {
+    updates++;
+  });
+  box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+  enter(box, tex ? "intermediate" : "math");
+  await vi.advanceTimersByTimeAsync(400);
+  expect(editor.state.doc).toBe(doc);
+  expect(browser.sent).toEqual([]);
+  expect(box.isConnected).toBe(true);
+  if (tex) box.value = "甲";
+  if (tex) enter(box, box.value);
+  box.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  if (!tex) enter(box, "js");
+  await vi.advanceTimersByTimeAsync(400);
+  expect(updates).toBe(1);
+  expect(browser.sent).toHaveLength(1);
+  expect(browser.sent[0]?.fields[tex ? "source" : "info"]).toBe(box.value);
+});

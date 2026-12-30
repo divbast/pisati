@@ -79,3 +79,16 @@ it.each([0, 200, 400, 403, 404, 413, 429, 500])(
     expect(browser.sent).toHaveLength(count);
   },
 );
+
+it("drops a busy reply received after its view was destroyed", async () => {
+  const { browser, drawer, ask, answers } = drawing();
+  const old = Promise.withResolvers<Answer>();
+  browser.answers.push(old.promise);
+  ask("x");
+  await vi.advanceTimersByTimeAsync(400);
+  drawer.cancel("box");
+  old.resolve({ status: 503, retryAfter: 5, body: null });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(answers).toEqual([]);
+  expect(browser.sent).toHaveLength(1);
+});

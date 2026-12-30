@@ -5,7 +5,7 @@ import { Plugin } from "@tiptap/pm/state";
 import { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { code, formula, type View } from "./views.ts";
+import { code, formula, type Accepted, type View } from "./views.ts";
 import { Drawer } from "./draw.ts";
 import { colours, codeRuns, decorations, remap } from "./runs.ts";
 import { footnotes } from "./footnotes.ts";
@@ -88,6 +88,10 @@ function connect(
 function drawings({ form, browser, endpoint }: MountParts, maths: boolean) {
   const drawer = new Drawer(browser, endpoint);
   const opened = new WeakSet<PMNode>();
+  // A change of marks recreates the view but preserves the immutable
+  // attributes. Keep the last server result separate from those fields,
+  // whose html still describes the source the editor opened.
+  const saved = new WeakMap<PMNode["attrs"], Accepted>();
   let count = 0;
   const box = (node: PMNode, view: View, pos: () => number | undefined) => ({
     view,
@@ -96,6 +100,7 @@ function drawings({ form, browser, endpoint }: MountParts, maths: boolean) {
     drawer,
     key: String(count++),
     opened: opened.has(node),
+    saved,
   });
   const math = (node: PMNode, view: View, pos: () => number | undefined) =>
     formula(node, box(node, view, pos));

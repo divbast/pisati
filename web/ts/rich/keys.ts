@@ -115,3 +115,42 @@ export function rove(group: HTMLElement, signal: AbortSignal) {
     activate(choices.find((button) => button.tabIndex === 0) ?? choices[0]);
   };
 }
+
+export function exitKey(field: HTMLElement, view: { readonly focus: () => void }) {
+  field.addEventListener(
+    "keydown",
+    (event: Pick<KeyboardEvent, "key" | "isComposing" | "preventDefault">) => {
+      if (
+        !event.isComposing &&
+        (event.key === "Escape" || (event.key === "Enter" && field instanceof HTMLInputElement))
+      ) {
+        event.preventDefault();
+        view.focus();
+      }
+    },
+  );
+}
+
+// A final input can fall on either side of compositionend. Use the
+// committed field value once, including when no final input follows.
+export function onCommittedInput(field: HTMLElement, edit: () => void) {
+  let composing = false;
+  let pending = false;
+  field.addEventListener("compositionstart", () => {
+    composing = true;
+    pending = false;
+  });
+  field.addEventListener("compositionend", () => {
+    composing = false;
+    pending = true;
+    queueMicrotask(() => {
+      if (pending && field.isConnected) edit();
+      pending = false;
+    });
+  });
+  field.addEventListener("input", (event: unknown) => {
+    if (composing || (event instanceof InputEvent && event.isComposing)) return;
+    pending = false;
+    edit();
+  });
+}

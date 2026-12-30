@@ -6,6 +6,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { NodeView } from "@tiptap/pm/view";
 import type { Drawer, Drawn } from "./draw.ts";
 import { barePipe, oneExpression } from "./mathsrule.ts";
+import { exitKey, onCommittedInput } from "./keys.ts";
 import { recolour } from "./runs.ts";
 
 /** Only the document and drawing endpoints supply checked MathML. Check
@@ -31,6 +32,7 @@ interface Box {
   readonly drawer: Pick<Drawer, "ask" | "cancel">;
   readonly key: string;
   readonly opened: boolean;
+  readonly saved: Pick<WeakMap<PMNode["attrs"], Accepted>, "get" | "set">;
 }
 
 function label(text: string | undefined, field: HTMLElement) {
@@ -52,20 +54,8 @@ function expression(node: PMNode) {
   return { tex: String(node.attrs["tex"]), display: node.attrs["display"] === true };
 }
 type Expression = Readonly<ReturnType<typeof expression>>;
-
-function exitKey(field: HTMLElement, view: View) {
-  field.addEventListener(
-    "keydown",
-    (event: Pick<KeyboardEvent, "key" | "isComposing" | "preventDefault">) => {
-      if (
-        !event.isComposing &&
-        (event.key === "Escape" || (event.key === "Enter" && field instanceof HTMLInputElement))
-      ) {
-        event.preventDefault();
-        view.focus();
-      }
-    },
-  );
+export interface Accepted extends Expression {
+  readonly drawing: string;
 }
 
 function inputBox(inline: boolean, data: Box["data"]) {
@@ -135,7 +125,7 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
     mark("");
     write({ tex: tex.value, display: own.checked });
   };
-  tex.addEventListener("input", edit);
+  onCommittedInput(tex, edit);
   own.addEventListener("change", edit);
   exitKey(box, view);
   return { ...selection(dom, box, tex), drawing, note, fields, mark };
@@ -143,13 +133,16 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
 
 function paint(
   node: PMNode,
-  { data, drawer, key, opened }: Box,
+  { data, drawer, key, opened, saved }: Box,
   drawing: HTMLElement,
   note: HTMLElement,
-  restore: (value: Expression) => void,
+  restore: (value: Accepted) => void,
 ) {
   const inline = node.isInline;
-  let accepted = opened ? expression(node) : { tex: "", display: false };
+  let accepted = opened
+    ? { ...expression(node), drawing: String(node.attrs["html"]) }
+    : (saved.get(node.attrs) ?? { tex: "", display: false, drawing: "" });
+  saved.set(node.attrs, accepted);
   let previous = "";
   const plain = (source: string) => {
     const fallback = document.createElement("code");
@@ -159,9 +152,10 @@ function paint(
     previous = source ? (data["richPlain"] ?? "") : "";
     note.textContent = previous;
   };
-  if (!opened || !setMathML(drawing, String(node.attrs["html"]))) plain(accepted.tex);
-  return (current: Expression) => {
-    const { tex: source, display } = current;
+  if (!setMathML(drawing, accepted.drawing)) plain(accepted.tex);
+  return (next: PMNode) => {
+    const { tex: source, display } = expression(next);
+    saved.set(next.attrs, accepted);
     if (!accepted.tex) drawing.textContent = source;
     note.textContent = data["richStale"] ?? "";
     const kind = inline ? (display ? "maths-display" : "maths") : "maths-block";
@@ -179,7 +173,8 @@ function paint(
         previous = "";
         note.textContent = "";
       }
-      accepted = current;
+      accepted = { tex: source, display, drawing: result.state === "drawn" ? result.html : "" };
+      saved.set(next.attrs, accepted);
     });
   };
 }
@@ -188,6 +183,7 @@ export function formula(node: PMNode, options: Box): NodeView {
   const { view, pos, data, drawer, key, opened } = options;
   const inline = node.isInline;
   let current = expression(node);
+  let restoring: Accepted | undefined;
   const write = (value: Expression) => {
     const at = pos();
     if (at === undefined) return;
@@ -195,19 +191,19 @@ export function formula(node: PMNode, options: Box): NodeView {
     if (current.tex !== value.tex) tr.setNodeAttribute(at, "tex", value.tex);
     if (inline && current.display !== value.display)
       tr.setNodeAttribute(at, "display", value.display);
+    if (restoring) tr.setMeta("addToHistory", false);
     if (tr.docChanged) view.dispatch(tr);
   };
   const { drawing, note, fields, mark, ...ui } = controls(inline, options, write);
   fields(current);
   ui.dom.classList.toggle("rich-display", current.display);
-  let restoring = false;
   const draw = paint(node, options, drawing, note, (value) => {
-    restoring = true;
+    restoring = value;
     write(value);
-    restoring = false;
+    restoring = undefined;
     mark(data["richNotOne"]);
   });
-  if (!opened && current.tex) draw(current);
+  if (!opened && current.tex) draw(node);
   return {
     ...ui,
     update(next) {
@@ -215,10 +211,11 @@ export function formula(node: PMNode, options: Box): NodeView {
       if (value.tex !== current.tex || value.display !== current.display) {
         current = value;
         ui.dom.classList.toggle("rich-display", value.display);
-        if (!restoring) {
+        if (restoring) options.saved.set(next.attrs, restoring);
+        else {
           fields(value);
           mark("");
-          draw(current);
+          draw(next);
         }
       }
       return true;
@@ -232,7 +229,7 @@ export function formula(node: PMNode, options: Box): NodeView {
 function languageField(info: string, view: View, pos: Box["pos"]) {
   const language = document.createElement("input");
   language.value = info;
-  language.addEventListener("input", () => {
+  onCommittedInput(language, () => {
     const at = pos();
     if (at !== undefined && view.state.doc.nodeAt(at)?.attrs["info"] !== language.value)
       view.dispatch(view.state.tr.setNodeAttribute(at, "info", language.value));
