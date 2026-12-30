@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import { schema } from "./schema.ts";
 import { expect, it } from "vite-plus/test";
 import { editing, button, press } from "./richfixture.ts";
 import { toolbarState } from "./toolbar.ts";
@@ -66,4 +67,23 @@ it("can turn a heading into a task", () => {
   button("heading-2").click();
   button("task-list").click();
   expect(first()?.firstChild?.attrs["task"]).toBe("todo");
+});
+it("retains one unavailable but focusable stop when no command applies", () => {
+  const { editor } = editing(
+    schema.node("doc", null, schema.node("htmlBlock", null, schema.text("<div>"))),
+  );
+  const [stop] = stops();
+  expect(stops()).toHaveLength(1);
+  expect(stop).toBeInstanceOf(HTMLButtonElement);
+  if (!(stop instanceof HTMLButtonElement)) throw new TypeError("Missing toolbar stop");
+  expect(stop.disabled).toBe(false);
+  expect(stop.getAttribute("aria-disabled")).toBe("true");
+  stop.focus();
+  expect(document.activeElement).toBe(stop);
+  const before = editor.state;
+  stop.click();
+  expect(editor.state).toBe(before);
+  editor.commands.insertContent("x");
+  expect(stops()).toEqual([button("undo")]);
+  expect(stop.disabled).toBe(true);
 });

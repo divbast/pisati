@@ -161,3 +161,23 @@ it("writes a finished tag before a bubbling submit listener", () => {
   form.dispatchEvent(new Event("submit", { bubbles: true }));
   expect(kind).toBe("hashtag");
 });
+it.each([
+  ["#tag", "hashtag"],
+  ["@a@e.example", "mention"],
+])("finishes a typed %s after undo and redo", (text: string, kind: string) => {
+  const { editor, type, form, first } = editing();
+  type(text);
+  expect(editor.commands.undo()).toBe(true);
+  expect(first()?.textContent).toBe("");
+  expect(editor.commands.redo()).toBe(true);
+  form.dispatchEvent(new Event("submit"));
+  expect(first()?.firstChild?.type.name).toBe(kind);
+});
+it("undoing a replacement restores opened text without claiming its triggers", () => {
+  const { editor, type, form, first } = editing(post("#tag @a@e.example"));
+  editor.commands.selectAll();
+  type("#tag");
+  expect(editor.commands.undo()).toBe(true);
+  form.dispatchEvent(new Event("submit"));
+  expect(first()?.textContent).toBe("#tag @a@e.example");
+});

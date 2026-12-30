@@ -15,7 +15,12 @@
       color: var(--color-accent);
       background-color: var(--color-surface);
 
-      &:hover:not(:disabled),
+      &[aria-disabled="true"] {
+        cursor: not-allowed;
+        opacity: var(--opacity-disabled);
+      }
+
+      &:hover:not(:disabled, [aria-disabled="true"]),
       &.rich-on {
         color: var(--color-on-accent);
         background-color: var(--color-accent);

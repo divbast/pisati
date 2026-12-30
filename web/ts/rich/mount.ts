@@ -6,7 +6,7 @@ import { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { footnotes } from "./footnotes.ts";
 import { keys } from "./keys.ts";
-import { words, typing, settleChanges } from "./rules.ts";
+import { triggers, words, typing, settleChanges } from "./rules.ts";
 import type { Editing } from "./panels.ts";
 import { toolbar } from "./toolbar.ts";
 import type { Mount, MountParts } from "./page.ts";
@@ -71,6 +71,7 @@ function connect(
     settleChanges(form, maths),
     footnotes(form),
     ...plugins,
+    triggers(),
   ]);
   toolbar(form, editor, maths, schemes);
 }

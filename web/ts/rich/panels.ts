@@ -107,15 +107,14 @@ function align(editor: Editing, choice: string) {
   return true;
 }
 
-function addRow(editor: Editing) {
-  const { schema, tr, selection } = editor.state;
+export function addRow(state: EditorState) {
+  const { schema, tr, selection } = state;
   const { $from } = selection;
   const header = $from.node(-2).child(0);
   const cells = header.content.content.map((cell) =>
     schema.node("tableCell", { align: cell.attrs["align"] as unknown }),
   );
-  editor.view.dispatch(tr.insert($from.after(-1), schema.node("tableRow", null, cells)));
-  return true;
+  return tr.insert($from.after(-1), schema.node("tableRow", null, cells));
 }
 
 // A single row has only headers, including its new last column.
@@ -136,7 +135,8 @@ function tableAction(panel: Panel, editor: Editing, action: string) {
       return cols > 0 && rows > 0 && commands.insertTable({ rows, cols });
     }
     case "add-row":
-      return addRow(editor);
+      editor.view.dispatch(addRow(editor.state));
+      return true;
     case "add-column":
       return addColumn(editor);
     case "delete-row":

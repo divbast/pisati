@@ -223,10 +223,17 @@ function menu(element: HTMLElement, editor: Editing, signal: AbortSignal) {
 
 function update(form: HTMLFormElement, row: HTMLElement, state: EditorState, maths: boolean) {
   const status = toolbarState(state, maths);
+  // A post can open inside source with no available command. Leave
+  // the first button reachable, but still announce and enforce its state.
+  const fallback = Object.values(status).some(({ can }) => can)
+    ? null
+    : row.querySelector("button");
   for (const [name, { on, can }] of Object.entries(status)) {
     const button = row.querySelector<HTMLButtonElement>(`[data-rich-do="${name}"]`);
     if (!button) continue;
-    button.disabled = !can;
+    button.disabled = !can && button !== fallback;
+    if (button === fallback) button.setAttribute("aria-disabled", "true");
+    else button.removeAttribute("aria-disabled");
     button.classList.toggle("rich-on", on);
     if (button.hasAttribute("aria-pressed")) button.setAttribute("aria-pressed", String(on));
     if (name === "maths")
@@ -268,7 +275,9 @@ export function toolbar(
     "click",
     (event: { readonly target: unknown }) => {
       if (!(event.target instanceof Element)) return;
-      const name = event.target.closest("button")?.dataset["richDo"];
+      const button = event.target.closest("button");
+      if (button?.getAttribute("aria-disabled") === "true") return;
+      const name = button?.dataset["richDo"];
       if (name === undefined || name === "heading" || name === "more") return;
       if (name === "image" || name === "link" || name === "table") open(name);
       else execute(editor, name);

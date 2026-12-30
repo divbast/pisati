@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import { isHistoryTransaction } from "@tiptap/pm/history";
+import { isHistoryTransaction, undoDepth, redoDepth } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
@@ -15,7 +15,48 @@ interface LiveView {
   readonly dispatch: (tr: Transaction) => void;
 }
 
-const pending = new PluginKey<readonly number[]>("typedWords");
+type Positions = readonly number[];
+interface Triggers {
+  readonly current: Positions;
+  readonly past: readonly Positions[];
+  readonly future: readonly Positions[];
+}
+const pending = new PluginKey<Triggers>("typedWords");
+
+// Install after history so grouping and trimming follow its event counts.
+// Restoring a deletion must distinguish loaded text from an identical
+// word the writer typed. Neither the replacement step nor the text can.
+export function triggers() {
+  return new Plugin<Triggers>({
+    key: pending,
+    state: {
+      init: () => ({ current: [], past: [], future: [] }),
+      apply(tr, old, before, after) {
+        if (!tr.docChanged) return old;
+        const { past, future, current } = old;
+        const depth = Number(undoDepth(after));
+        if (isHistoryTransaction(tr)) {
+          if (redoDepth(after) > redoDepth(before))
+            return {
+              past: past.slice(0, -1),
+              current: past.at(-1) ?? [],
+              future: [...future, current],
+            };
+          return {
+            past: [...past, current].slice(-depth),
+            current: future.at(-1) ?? [],
+            future: future.slice(0, -1),
+          };
+        }
+        return {
+          current: tracked(tr, current),
+          past: depth === undoDepth(before) ? past : [...past, current].slice(-depth),
+          future: redoDepth(after) === 0 ? [] : future,
+        };
+      },
+    },
+  });
+}
 
 // Only newly inserted text owns a trigger. A mark or a change of
 // block structure maps existing triggers without claiming loaded text.
@@ -25,20 +66,18 @@ function tracked(tr: Transaction, old: readonly number[]) {
     const mapped = tr.mapping.mapResult(pos);
     if (!mapped.deleted) positions.add(mapped.pos);
   }
-  if (!isHistoryTransaction(tr)) {
-    for (const [index, step] of tr.steps.entries()) {
-      if (!(step instanceof ReplaceStep)) continue;
-      const pasted = tr.getMeta("paste") === true;
-      if (!pasted && step.slice.content.firstChild?.isInline !== true) continue;
-      const rest = tr.mapping.slice(index + 1);
-      step.slice.content.descendants((node, offset) => {
-        if (!node.isText) return;
-        for (const match of node.textContent.matchAll(/[#@]/gu)) {
-          const mapped = rest.mapResult(step.from + offset - step.slice.openStart + match.index);
-          if (!mapped.deleted) positions.add(mapped.pos);
-        }
-      });
-    }
+  for (const [index, step] of tr.steps.entries()) {
+    if (!(step instanceof ReplaceStep)) continue;
+    const pasted = tr.getMeta("paste") === true;
+    if (!pasted && step.slice.content.firstChild?.isInline !== true) continue;
+    const rest = tr.mapping.slice(index + 1);
+    step.slice.content.descendants((node, offset) => {
+      if (!node.isText) return;
+      for (const match of node.textContent.matchAll(/[#@]/gu)) {
+        const mapped = rest.mapResult(step.from + offset - step.slice.openStart + match.index);
+        if (!mapped.deleted) positions.add(mapped.pos);
+      }
+    });
   }
   return [...positions].toSorted((a, b) => b - a);
 }
@@ -71,7 +110,7 @@ function candidate(state: EditorState, pos: number, finish: boolean) {
 
 function convert(state: EditorState, finish: boolean) {
   const { tr } = state;
-  for (const pos of pending.getState(state) ?? []) {
+  for (const pos of pending.getState(state)?.current ?? []) {
     const found = candidate(state, pos, finish);
     if (found) tr.replaceWith(pos, found.end, found.atom);
   }
@@ -79,9 +118,7 @@ function convert(state: EditorState, finish: boolean) {
 }
 
 export function words(form: HTMLFormElement, composing: () => boolean) {
-  return new Plugin<readonly number[]>({
-    key: pending,
-    state: { init: () => [], apply: (tr, old) => (tr.docChanged ? tracked(tr, old) : old) },
+  return new Plugin({
     appendTransaction(transactions, _, state) {
       if (composing() || transactions.some((tr) => tr.getMeta("settled") === true)) return null;
       return convert(

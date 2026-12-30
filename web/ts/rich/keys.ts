@@ -1,7 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { addRow } from "./panels.ts";
+
+interface TableView {
+  readonly state: EditorState;
+  readonly dispatch: (tr: Transaction) => void;
+}
+
+// Leave ordinary cell navigation to the table keymap. At the end,
+// build the same row as the panel and enter its first cell.
+function nextRow(view: TableView) {
+  const { $from } = view.state.selection;
+  if (
+    !["tableCell", "tableHeader"].includes($from.parent.type.name) ||
+    $from.index(-1) + 1 !== $from.node(-1).childCount ||
+    $from.index(-2) + 1 !== $from.node(-2).childCount
+  )
+    return false;
+  const tr = addRow(view.state);
+  view.dispatch(
+    tr.setSelection(TextSelection.near(tr.doc.resolve($from.after(-1)))).scrollIntoView(),
+  );
+  return true;
+}
 
 // Let the browser handle the next Tab before list and table keymaps
 // can claim it. Returning true from handleDOMEvents does not cancel it.
@@ -9,6 +32,19 @@ export function keys(form: HTMLFormElement) {
   let escape = false;
   return new Plugin({
     props: {
+      handleKeyDown(
+        view: TableView,
+        event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
+      ) {
+        return (
+          event.key === "Tab" &&
+          !event.shiftKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          nextRow(view)
+        );
+      },
       handleDOMEvents: {
         keydown(
           view: { readonly composing: boolean },
