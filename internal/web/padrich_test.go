@@ -377,6 +377,9 @@ func checkPanelFields(t *testing.T, doc *html.Node) {
 			key := valueOfAttr(input, "data-rich-field")
 			fields = append(fields, key+":"+valueOfAttr(input, "type"))
 			if tc.panel == "table" {
+				if _, required := attr(input, "required"); !required {
+					t.Errorf("table field %s allows an empty count", key)
+				}
 				want := map[string]string{"columns": "3", "rows": "2"}[key]
 				if valueOfAttr(input, "min") != "1" || valueOfAttr(input, "max") != "20" || valueOfAttr(input, "value") != want {
 					t.Errorf("table field %s: %v", key, input.Attr)

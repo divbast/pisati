@@ -89,8 +89,8 @@ templ richPanels(l msg.Lang) {
 	<dialog data-rich-panel="table" aria-labelledby="rich-table-name">
 		<h2 id="rich-table-name">{ msg.RichTable(l) }</h2>
 		<div data-rich-group="new">
-			<label>{ msg.RichColumns(l) } <input type="number" data-rich-field="columns" min="1" max="20" value="3"/></label>
-			<label>{ msg.RichRows(l) } <input type="number" data-rich-field="rows" min="1" max="20" value="2"/></label>
+			<label>{ msg.RichColumns(l) } <input type="number" required data-rich-field="columns" min="1" max="20" value="3"/></label>
+			<label>{ msg.RichRows(l) } <input type="number" required data-rich-field="rows" min="1" max="20" value="2"/></label>
 			@richAct("insert", msg.RichInsert(l))
 			@richAct("cancel", msg.RichCancel(l))
 		</div>

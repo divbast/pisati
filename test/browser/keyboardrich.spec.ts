@@ -56,7 +56,11 @@ test("a writer uses the link, image and table panels by keyboard", async ({
   await page.keyboard.press("Shift+" + tab);
   await moveToCommand(page, "table");
   await page.keyboard.press("Enter");
-  await expect(dialog.locator('[data-rich-field="columns"]')).toBeFocused();
+  const columns = dialog.locator('[data-rich-field="columns"]');
+  await expect(columns).toBeFocused();
+  await requireCount(page, "columns");
+  await requireCount(page, "rows");
+  await columns.focus();
   await page.keyboard.press(tab);
   await page.keyboard.press(tab);
   await page.keyboard.press("Enter");
@@ -136,3 +140,19 @@ test("the formula field accepts TeX and returns focus by keyboard", async ({
   await page.keyboard.press("Escape");
   await expect(editor(page)).toBeFocused();
 });
+
+async function requireCount(page: Page, name: string): Promise<void> {
+  const dialog = page.getByRole("dialog");
+  const count = dialog.locator(`[data-rich-field="${name}"]`);
+  const before = await count.inputValue();
+  await count.fill("");
+  await count.press("Enter");
+  await expect(count).toBeFocused();
+  await expect(count).toHaveJSProperty("required", true);
+  expect(
+    await count.evaluate((input: unknown) =>
+      input instanceof HTMLInputElement ? input.validationMessage : "",
+    ),
+  ).not.toBe("");
+  await count.fill(before);
+}
