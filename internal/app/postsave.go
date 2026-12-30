@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"strings"
 	"time"
 
@@ -268,7 +267,7 @@ func (p *Posts) Create(ctx context.Context, c Caller, blogID account.PublicID, k
 			PublicID: public.String(), BlogID: inTx.target.ID, Kind: post.KindPost.String(),
 			State: post.StateName(post.Draft{}), CreateKey: createKeyColumn(key), Title: pe.copy.Title.String(),
 			Body: pe.copy.Text.String(), Font: pe.copy.Font.String(), Lang: pe.copy.Lang.String(),
-			Dir: pe.copy.Dir.String(), Version: 1, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
+			Dir: pe.copy.Dir.String(), Rich: e.richColumn(c), Version: 1, CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(),
 		}); err != nil {
 			return fmt.Errorf("a new post cannot be stored in the database: %w", err)
 		}
@@ -431,8 +430,12 @@ func createKeyColumn(key CreateKey) []byte {
 // A base that is not the post's version is *Stale with the server's copy,
 // unless e and h are what the server holds already, the same submit sent
 // twice, which is *Saved at the current version; either changes nothing.
-// Otherwise the copy is written, one version on. An autosave writes
-// nothing else. Any other save then writes the post's settings: its slug
+// Otherwise the copy is written, one version on. Before a rich edit
+// replaces a copy from another writer, that copy is kept as a saved
+// revision unless it is already the newest. If it nests too deep to
+// draw, Save returns a *RevisionNotKeptError and writes nothing.
+// An autosave writes nothing else. Any other save then writes the
+// post's settings: its slug
 // (the one typed, refused when another post in the blog has it, or one
 // made as Create makes one while the post has never been public, and
 // kept once it has), its date as typed (a scheduled post publishes at its
@@ -482,22 +485,16 @@ func (p *Posts) Save(ctx context.Context, c Caller, id account.PublicID, base po
 	if err != nil {
 		return nil, err
 	}
-	row, pl, err := p.saveRead(ctx, c, id, e, h)
+	start, err := p.saveRead(ctx, c, id, base, e, h)
 	if err != nil {
 		return nil, err
 	}
-	pe, err := p.parseIn(row.BlogTimeZone, pl.target.Lang, e, h)
+	pe, err := p.parseIn(start.row.BlogTimeZone, start.pl.target.Lang, e, h)
 	if err != nil {
 		return nil, err
 	}
-	need := saveDraws(h, pe, row)
-	var drawn drawnRevision
-	// A save on a version that is not the post's is stale, or the same
-	// submit sent twice: it keeps nothing, so nothing is drawn.
-	if saveOnCurrent(row, base) && need {
-		if drawn, err = p.drawFor(ctx, id, pe, pl); err != nil {
-			return nil, err
-		}
+	if err := p.drawSave(ctx, id, &start, pe, h); err != nil {
+		return nil, err
 	}
 	p.hookBeforeWrite()
 	now := p.clock()
@@ -507,23 +504,22 @@ func (p *Posts) Save(ctx context.Context, c Caller, id account.PublicID, base po
 		if err != nil {
 			return err
 		}
-		// A base the post reached only after the read, as a forged one
-		// may, had nothing drawn for it: it is answered as a stale one.
-		if need && !drawn.made {
+		// A base reached only after the read had no revision prepared for it.
+		// A base lost since the read must leave no revision behind.
+		if !start.current || !saveOnCurrent(row, base) {
 			res, err = p.notSaved(ctx, q, row, pe, h)
 			return err
 		}
-		n, err := saveWorkingCopy(ctx, q, row.ID, base, pe.copy, now)
-		if err != nil {
+		w := saveWork{acct: acct, row: row, placed: inTx, edit: pe, how: h, drawn: start.drawn, now: now, version: base + 1}
+		if start.keep {
+			if err := p.keepStored(ctx, tx, q, w, start.stored, start.previous); err != nil {
+				return err
+			}
+		}
+		if err := saveWorkingCopy(ctx, q, w, e.richColumn(c)); err != nil {
 			return err
 		}
-		if n == 0 {
-			res, err = p.notSaved(ctx, q, row, pe, h)
-			return err
-		}
-		res, err = p.apply(ctx, tx, q, saveWork{
-			acct: acct, row: row, placed: inTx, edit: pe, how: h, drawn: drawn, now: now, version: base + 1,
-		})
+		res, err = p.apply(ctx, tx, q, w)
 		return err
 	})
 	if err != nil {
@@ -532,40 +528,73 @@ func (p *Posts) Save(ctx context.Context, c Caller, id account.PublicID, base po
 	return res, nil
 }
 
-// saveWorkingCopy writes, through q, c as the working copy of the post
-// id, at now, when it is at the version base, and returns how many rows
-// it wrote: 0 for a stale base. No post is at version 0, so a base above
-// any the column holds writes nothing, as any other stale base.
-func saveWorkingCopy(ctx context.Context, q *storedb.Queries, id int64, base post.Version, c post.Copy, now time.Time,
-) (int64, error) {
-	col, _ := versionColumn(base)
-	n, err := q.SaveWorkingCopy(ctx, storedb.SaveWorkingCopyParams{
-		Title: c.Title.String(), Body: c.Text.String(), Font: c.Font.String(),
-		Lang: c.Lang.String(), Dir: c.Dir.String(), UpdatedAt: now.UnixMilli(), ID: id,
-		Version: col,
-	})
-	if err != nil {
-		return 0, fmt.Errorf("a post's working copy cannot be saved in the database: %w", err)
+// richColumn records only writes by the website's rich editor. A token
+// may send an edit based on a copy read back with Rich set.
+func (e Edit) richColumn(c Caller) int64 {
+	if _, token := c.(TokenCaller); !token && e.Rich {
+		return 1
 	}
-	return n, nil
+	return 0
 }
 
-// saveRead reads, in one read transaction, the post id of the account of
-// c, where it is to be when saved as h with the form e, and the links of
-// its mentions found, for Save.
-func (p *Posts) saveRead(ctx context.Context, c Caller, id account.PublicID, e Edit, h How,
-) (storedb.OwnedPostRow, placed, error) {
-	var row storedb.OwnedPostRow
-	var pl placed
+// saveWorkingCopy replaces the working copy after checking the base in
+// this same write transaction. A missed update must roll back any revision.
+func saveWorkingCopy(ctx context.Context, q *storedb.Queries, w saveWork, rich int64) error {
+	c := w.edit.copy
+	n, err := q.SaveWorkingCopy(ctx, storedb.SaveWorkingCopyParams{
+		Title: c.Title.String(), Body: c.Text.String(), Font: c.Font.String(),
+		Lang: c.Lang.String(), Dir: c.Dir.String(), UpdatedAt: w.now.UnixMilli(), ID: w.row.ID,
+		Version: w.row.Version, Rich: rich,
+	})
+	if err != nil {
+		return fmt.Errorf("a post's working copy cannot be saved in the database: %w", err)
+	}
+	if n != 1 {
+		return fmt.Errorf("saving a working copy changed %d rows, want 1, %s", n, bug)
+	}
+	return nil
+}
+
+// saveStart ties both drawings to the version and the render inputs
+// read together before the write transaction.
+type saveStart struct {
+	row      storedb.OwnedPostRow
+	pl       placed
+	current  bool
+	drawn    drawnRevision
+	keep     bool
+	stored   post.Copy
+	previous drawnRevision
+}
+
+// saveRead checks the base and, for a first rich edit, whether the newest
+// revision already holds the stored working copy.
+func (p *Posts) saveRead(ctx context.Context, c Caller, id account.PublicID, base post.Version, e Edit, h How,
+) (saveStart, error) {
+	var s saveStart
 	err := p.store.InReadTx(ctx, func(q *storedb.Queries) error {
 		var err error
-		if row, pl, err = savePlaced(ctx, q, c, id, e, h); err != nil {
+		if s.row, s.pl, err = savePlaced(ctx, q, c, id, e, h); err != nil {
 			return err
 		}
-		pl.links, err = linksOf(ctx, q, row.ID)
+		s.current = saveOnCurrent(s.row, base)
+		if !s.current {
+			return nil
+		}
+		if s.pl.links, err = linksOf(ctx, q, s.row.ID); err != nil {
+			return err
+		}
+		if e.richColumn(c) == 0 || s.row.Rich != 0 {
+			return nil
+		}
+		if _, s.stored, err = postOf(s.row); err != nil {
+			return err
+		}
+		same, err := sameAsNewest(ctx, q, s.row.ID, s.stored)
+		s.keep = !same
 		return err
 	})
-	return row, pl, err
+	return s, err
 }
 
 // savePlaced reads, through q, the post id of the account of c, and
@@ -609,15 +638,6 @@ func versionOf(n int64) (post.Version, bool) {
 		return 0, false
 	}
 	return post.Version(n), true
-}
-
-// versionColumn returns v as the version column holds it, and 0 and false
-// for a version above any it can hold.
-func versionColumn(v post.Version) (int64, bool) {
-	if v > math.MaxInt64 {
-		return 0, false
-	}
-	return int64(v), true
 }
 
 // hookBeforeWrite runs the tests' hook, if any, before a save's write

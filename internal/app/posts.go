@@ -57,6 +57,7 @@ type Edit struct {
 	Dir                           render.Dir
 	Kind                          post.Kind
 	Blog                          account.PublicID
+	Rich                          bool // The rich editor wrote Text. Ignored for token callers.
 }
 
 // FormDate returns the date a pad's form gives as s: post.NoDate for "",
@@ -80,8 +81,8 @@ type How uint8
 
 // The ways to save.
 const (
-	// HowAutosave writes the working copy alone: no revision is kept and
-	// nothing else of the post changes.
+	// HowAutosave writes the working copy alone, keeping the previous
+	// copy on the first rich edit as Save describes.
 	HowAutosave How = iota + 1
 	// HowSave writes the working copy and the post's settings, and keeps
 	// the copy as a saved revision unless it is the newest revision's.
@@ -89,8 +90,8 @@ const (
 	// HowPublish saves as HowSave does, then publishes the post, or
 	// schedules it for a future date, or updates it when published.
 	HowPublish
-	// HowUnpublish saves as HowSave does, keeping no revision, and makes
-	// a published or scheduled post a draft.
+	// HowUnpublish makes a published or scheduled post a draft, saving
+	// its settings and working copy without keeping the new copy as a revision.
 	HowUnpublish
 )
 

@@ -28,6 +28,46 @@ type drawnRevision struct {
 	maths mathsOutcome
 }
 
+// inStoredBlog uses the post's own render settings even when the edit
+// names another destination. Both blogs belong to the same writer.
+func (pl placed) inStoredBlog(row storedb.OwnedPostRow) placed {
+	pl.target = storedb.Blog{ID: row.BlogID, PublicID: row.BlogPublicID, Name: row.BlogName, Maths: row.BlogMaths}
+	return pl
+}
+
+// drawSave draws neither copy for a stale or repeated submission.
+func (p *Posts) drawSave(ctx context.Context, id account.PublicID, s *saveStart, pe parsedEdit, h How) error {
+	if !s.current {
+		return nil
+	}
+	var err error
+	if s.keep {
+		s.previous, err = p.drawFor(ctx, id, parsedEdit{copy: s.stored}, s.pl.inStoredBlog(s.row))
+		if errors.Is(err, render.ErrTooDeep) {
+			return &RevisionNotKeptError{}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if saveDraws(h, pe, s.row) {
+		s.drawn, err = p.drawFor(ctx, id, pe, s.pl)
+	}
+	return err
+}
+
+// keepStored uses the same pruning and render checks as an explicit
+// save, without applying the incoming edit's settings or publication.
+func (p *Posts) keepStored(ctx context.Context, tx *sql.Tx, q *storedb.Queries, w saveWork, stored post.Copy,
+	drawn drawnRevision,
+) error {
+	w.edit, w.drawn, w.placed = parsedEdit{copy: stored}, drawn, w.placed.inStoredBlog(w.row)
+	if err := keepRevision(ctx, q, w, post.RoleSaved); err != nil {
+		return err
+	}
+	return p.decideKeptRevision(ctx, tx, q, w)
+}
+
 // drawFor draws e's copy as the post post would keep it in the blog pl
 // names, for the writer's role, the embed hosts and the post's mention
 // links pl holds. A text that

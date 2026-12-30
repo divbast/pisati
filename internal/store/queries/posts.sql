@@ -1,8 +1,8 @@
 -- name: InsertPost :one
 -- InsertPost stores a new post of the blog blog_id, and returns its ID.
 INSERT INTO posts (public_id, blog_id, kind, state, slug, writer_date, scheduled_at, first_public_at, menu_place,
-    create_key, title, body, font, lang, dir, version, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    create_key, title, body, font, lang, dir, rich, version, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: PostByCreateKey :one
@@ -37,7 +37,7 @@ WHERE b.name = ? AND sl.slug = ? AND b.user_id = ?;
 -- row otherwise: a post of another account and no post at all look the
 -- same.
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
-    p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.version, p.created_at, p.updated_at,
+    p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.rich, p.version, p.created_at, p.updated_at,
     b.public_id AS blog_public_id, b.name AS blog_name, b.time_zone AS blog_time_zone, b.maths AS blog_maths,
     b.standing AS blog_standing
 FROM posts AS p
@@ -61,7 +61,7 @@ LIMIT sqlc.arg(most);
 -- changed: 1, or 0 when the post is at another version or there is none.
 UPDATE posts
 SET title = sqlc.arg(title), body = sqlc.arg(body), font = sqlc.arg(font), lang = sqlc.arg(lang), dir = sqlc.arg(dir),
-    version = version + 1, updated_at = sqlc.arg(updated_at)
+    rich = sqlc.arg(rich), version = version + 1, updated_at = sqlc.arg(updated_at)
 WHERE id = sqlc.arg(id) AND version = sqlc.arg(version);
 
 -- name: SetPostState :execrows
