@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import { Editor } from "@tiptap/core";
+import { onTestFinished } from "vite-plus/test";
+import { mountOn } from "./mount.ts";
+
 import type { Answer, RichBrowser } from "./browser.ts";
 import { schema } from "./schema.ts";
 
@@ -37,4 +41,70 @@ export class FakeBrowser implements RichBrowser {
       window.clearTimeout(id);
     };
   }
+}
+
+export function press(element: HTMLElement, key: string, ctrlKey = false) {
+  return element.dispatchEvent(
+    new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }),
+  );
+}
+
+export function button(name: string): HTMLButtonElement {
+  const item = document.querySelector<HTMLButtonElement>(`[data-rich-do="${name}"]`);
+  if (!item) throw new Error(name);
+  return item;
+}
+
+function buttons(commands: string) {
+  return commands
+    .split(" ")
+    .map(
+      (name) =>
+        `<button type="button" data-rich-do="${name}" aria-label="${name}">${name}</button>`,
+    )
+    .join("");
+}
+
+const cancel = '<button data-rich-act="cancel">Cancel</button>';
+const insert = '<button data-rich-act="insert">Insert</button>';
+const title = '<input data-rich-field="title">';
+
+export function editing(doc = post(""), maths = true) {
+  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell"
+    data-rich-footnote="Footnote {label}" data-rich-footnote-missing="missing" data-rich-footnote-unused="unused">
+    <div data-rich-toolbar role="toolbar">${buttons("bold italic strike heading bullet-list ordered-list task-list quote code maths link image table footnote rule more undo redo")}</div>
+    <div data-rich-menu="heading" id="rich-menu-heading" role="menu" popover>${buttons("heading-0 heading-2")}</div>
+    <div data-rich-menu="more" id="rich-menu-more" role="menu" popover>${buttons("code-block maths-block html-block more-line no-signature email-sign-up")}</div>
+    <div data-rich-area></div><p data-rich-note></p></form>
+    <dialog data-rich-panel="link"><input type="url" data-rich-field="href">${title}<button data-rich-act="apply">Apply</button><button data-rich-act="remove">Remove</button>${cancel}</dialog>
+    <dialog data-rich-panel="image"><input data-rich-field="src"><input data-rich-field="alt">${title}${insert}${cancel}</dialog>
+    <dialog data-rich-panel="table"><div data-rich-group="new"><input data-rich-field="columns" type="number" min="1" max="20" value="3"><input data-rich-field="rows" type="number" min="1" max="20" value="2">${insert}${cancel}</div>
+    <div data-rich-group="in"><button data-rich-act="add-column">Column</button><button data-rich-act="delete-column">Remove</button><button data-rich-act="add-row">Add</button><button data-rich-act="align-center">Centre</button><button data-rich-act="delete-row">Delete</button></div></dialog>`;
+  for (const toggle of "bold italic strike bullet-list ordered-list task-list quote code".split(
+    " ",
+  ))
+    button(toggle).setAttribute("aria-pressed", "false");
+  const form = document.querySelector("form");
+  const area = document.querySelector<HTMLElement>("[data-rich-area]");
+  if (!form || !area) throw new Error("Missing form");
+  const mount = mountOn({ area, form, browser: new FakeBrowser(), endpoint: () => "" });
+  mount.setDoc(doc, maths);
+  onTestFinished(() => {
+    mount.destroy();
+    document.body.replaceChildren();
+  });
+  const dom = area.querySelector<HTMLElement>(".ProseMirror");
+  if (!dom || !("editor" in dom) || !(dom.editor instanceof Editor))
+    throw new Error("Editor missing");
+  const { editor } = dom;
+  const type = (text: string) => {
+    const { view } = editor;
+    for (const ch of text) {
+      const { from, to } = view.state.selection;
+      const insertText = () => view.state.tr.insertText(ch, from, to);
+      if (view.someProp("handleTextInput", (run) => run(view, from, to, ch, insertText)) !== true)
+        view.dispatch(insertText());
+    }
+  };
+  return { editor, dom, form, type, first: () => editor.state.doc.firstChild };
 }

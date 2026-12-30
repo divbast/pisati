@@ -50,12 +50,13 @@ function linkState(
 
 // Only Link's autolink plugin appends a transaction. Leave its click
 // and paste handlers alone.
-export function alignLinks(plugin: Plugin): Plugin {
+export function alignLinks(plugin: Plugin, composing: () => boolean): Plugin {
   const append = plugin.spec.appendTransaction;
   if (!append) return plugin;
   return new Plugin({
     ...plugin.spec,
     appendTransaction(transactions, previous, state) {
+      if (composing()) return null;
       return append(transactions, previous, linkState(transactions, previous, state));
     },
   });

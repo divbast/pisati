@@ -75,11 +75,15 @@ function parseable(value: string): boolean {
   return URL.canParse(value, "https://example.org/");
 }
 
-function linkAllowed(value: string, schemes: readonly string[]): boolean {
+export function linkAllowed(value: string, schemes: readonly string[]): boolean {
   const address = value.trim();
   if (!address || !parseable(address)) return false;
   const scheme = /^([^/?#:]*):/u.exec(address)?.[1];
   return scheme === undefined || schemes.includes(scheme.toLowerCase());
+}
+
+export function imageAllowed(src: string): boolean {
+  return /^[Hh][Tt][Tt][Pp][Ss]:\/\/[^/?#\\\s\p{Z}\p{Cc}]/u.test(src) && parseable(src);
 }
 
 export const image = Image.configure({ inline: true }).extend({
@@ -87,7 +91,7 @@ export const image = Image.configure({ inline: true }).extend({
   addAttributes: () => ({ src: textAttribute, alt: textAttribute, title: textAttribute }),
   renderHTML({ node }: NodeProps) {
     const src = String(node.attrs["src"]);
-    const allowed = /^[Hh][Tt][Tt][Pp][Ss]:\/\/[^/?#\\\s\p{Z}\p{Cc}]/u.test(src) && parseable(src);
+    const allowed = imageAllowed(src);
     return [
       "img",
       {
@@ -136,7 +140,9 @@ export function kit(schemes: readonly string[]): AnyExtension {
               return part.extend({
                 priority: 99,
                 addProseMirrorPlugins() {
-                  return (this.parent?.() ?? []).map((plugin) => alignLinks(plugin));
+                  return (this.parent?.() ?? []).map((plugin) =>
+                    alignLinks(plugin, () => this.editor.view.composing),
+                  );
                 },
                 addInputRules: () => [],
                 addAttributes: () => ({ href: textAttribute, title: textAttribute }),

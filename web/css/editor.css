@@ -3,8 +3,94 @@
 
 @layer components {
   @scope (:root) to (.post-body > *, .blog-description > *, .post-signature > *) {
+    [data-rich-toolbar]:not([hidden]) {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3xs);
+    }
+
+    [data-rich-toolbar] button {
+      display: inline-grid;
+      padding: var(--space-2xs);
+      color: var(--color-accent);
+      background-color: var(--color-surface);
+
+      &:hover:not(:disabled),
+      &.rich-on {
+        color: var(--color-on-accent);
+        background-color: var(--color-accent);
+      }
+
+      &.rich-on {
+        border-color: currentcolor;
+      }
+    }
+
+    [data-rich-toolbar] svg {
+      inline-size: var(--size-icon);
+      block-size: var(--size-icon);
+    }
+
+    [data-rich-menu],
+    [data-rich-panel] {
+      max-inline-size: min(var(--content-width-narrow), 100%);
+      padding: var(--space-s);
+      margin: auto;
+      color: var(--color-text);
+      background-color: var(--color-canvas);
+      border: var(--border-width) solid var(--color-border-field);
+      border-radius: var(--radius-s);
+    }
+
+    [data-rich-menu]:popover-open,
+    [data-rich-panel][open],
+    [data-rich-group]:not([hidden]) {
+      display: grid;
+      gap: var(--space-xs);
+    }
+
+    [data-rich-menu] [aria-checked="true"] {
+      text-decoration: underline;
+    }
+
+    [data-rich-panel] [aria-invalid="true"] {
+      border-color: var(--color-danger);
+    }
+
+    [data-rich-area] .rich-caption,
+    [data-rich-area] .rich-note {
+      padding-inline: var(--space-2xs);
+      font-size: var(--step--1);
+      background-color: var(--color-surface);
+    }
+
+    [data-rich-area] .rich-center {
+      text-align: center;
+    }
+
+    [data-rich-area] .rich-left:dir(ltr),
+    [data-rich-area] .rich-right:dir(rtl) {
+      text-align: start;
+    }
+
+    [data-rich-area] .rich-right:dir(ltr),
+    [data-rich-area] .rich-left:dir(rtl) {
+      text-align: end;
+    }
+
+    [data-rich-area] .rich-mark {
+      font-size: var(--step--1);
+      vertical-align: super;
+    }
+
+    [data-rich-area] .rich-token {
+      color: var(--color-accent);
+      text-decoration: underline;
+    }
+
     [data-rich-area] .ProseMirror {
       position: relative;
+      overflow: auto;
       min-block-size: var(--rows-text-box);
       padding: var(--space-xs);
       white-space: pre-wrap;

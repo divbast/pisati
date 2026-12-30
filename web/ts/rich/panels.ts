@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+import type { Editor } from "@tiptap/core";
+import { NodeSelection, type EditorState } from "@tiptap/pm/state";
+import { imageAllowed, linkAllowed } from "./nodes/stock.ts";
+import { inlineExpression } from "./rules.ts";
+
+export interface Editing extends Pick<Editor, "isActive" | "getAttributes" | "chain" | "on"> {
+  readonly state: EditorState;
+  readonly commands: Readonly<Editor["commands"]>;
+  readonly view: Pick<Editor["view"], "dispatch" | "focus" | "composing">;
+}
+interface Panel extends Pick<
+  HTMLDialogElement,
+  "querySelector" | "querySelectorAll" | "showModal" | "close" | "addEventListener" | "open"
+> {
+  readonly dataset: Readonly<DOMStringMap>;
+}
+
+function field(panel: Panel, name: string) {
+  const input = panel.querySelector<HTMLInputElement>(`[data-rich-field="${name}"]`);
+  if (!input) throw new Error("Missing field");
+  return input;
+}
+
+function show(panel: Panel, editor: Editing) {
+  const inside = editor.isActive("table");
+  for (const group of panel.querySelectorAll<HTMLElement>("[data-rich-group]")) {
+    group.hidden = (group.dataset["richGroup"] === "in") !== inside;
+  }
+  const kind = panel.dataset["richPanel"];
+  if (kind === "link" || kind === "image") {
+    const values = editor.getAttributes(kind);
+    for (const input of panel.querySelectorAll<HTMLInputElement>("input")) {
+      input.value = String(values[input.dataset["richField"] ?? ""] ?? "");
+      input.removeAttribute("aria-invalid");
+    }
+  }
+  panel.showModal();
+  panel.querySelector<HTMLElement>("input:not([hidden] *), button:not([hidden] *)")?.focus();
+}
+
+function address(panel: Panel, editor: Editing, schemes: readonly string[]) {
+  const link = panel.dataset["richPanel"] === "link";
+  const input = field(panel, link ? "href" : "src");
+  const value = input.value.trim();
+  if (!(link ? linkAllowed(value, schemes) : imageAllowed(value))) {
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
+    return false;
+  }
+  const title = field(panel, "title").value;
+  if (!link) return editor.commands.setImage({ src: value, alt: field(panel, "alt").value, title });
+  const attrs = { href: value, title };
+  if (editor.state.selection.empty && !editor.isActive("link")) {
+    return editor.commands.insertContent({
+      type: "text",
+      text: value,
+      marks: [{ type: "link", attrs }],
+    });
+  }
+  return editor.chain().extendMarkRange("link").setLink(attrs).run();
+}
+
+function size(panel: Panel, name: string) {
+  const input = field(panel, name);
+  const count = input.valueAsNumber;
+  if (Number.isInteger(count) && count >= Number(input.min) && count <= Number(input.max))
+    return count;
+  input.focus();
+  input.reportValidity();
+  return 0;
+}
+
+// A header is mandatory. Promote the next row in the same step
+// as deleting the first so no invalid table ever enters the document.
+function deleteRow(editor: Editing) {
+  const { state } = editor;
+  const { $from } = state.selection;
+  const table = $from.node(-2);
+  if (table.childCount === 1) return editor.commands.deleteTable();
+  if ($from.index(-2) !== 0) return editor.commands.deleteRow();
+  const start = $from.start(-2);
+  const top = table.child(0);
+  const second = table.child(1);
+  const cells = second.content.content.map((cell) =>
+    state.schema.node("tableHeader", cell.attrs, cell.content),
+  );
+  const row = state.schema.node("tableRow", null, cells);
+  editor.view.dispatch(state.tr.replaceWith(start, start + top.nodeSize + second.nodeSize, row));
+  return true;
+}
+
+function align(editor: Editing, choice: string) {
+  const { tr, selection } = editor.state;
+  const { $from } = selection;
+  const start = $from.start(-2);
+  const column = $from.index(-1);
+  $from.node(-2).forEach((row, offset) => {
+    row.forEach((_, cell, index) => {
+      if (index === column)
+        tr.setNodeAttribute(start + offset + cell + 1, "align", choice === "none" ? "" : choice);
+    });
+  });
+  editor.view.dispatch(tr);
+  return true;
+}
+
+function addRow(editor: Editing) {
+  const { schema, tr, selection } = editor.state;
+  const { $from } = selection;
+  const header = $from.node(-2).child(0);
+  const cells = header.content.content.map((cell) =>
+    schema.node("tableCell", { align: cell.attrs["align"] as unknown }),
+  );
+  editor.view.dispatch(tr.insert($from.after(-1), schema.node("tableRow", null, cells)));
+  return true;
+}
+
+// A single row has only headers, including its new last column.
+function addColumn(editor: Editing) {
+  const { schema, tr, selection } = editor.state;
+  const { $from } = selection;
+  if ($from.node(-2).childCount > 1) return editor.commands.addColumnAfter();
+  editor.view.dispatch(tr.insert($from.after(), schema.node("tableHeader")));
+  return true;
+}
+
+function tableAction(panel: Panel, editor: Editing, action: string) {
+  const { commands } = editor;
+  switch (action) {
+    case "insert": {
+      const cols = size(panel, "columns");
+      const rows = size(panel, "rows");
+      return cols > 0 && rows > 0 && commands.insertTable({ rows, cols });
+    }
+    case "add-row":
+      return addRow(editor);
+    case "add-column":
+      return addColumn(editor);
+    case "delete-row":
+      return deleteRow(editor);
+    case "delete-column":
+      return editor.state.selection.$from.node(-1).childCount === 1
+        ? commands.deleteTable()
+        : commands.deleteColumn();
+    case "delete-table":
+      return commands.deleteTable();
+    default:
+      return action.startsWith("align-") && align(editor, action.slice("align-".length));
+  }
+}
+
+function apply(
+  panel: Panel,
+  editor: Editing,
+  schemes: readonly string[],
+  action: string,
+  close: () => void,
+) {
+  if (action === "cancel") {
+    close();
+    return;
+  }
+  if (action === "remove") {
+    editor.chain().extendMarkRange("link").unsetLink().run();
+    close();
+    return;
+  }
+  if (
+    panel.dataset["richPanel"] === "table"
+      ? tableAction(panel, editor, action)
+      : address(panel, editor, schemes)
+  )
+    close();
+}
+function bind(panel: Panel, editor: Editing, signal: AbortSignal, schemes: readonly string[]) {
+  const close = () => {
+    panel.close();
+    editor.view.focus();
+  };
+  panel.addEventListener(
+    "click",
+    (event: { readonly target: unknown }) => {
+      if (event.target instanceof HTMLButtonElement)
+        apply(panel, editor, schemes, event.target.dataset["richAct"] ?? "", close);
+    },
+    { signal },
+  );
+  panel.addEventListener(
+    "keydown",
+    (
+      event: Pick<KeyboardEvent, "key" | "preventDefault" | "isComposing"> & {
+        readonly target: unknown;
+      },
+    ) => {
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+      if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+        event.preventDefault();
+        apply(panel, editor, schemes, "insert", close);
+      }
+    },
+    { signal },
+  );
+  panel.addEventListener(
+    "cancel",
+    (event: Pick<Event, "preventDefault">) => {
+      event.preventDefault();
+      close();
+    },
+    { signal },
+  );
+  signal.addEventListener("abort", () => {
+    if (panel.open) panel.close();
+  });
+}
+
+export function panels(
+  doc: Document,
+  editor: Editing,
+  signal: AbortSignal,
+  schemes: readonly string[],
+) {
+  const dialogs = [...doc.querySelectorAll<HTMLDialogElement>("dialog[data-rich-panel]")];
+  for (const dialog of dialogs) bind(dialog, editor, signal, schemes);
+  return (name: string) => {
+    const panel = dialogs.find((dialog: Panel) => dialog.dataset["richPanel"] === name);
+    if (panel) show(panel, editor);
+  };
+}
+
+export function formula(state: EditorState) {
+  const { selection, schema, tr } = state;
+  const { $from, from, to } = selection;
+  if (!$from.sameParent(selection.$to)) return null;
+  const tex = state.doc.textBetween(from, to);
+  if (
+    !selection.empty &&
+    (tex.length !== to - from || !inlineExpression(tex, $from.parent.type.name.startsWith("table")))
+  )
+    return null;
+  tr.replaceSelectionWith(schema.node("maths", { tex }), false);
+  return tr.setSelection(NodeSelection.create(tr.doc, from));
+}
