@@ -120,17 +120,16 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 	if !content && !replace && !dropAll && len(add)+len(drop) == 0 {
 		return false, nil
 	}
-	// Keep successive additions on one final line, so a later deletion
-	// can still reach them even after the index reaches its tag limit.
-	base, words, err := render.SplitTags(e.Text, e.Font, c.tags)
+	// The post's categories are its final line of hashtags, which source
+	// leaves out of the text: a new text keeps them, after its own.
+	text, words, err := render.SplitTags(e.Text, e.Font, c.tags)
 	if err != nil {
 		return false, err
 	}
-	// Replacing prose leaves the previous managed category line intact.
 	if content {
-		base = first(op.Replace, "content")
+		text = first(op.Replace, "content")
 		// As on creation, categories alone cannot supply the post.
-		if empty(app.Edit{Title: e.Title, Text: base}) {
+		if empty(app.Edit{Title: e.Title, Text: text}) {
 			return false, invalid(noContent)
 		}
 	}
@@ -138,11 +137,9 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 		words = categories(op.Replace)
 	}
 	if dropAll {
-		e.Text = base
-		return true, nil
+		words = nil
 	}
-	words = append(words, add...)
-	e.Text, _, err = render.AddTags(base, e.Font, words, c.tags)
+	e.Text, _, err = render.AddLineTags(text, e.Font, append(words, add...), c.tags)
 	if err != nil {
 		return false, err
 	}

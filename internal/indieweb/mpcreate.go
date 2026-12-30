@@ -26,10 +26,15 @@ func first(p micropub.Properties, k string) string {
 		return ""
 	}
 	v := p[k][0]
-	if k == "content" && v.IsHTML {
-		return v.HTML
+	if k != "content" {
+		return v.Text
 	}
-	return v.Text
+	// A form sends CR LF line breaks, which would hide a last line of
+	// hashtags until the post is stored.
+	if v.IsHTML {
+		return post.LineFeeds(v.HTML)
+	}
+	return post.LineFeeds(v.Text)
 }
 
 func categories(p micropub.Properties) []string {
@@ -110,7 +115,7 @@ func (c mpCall) create(ctx context.Context, w http.ResponseWriter, op micropub.C
 	if err := setDate(&e, first(op.Props, "published")); err != nil {
 		return err
 	}
-	text, _, err := render.AddTags(e.Text, e.Font, categories(op.Props), c.tags)
+	text, _, err := render.AddLineTags(e.Text, e.Font, categories(op.Props), c.tags)
 	if err != nil {
 		return err
 	}

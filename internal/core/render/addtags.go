@@ -8,12 +8,44 @@ import (
 	"unicode"
 )
 
-// AddTags appends the missing hashtags on a final line in their given order.
-// It returns the cleaned words that the font cannot render as one hashtag.
+// AddTags appends the hashtags of words that text does not hold anywhere,
+// as AddLineTags does. It returns the cleaned words that the font cannot
+// render as one hashtag.
 func AddTags(text string, font Font, words []string, tagsIn func(string, Font) ([]string, error)) (_ string, leftOut []string, _ error) {
-	var tags []string
+	held, err := tagsIn(text, font)
+	if err != nil {
+		return "", nil, err
+	}
+	keys := make(map[string]bool, len(held))
+	for _, h := range held {
+		keys[TagKey(h)] = true
+	}
+	missing := make([]string, 0, len(words))
 	for _, w := range words {
-		tag := strings.Map(dropSpace, strings.TrimPrefix(w, "#"))
+		if !keys[TagKey(bareTag(w))] {
+			missing = append(missing, w)
+		}
+	}
+	return AddLineTags(text, font, missing, tagsIn)
+}
+
+// AddLineTags appends the hashtags of words, in their given order and each
+// once, to the text's final line when that holds hashtags alone, as
+// SplitTags finds it, and otherwise on a final line of their own. One the
+// line has already is not added again; one in the prose alone is. It
+// returns the cleaned words that the font cannot render as one hashtag.
+func AddLineTags(text string, font Font, words []string, tagsIn func(string, Font) ([]string, error)) (_ string, leftOut []string, _ error) {
+	_, own, err := SplitTags(text, font, tagsIn)
+	if err != nil {
+		return "", nil, err
+	}
+	keys := make(map[string]bool, len(own)+len(words))
+	for _, tag := range own {
+		keys[TagKey(bareTag(tag))] = true
+	}
+	var line []string
+	for _, w := range words {
+		tag := bareTag(w)
 		if tag == "" {
 			continue
 		}
@@ -21,37 +53,33 @@ func AddTags(text string, font Font, words []string, tagsIn func(string, Font) (
 		if err != nil {
 			return "", nil, err
 		}
-		if len(got) != 1 || TagKey(got[0]) != TagKey(tag) {
+		key := TagKey(tag)
+		if len(got) != 1 || TagKey(got[0]) != key {
 			leftOut = append(leftOut, tag)
 			continue
 		}
-		tags = append(tags, tag)
-	}
-	if len(tags) == 0 {
-		return text, leftOut, nil
-	}
-	held, err := tagsIn(text, font)
-	if err != nil {
-		return "", nil, err
-	}
-	keys := make(map[string]bool, len(held)+len(tags))
-	for _, h := range held {
-		keys[TagKey(h)] = true
-	}
-	var line []string
-	for _, tag := range tags {
-		if k := TagKey(tag); !keys[k] {
-			keys[k] = true
+		if !keys[key] {
+			keys[key] = true
 			line = append(line, "#"+tag)
 		}
 	}
-	if len(line) == 0 {
+	added := strings.Join(line, " ")
+	base := strings.TrimRight(text, "\n")
+	switch {
+	case added == "":
 		return text, leftOut, nil
+	case len(own) > 0:
+		return strings.TrimRightFunc(text, unicode.IsSpace) + " " + added, leftOut, nil
+	case base == "":
+		return added, leftOut, nil
 	}
-	if base := strings.TrimRight(text, "\n"); base != "" {
-		return base + "\n\n" + strings.Join(line, " "), leftOut, nil
-	}
-	return strings.Join(line, " "), leftOut, nil
+	return base + "\n\n" + added, leftOut, nil
+}
+
+// bareTag returns the tag a program names as word: without its #, and
+// without white space, which no hashtag holds.
+func bareTag(word string) string {
+	return strings.Map(dropSpace, strings.TrimPrefix(word, "#"))
 }
 
 // dropSpace drops white space from a tag.
@@ -64,11 +92,12 @@ func dropSpace(r rune) rune {
 
 // SplitTags separates a final line in AddTags' format from the prose.
 // It returns every hashtag on the line, including its #, even when the
-// post's index is full. Without such a line it returns text unchanged.
+// post's index is full. White space after the line does not hide it.
+// Without such a line it returns text unchanged.
 func SplitTags(text string, font Font, tagsIn func(string, Font) ([]string, error)) (string, []string, error) {
-	base, line := "", text
-	if i := strings.LastIndex(text, "\n\n"); i >= 0 {
-		base, line = text[:i], text[i+2:]
+	base, line := "", strings.TrimRightFunc(text, unicode.IsSpace)
+	if i := strings.LastIndex(line, "\n\n"); i >= 0 {
+		base, line = line[:i], line[i+2:]
 	}
 	words := strings.Split(line, " ")
 	for _, word := range words {
@@ -95,7 +124,7 @@ func DropTags(text string, font Font, tags []string, tagsIn func(string, Font) (
 	}
 	remove := make(map[string]bool, len(tags))
 	for _, tag := range tags {
-		remove[TagKey(tag)] = true
+		remove[TagKey(bareTag(tag))] = true
 	}
 	kept := make([]string, 0, len(words))
 	for _, word := range words {
@@ -110,5 +139,6 @@ func DropTags(text string, font Font, tags []string, tagsIn func(string, Font) (
 	if len(kept) == 0 {
 		return base, nil
 	}
-	return strings.TrimSuffix(text, strings.Join(words, " ")) + strings.Join(kept, " "), nil
+	line := strings.Join(words, " ")
+	return text[:strings.LastIndex(text, line)] + strings.Join(kept, " "), nil
 }
