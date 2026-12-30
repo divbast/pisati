@@ -233,3 +233,46 @@ it("a late opening cannot take over from Code", async () => {
   visible(false);
   expect(element("[data-rich-note]").textContent).toBe("Code");
 });
+
+it.each(["pageshow", "popstate"])(
+  "reopens text restored after %s without changing its source",
+  async (event) => {
+    wrote.value = "rich";
+    await start(article("old"), kept);
+    const stale = view.change;
+    browser.answers.push(article("restored"), kept);
+    window.dispatchEvent(new Event(event));
+    box.value = "restored";
+    await settle();
+    expect(view.text).toBe("restored");
+    expect(browser.sent[2]?.fields["text"]).toBe("restored");
+    stale?.(post("late"));
+    expect(box.value).toBe("restored");
+    expect(wrote.value).toBe("rich");
+    expect(inputs).toBe(0);
+  },
+);
+
+it("a change cannot overwrite a silently replaced field before history events arrive", async () => {
+  await start(article("old"), kept);
+  box.value = "restored";
+  view.change?.(post("late"));
+  expect(box.value).toBe("restored");
+  expect(inputs).toBe(0);
+  expect(wrote.value).toBe("pad");
+  visible(false);
+});
+
+it("history without a replacement keeps the editor and its changes", async () => {
+  await start(article("old"), kept);
+  window.dispatchEvent(new Event("pageshow"));
+  await settle();
+  expect(box.value).toBe("old\n");
+  view.change?.(post("new"));
+  window.dispatchEvent(new Event("popstate"));
+  await settle();
+  expect(browser.sent).toHaveLength(2);
+  expect(inputs).toBe(1);
+  expect(box.value).toBe("new");
+  visible(true);
+});

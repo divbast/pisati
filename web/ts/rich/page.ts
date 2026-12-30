@@ -78,14 +78,25 @@ function connect(
   const wrote = form.querySelector<HTMLInputElement>("[name=wrote]");
   const toolbar = form.querySelector<HTMLElement>("[data-rich-toolbar]");
   if (!box || !wrote || !toolbar) return null;
+  // The original textarea may differ from the checked Markdown until the first edit.
+  let expected = box.value;
   const show = (rich: boolean) => {
+    if (rich) expected = box.value;
     area.hidden = !rich;
     toolbar.hidden = !rich;
     hint.hidden = !rich;
     box.hidden = rich;
   };
 
+  const reconcile = () => {
+    if (box.hidden === true && box.value !== expected) {
+      void load.start();
+      return false;
+    }
+    return true;
+  };
   const load = loader(parts, mountOn, {
+    reconcile,
     note,
     language,
     show,
@@ -93,29 +104,56 @@ function connect(
     text: () => box.value,
     write(next) {
       box.value = next;
+      expected = box.value;
       wrote.value = "rich";
       box.dispatchEvent(new Event("input", { bubbles: true }));
     },
   });
+  watchHistory(parts, reconcile);
+  return bindPad(form, box, load, () => {
+    wrote.value = "pad";
+  });
+}
+
+// Browsers may restore form values after both navigation events, silently.
+function watchHistory({ form, browser }: MountParts, reconcile: () => boolean) {
+  const queue = () => {
+    browser.later(0, () => {
+      if (form.isConnected) reconcile();
+    });
+  };
+  const win = form.ownerDocument.defaultView;
+  win?.addEventListener("pageshow", queue);
+  win?.addEventListener("popstate", queue);
+}
+
+function bindPad(
+  form: HTMLFormElement,
+  box: HTMLElement,
+  load: { readonly start: () => Promise<void>; readonly cancel: () => void },
+  plain: () => void,
+) {
   // A refused save can already contain rich Markdown. Only a replacement
   // or a plain edit gives the text a new source.
   box.addEventListener("input", () => {
     if (box.hidden === false) {
-      wrote.value = "pad";
+      plain();
       load.cancel();
     }
   });
+
   const start = () => {
     void load.start();
   };
   form.addEventListener("pisati-pad-filled", () => {
-    wrote.value = "pad";
+    plain();
     start();
   });
   return start;
 }
 
 interface Controls {
+  readonly reconcile: () => boolean;
   readonly show: (rich: boolean) => void;
   readonly language: () => void;
   readonly note: HTMLElement;
@@ -159,7 +197,7 @@ function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, contro
       area.className = "font-" + face;
       mount = mountOn(parts);
       mount.setDoc(result.doc, result.maths);
-      mount.onChange(changes(result, () => generation === current, controls.write));
+      mount.onChange(changes(result, () => generation === current, controls));
       const focused = controls.focused();
       show(true);
       if (focused) mount.focus();
@@ -178,15 +216,15 @@ function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, contro
 function changes(
   result: Extract<Opened, { kind: "opened" }>,
   current: () => boolean,
-  send: (next: string) => void,
+  controls: Controls,
 ) {
   let last = result.written;
   return (node: PMNode) => {
-    if (!current()) return;
+    if (!current() || !controls.reconcile()) return;
     const next = markdown(node, result.maths);
     if (next !== last) {
       last = next;
-      send(next);
+      controls.write(next);
     }
   };
 }
