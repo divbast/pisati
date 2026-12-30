@@ -452,6 +452,7 @@ type Post struct {
 	ObjectPublishedAt sql.NullInt64
 	CountsChangedAt   int64
 	MailSkip          int64
+	Rich              int64
 }
 
 type PostMention struct {
@@ -716,6 +717,7 @@ type User struct {
 	BlogsHeld       int64
 	DigestOn        int64
 	DigestAt        sql.NullInt64
+	Editor          string
 }
 
 type UsernameTombstone struct {

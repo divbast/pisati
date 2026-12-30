@@ -25,6 +25,7 @@ func TestAppsSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustInsert(t, old, "blogs", blogRow(1, 1, "notes"))
+	mustInsert(t, old, "posts", postRow(1, 1, "first"))
 	exec(t, old, `INSERT INTO api_tokens (id, public_id, user_id, name, digest, may_read, may_create, may_update, may_delete,
  all_blogs, created_at, expires_at) VALUES (1,'a',1,'first',zeroblob(32),1,0,0,0,0,1,2)`)
 	exec(t, old, `INSERT INTO api_token_blogs VALUES (1,1)`)
@@ -35,9 +36,16 @@ func TestAppsSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := openStore(t, path)
-	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 9 || to != 10 {
+	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 9 || to != 11 {
 		t.Fatalf("migration %d to %d: %v", from, to, err)
 	}
+	if countRows(t, s, `SELECT count(*) FROM users WHERE id=1 AND editor='pad'`) != 1 {
+		t.Fatal("existing account did not keep the pad")
+	}
+	if countRows(t, s, `SELECT count(*) FROM posts WHERE id=1 AND rich=0`) != 1 {
+		t.Fatal("existing post was marked as written in the rich editor")
+	}
+	refusedBy(t, s, `UPDATE users SET editor='other'`, `UPDATE posts SET rich=2`)
 	if !slices.Equal(events, tableRows(t, s, "security_events")) {
 		t.Fatal("security log changed")
 	}

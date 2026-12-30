@@ -38,7 +38,7 @@ const exportDate = "20060102"
 // it: its username, public ID, role and state, when it was made, the note
 // it wrote as it applied, left out when it wrote none, its email address,
 // left out when it has none, the names and dates
-// of its passkeys, its link to the site's provider, left out when it has
+// of its passkeys, its editor choice, its link to the site's provider, left out when it has
 // none, the invites it made that still work, its live sessions, its live
 // tokens, and its security log within SecurityLogRetention, oldest first.
 // SecurityLogIntact is false when the log's chain does not hold, as when
@@ -50,6 +50,7 @@ type exportDocument struct {
 	PublicID          string          `json:"public_id"`
 	Role              string          `json:"role"`
 	State             string          `json:"state"`
+	Editor            string          `json:"editor"`
 	Created           time.Time       `json:"created"`
 	ApplicationNote   string          `json:"application_note,omitempty"`
 	Email             *exportEmail    `json:"email,omitempty"`
@@ -301,6 +302,11 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		return exportDocument{}, fmt.Errorf("the account's application note cannot be read from the database: %w", err)
 	}
 	doc.ApplicationNote = note.String
+	editor, err := editorOf(ctx, q, acct.ID)
+	if err != nil {
+		return exportDocument{}, err
+	}
+	doc.Editor = editor.String()
 	if err := a.gatherProvider(ctx, q, acct.ID, &doc); err != nil {
 		return exportDocument{}, err
 	}
