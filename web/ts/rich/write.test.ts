@@ -204,3 +204,27 @@ it("keeps later list markers within nine digits", () => {
 it("protects literal references in destinations and titles", () => {
   check([p(t("a", link("x&amp;", "&#65;")))], '[a](x\\&amp; "\\&#65;")');
 });
+
+it("separates tilde info from the opening fence and closes before the next block", () => {
+  check([fence("~a`", "x"), a], "~~~ ~a`\nx\n~~~\n\na");
+});
+
+it("keeps a hard break at the end of a link", () => {
+  check([p(t("a", link()), { ...br, marks: [link()] }, t("c"))], "[a\\\n](u)c");
+});
+
+it("keeps a literal host suffix separate from a mention", () => {
+  const mention = { type: "mention", attrs: { text: "@a@e.org" } };
+  check([p(mention, t(".com"))], "@a@e.org\\.com");
+  check([p(mention, t("."))], "@a@e.org.");
+  check([p(mention, t(".com", link()))], "@a@e.org[.com](u)");
+  check([p(t("a ", bold), { ...mention, marks: [bold] }, t(".com", bold))], "**a @a@e.org\\.com**");
+});
+
+it("keeps a link open when emphasis starts later and ends with it", () => {
+  check([p(t("a ", link()), t("b", bold, link()))], "[a **b**](u)");
+  check(
+    [p(t("a ", link()), t("b ", italic, link()), t("c", bold, italic, link()))],
+    "[a *b **c***](u)",
+  );
+});

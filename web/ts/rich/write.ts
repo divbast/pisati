@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
+import type { Mark, Node as PMNode } from "@tiptap/pm/model";
 import { MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
-import { destination, literal, textOf } from "./escape.ts";
+import { destination, literal, ordered, textOf } from "./escape.ts";
 
 const fenceBlocks = new Set(["codeBlock", "mathsBlock", "heading", "horizontalRule"]);
 
@@ -20,23 +20,6 @@ export function needsBlank(before: PMNode, after: PMNode): boolean {
     return first?.type.name === "paragraph" && first.childCount === 0;
   }
   return true;
-}
-
-// Track run lengths from the right so even a link over many marked
-// nodes takes only one pass. Stable sort preserves the schema's ties.
-function ordered(parent: PMNode): PMNode {
-  const nodes = [...parent.content.content];
-  const ends = new Map<string, number>();
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const child = parent.child(i);
-    const next = parent.maybeChild(i + 1);
-    for (const mark of child.marks) {
-      if (next === null || !mark.isInSet(next.marks)) ends.set(mark.type.name, i);
-    }
-    const end = (mark: Mark) => (mark.type.name === "code" ? -1 : (ends.get(mark.type.name) ?? i));
-    nodes[i] = child.mark(child.marks.toSorted((a, b) => end(b) - end(a)));
-  }
-  return parent.copy(Fragment.fromArray(nodes));
 }
 
 function auto(mark: Mark, parent: PMNode, index: number): boolean {
@@ -66,7 +49,8 @@ function fence(text: string, symbol: string, min: number): string {
 
 function fenced(text: string, info: string): string {
   const delim = fence(text, info.includes("`") ? "~" : "`", 3);
-  return delim + info + "\n" + (text === "" ? "" : text + "\n") + delim;
+  const separator = info.startsWith("~") && delim.startsWith("~") ? " " : "";
+  return delim + separator + info + "\n" + (text === "" ? "" : text + "\n") + delim;
 }
 
 function ticks(text: string, open: boolean): string {
@@ -291,6 +275,8 @@ export function write(doc: PMNode, maths: boolean): string {
       );
     }),
   };
-  const serializer = new MarkdownSerializer(nodes, marks, { hardBreakNodeName: "hardBreak" });
+  // atRest already trims emphasis around breaks. The serializer's
+  // hardBreakNodeName filter would also strip a link ending on a break.
+  const serializer = new MarkdownSerializer(nodes, marks);
   return serializer.serialize(doc);
 }

@@ -1,8 +1,35 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import type { Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
 import type { MarkdownSerializerState } from "prosemirror-markdown";
+
+// Sort by start first, then stably by descending end. This keeps the
+// earlier opening mark outside when both runs end together, and keeps
+// schema order for identical intervals. Two passes avoid rescanning runs.
+export function ordered(parent: PMNode): PMNode {
+  const starts = new Map<string, number>();
+  const nodes = parent.content.content.map((child, i) => {
+    const previous = parent.maybeChild(i - 1);
+    for (const mark of child.marks) {
+      if (previous === null || !mark.isInSet(previous.marks)) starts.set(mark.type.name, i);
+    }
+    const start = (mark: Mark) => starts.get(mark.type.name) ?? i;
+    return child.mark(child.marks.toSorted((a, b) => start(a) - start(b)));
+  });
+  const ends = new Map<string, number>();
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const child = nodes[i];
+    if (child === undefined) continue;
+    const next = parent.maybeChild(i + 1);
+    for (const mark of child.marks) {
+      if (next === null || !mark.isInSet(next.marks)) ends.set(mark.type.name, i);
+    }
+    const end = (mark: Mark) => (mark.type.name === "code" ? -1 : (ends.get(mark.type.name) ?? i));
+    nodes[i] = child.mark(child.marks.toSorted((a, b) => end(b) - end(a)));
+  }
+  return parent.copy(Fragment.fromArray(nodes));
+}
 
 // CommonMark punctuation also includes Unicode symbols.
 const punctuation = /[\p{P}\p{S}]/u;
@@ -79,6 +106,9 @@ export function textOf(
   const body = text.slice(left ? first.length : 0, right ? -last.length : undefined);
   let escaped = literal(state, body, maths, start);
   if (index === 1 && before?.type.name === "footnoteMark") escaped = escaped.replace(/^:/u, "\\:");
+  // A period followed by a label could extend a mention's host.
+  if (before?.type.name === "mention" && Mark.sameSet(before.marks, node.marks))
+    escaped = escaped.replace(/^\.(?=[a-zA-Z0-9])/u, "\\.");
   return (left ? reference(first) : "") + escaped + (right ? reference(last) : "");
 }
 
