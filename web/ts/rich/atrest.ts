@@ -211,7 +211,8 @@ function adjust(node: PMNode, maths: boolean, rest: boolean): PMNode {
   const { schema } = node.type;
   switch (node.type.name) {
     case "codeBlock":
-      if (maths && node.attrs["info"] === "math")
+      // Goldmark trims ASCII spaces, tabs and line endings from fence info.
+      if (maths && /^[ \t\r\n]*math[ \t\r\n]*$/u.test(String(node.attrs["info"])))
         return schema.node("mathsBlock", { tex: node.textContent });
       break;
     case "mathsBlock": {

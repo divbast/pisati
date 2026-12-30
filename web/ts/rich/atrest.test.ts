@@ -127,6 +127,15 @@ it("promotes raw block openers and keeps inline tags inline", () => {
 it("reads only the exact math fence as maths when enabled", () => {
   const fence = { ...source("codeBlock", "x"), attrs: { info: "math" } };
   const block = { type: "mathsBlock", attrs: { tex: "x" } };
+  for (const info of ["math ", " math", "\tmath\t"]) {
+    const padded = { ...fence, attrs: { info } };
+    check([padded], [block]);
+    check([padded], [padded], [padded], false);
+  }
+  for (const info of ["math extra", "math\u00A0"]) {
+    const other = { ...fence, attrs: { info } };
+    check([other], [other]);
+  }
   check([fence], [block]);
   check([fence], [fence], [fence], false);
   check([block], [fence], [fence], false);

@@ -264,6 +264,46 @@
     }
   },
   {
+    "name": "padded maths",
+    "maths": true,
+    "markdown": "```math\nx\n```",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "mathsBlock",
+          "attrs": {
+            "tex": "x",
+            "html": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "maths suffix",
+    "maths": true,
+    "markdown": "```math extra\nx\n```",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "codeBlock",
+          "content": [
+            {
+              "type": "text",
+              "text": "x"
+            }
+          ],
+          "attrs": {
+            "info": "math extra",
+            "html": ""
+          }
+        }
+      ]
+    }
+  },
+  {
     "name": "digit",
     "maths": true,
     "markdown": "$x$&#50;",
