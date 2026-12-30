@@ -14,17 +14,23 @@ import (
 	ia "github.com/divbast/pisati/internal/indieauth"
 )
 
-func TestRedirectsCarryIss(t *testing.T) {
-	const callback = "https://app.example/cb?x=a%20b&next=%2f&x=state"
-	r, err := ia.ParseRedirect(callback)
-	if err != nil {
-		t.Fatal(err)
+func approved(t *testing.T, raw string) ia.ApprovedRedirect {
+	t.Helper()
+	r, ok := ia.Client{}.Approve(clientID(t, appURL), callback(t, raw))
+	if !ok {
+		t.Fatal("refused", raw)
 	}
+	return r
+}
+
+func TestRedirectsCarryIss(t *testing.T) {
+	const back = "https://app.example/cb?x=a%20b&next=%2f&x=state"
+	r := approved(t, back)
 	state := request().Get("state")
 	issuer := "https://issuer.example/"
 	code := strings.Repeat("x", 8)
 	for key, raw := range map[string]string{"code": ia.CodeRedirect(r, code, state, issuer), "error": ia.ErrorRedirect(r, ia.ErrAccessDenied, "The writer refused", state, issuer)} {
-		if !strings.HasPrefix(raw, callback+"&") {
+		if !strings.HasPrefix(raw, back+"&") {
 			t.Error("changed callback query", key)
 		}
 		u, e := url.Parse(raw)
@@ -40,10 +46,7 @@ func TestRedirectsCarryIss(t *testing.T) {
 
 // TestNoStateGivesNone: an answer has no state when the request had none.
 func TestNoStateGivesNone(t *testing.T) {
-	r, err := ia.ParseRedirect("https://app.example/cb")
-	if err != nil {
-		t.Fatal(err)
-	}
+	r := approved(t, "https://app.example/cb")
 	if got := ia.ErrorRedirect(r, ia.ErrInvalidRequest, "Wrong", "", "https://issuer.example/"); strings.Contains(got, "state") {
 		t.Errorf("got %s", got)
 	}

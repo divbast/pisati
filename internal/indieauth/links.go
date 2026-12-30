@@ -13,7 +13,7 @@ import (
 )
 
 func clientLinks(base *url.URL, headers []string, body []byte) Client {
-	c := Client{Fetched: true}
+	c := Client{fetched: true}
 	for _, header := range headers {
 		for header != "" {
 			var value string
@@ -23,13 +23,13 @@ func clientLinks(base *url.URL, headers []string, body []byte) Client {
 					addLink(&c, base, item.URI)
 				}
 			}
-			if len(c.Redirects) >= MaxRedirects {
+			if len(c.redirects) >= MaxRedirects {
 				return c
 			}
 		}
 	}
 	z := html.NewTokenizer(bytes.NewReader(body))
-	for len(c.Redirects) < MaxRedirects {
+	for len(c.redirects) < MaxRedirects {
 		switch z.Next() {
 		case html.TextToken, html.EndTagToken, html.CommentToken, html.DoctypeToken:
 			continue

@@ -59,7 +59,8 @@ func (a *Apps) Begin(ctx context.Context, s Session, q url.Values) (Consent, err
 	if err := ctx.Err(); err != nil {
 		return Consent{}, err
 	}
-	if !details.Client.Allows(id, r) {
+	to, ok := details.Client.Approve(id, r)
+	if !ok {
 		return Consent{}, &ConsentPageError{Why: AppFaultRedirect}
 	}
 	req, err := indieauth.ParseAuthRequest(q)
@@ -68,20 +69,20 @@ func (a *Apps) Begin(ctx context.Context, s Session, q url.Values) (Consent, err
 		if len(q["state"]) == 1 {
 			state = q.Get("state")
 		}
-		return Consent{}, &ConsentRedirectError{To: indieauth.ErrorRedirect(r, e.Code, e.Description, state, a.Issuer())}
+		return Consent{}, &ConsentRedirectError{To: indieauth.ErrorRedirect(to, e.Code, e.Description, state, a.Issuer())}
 	}
 	if err != nil {
 		return Consent{}, err
 	}
 	c.describe(req, details)
 	c.AtLimit = c.AtLimit && !c.SignInOnly
-	return a.wait(s, q, req, c)
+	return a.wait(s, q, req, to, c)
 }
 
-func (a *Apps) wait(s Session, q url.Values, req indieauth.AuthRequest, c Consent) (Consent, error) {
+func (a *Apps) wait(s Session, q url.Values, req indieauth.AuthRequest, to indieauth.ApprovedRedirect, c Consent) (Consent, error) {
 	user, _ := s.User()
 	p := &pendingApp{
-		user: user, request: req, clientID: q.Get("client_id"), redirectURI: q.Get("redirect_uri"),
+		user: user, request: req, to: to, clientID: q.Get("client_id"), redirectURI: q.Get("redirect_uri"),
 		name: c.App.Name, profile: c.Profile,
 	}
 	hint, hintErr := indieauth.ParseClientID(req.Me)
@@ -118,7 +119,7 @@ func (a *Apps) choices(ctx context.Context, s Session) (Consent, error) {
 }
 
 func (c *Consent) describe(req indieauth.AuthRequest, d ClientDetails) {
-	name := strings.TrimSpace(d.Client.Name)
+	name := strings.TrimSpace(d.Client.Name())
 	// The security log and token must be able to name the app as shown.
 	// A client can publish text that a token name cannot hold.
 	if _, err := appTokenName(name, req.ClientID.Host()); err != nil {
@@ -126,7 +127,7 @@ func (c *Consent) describe(req indieauth.AuthRequest, d ClientDetails) {
 	}
 	c.App = ClientShown{Name: name, Host: req.ClientID.Host(), Loopback: d.Loopback, Unnamed: name == ""}
 	if d.Client.URIElsewhere(req.ClientID) {
-		if home, err := url.Parse(d.Client.URI); err == nil {
+		if home, err := url.Parse(d.Client.URI()); err == nil {
 			c.App.ElsewhereHost = home.Host
 		}
 	}
@@ -237,7 +238,7 @@ func (a *Apps) Refuse(ctx context.Context, s Session, handle string) (string, er
 	if err != nil {
 		return "", err
 	}
-	return indieauth.ErrorRedirect(p.request.Redirect, indieauth.ErrAccessDenied, "The writer refused", p.request.State, a.Issuer()), nil
+	return indieauth.ErrorRedirect(p.to, indieauth.ErrAccessDenied, "The writer refused", p.request.State, a.Issuer()), nil
 }
 
 // Approve consumes a fresh writer's request exactly once. A scoped grant
@@ -282,7 +283,7 @@ func (a *Apps) Approve(ctx context.Context, s Session, d ConsentDecision) (strin
 		return "", err
 	}
 	a.logger.InfoContext(ctx, "approved a writing app", "host", p.request.ClientID.Host(), "account", user)
-	return indieauth.CodeRedirect(p.request.Redirect, code.Reveal(), p.request.State, a.Issuer()), nil
+	return indieauth.CodeRedirect(p.to, code.Reveal(), p.request.State, a.Issuer()), nil
 }
 
 func (p pendingApp) decision(d ConsentDecision) (tokenForm, error) {
