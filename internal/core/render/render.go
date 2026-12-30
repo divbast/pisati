@@ -199,6 +199,19 @@ func (r *Renderer) Render(in Input, m Maths) (Output, error) {
 
 // render is Render, also returning the body as step (4) left it.
 func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
+	return r.renderPage(in, m, publishPage)
+}
+
+// Publishing falls back to plain code when time runs out. A comparison
+// needs to know that the highlighting could differ on a later render.
+type renderMode uint8
+
+const (
+	publishPage renderMode = iota
+	comparePage
+)
+
+func (r *Renderer) renderPage(in Input, m Maths, mode renderMode) (string, Output, error) {
 	if len(in.Text) > MaxTextBytes {
 		return "", Output{}, ErrTextTooLong
 	}
@@ -211,6 +224,7 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	}
 	nonce := mathNonce(in.Text)
 	b := newBudget(r.clock)
+	b.mode = mode
 	body, err := r.renderPart(p, in, in.Text, nonce, b)
 	if err != nil {
 		return "", Output{}, err
@@ -234,6 +248,10 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	failed += body.undrawn
 	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, excerptResults)
 	bodyHTML, excerptHTML = placeSubscribe(bodyHTML, nonce), placeSubscribe(excerptHTML, nonce)
+
+	if mode == comparePage && b.interrupted {
+		return "", Output{}, ErrHighlightBudget
+	}
 
 	needs := body.needs.union(excerpt.needs)
 	needs.Maths = bodyDrawn || excerptDrawn

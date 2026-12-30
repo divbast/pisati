@@ -15,6 +15,7 @@ import (
 
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/divbast/pisati/internal/maths"
 )
 
 // seeds are the texts every render fuzz target starts from: the switches
@@ -442,4 +443,26 @@ func (c *documentCheck) inlines(t *testing.T, nodes []richdoc.Inline, parent str
 			t.Fatalf("code on %T", node)
 		}
 	}
+}
+
+func FuzzKept(f *testing.F) {
+	for _, s := range seeds {
+		f.Add(s)
+	}
+	r, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: clockAfter(0)})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		for _, trust := range []render.Trust{render.TrustSafe, render.TrustRich} {
+			for _, sw := range []render.MathsSwitch{render.MathsOff, render.MathsOn} {
+				in := input(t, text, trust)
+				in.Maths = sw
+				got, err := r.Kept(in, text, render.MathsFunc(fakeMaths))
+				if err == nil && !got {
+					t.Fatalf("Kept(%q) false with trust %v, maths %v", text, trust, sw)
+				}
+			}
+		}
+	})
 }

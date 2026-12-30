@@ -102,8 +102,10 @@ func renderCodeBlock(w io.Writer, source []byte, node ast.Node, entering bool, _
 // HighlightBudget, read from its clock. It is not safe for concurrent
 // use: each render makes its own.
 type budget struct {
-	now      Clock
-	deadline time.Time
+	now         Clock
+	deadline    time.Time
+	mode        renderMode
+	interrupted bool
 }
 
 // newBudget returns HighlightBudget from now on, read from clock.
@@ -127,6 +129,7 @@ func (b *budget) spent() bool {
 // HighlightBudget by that much.
 func (h highlighter) highlight(l codeLexer, code string, b *budget) (string, bool) {
 	if b.spent() {
+		b.interrupted = true
 		return "", false
 	}
 	tokens, err := l.lexer.Tokenise(code)
@@ -138,6 +141,7 @@ func (h highlighter) highlight(l codeLexer, code string, b *budget) (string, boo
 		for t := range tokens {
 			if b.spent() {
 				expired = true
+				b.interrupted = true
 				return
 			}
 			if !yield(t) {

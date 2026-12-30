@@ -268,14 +268,23 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 // highlightedAttr, when its language is one chroma knows and the budget
 // lasts; else n stays plain.
 func (w *walk) highlightBlock(n *ast.CodeBlock) {
-	if w.highlight.budget == nil || w.highlight.budget.spent() {
+	b := w.highlight.budget
+	if b == nil {
+		return
+	}
+	if b.spent() {
+		// A block that would stay plain even with time left does not
+		// prevent a comparison. Publishing can skip the lookup.
+		if b.mode == comparePage && !b.interrupted {
+			_, b.interrupted = lexerOf(n, w.source)
+		}
 		return
 	}
 	l, ok := lexerOf(n, w.source)
 	if !ok {
 		return
 	}
-	out, ok := w.highlight.h.highlight(l, n.Value.Str(w.source), w.highlight.budget)
+	out, ok := w.highlight.h.highlight(l, n.Value.Str(w.source), b)
 	if !ok {
 		return
 	}
