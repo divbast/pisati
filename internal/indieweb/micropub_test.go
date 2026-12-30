@@ -139,10 +139,21 @@ func TestPostStatusDraft(t *testing.T) {
 	p.checkState("draft")
 }
 
+// TestDraftTokenAlwaysDrafts: a token that may only draft makes drafts, and
+// queues nothing for the fediverse or mail, which a published post does.
 func TestDraftTokenAlwaysDrafts(t *testing.T) {
 	testtier.Slow(t)
 
 	p := newPublisher(t)
+	p.create("content=a")
+	var kinds []string
+	for _, job := range p.jobs.queued {
+		kinds = append(kinds, job.Kind())
+	}
+	if !slices.Contains(kinds, app.FederateArgs{}.Kind()) || !slices.Contains(kinds, app.MailingArgs{}.Kind()) {
+		t.Fatal("a published post queued only", kinds)
+	}
+	p.jobs.queued = nil
 	p.key = p.makeToken("draft")
 
 	for _, extra := range []string{"", "&post-status=published"} {

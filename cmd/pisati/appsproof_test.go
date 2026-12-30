@@ -305,6 +305,10 @@ func TestAppTokenReachesOneBlog(t *testing.T) {
 	}
 }
 
+// TestDraftTokenPublishesNothing: whatever an app with a draft token sends,
+// each post is a draft. The site is at a local address, which never
+// federates, and sends no mail: that a draft queues work for neither is
+// proven in internal/indieweb.
 func TestDraftTokenPublishesNothing(t *testing.T) {
 	testtier.Slow(t)
 	a := newAppProof(t)

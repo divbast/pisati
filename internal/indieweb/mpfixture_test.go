@@ -83,7 +83,7 @@ func newPublisher(t testing.TB) *publisher {
 	must(t, err)
 	shares, err := app.NewShares(app.SharesDeps{Store: s, Log: w.security, Clock: clock, Rand: rand.Reader})
 	must(t, err)
-	w.d.Posts, err = app.NewPosts(app.PostsDeps{Store: s, Renderer: renderer, Blogs: w.d.Blogs, Shares: shares, Jobs: jobs, Clock: clock, Rand: rand.Reader, Base: w.d.Base})
+	w.d.Posts, err = app.NewPosts(app.PostsDeps{Store: s, Renderer: renderer, Blogs: w.d.Blogs, Shares: shares, Jobs: jobs, Clock: clock, Rand: rand.Reader, Base: w.d.Base, MailOn: true})
 	must(t, err)
 	options := httpx.LimiterOptions{Rate: 1e6, Burst: 10000, MaxEntries: 100, Idle: time.Hour}
 	w.d.ByToken, err = httpx.NewLimiter(options, clock)
@@ -92,6 +92,10 @@ func newPublisher(t testing.TB) *publisher {
 	must(t, err)
 	w.d.Tags = core.Tags
 	w.h, err = indieweb.New(w.d)
+	must(t, err)
+	// With both on, a post made public queues work for the fediverse and
+	// for mail, so a test that sees none queued has seen a draft.
+	_, err = s.DB().ExecContext(t.Context(), "UPDATE site_settings SET federation=1; UPDATE blogs SET mail_on=1")
 	must(t, err)
 	var id string
 	must(t, s.DB().QueryRowContext(t.Context(), "SELECT public_id FROM blogs").Scan(&id))
