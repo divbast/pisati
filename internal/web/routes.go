@@ -247,6 +247,9 @@ type Site struct {
 	subscribeLimit httpx.Middleware
 	// importLimit is the limiter of the imports of files, by account.
 	importLimit *httpx.Limiter
+	// The editor shares one account bucket for document and check, with
+	// a separate bucket for drawing.
+	editorOpenLimit, editorDrawLimit *httpx.Limiter
 	// importSlots holds a place for each import being served, up to
 	// maxImports at once across the site.
 	importSlots chan struct{}
@@ -378,6 +381,7 @@ func NewSite(d Deps) (*Site, error) {
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost, imports: d.Import, importLimit: d.Limiters.Import,
+		editorOpenLimit: d.Limiters.EditorOpen, editorDrawLimit: d.Limiters.EditorDraw,
 		importSlots: make(chan struct{}, maxImports),
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -480,6 +484,8 @@ func newSiteMissingLimiters(l Limiters) []error {
 		{"Search", "the limiter of searches", l.Search},
 		{"Subscribe", "the limiter of the subscribe form", l.Subscribe},
 		{"Import", "the limiter of the imports of files", l.Import},
+		{"EditorOpen", "the limiter of opening and checking editor documents", l.EditorOpen},
+		{"EditorDraw", "the limiter of editor drawings", l.EditorDraw},
 	} {
 		if c.l == nil {
 			errs = append(errs, siteDepMissing("Limiters."+c.field, c.what))
@@ -945,6 +951,12 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.createPost)))
 	s.Route(mux, "GET "+editPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.editPadPage)))
 	s.Route(mux, "POST "+postPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit, storeNothing(http.HandlerFunc(s.savePost)))
+	s.Route(mux, "POST "+editorDocumentPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(http.HandlerFunc(s.editorDocument)))
+	s.Route(mux, "POST "+editorCheckPattern, &SignedIn{}, httpx.NotIsolated, httpx.CheckLimit,
+		storeNothing(http.HandlerFunc(s.editorCheck)))
+	s.Route(mux, "POST "+editorDrawPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(http.HandlerFunc(s.editorDraw)))
 	// The pad's script saves as the writer types, a new post under its
 	// draft key until the first save names it: a body as the pad's, each
 	// save through a limiter of its own, and an answer in JSON that no

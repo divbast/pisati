@@ -268,19 +268,23 @@ func (s *Site) refuseAutosave(w http.ResponseWriter, r *http.Request, status int
 	writeJSON(s, w, r, status, autosaveRefused{Field: string(field), Problem: problem})
 }
 
-// autosaveAnswer is each body the autosave endpoints answer with.
-type autosaveAnswer interface {
-	autosaved | autosaveStale | autosaveRefused
+// jsonAnswer is each body the writing endpoints answer with.
+type jsonAnswer interface {
+	autosaved | autosaveStale | autosaveRefused | editorAnswer
 }
 
 // writeJSON answers with status and v in JSON, or as s.serverError does
-// when v cannot be written, which none of autosaveAnswer's can fail.
-func writeJSON[T autosaveAnswer](s *Site, w http.ResponseWriter, r *http.Request, status int, v T) {
+// when v cannot be written, which none of jsonAnswer's can fail.
+func writeJSON[T jsonAnswer](s *Site, w http.ResponseWriter, r *http.Request, status int, v T) {
 	body, err := json.Marshal(v)
 	if err != nil {
 		s.serverError(w, r, fmt.Errorf("an answer could not be written as JSON, which is a bug in Pisati: %w", err))
 		return
 	}
+	writeJSONBody(w, status, body)
+}
+
+func writeJSONBody(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	//nolint:errcheck // a failed write means the client has gone, and nothing is left to answer it

@@ -28,6 +28,9 @@ const (
 	// form-encoded, which may take three times its bytes, and the other
 	// fields: 1 MiB.
 	PadLimit ByteLimit = 1 << 20
+	// CheckLimit is for the editor check, which can carry two full posts
+	// in a URL-encoded form: 2 MiB.
+	CheckLimit ByteLimit = 2 << 20
 	// CSSLimit is for the form that saves a blog's CSS: the CSS at its
 	// cap, form-encoded: 256 KiB.
 	CSSLimit ByteLimit = 256 << 10

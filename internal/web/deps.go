@@ -201,10 +201,13 @@ type Deps struct {
 // limiter. Subscribe, with httpx.SubscribeLimiterOptions, is the limiter
 // of the subscribe form's posts, beside the page limiter. Import, with
 // httpx.ImportLimiterOptions, is the limiter of the imports of files, by
-// the account that sends them, beside the page limiter. Each is
-// required.
+// the account that sends them, beside the page limiter. EditorOpen,
+// with httpx.EditorOpenLimiterOptions, limits document and check calls
+// together, and EditorDraw, with httpx.EditorDrawLimiterOptions, limits
+// drawing calls. Both are by account, beside the page limiter. Each
+// limiter is required.
 type Limiters struct {
 	SignIn, NewAccount, Setup, Reset, Invites, Preview, Share, Autosave, Unlock, Search *httpx.Limiter
 	Inbox, InboxHost, Documents, WebFinger, Follow                                      *httpx.Limiter
-	Subscribe, Import                                                                   *httpx.Limiter
+	Subscribe, Import, EditorOpen, EditorDraw                                           *httpx.Limiter
 }

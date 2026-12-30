@@ -159,12 +159,13 @@ type pisati struct {
 // wall clock, on a new store with a keyring of its own, reading the wall
 // clock. A store shared by several sites comes with its keyring, keys.
 type options struct {
-	base    string
-	dev     config.Dev
-	reports *httpx.LimiterOptions
-	store   *store.Store
-	keys    *crypto.Keyring
-	clock   func() time.Time
+	base         string
+	dev          config.Dev
+	reports      *httpx.LimiterOptions
+	mathsOptions *maths.Options
+	store        *store.Store
+	keys         *crypto.Keyring
+	clock        func() time.Time
 	// level is the least level the site logs; nil for info.
 	level slog.Leveler
 	// provider is the OIDC provider's name, when oidc gives the site one:
@@ -465,7 +466,7 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 ) time.Time {
 	t.Helper()
 	var err error
-	p.renderer = newRendererIn(t, o.store, log, o.mode)
+	p.renderer = newRendererIn(t, o.store, log, o.mode, o.mathsOptions)
 	if p.blogs, err = app.NewBlogs(app.BlogsDeps{
 		Store: o.store, Renderer: p.renderer, Hasher: newCheapVerifier(t), Jobs: queuedJobs{}, Zones: time.LoadLocation,
 		Clock: o.clock, Rand: rand.Reader, Log: log, Mode: o.mode,
@@ -729,6 +730,8 @@ func limiters(t testing.TB, clock func() time.Time) web.Limiters {
 		Follow:     made(httpx.FollowLimiterOptions()),
 		Subscribe:  made(httpx.SubscribeLimiterOptions()),
 		Import:     made(httpx.ImportLimiterOptions()),
+		EditorOpen: made(httpx.EditorOpenLimiterOptions()),
+		EditorDraw: made(httpx.EditorDrawLimiterOptions()),
 	}
 }
 
@@ -742,11 +745,17 @@ var testEngine = sync.OnceValues(func() (*maths.Engine, error) {
 	return maths.NewEngine(o)
 })
 
-// newRendererIn returns a Renderer of s, with the package's engine, on a
-// site in mode m.
-func newRendererIn(t testing.TB, s *store.Store, log *slog.Logger, m sitecfg.Mode) *app.Renderer {
+// newRendererIn returns a Renderer of s on a site in mode m, using the
+// shared maths engine unless opts requests one of its own.
+func newRendererIn(t testing.TB, s *store.Store, log *slog.Logger, m sitecfg.Mode, opts *maths.Options) *app.Renderer {
 	t.Helper()
-	engine, err := testEngine()
+	var engine *maths.Engine
+	var err error
+	if opts == nil {
+		engine, err = testEngine()
+	} else {
+		engine, err = maths.NewEngine(*opts)
+	}
 	if err != nil {
 		t.Fatalf("NewEngine: %v", err)
 	}

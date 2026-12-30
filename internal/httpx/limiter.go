@@ -53,7 +53,7 @@ const maxRate = Rate(time.Second) / networkFactor
 // PageLimiterOptions, CSPReportLimiterOptions, SignInLimiterOptions,
 // SignInDailyLimiterOptions, NewAccountLimiterOptions,
 // SetupLimiterOptions, ResetLimiterOptions, SubscribeLimiterOptions, AutosaveLimiterOptions, PreviewLimiterOptions,
-// ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
+// EditorOpenLimiterOptions, EditorDrawLimiterOptions, ShareLimiterOptions, UnlockLimiterOptions, SearchLimiterOptions,
 // InboxLimiterOptions, InboxHostLimiterOptions, DocumentLimiterOptions,
 // WebFingerLimiterOptions, FollowLimiterOptions, FollowHostLimiterOptions and ImportLimiterOptions return the values
 // Pisati limits with.
@@ -131,6 +131,20 @@ func AutosaveLimiterOptions() LimiterOptions {
 // 65,536 buckets, each forgotten after 10 minutes unused.
 func PreviewLimiterOptions() LimiterOptions {
 	return LimiterOptions{Rate: 0.5, Burst: 20, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// EditorOpenLimiterOptions limits document and check calls by account:
+// one token every 2 seconds, in bursts of up to 40, in up to 65,536
+// buckets, each forgotten after 10 minutes unused.
+func EditorOpenLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 0.5, Burst: 40, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
+}
+
+// EditorDrawLimiterOptions limits drawing calls by account: two tokens
+// a second, in bursts of up to 60, in up to 65,536 buckets, each forgotten
+// after 10 minutes unused.
+func EditorDrawLimiterOptions() LimiterOptions {
+	return LimiterOptions{Rate: 2, Burst: 60, MaxEntries: 1 << 16, Idle: 10 * time.Minute}
 }
 
 // ShareLimiterOptions returns the LimiterOptions Pisati limits the views

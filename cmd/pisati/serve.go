@@ -1467,6 +1467,8 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		{&ls.Follow, httpx.FollowLimiterOptions()},
 		{&ls.Subscribe, httpx.SubscribeLimiterOptions()},
 		{&ls.Import, httpx.ImportLimiterOptions()},
+		{&ls.EditorOpen, httpx.EditorOpenLimiterOptions()},
+		{&ls.EditorDraw, httpx.EditorDrawLimiterOptions()},
 	} {
 		if *l.to, err = httpx.NewLimiter(l.opts, clock); err != nil {
 			return web.Limiters{}, err
