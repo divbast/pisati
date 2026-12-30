@@ -130,8 +130,11 @@ func TestEditorAnotherBlog(t *testing.T) {
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
 	other := p.writer("cleo", account.RoleUser)
-	for _, action := range []string{"document", "check", "draw"} {
-		form := url.Values{"font": {"serif"}, "text": {"a"}, "written": {"a"}, "kind": {"code"}}
+	for action, form := range map[string]url.Values{
+		"document": {"font": {"serif"}, "text": {"a"}},
+		"check":    {"font": {"serif"}, "text": {"a"}, "written": {"a"}},
+		"draw":     {"kind": {"code"}, "source": {""}, "info": {"no-lexer"}},
+	} {
 		missing := p.post("/blogs/"+aBlog+"/editor/"+action, form, uma.cookie)
 		foreign := p.post(editorPath(other.blog.PublicID, action), form, uma.cookie)
 		for _, w := range []*httptest.ResponseRecorder{missing, foreign} {
@@ -145,6 +148,7 @@ func TestEditorAnotherBlog(t *testing.T) {
 }
 
 func TestEditorRefuses(t *testing.T) {
+	testtier.Slow(t)
 	t.Parallel()
 	p := newPisati(t, options{})
 	uma := p.writer("uma", account.RoleUser)
@@ -172,6 +176,28 @@ func TestEditorRefuses(t *testing.T) {
 	}
 }
 
+func TestEditorRefusesUnexpectedFields(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	for _, tc := range []struct {
+		action     string
+		form       url.Values
+		unexpected string
+	}{
+		{"document", url.Values{"font": {"serif"}, "text": {""}}, "written"},
+		{"check", url.Values{"font": {"serif"}, "text": {""}, "written": {""}}, "source"},
+		{"draw", url.Values{"kind": {"code"}, "source": {""}, "info": {"no-lexer"}}, "text"},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			target := editorPath(uma.blog.PublicID, tc.action)
+			wantEditorJSON(t, p.post(target, tc.form, uma.cookie))
+			tc.form.Set(tc.unexpected, "extra")
+			wantEditorProblem(t, p.post(target, tc.form, uma.cookie), http.StatusBadRequest, msg.InvalidTitle(msg.English))
+		})
+	}
+}
+
 func TestEditorLimits(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
@@ -180,34 +206,43 @@ func TestEditorLimits(t *testing.T) {
 	p := newPisati(t, options{clock: clock.now})
 	uma := p.writer("uma", account.RoleUser)
 	other := p.writer("cleo", account.RoleUser)
+	type call struct {
+		action string
+		form   url.Values
+	}
 	for _, tc := range []struct {
-		actions []string
-		form    url.Values
-		burst   int
-		wait    time.Duration
-		retry   string
+		calls []call
+		burst int
+		wait  time.Duration
+		retry string
 	}{
-		{[]string{"document", "check"}, url.Values{"font": {"serif"}, "text": {"a"}, "written": {"a"}}, 40, 2 * time.Second, "2"},
-		{[]string{"draw"}, url.Values{"kind": {"code"}, "info": {"no-lexer"}}, 60, 500 * time.Millisecond, "1"},
+		{[]call{
+			{"document", url.Values{"font": {"serif"}, "text": {"a"}}},
+			{"check", url.Values{"font": {"serif"}, "text": {"a"}, "written": {"a"}}},
+		}, 40, 2 * time.Second, "2"},
+		{[]call{
+			{"draw", url.Values{"kind": {"code"}, "source": {""}, "info": {"no-lexer"}}},
+		}, 60, 500 * time.Millisecond, "1"},
 	} {
 		for i := range tc.burst {
-			w := p.post(editorPath(uma.blog.PublicID, tc.actions[i%len(tc.actions)]), tc.form, uma.cookie)
+			c := tc.calls[i%len(tc.calls)]
+			w := p.post(editorPath(uma.blog.PublicID, c.action), c.form, uma.cookie)
 			if w.Code != http.StatusOK {
-				t.Fatalf("editor call %d of %v answered %d, want 200", i+1, tc.actions, w.Code)
+				t.Fatalf("editor %s call %d answered %d, want 200", c.action, i+1, w.Code)
 			}
 		}
-		for _, action := range tc.actions {
-			w := p.post(editorPath(uma.blog.PublicID, action), tc.form, uma.cookie)
+		for _, c := range tc.calls {
+			w := p.post(editorPath(uma.blog.PublicID, c.action), c.form, uma.cookie)
 			wantEditorProblem(t, w, http.StatusTooManyRequests, msg.TooManyTitle(msg.English))
 			if got := w.Header().Get("Retry-After"); got != tc.retry {
 				t.Errorf("Retry-After = %q, want %s", got, tc.retry)
 			}
 		}
-		action := tc.actions[0]
-		wantEditorJSON(t, p.post(editorPath(other.blog.PublicID, action), tc.form, other.cookie))
+		c := tc.calls[0]
+		wantEditorJSON(t, p.post(editorPath(other.blog.PublicID, c.action), c.form, other.cookie))
 		at = at.Add(tc.wait)
 		clock.set(at)
-		wantEditorJSON(t, p.post(editorPath(uma.blog.PublicID, action), tc.form, uma.cookie))
+		wantEditorJSON(t, p.post(editorPath(uma.blog.PublicID, c.action), c.form, uma.cookie))
 	}
 }
 

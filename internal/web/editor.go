@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/divbast/pisati/internal/app"
@@ -44,7 +45,7 @@ func (s *Site) editorDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	form, font, ok := s.editorTextForm(w, r)
+	form, font, ok := s.editorTextForm(w, r, app.FieldText, fontField)
 	if !ok {
 		return
 	}
@@ -71,7 +72,7 @@ func (s *Site) editorCheck(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	form, font, ok := s.editorTextForm(w, r)
+	form, font, ok := s.editorTextForm(w, r, app.FieldText, writtenField, fontField)
 	if !ok {
 		return
 	}
@@ -92,7 +93,7 @@ func (s *Site) editorDraw(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	form, ok := s.readForm(w, r, app.FieldDrawKind, app.FieldDrawSource, drawInfoField)
+	form, ok := s.readEditorForm(w, r, app.FieldDrawKind, app.FieldDrawSource, drawInfoField)
 	if !ok {
 		return
 	}
@@ -117,8 +118,23 @@ func (s *Site) admitEditor(w http.ResponseWriter, r *http.Request, limiter *http
 	return sess, true
 }
 
-func (s *Site) editorTextForm(w http.ResponseWriter, r *http.Request) (url.Values, render.Font, bool) {
-	form, ok := s.readForm(w, r, app.FieldText, writtenField, fontField)
+// readEditorForm holds each editor request to the fields of its endpoint.
+func (s *Site) readEditorForm(w http.ResponseWriter, r *http.Request, fields ...app.Field) (url.Values, bool) {
+	form, ok := s.readForm(w, r, fields...)
+	if !ok {
+		return nil, false
+	}
+	for name := range form {
+		if !slices.Contains(fields, app.Field(name)) {
+			s.WriteError(w, r, &app.InvalidError{Field: formField, Reason: app.Malformed})
+			return nil, false
+		}
+	}
+	return form, true
+}
+
+func (s *Site) editorTextForm(w http.ResponseWriter, r *http.Request, fields ...app.Field) (url.Values, render.Font, bool) {
+	form, ok := s.readEditorForm(w, r, fields...)
 	if !ok {
 		return nil, 0, false
 	}
