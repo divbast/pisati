@@ -39,12 +39,20 @@ func (r *Renderer) Document(in DocumentInput, _ Maths) (richdoc.Doc, error) {
 		p = r.maths
 	}
 	d := documentMapper{source: []byte(in.Text)}
-	root := p.Parse(d.source)
+	return d.document(p.Parse(d.source))
+}
+
+func (d documentMapper) document(root ast.Node) (richdoc.Doc, error) {
 	// Check even descendants of blocks that will be kept as source.
 	if tooDeep(root, 0) {
 		return richdoc.Doc{}, fmt.Errorf("render: editor document: %w", ErrTooDeep)
 	}
-	blocks, _ := d.blocks(root)
+	blocks, ok := d.blocks(root)
+	if !ok {
+		// Without reliable boundaries, keeping just part of the source
+		// could lose text or duplicate a neighbouring block.
+		blocks = []richdoc.Block{richdoc.Kept{Source: string(d.source)}}
+	}
 	return richdoc.Doc{Blocks: blocks}, nil
 }
 
@@ -75,7 +83,11 @@ func (d documentMapper) blocks(parent ast.Node) ([]richdoc.Block, bool) {
 			if parent.Kind() != ast.KindDocument {
 				return nil, false
 			}
-			block = richdoc.Kept{Source: d.lines(child)}
+			source, known := d.lines(child)
+			if !known {
+				return nil, false
+			}
+			block = richdoc.Kept{Source: source}
 		}
 		blocks = append(blocks, block)
 	}
@@ -210,9 +222,17 @@ func withoutLastBreak(s string) string {
 
 // lines preserves indentation, trailing spaces and internal line endings,
 // dropping only the final line break and blank lines between blocks.
-func (d documentMapper) lines(n ast.Node) string {
+func (d documentMapper) lines(n ast.Node) (string, bool) {
 	start, end := d.lineStart(n), d.lineStart(n.NextSibling())
-	s := string(d.source[start:max(start, end)])
+	if start < 0 || end <= start {
+		return "", false
+	}
+	if prev := n.PreviousSibling(); prev != nil {
+		if before := d.lineStart(prev); before < 0 || before >= start {
+			return "", false
+		}
+	}
+	s := string(d.source[start:end])
 	for len(s) > 0 {
 		s = withoutLastBreak(s)
 		last := strings.LastIndexByte(s, '\n') + 1
@@ -221,9 +241,11 @@ func (d documentMapper) lines(n ast.Node) string {
 		}
 		s = s[:last]
 	}
-	return s
+	return s, s != ""
 }
 
+// lineStart returns the source length after the last sibling and -1
+// for a node without a position in the source.
 func (d documentMapper) lineStart(n ast.Node) int {
 	if n == nil {
 		return len(d.source)
@@ -233,7 +255,10 @@ func (d documentMapper) lineStart(n ast.Node) int {
 	if n.Kind() == east.KindTable && n.HasChildren() {
 		n = n.FirstChild()
 	}
-	pos := min(max(n.Pos(), 0), len(d.source))
+	pos := n.Pos()
+	if pos < 0 || pos >= len(d.source) {
+		return -1
+	}
 	return bytes.LastIndexByte(d.source[:pos], '\n') + 1
 }
 

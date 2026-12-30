@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/richdoc"
 )
 
 func docJSON(t *testing.T, r *render.Renderer, text string, sw render.MathsSwitch) string {
@@ -146,5 +147,30 @@ func TestDocumentRefuses(t *testing.T) {
 	}
 	if _, err := r.Document(render.DocumentInput{Text: strings.Repeat(">", 512)}, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDocumentUnknownBoundaries(t *testing.T) {
+	r := newRenderer(t)
+	const source = "before\r\n\r\n  middle\r\n\r\nafter  \r\n"
+	for _, tc := range []struct {
+		input string
+		pos   int
+	}{
+		{source, -1},
+		{"[x]: u\n\nmiddle\n\nafter\n", -1},
+		{source, 0},
+		{source, strings.Index(source, "\r\nafter")},
+		{source, strings.Index(source, "after")},
+		{source, len(source) + 1},
+	} {
+		doc, err := render.ReplacedBlockForTest(r, tc.input, tc.pos)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := richdoc.Doc{Blocks: []richdoc.Block{richdoc.Kept{Source: tc.input}}}
+		if !doc.Same(want) {
+			t.Errorf("position %d in %q gave %#v, want the entire input kept once", tc.pos, tc.input, doc)
+		}
 	}
 }
