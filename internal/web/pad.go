@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/richdoc"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -285,6 +286,36 @@ func padScriptData(l msg.Lang, v padView) templ.Attributes {
 		a["data-discard-it"] = msg.DiscardItButton(l)
 	}
 	return a
+}
+
+// richScriptData supplies the editor with its endpoints and every word it shows.
+func richScriptData(l msg.Lang) templ.Attributes {
+	return templ.Attributes{
+		"data-rich-endpoint":         editorPathTemplate,
+		"data-rich-version":          strconv.Itoa(richdoc.Version),
+		"data-rich-schemes":          render.LinkSchemes,
+		"data-rich-label":            msg.TextLabel(l),
+		"data-rich-different":        msg.RichDifferent(l),
+		"data-rich-failed":           msg.RichFailed(l),
+		"data-rich-code-font":        msg.RichCodeFont(l),
+		"data-rich-files":            msg.RichFiles(l),
+		"data-rich-tex":              msg.RichTeX(l),
+		"data-rich-own-line":         msg.RichOwnLine(l),
+		"data-rich-stale":            msg.RichStale(l),
+		"data-rich-plain":            msg.RichPlain(l),
+		"data-rich-not-one":          msg.RichNotOne(l),
+		"data-rich-in-table":         msg.RichInTable(l),
+		"data-rich-maths-off":        msg.RichMathsOff(l),
+		"data-rich-language":         msg.RichLanguage(l),
+		"data-rich-html":             msg.RichHTML(l),
+		"data-rich-kept":             msg.RichKept(l),
+		"data-rich-footnote":         msg.RichFootnoteLabel(l),
+		"data-rich-footnote-unused":  msg.RichFootnoteUnused(l),
+		"data-rich-footnote-missing": msg.RichFootnoteMissing(l),
+		"data-rich-marker-more":      msg.RichMarkerMore(l),
+		"data-rich-marker-nosig":     msg.RichNoSignature(l),
+		"data-rich-marker-emailsub":  msg.RichEmailSignUp(l),
+	}
 }
 
 // newAutosavePath returns where the pad's script saves a new post of the

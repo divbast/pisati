@@ -341,7 +341,8 @@ func TestGenerateWritesTheFile(t *testing.T) {
 func TestTheCommittedList(t *testing.T) {
 	t.Parallel()
 
-	if got := strings.Join(icongen.Icons(), " "); got != "monitor moon sun" {
-		t.Errorf("Icons() = %s, want the committed list: monitor moon sun", got)
+	const want = "bold code ellipsis heading image italic link list list-ordered list-todo minus monitor moon redo-2 sigma strikethrough sun superscript table text-quote undo-2"
+	if got := strings.Join(icongen.Icons(), " "); got != want {
+		t.Errorf("Icons() = %s, want the committed list: %s", got, want)
 	}
 }

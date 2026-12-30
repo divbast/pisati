@@ -470,6 +470,210 @@ func RichCodeFont(l Lang) string { return l.text().richCodeFont() }
 // RichSaveRefused explains how to save when the earlier copy cannot be kept.
 func RichSaveRefused(l Lang) string { return l.text().richSaveRefused() }
 
+// RichDifferent explains why the original Markdown opened in the plain pad.
+func RichDifferent(l Lang) string { return l.text().richDifferent() }
+
+// RichFailed explains how to retry opening the editor.
+func RichFailed(l Lang) string { return l.text().richFailed() }
+
+// RichHint describes how to leave the text with the keyboard.
+func RichHint(l Lang) string { return l.text().richHint() }
+
+// RichFiles explains how to insert an image in place of a dropped file.
+func RichFiles(l Lang) string { return l.text().richFiles() }
+
+// RichFormatting names the toolbar.
+func RichFormatting(l Lang) string { return l.text().richFormatting() }
+
+// RichBold labels the bold control.
+func RichBold(l Lang) string { return l.text().richBold() }
+
+// RichItalic labels the italic control.
+func RichItalic(l Lang) string { return l.text().richItalic() }
+
+// RichStrike labels the strike control.
+func RichStrike(l Lang) string { return l.text().richStrike() }
+
+// RichHeading names the heading menu.
+func RichHeading(l Lang) string { return l.text().richHeading() }
+
+// RichHeadingOne labels the heading one control.
+func RichHeadingOne(l Lang) string { return l.text().richHeadingOne() }
+
+// RichHeadingTwo labels the heading two control.
+func RichHeadingTwo(l Lang) string { return l.text().richHeadingTwo() }
+
+// RichHeadingThree labels the heading three control.
+func RichHeadingThree(l Lang) string { return l.text().richHeadingThree() }
+
+// RichHeadingFour labels the heading four control.
+func RichHeadingFour(l Lang) string { return l.text().richHeadingFour() }
+
+// RichHeadingFive labels the heading five control.
+func RichHeadingFive(l Lang) string { return l.text().richHeadingFive() }
+
+// RichHeadingSix labels the heading six control.
+func RichHeadingSix(l Lang) string { return l.text().richHeadingSix() }
+
+// RichBulletList labels the bullet list control.
+func RichBulletList(l Lang) string { return l.text().richBulletList() }
+
+// RichOrderedList labels the ordered list control.
+func RichOrderedList(l Lang) string { return l.text().richOrderedList() }
+
+// RichTaskList labels the task list control.
+func RichTaskList(l Lang) string { return l.text().richTaskList() }
+
+// RichQuote labels the quote control.
+func RichQuote(l Lang) string { return l.text().richQuote() }
+
+// RichCode labels the code control.
+func RichCode(l Lang) string { return l.text().richCode() }
+
+// RichMaths labels the maths control.
+func RichMaths(l Lang) string { return l.text().richMaths() }
+
+// RichLink labels the link control.
+func RichLink(l Lang) string { return l.text().richLink() }
+
+// RichImage labels the image control.
+func RichImage(l Lang) string { return l.text().richImage() }
+
+// RichTable labels the table control.
+func RichTable(l Lang) string { return l.text().richTable() }
+
+// RichFootnote labels the footnote control.
+func RichFootnote(l Lang) string { return l.text().richFootnote() }
+
+// RichRule labels the rule control.
+func RichRule(l Lang) string { return l.text().richRule() }
+
+// RichMore names the menu of additional blocks.
+func RichMore(l Lang) string { return l.text().richMore() }
+
+// RichUndo labels the undo control.
+func RichUndo(l Lang) string { return l.text().richUndo() }
+
+// RichRedo labels the redo control.
+func RichRedo(l Lang) string { return l.text().richRedo() }
+
+// RichCodeBlock labels the code block control.
+func RichCodeBlock(l Lang) string { return l.text().richCodeBlock() }
+
+// RichMathsBlock labels the maths block control.
+func RichMathsBlock(l Lang) string { return l.text().richMathsBlock() }
+
+// RichHTMLBlock labels the HTML block control.
+func RichHTMLBlock(l Lang) string { return l.text().richHTMLBlock() }
+
+// RichMoreLine labels the read-more line control.
+func RichMoreLine(l Lang) string { return l.text().richMoreLine() }
+
+// RichNoSignature labels the no signature control.
+func RichNoSignature(l Lang) string { return l.text().richNoSignature() }
+
+// RichEmailSignUp labels the email sign-up control.
+func RichEmailSignUp(l Lang) string { return l.text().richEmailSignUp() }
+
+// RichAddress labels the destination of a link.
+func RichAddress(l Lang) string { return l.text().richAddress() }
+
+// RichTitle labels the optional title of a link or image.
+func RichTitle(l Lang) string { return l.text().richTitle() }
+
+// RichRemove labels the button that removes a link.
+func RichRemove(l Lang) string { return l.text().richRemove() }
+
+// RichCancel labels the cancel control.
+func RichCancel(l Lang) string { return l.text().richCancel() }
+
+// RichImageAddress labels the HTTPS address of an image.
+func RichImageAddress(l Lang) string { return l.text().richImageAddress() }
+
+// RichDescription labels an image's alternative text.
+func RichDescription(l Lang) string { return l.text().richDescription() }
+
+// RichInsert labels the insert control.
+func RichInsert(l Lang) string { return l.text().richInsert() }
+
+// RichColumns labels the column count for a new table.
+func RichColumns(l Lang) string { return l.text().richColumns() }
+
+// RichRows labels the row count for a new table.
+func RichRows(l Lang) string { return l.text().richRows() }
+
+// RichAddRow labels the add row control.
+func RichAddRow(l Lang) string { return l.text().richAddRow() }
+
+// RichAddColumn labels the add column control.
+func RichAddColumn(l Lang) string { return l.text().richAddColumn() }
+
+// RichDeleteRow labels the delete row control.
+func RichDeleteRow(l Lang) string { return l.text().richDeleteRow() }
+
+// RichDeleteColumn labels the delete column control.
+func RichDeleteColumn(l Lang) string { return l.text().richDeleteColumn() }
+
+// RichAlign names the column alignment controls.
+func RichAlign(l Lang) string { return l.text().richAlign() }
+
+// RichLeft labels the left control.
+func RichLeft(l Lang) string { return l.text().richLeft() }
+
+// RichCentre labels the centre control.
+func RichCentre(l Lang) string { return l.text().richCentre() }
+
+// RichRight labels the right control.
+func RichRight(l Lang) string { return l.text().richRight() }
+
+// RichNone labels the option to clear column alignment.
+func RichNone(l Lang) string { return l.text().richNone() }
+
+// RichDeleteTable labels the delete table control.
+func RichDeleteTable(l Lang) string { return l.text().richDeleteTable() }
+
+// RichTeX labels a formula's source.
+func RichTeX(l Lang) string { return l.text().richTeX() }
+
+// RichOwnLine labels the option to display a formula on its own line.
+func RichOwnLine(l Lang) string { return l.text().richOwnLine() }
+
+// RichStale marks a formula drawing that needs refreshing.
+func RichStale(l Lang) string { return l.text().richStale() }
+
+// RichPlain explains that a formula cannot be drawn.
+func RichPlain(l Lang) string { return l.text().richPlain() }
+
+// RichNotOne explains how to enter a single expression.
+func RichNotOne(l Lang) string { return l.text().richNotOne() }
+
+// RichInTable explains how to write a vertical bar in a table formula.
+func RichInTable(l Lang) string { return l.text().richInTable() }
+
+// RichMathsOff explains why a blog has no maths button available.
+func RichMathsOff(l Lang) string { return l.text().richMathsOff() }
+
+// RichLanguage labels the language of a code block.
+func RichLanguage(l Lang) string { return l.text().richLanguage() }
+
+// RichHTML identifies HTML shown as source.
+func RichHTML(l Lang) string { return l.text().richHTML() }
+
+// RichKept identifies Markdown kept as written.
+func RichKept(l Lang) string { return l.text().richKept() }
+
+// RichFootnoteLabel names a footnote with a placeholder for its label.
+func RichFootnoteLabel(l Lang) string { return l.text().richFootnoteLabel() }
+
+// RichFootnoteUnused describes a footnote without a matching mark.
+func RichFootnoteUnused(l Lang) string { return l.text().richFootnoteUnused() }
+
+// RichFootnoteMissing describes a mark without a matching footnote.
+func RichFootnoteMissing(l Lang) string { return l.text().richFootnoteMissing() }
+
+// RichMarkerMore explains where the excerpt ends.
+func RichMarkerMore(l Lang) string { return l.text().richMarkerMore() }
+
 // EditorSaved confirms the editor preference was saved.
 func EditorSaved(l Lang) string { return l.text().editorSaved() }
 

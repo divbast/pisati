@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+package web
+
+import (
+	"github.com/divbast/pisati/internal/web/icons"
+	"github.com/divbast/pisati/internal/web/msg"
+)
+
+// Keep the textarea visible until the editor has checked and mounted the document.
+templ richControls(l msg.Lang) {
+	<div data-rich-toolbar role="toolbar" aria-label={ msg.RichFormatting(l) } aria-controls="rich-area" hidden>
+		@richToggle("bold", msg.RichBold(l), icons.Bold())
+		@richToggle("italic", msg.RichItalic(l), icons.Italic())
+		@richToggle("strike", msg.RichStrike(l), icons.Strikethrough())
+		@richMenuButton("heading", msg.RichHeading(l), icons.Heading())
+		@richToggle("bullet-list", msg.RichBulletList(l), icons.List())
+		@richToggle("ordered-list", msg.RichOrderedList(l), icons.ListOrdered())
+		@richToggle("task-list", msg.RichTaskList(l), icons.ListTodo())
+		@richToggle("quote", msg.RichQuote(l), icons.TextQuote())
+		@richToggle("code", msg.RichCode(l), icons.Code())
+		@richButton("maths", msg.RichMaths(l), icons.Sigma())
+		@richButton("link", msg.RichLink(l), icons.Link())
+		@richButton("image", msg.RichImage(l), icons.Image())
+		@richButton("table", msg.RichTable(l), icons.Table())
+		@richButton("footnote", msg.RichFootnote(l), icons.Superscript())
+		@richButton("rule", msg.RichRule(l), icons.Minus())
+		@richMenuButton("more", msg.RichMore(l), icons.Ellipsis())
+		@richButton("undo", msg.RichUndo(l), icons.Undo2())
+		@richButton("redo", msg.RichRedo(l), icons.Redo2())
+	</div>
+	<div id="rich-menu-heading" data-rich-menu="heading" role="menu" popover>
+		@richMenuItem("heading-0", msg.TextLabel(l))
+		@richMenuItem("heading-1", msg.RichHeadingOne(l))
+		@richMenuItem("heading-2", msg.RichHeadingTwo(l))
+		@richMenuItem("heading-3", msg.RichHeadingThree(l))
+		@richMenuItem("heading-4", msg.RichHeadingFour(l))
+		@richMenuItem("heading-5", msg.RichHeadingFive(l))
+		@richMenuItem("heading-6", msg.RichHeadingSix(l))
+	</div>
+	<div id="rich-menu-more" data-rich-menu="more" role="menu" popover>
+		@richMenuItem("code-block", msg.RichCodeBlock(l))
+		@richMenuItem("maths-block", msg.RichMathsBlock(l))
+		@richMenuItem("html-block", msg.RichHTMLBlock(l))
+		@richMenuItem("more-line", msg.RichMoreLine(l))
+		@richMenuItem("no-signature", msg.RichNoSignature(l))
+		@richMenuItem("email-sign-up", msg.RichEmailSignUp(l))
+	</div>
+	<div id="rich-area" data-rich-area hidden></div>
+	<p id="rich-hint" data-rich-hint hidden>{ msg.RichHint(l) }</p>
+	<p data-rich-note aria-live="polite"></p>
+}
+
+templ richToggle(command, label string, icon icons.Icon) {
+	<button type="button" data-rich-do={ command } aria-label={ label } title={ label } aria-pressed="false">@icon</button>
+}
+
+templ richButton(command, label string, icon icons.Icon) {
+	<button type="button" data-rich-do={ command } aria-label={ label } title={ label }>@icon</button>
+}
+
+templ richMenuButton(command, label string, icon icons.Icon) {
+	<button type="button" data-rich-do={ command } aria-label={ label } title={ label } aria-haspopup="menu" popovertarget={ "rich-menu-" + command }>@icon</button>
+}
+
+templ richMenuItem(command, label string) {
+	<button type="button" role="menuitem" data-rich-do={ command }>{ label }</button>
+}
+
+// Panel fields live outside the post form so even unfinished values never go with a save.
+templ richPanels(l msg.Lang) {
+	<dialog data-rich-panel="link" aria-labelledby="rich-link-name">
+		<h2 id="rich-link-name">{ msg.RichLink(l) }</h2>
+		<label>{ msg.RichAddress(l) } <input type="url" data-rich-field="href"/></label>
+		<label>{ msg.RichTitle(l) } <input type="text" data-rich-field="title"/></label>
+		@richAct("apply", msg.ApplyButton(l))
+		@richAct("remove", msg.RichRemove(l))
+		@richAct("cancel", msg.RichCancel(l))
+	</dialog>
+	<dialog data-rich-panel="image" aria-labelledby="rich-image-name">
+		<h2 id="rich-image-name">{ msg.RichImage(l) }</h2>
+		<label>{ msg.RichImageAddress(l) } <input type="url" data-rich-field="src"/></label>
+		<label>{ msg.RichDescription(l) } <input type="text" data-rich-field="alt"/></label>
+		<label>{ msg.RichTitle(l) } <input type="text" data-rich-field="title"/></label>
+		@richAct("insert", msg.RichInsert(l))
+		@richAct("cancel", msg.RichCancel(l))
+	</dialog>
+	<dialog data-rich-panel="table" aria-labelledby="rich-table-name">
+		<h2 id="rich-table-name">{ msg.RichTable(l) }</h2>
+		<div data-rich-group="new">
+			<label>{ msg.RichColumns(l) } <input type="number" data-rich-field="columns" min="1" max="20" value="3"/></label>
+			<label>{ msg.RichRows(l) } <input type="number" data-rich-field="rows" min="1" max="20" value="2"/></label>
+			@richAct("insert", msg.RichInsert(l))
+			@richAct("cancel", msg.RichCancel(l))
+		</div>
+		<div data-rich-group="in">
+			@richAct("add-row", msg.RichAddRow(l))
+			@richAct("add-column", msg.RichAddColumn(l))
+			@richAct("delete-row", msg.RichDeleteRow(l))
+			@richAct("delete-column", msg.RichDeleteColumn(l))
+			<fieldset>
+				<legend>{ msg.RichAlign(l) }</legend>
+				@richAct("align-left", msg.RichLeft(l))
+				@richAct("align-center", msg.RichCentre(l))
+				@richAct("align-right", msg.RichRight(l))
+				@richAct("align-none", msg.RichNone(l))
+			</fieldset>
+			@richAct("delete-table", msg.RichDeleteTable(l))
+		</div>
+	</dialog>
+}
+
+templ richAct(action, label string) {
+	<button type="button" data-rich-act={ action }>{ label }</button>
+}

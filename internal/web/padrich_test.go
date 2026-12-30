@@ -9,11 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/testtier"
+	"github.com/divbast/pisati/internal/web/msg"
 )
 
 func TestPadIsAsBeforeForThePad(t *testing.T) {
@@ -219,4 +222,146 @@ func TestRichSaveRefusedIsShown(t *testing.T) {
 		t.Errorf("refusal = %d, want the pad with the writer's text and the reason", w.Code)
 	}
 	button(t, doc, "pad")
+}
+
+func TestRichPage(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	p := newPisati(t, options{})
+	u := p.writer("uma", account.RoleUser)
+	id := p.newPost(u, edit("words"), app.HowSave)
+	plain, _ := p.page(padPath(id), http.StatusOK, u.cookie)
+	wantRedirect(t, p.post("/account/editor", url.Values{"editor": {"rich"}}, u.cookie), "/account?editor-saved", "choosing rich")
+	w, doc := p.page(padPath(id), http.StatusOK, u.cookie)
+	policy := strings.Replace(plain.Header().Get("Content-Security-Policy"), nonceOf(t, plain), nonceOf(t, w), 1)
+	policy = strings.Replace(policy, "img-src 'self';", "img-src 'self' https:;", 1)
+	if got := w.Header().Get("Content-Security-Policy"); got != policy {
+		t.Errorf("rich policy = %q, want %q", got, policy)
+	}
+	script := one(t, byAttr(doc, "script", "src", "/static/"+richScript), "rich script")
+	if valueOfAttr(script, "nonce") != nonceOf(t, w) || valueOfAttr(script, "integrity") != sri(build(manifest)[richScript].Data) {
+		t.Error("wrong rich script nonce or integrity")
+	}
+	body := w.Body.String()
+	beforeRich, _, _ := strings.Cut(body, richScript)
+	if !strings.Contains(beforeRich, padScript) || !strings.Contains(beforeRich, "/static/maths/") {
+		t.Error("want the maths stylesheet and pad script before rich")
+	}
+	form := one(t, byAttr(doc, "form", "data-pad", ""), "pad form")
+	for key, want := range map[string]string{
+		"":                  "",
+		"-endpoint":         "/blogs/{blog}/editor/",
+		"-version":          "1",
+		"-schemes":          render.LinkSchemes,
+		"-label":            msg.TextLabel(msg.English),
+		"-different":        msg.RichDifferent(msg.English),
+		"-failed":           msg.RichFailed(msg.English),
+		"-code-font":        msg.RichCodeFont(msg.English),
+		"-files":            msg.RichFiles(msg.English),
+		"-tex":              msg.RichTeX(msg.English),
+		"-own-line":         msg.RichOwnLine(msg.English),
+		"-stale":            msg.RichStale(msg.English),
+		"-plain":            msg.RichPlain(msg.English),
+		"-not-one":          msg.RichNotOne(msg.English),
+		"-in-table":         msg.RichInTable(msg.English),
+		"-maths-off":        msg.RichMathsOff(msg.English),
+		"-language":         msg.RichLanguage(msg.English),
+		"-html":             msg.RichHTML(msg.English),
+		"-kept":             msg.RichKept(msg.English),
+		"-footnote":         msg.RichFootnoteLabel(msg.English),
+		"-footnote-unused":  msg.RichFootnoteUnused(msg.English),
+		"-footnote-missing": msg.RichFootnoteMissing(msg.English),
+		"-marker-more":      msg.RichMarkerMore(msg.English),
+		"-marker-nosig":     msg.RichNoSignature(msg.English),
+		"-marker-emailsub":  msg.RichEmailSignUp(msg.English),
+	} {
+		if got, ok := attr(form, "data-rich"+key); !ok || got != want {
+			t.Errorf("data-rich%s = %q (%t), want %q", key, got, ok, want)
+		}
+	}
+	if _, hidden := attr(field(t, form, "text"), "hidden"); hidden || text(button(t, form, "pad")) != "Open in the plain pad" {
+		t.Error("the text and the switch to the pad must be available without scripts")
+	}
+	checkRichToolbar(t, form)
+	checkPanelFields(t, doc)
+	if len(all(doc, "dialog")) != 3 || strings.Index(body, "<dialog") < strings.LastIndex(body, "</form>") {
+		t.Fatal("want three dialogs after the form")
+	}
+	for _, key := range []string{"link", "image", "table"} {
+		panel := one(t, byAttr(doc, "dialog", "data-rich-panel", key), key)
+		if panel.Parent != form.Parent || valueOfAttr(panel, "aria-labelledby") != "rich-"+key+"-name" {
+			t.Errorf("%s must be labelled and outside the form", key)
+		}
+		for node := range panel.Descendants() {
+			if name, ok := attr(node, "name"); ok {
+				t.Errorf("panel %s has named field %s", key, name)
+			}
+		}
+	}
+}
+
+func checkRichToolbar(t *testing.T, form *html.Node) {
+	t.Helper()
+	bar := one(t, byAttr(form, "div", "data-rich-toolbar", ""), "toolbar")
+	area := one(t, byAttr(form, "div", "data-rich-area", ""), "editing area")
+	hint := one(t, byAttr(form, "p", "data-rich-hint", ""), "keyboard hint")
+	for _, el := range []*html.Node{bar, area, hint} {
+		if _, hidden := attr(el, "hidden"); !hidden {
+			t.Errorf("%v visible before mount", el.Attr)
+		}
+	}
+	var commands []string
+	for _, b := range all(bar, "button") {
+		key := valueOfAttr(b, "data-rich-do")
+		commands = append(commands, key)
+		if label := valueOfAttr(b, "aria-label"); label == "" || valueOfAttr(b, "title") != label || valueOfAttr(b, "type") != "button" || len(all(b, "svg")) != 1 {
+			t.Errorf("wrong button for %q", key)
+		}
+		switch key {
+		case "heading", "more":
+			menu := one(t, byAttr(form, "div", "data-rich-menu", key), key+" menu")
+			if _, ok := attr(menu, "popover"); !ok || valueOfAttr(b, "popovertarget") != "rich-menu-"+key || valueOfAttr(menu, "id") != "rich-menu-"+key {
+				t.Errorf("missing popover %q", key)
+			}
+		case "bold", "italic", "strike", "bullet-list", "ordered-list", "task-list", "quote", "code":
+			if valueOfAttr(b, "aria-pressed") != "false" {
+				t.Errorf("missing initial pressed state for %q", key)
+			}
+		default:
+			if _, ok := attr(b, "aria-pressed"); ok {
+				t.Errorf("unexpected pressed state for %q", key)
+			}
+		}
+	}
+	if strings.Join(commands, " ") != "bold italic strike heading bullet-list ordered-list task-list quote code maths link image table footnote rule more undo redo" {
+		t.Errorf("toolbar commands %q", commands)
+	}
+}
+
+func checkPanelFields(t *testing.T, doc *html.Node) {
+	t.Helper()
+	for _, tc := range []struct{ panel, fields, actions string }{
+		{"link", "href:url title:text", "apply remove cancel"},
+		{"image", "src:url alt:text title:text", "insert cancel"},
+		{"table", "columns:number rows:number", "insert cancel add-row add-column delete-row delete-column align-left align-center align-right align-none delete-table"},
+	} {
+		panel := one(t, byAttr(doc, "dialog", "data-rich-panel", tc.panel), tc.panel)
+		var fields, actions []string
+		for _, input := range all(panel, "input") {
+			key := valueOfAttr(input, "data-rich-field")
+			fields = append(fields, key+":"+valueOfAttr(input, "type"))
+			if tc.panel == "table" {
+				want := map[string]string{"columns": "3", "rows": "2"}[key]
+				if valueOfAttr(input, "min") != "1" || valueOfAttr(input, "max") != "20" || valueOfAttr(input, "value") != want {
+					t.Errorf("table field %s: %v", key, input.Attr)
+				}
+			}
+		}
+		for _, b := range all(panel, "button") {
+			actions = append(actions, valueOfAttr(b, "data-rich-act"))
+		}
+		if strings.Join(fields, " ") != tc.fields || strings.Join(actions, " ") != tc.actions {
+			t.Errorf("%s fields %q and actions %q", tc.panel, fields, actions)
+		}
+	}
 }
