@@ -87,6 +87,16 @@ function connect(
     triggers(),
   ]);
   toolbar(form, editor, maths, schemes);
+  const row = form.querySelector("[data-rich-toolbar]");
+  const hint = form.querySelector<HTMLElement>("[data-rich-maths-hint]");
+  if (!maths && row && hint) {
+    hint.hidden = false;
+    row.setAttribute("aria-describedby", hint.id);
+    editor.on("destroy", () => {
+      hint.hidden = true;
+      row.removeAttribute("aria-describedby");
+    });
+  }
 }
 
 /** Keep colours mapped across typing. Only the original nodes can

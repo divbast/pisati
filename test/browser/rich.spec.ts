@@ -26,6 +26,10 @@ startLight();
 
 test("a new rich post", async ({ page }) => {
   await newRich(page);
+  await expect(page.getByRole("toolbar")).toHaveAccessibleDescription(
+    "Maths is turned off for this blog.",
+  );
+  await expect(page.locator("[data-rich-maths-hint]")).toBeVisible();
   await richLook(page, "rich-new");
 });
 

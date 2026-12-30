@@ -3,7 +3,7 @@
 
 import { schema } from "./schema.ts";
 import { expect, it } from "vite-plus/test";
-import { editing, button, press } from "./richfixture.ts";
+import { editing, button, post, press } from "./richfixture.ts";
 import { toolbarState } from "./toolbar.ts";
 
 it("shows the heading level, link and bold", () => {
@@ -86,4 +86,21 @@ it("retains one unavailable but focusable stop when no command applies", () => {
   editor.commands.insertContent("x");
   expect(stops()).toEqual([button("undo")]);
   expect(stop.disabled).toBe(true);
+});
+
+it("changes the visible maths explanation with the blog", () => {
+  const { form, mount } = editing(undefined, false);
+  const row = form.querySelector("[data-rich-toolbar]");
+  const hint = form.querySelector<HTMLElement>("[data-rich-maths-hint]");
+  expect(hint?.hidden).toBe(false);
+  expect(hint?.textContent).toBe("off");
+  expect(row?.getAttribute("aria-describedby")).toBe(hint?.id);
+  mount.setDoc(post(""), true);
+  expect(hint?.hidden).toBe(true);
+  expect(row?.hasAttribute("aria-describedby")).toBe(false);
+  expect(button("maths").disabled).toBe(false);
+  mount.setDoc(post(""), false);
+  expect(hint?.hidden).toBe(false);
+  mount.destroy();
+  expect(hint?.hidden).toBe(true);
 });

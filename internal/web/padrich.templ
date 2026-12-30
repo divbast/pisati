@@ -30,6 +30,7 @@ templ richControls(l msg.Lang) {
 		@richButton("undo", msg.RichUndo(l), icons.Undo2())
 		@richButton("redo", msg.RichRedo(l), icons.Redo2())
 	</div>
+	<p id="rich-maths-hint" data-rich-maths-hint hidden>{ msg.RichMathsOff(l) }</p>
 	<div id="rich-menu-heading" data-rich-menu="heading" role="menu" popover>
 		@richMenuItem("heading-0", msg.TextLabel(l))
 		@richMenuItem("heading-1", msg.RichHeadingOne(l))

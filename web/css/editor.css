@@ -156,6 +156,7 @@
       outline: var(--focus-width) solid var(--color-accent);
     }
 
+    [data-rich-maths-hint],
     [data-rich-hint],
     [data-rich-note] {
       font-size: var(--step--1);

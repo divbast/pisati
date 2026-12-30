@@ -331,7 +331,11 @@ func checkRichToolbar(t *testing.T, form *html.Node) {
 	bar := one(t, byAttr(form, "div", "data-rich-toolbar", ""), "toolbar")
 	area := one(t, byAttr(form, "div", "data-rich-area", ""), "editing area")
 	hint := one(t, byAttr(form, "p", "data-rich-hint", ""), "keyboard hint")
-	for _, el := range []*html.Node{bar, area, hint} {
+	maths := one(t, byAttr(form, "p", "data-rich-maths-hint", ""), "maths hint")
+	if text(maths) != msg.RichMathsOff(msg.English) || valueOfAttr(maths, "id") == "" {
+		t.Error("missing maths explanation or its ID")
+	}
+	for _, el := range []*html.Node{bar, area, hint, maths} {
 		if _, hidden := attr(el, "hidden"); !hidden {
 			t.Errorf("%v visible before mount", el.Attr)
 		}

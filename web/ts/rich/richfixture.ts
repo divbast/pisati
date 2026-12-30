@@ -75,6 +75,7 @@ export function editing(doc = post(""), maths = true) {
     <div data-rich-toolbar role="toolbar">${buttons("bold italic strike heading bullet-list ordered-list task-list quote code maths link image table footnote rule more undo redo")}</div>
     <div data-rich-menu="heading" id="rich-menu-heading" role="menu" popover>${buttons("heading-0 heading-2")}</div>
     <div data-rich-menu="more" id="rich-menu-more" role="menu" popover>${buttons("code-block maths-block html-block more-line no-signature email-sign-up")}</div>
+    <p id="rich-maths-hint" data-rich-maths-hint hidden>off</p>
     <div data-rich-area></div><p data-rich-note></p></form>
     <dialog data-rich-panel="link"><input type="url" data-rich-field="href">${title}<button data-rich-act="apply">Apply</button><button data-rich-act="remove">Remove</button>${cancel}</dialog>
     <dialog data-rich-panel="image"><input data-rich-field="src"><input data-rich-field="alt">${title}${insert}${cancel}</dialog>
