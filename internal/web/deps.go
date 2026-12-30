@@ -99,8 +99,8 @@ type Deps struct {
 	Signups     *app.Signups
 	Invites     *app.Invites
 	Passkeys    *app.Passkeys
-	// Tokens makes, lists and revokes the account's personal tokens, on
-	// the token pages.
+	// Tokens makes the account's personal tokens, and lists and revokes
+	// those and its writing apps' tokens, on the token pages.
 	Tokens     *app.Tokens
 	Apps       *app.Apps
 	Blogs      *app.Blogs

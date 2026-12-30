@@ -2388,15 +2388,15 @@ func EventTokenCodeReused(l Lang, name string) string { return l.text().eventTok
 // EventTokenMade tells of the personal token named name made.
 func EventTokenMade(l Lang, name string) string { return l.text().eventTokenMade(name) }
 
-// EventTokenRevoked tells of the personal token named name revoked.
+// EventTokenRevoked tells of the token, an app's too, named name revoked.
 func EventTokenRevoked(l Lang, name string) string { return l.text().eventTokenRevoked(name) }
 
-// EventTokensEnded tells of every personal token of the account ended by
-// a recovery or a reset of the account.
+// EventTokensEnded tells of every token of the account ended, apps' too,
+// by a recovery or a reset of the account.
 func EventTokensEnded(l Lang) string { return l.text().eventTokensEnded() }
 
-// EventTokenRefused tells of the personal token named name used after it
-// ended.
+// EventTokenRefused tells of the token, an app's too, named name used
+// after it ended.
 func EventTokenRefused(l Lang, name string) string { return l.text().eventTokenRefused(name) }
 
 // TokensTitle is the token pages' name and heading, and the account

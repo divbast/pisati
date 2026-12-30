@@ -17,8 +17,8 @@ const (
 	// ActRead is listing blogs, posts and pages, and reading one, drafts
 	// included. It needs ScopeRead.
 	ActRead
-	// ActCreate is making a post or page, as a draft, published or
-	// scheduled. It needs ScopeCreate.
+	// ActCreate is making a post or page published or scheduled. It needs
+	// ScopeCreate. Making a draft is ActDraft.
 	ActCreate
 	// ActUpdate is saving a post or page, and publishing, scheduling or
 	// unpublishing it. It needs ScopeUpdate.

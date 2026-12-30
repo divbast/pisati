@@ -108,11 +108,12 @@ type exportSession struct {
 	Current  bool      `json:"current"`
 }
 
-// exportToken is one live token as the export shows it: its name, what
-// it may do, as apitoken.Scope spells it, whether it reaches every blog
-// of its account, the names of its blogs when it does not, when it was
-// made, when it was last used, left out when it never was, and when it
-// ends. Neither the token nor its digest is ever exported.
+// exportToken is one live token as the export shows it: the app it was
+// made for, left out of a personal one, its name, what it may do, as
+// apitoken.Scope spells it, whether it reaches every blog of its account,
+// the names of its blogs when it does not, when it was made, when it was
+// last used, left out when it never was, and when it ends. Neither the
+// token nor its digest is ever exported.
 type exportToken struct {
 	App      ClientRef `json:"app,omitzero"`
 	Name     string    `json:"name"`

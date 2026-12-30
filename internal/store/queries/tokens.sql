@@ -1,6 +1,7 @@
 -- name: InsertToken :one
--- InsertToken adds a personal token of user_id, named name, whose SHA-256
--- is digest, with the four things it may do and whether it reaches every
+-- InsertToken adds a token of user_id, named name, whose SHA-256 is
+-- digest, a personal one or, with app_client_id and app_name, the one of
+-- that app, with the five things it may do and whether it reaches every
 -- blog of its account, made at created_at and working until expires_at,
 -- and returns its row ID.
 INSERT INTO api_tokens (public_id, user_id, name, digest, may_read, may_create, may_update, may_delete, may_draft, app_client_id, app_name, all_blogs,
@@ -16,8 +17,8 @@ INSERT INTO api_token_blogs (token_id, blog_id) VALUES (?, ?);
 -- name: TokenByDigest :one
 -- TokenByDigest returns the token whose SHA-256 is digest, with its
 -- account's public ID, username, role, state and when it was made, and
--- the site's switch for the API, in one read: no row when no token has
--- the digest.
+-- the site's switches for the API and writing apps, in one read: no row
+-- when no token has the digest.
 SELECT t.id, t.public_id, t.user_id, t.name, t.may_read, t.may_create, t.may_update, t.may_delete, t.may_draft, t.app_client_id, t.app_name, t.all_blogs,
     t.created_at, t.expires_at, t.last_used_at, t.ended_at, t.ended_why, t.refused_logged_at,
     u.public_id AS user_public_id, u.username AS user_username, u.role AS user_role, u.state AS user_state,
