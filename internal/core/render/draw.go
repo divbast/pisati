@@ -134,12 +134,24 @@ func (w *walk) codeHTML(n *ast.CodeBlock) string {
 	return ""
 }
 
+// Image descriptions have no maths placeholders in the published HTML.
+// Their expressions still count towards the limit before that filtering.
+func inImageLabel(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if _, ok := p.(*ast.Image); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Index results by node, so a block kept as source cannot shift later
 // drawings. Count occurrences before drawAll deduplicates expressions.
 func (w *walk) drawings(root ast.Node, m Maths) map[ast.Node]string {
 	html := make(map[ast.Node]string)
 	var nodes []ast.Node
 	var spans []placedSpan
+	var occurrences int
 	var visit func(ast.Node)
 	visit = func(parent ast.Node) {
 		for n := range parent.Children() {
@@ -149,7 +161,8 @@ func (w *walk) drawings(root ast.Node, m Maths) map[ast.Node]string {
 					html[n] = out
 				}
 			case mathsNode:
-				if len(spans) < MaxMathSpans {
+				occurrences++
+				if occurrences <= MaxMathSpans && !inImageLabel(n) {
 					nodes = append(nodes, n)
 					spans = append(spans, expression(child))
 				}

@@ -414,3 +414,32 @@ func TestDocumentBoundsDrawings(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentSkipsImageMaths(t *testing.T) {
+	r := newRenderer(t)
+	for _, source := range []string{
+		"![$hidden$](i.png) $visible$",
+		"![" + strings.Repeat("$hidden$ ", render.MaxMathSpans-1) + "](i.png) $visible$ $past$",
+	} {
+		var got []render.MathSpan
+		m := render.MathsFunc(func(spans []render.MathSpan) []render.MathResult {
+			got = append(got, spans...)
+			return fakeMaths(spans)
+		})
+		doc, err := r.Document(render.DocumentInput{Text: source, Maths: render.MathsOn, Draw: true}, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0].TeX != "visible" {
+			t.Errorf("engine got %v, want only visible", got)
+		}
+		p, ok := doc.Blocks[0].(richdoc.Paragraph)
+		if !ok {
+			t.Fatalf("first block %T", doc.Blocks[0])
+		}
+		span, ok := p.Inlines[2].(richdoc.Maths)
+		if !ok || span.HTML == "" || !strings.Contains(renderMaths(t, r, source).Body.String(), span.HTML) {
+			t.Errorf("visible drawing = %+v", span)
+		}
+	}
+}
