@@ -75,6 +75,7 @@ export function copyOf(form: HTMLFormElement): Copy {
     version: value(form, "version"),
     title: value(form, "post-title"),
     text: value(form, "text"),
+    ...(value(form, "wrote") === "rich" && { wrote: "rich" }),
   };
 }
 
@@ -94,6 +95,7 @@ export function formBody(form: HTMLFormElement): string {
 export function fill(doc: Document, form: HTMLFormElement, copy: Copy): void {
   setValue(form, "post-title", copy.title);
   setValue(form, "text", copy.text);
+  setValue(form, "wrote", copy.wrote ?? "pad");
   if (copy.version !== "") {
     setVersion(doc, form, copy.version);
   }
@@ -106,4 +108,12 @@ export function say(doc: Document, selector: string, words: string): void {
   if (found !== null) {
     found.textContent = words;
   }
+}
+
+export function watchText(form: HTMLFormElement): void {
+  // A kept rich copy may reopen on a plain page without the rich script.
+  const box = field(form, "text");
+  box?.addEventListener("input", () => {
+    if (box.hidden === false) setValue(form, "wrote", "pad");
+  });
 }

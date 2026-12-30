@@ -128,15 +128,16 @@ it.each([
   expect(wrote.value).toBe("pad");
 });
 
-it("a fill opens the new text again", async () => {
+it.each(["pad", "rich"])("a %s fill reopens without changing its origin", async (origin) => {
   wrote.value = "rich";
   await start(article("old"), kept);
   expect(wrote.value).toBe("rich");
   box.value = "replacement";
+  wrote.value = origin;
   browser.answers.push(article("replacement"), kept);
   form.dispatchEvent(new Event("pisati-pad-filled"));
   visible(false);
-  expect(wrote.value).toBe("pad");
+  expect(wrote.value).toBe(origin);
   await settle();
   visible(true);
   expect(view.text).toBe("replacement");

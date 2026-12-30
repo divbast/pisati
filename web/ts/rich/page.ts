@@ -146,10 +146,8 @@ function bindPad(
   const start = () => {
     void load.start();
   };
-  form.addEventListener("pisati-pad-filled", () => {
-    plain();
-    start();
-  });
+  // The pad restores the writer marker with the text before announcing it.
+  form.addEventListener("pisati-pad-filled", start);
   return start;
 }
 

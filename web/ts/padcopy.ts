@@ -23,6 +23,8 @@ export interface Copy {
   readonly version: string;
   readonly title: string;
   readonly text: string;
+  // Older and ordinary copies omit the marker.
+  readonly wrote?: "rich";
 }
 
 /** Whether value is an object, so that its members can be read. */
@@ -30,7 +32,7 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isCopy(value: unknown): value is Copy {
+function isCopy(value: unknown): value is Omit<Copy, "wrote"> & Record<string, unknown> {
   return (
     isObject(value) &&
     typeof value["version"] === "string" &&
@@ -57,7 +59,11 @@ export function kept(store: Store, key: string): Copy | undefined {
   }
   try {
     const copy: unknown = JSON.parse(raw);
-    return isCopy(copy) ? copy : undefined;
+    if (!isCopy(copy)) return undefined;
+    const { version, title, text } = copy;
+    return copy["wrote"] === "rich"
+      ? { version, title, text, wrote: "rich" }
+      : { version, title, text };
   } catch {
     return undefined;
   }

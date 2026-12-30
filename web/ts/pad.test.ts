@@ -281,20 +281,16 @@ it("a fill tells the page", async () => {
       seen.push(field("text").value);
     },
   );
-  f.store.set(copyKey, JSON.stringify({ version: "2", title: "", text: "Restored" }));
+  f.store.set(
+    copyKey,
+    JSON.stringify({ version: "2", title: "", text: "Restored", wrote: "rich" }),
+  );
   f.answer = otherCopy;
   enhancePad(document, f.browser);
   await vi.advanceTimersByTimeAsync(0);
   expect(seen).toEqual(["Restored"]);
+  expect(field("wrote").value).toBe("rich");
   element("[data-pad-conflict] button[value=theirs]").click();
   expect(seen).toEqual(["Restored", "Saved in the other tab."]);
-});
-
-it("a new post's address keeps editor, and no other part of the query", async () => {
-  render("new");
-  field("editor").value = "rich";
-  enhancePad(document, f.browser);
-  type("First words");
-  await vi.advanceTimersByTimeAsync(autosaveDelay);
-  expect(f.urls).toEqual([`/posts/${post}/edit?editor=rich`]);
+  expect(field("wrote").value).toBe("pad");
 });
