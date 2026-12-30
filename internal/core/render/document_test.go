@@ -91,7 +91,7 @@ func TestDocumentBlocks(t *testing.T) {
 			`{"type":"tableRow","content":[{"type":"tableCell","attrs":{"align":"left"},"content":[{"type":"text","text":"c"}]},` +
 			`{"type":"tableCell","attrs":{"align":"right"},"content":[{"type":"text","text":"d"}]}]}]}`},
 		{"[^1]: text", off, footnote},
-		{"[^1]: text\n\nsee[^1]", off, footnote + "," + kept("see[^1]")},
+		{"[^1]: text\n\nsee[^1]", off, footnote + `,{"type":"paragraph","content":[{"type":"text","text":"see"},{"type":"footnoteMark","attrs":{"label":"1"}}]}`},
 		{"<!--more-->", off, `{"type":"marker","attrs":{"kind":"more"}}`},
 		{"<!--nosig-->", off, `{"type":"marker","attrs":{"kind":"nosig"}}`},
 		{"<!--emailsub-->", off, `{"type":"marker","attrs":{"kind":"emailsub"}}`},
@@ -114,9 +114,11 @@ func TestDocumentBlocks(t *testing.T) {
 		{"-", off, bullets(item("", empty))},
 		{"plain words", off, para("plain words")},
 		{"one\ntwo", off, para("one two")},
-		{"a *b*", off, kept("a *b*")},
+		{"a *b*", off, `{"type":"paragraph","content":[{"type":"text","text":"a "},{"type":"text","marks":[{"type":"italic"}],"text":"b"}]}`},
 		{"- [x]: u", off, kept("- [x]: u")},
-		{"a\n*b*|c\n:-:|-", off, para("a") + "," + kept("*b*|c\n:-:|-")},
+		{"a\n*b*|c\n:-:|-", off, para("a") + "," + `{"type":"table","content":[{"type":"tableRow","content":[` +
+			`{"type":"tableHeader","attrs":{"align":"center"},"content":[{"type":"text","marks":[{"type":"italic"}],"text":"b"}]},` +
+			`{"type":"tableHeader","attrs":{"align":""},"content":[{"type":"text","text":"c"}]}]}]}`},
 	} {
 		t.Run(tc.text, func(t *testing.T) {
 			if got, want := docJSON(t, r, tc.text, tc.sw), "["+tc.want+"]"; got != want {
@@ -172,5 +174,146 @@ func TestDocumentUnknownBoundaries(t *testing.T) {
 		if !doc.Same(want) {
 			t.Errorf("position %d in %q gave %#v, want the entire input kept once", tc.pos, tc.input, doc)
 		}
+	}
+}
+
+func checkDocument(t *testing.T, r *render.Renderer, source string, sw render.MathsSwitch, blocks ...richdoc.Block) {
+	t.Helper()
+	doc, err := r.Document(render.DocumentInput{Text: source, Maths: sw}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Same(richdoc.Doc{Blocks: blocks}) {
+		t.Errorf("%q gave %#v, want %#v", source, doc.Blocks, blocks)
+	}
+}
+
+func TestDocumentInlines(t *testing.T) {
+	r := newRenderer(t)
+	const off, on = render.MathsOff, render.MathsOn
+	const img = "https://e.example/i.png"
+	bold := richdoc.Marks{Bold: true}
+	italic := richdoc.Marks{Italic: true}
+	strike := richdoc.Marks{Strike: true}
+	code := richdoc.Marks{Code: true}
+	link := func(href string) richdoc.Marks { return richdoc.Marks{Linked: true, Link: richdoc.Link{Href: href}} }
+	u := link("u")
+	titled := u
+	titled.Link.Title = "t"
+	text := func(s string) richdoc.Text { return richdoc.Text{Text: s} }
+	marked := func(s string, m richdoc.Marks) richdoc.Text { return richdoc.Text{Text: s, Marks: m} }
+	p := func(xs ...richdoc.Inline) richdoc.Paragraph { return richdoc.Paragraph{Inlines: xs} }
+	space := text(" ")
+	br := richdoc.HardBreak{}
+	note := p(text("a"), richdoc.FootnoteMark{Label: "1"})
+	const quoted = "> [^1]: t\n>\n> [x]: u"
+	for _, tc := range []struct {
+		source string
+		sw     render.MathsSwitch
+		want   richdoc.Paragraph
+	}{
+		{"**a** *b* ~~c~~ ~d~ `e`", off, p(marked("a", bold), space, marked("b", italic), space, marked("c", strike), space, marked("d", strike), space, marked("e", code))},
+		{"**a `b`**", off, p(marked("a ", bold), marked("b", richdoc.Marks{Bold: true, Code: true}))},
+		{"`&copy; \\*`", off, p(marked(`&copy; \*`, code))},
+		{`[a](u "t")`, off, p(marked("a", titled))},
+		{"<https://e.example>", off, p(marked("https://e.example", link("https://e.example")))},
+		{"https://e.example", off, p(marked("https://e.example", link("https://e.example")))},
+		{"www.e.example", off, p(marked("www.e.example", link("http://www.e.example")))},
+		{"a@e.example", off, p(marked("a@e.example", link("mailto:a@e.example")))},
+		{"[$x$](u)", on, p(richdoc.Maths{TeX: "x", Marks: u})},
+		{"[![a](" + img + ")](u)", off, p(richdoc.Image{Src: img, Alt: "a", Marks: u})},
+		{"**a\\\nb**", off, p(marked("a", bold), richdoc.HardBreak{Marks: bold}, marked("b", bold))},
+		{"**a #tag**", off, p(marked("a ", bold), richdoc.Hashtag{Text: "tag", Marks: bold})},
+		{"**#tag**", off, p(marked("#tag", bold))},
+		{"a  \nb", off, p(text("a"), br, text("b"))},
+		{"a\\\nb", off, p(text("a"), br, text("b"))},
+		{`&copy; \* &#35;`, off, p(text("© * #"))},
+		{`"a" 'b' -- --- ... << >>`, off, p(text(`"a" 'b' -- --- ... << >>`))},
+		{"&mdash;", off, p(text("—"))},
+		{"#tag", off, p(richdoc.Hashtag{Text: "tag"})},
+		{"[#tag](u)", off, p(marked("#tag", u))},
+		{"@a@e.example", off, p(richdoc.Mention{Text: "@a@e.example"})},
+		{"[@a@e.example](u)", off, p(marked("@a@e.example", u))},
+		{"a[^1]", off, p(text("a[^1]"))},
+		{"&#9;a", off, p(text("a"))},
+		{"a **&#9;**", off, p(text("a"))},
+		{"**&#32;** a", off, p(text("a"))},
+		{"[&#9;a&#10;b&#9;](u)", off, p(marked("\ta b\t", u))},
+		{"a <b\n title='x'>", off, p(text("a "), richdoc.HTMLInline{Source: "<b\ntitle='x'>"})},
+		{"a&#10;&#10;b", off, p(text("a b"))},
+		{"a&#9;  \n&#9;b&#32;", off, p(text("a"), br, text("b"))},
+		{"a  \n&#9;", off, p(text("a"))},
+		{"&nbsp;a", off, p(text("\u00a0a"))},
+		{"[ a ](u)", off, p(marked(" a ", u))},
+		{"` a`", off, p(marked(" a", code))},
+		{"$x$ $$x$$", on, p(richdoc.Maths{TeX: "x"}, space, richdoc.Maths{TeX: "x", Display: true})},
+		{"$x$ $$x$$", off, p(text("$x$ $$x$$"))},
+		{"a <b>c</b>", off, p(text("a "), richdoc.HTMLInline{Source: "<b>"}, text("c"), richdoc.HTMLInline{Source: "</b>"})},
+		{"x <!--nosig--> y", off, p(text("x "), richdoc.HTMLInline{Source: "<!--nosig-->"}, text(" y"))},
+		{"*a *b* c*", off, p(marked("a b c", italic))},
+	} {
+		t.Run(tc.source, func(t *testing.T) { checkDocument(t, r, tc.source, tc.sw, tc.want) })
+	}
+	checkDocument(t, r, "a <b\n title='x'>\n===", off, richdoc.Heading{Level: 1, Inlines: []richdoc.Inline{text("a "), richdoc.HTMLInline{Source: "<b title='x'>"}}})
+	checkDocument(t, r, "[a][x]\n\n[x]: u \"t\"", off, p(marked("a", titled)), richdoc.Kept{Source: `[x]: u "t"`})
+	checkDocument(t, r, "a[^1]\n\n[^1]: t", off, note, richdoc.FootnoteText{Label: "1", Blocks: []richdoc.Block{p(text("t"))}})
+	checkDocument(t, r, "a[^1]\n\n"+quoted, off, note, richdoc.Kept{Source: quoted})
+}
+
+func TestDocumentImageAlt(t *testing.T) {
+	r := newRenderer(t)
+	const img = "https://e.example/i.png"
+	for _, s := range []string{"alt *x*", "a `b`", "#t", "$y$", "a &copy; -- @a@e.example", "a\nb", "a  \nb"} {
+		t.Run(s, func(t *testing.T) {
+			source := "![" + s + "](" + img + ` "t")`
+			for _, e := range elements(t, renderMaths(t, r, source).Body.String()) {
+				if alt, ok := attr(e, "alt"); ok && e.Data == "img" {
+					checkDocument(t, r, source, render.MathsOn, richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Image{Src: img, Title: "t", Alt: alt}}})
+					return
+				}
+			}
+			t.Fatal("no image alt")
+		})
+	}
+}
+
+func TestTypographerTable(t *testing.T) {
+	r := newRenderer(t)
+	// Check both ends of each quotation and distinguish an apostrophe
+	// from a closing quote, even though both become the same entity.
+	for _, tc := range []struct{ typed, printed string }{
+		{"'a'", "‘a’"}, {`"a"`, "“a”"}, {"a--b", "a–b"}, {"a---b", "a—b"}, {"a...", "a…"}, {"a<<b>>", "a«b»"}, {"don't", "don’t"},
+	} {
+		if body := renderText(t, r, tc.typed, render.TrustSafe).Body.String(); !strings.Contains(body, tc.printed) {
+			t.Errorf("%q printed %q, want %q", tc.typed, body, tc.printed)
+		}
+		checkDocument(t, r, tc.typed, render.MathsOff, richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: tc.typed}}})
+	}
+}
+
+func TestDocumentOfForeignText(t *testing.T) {
+	r := newRenderer(t)
+	const kept = "> a\r\n>\r\n> [x]: u"
+	checkDocument(t, r, kept+"\r\n\r\n\t\tx", render.MathsOff, richdoc.Kept{Source: kept}, richdoc.CodeBlock{Text: "\tx"})
+	const bom = "\ufeff# a"
+	doc, err := r.Document(render.DocumentInput{Text: bom}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, heading := doc.Blocks[0].(richdoc.Heading)
+	if body := renderText(t, r, bom, render.TrustSafe).Body.String(); heading != strings.HasPrefix(body, "<h1") {
+		t.Fatalf("got %#v for %q", doc, body)
+	}
+}
+
+func TestDocumentLongRun(t *testing.T) {
+	r := newRenderer(t)
+	source := strings.Repeat("a...", render.MaxTextBytes/4)
+	doc, err := r.Document(render.DocumentInput{Text: source}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !doc.Same(richdoc.Doc{Blocks: []richdoc.Block{richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Text{Text: source}}}}}) {
+		t.Fatal("expected one unchanged text run")
 	}
 }

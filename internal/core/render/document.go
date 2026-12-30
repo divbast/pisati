@@ -261,21 +261,3 @@ func (d documentMapper) lineStart(n ast.Node) int {
 	}
 	return bytes.LastIndexByte(d.source[:pos], '\n') + 1
 }
-
-func (d documentMapper) inlines(n ast.Node) ([]richdoc.Inline, bool) {
-	var b strings.Builder
-	for child := range n.Children() {
-		text, ok := child.(*ast.Text)
-		if !ok || text.HardLineBreak() || text.Value.IsOwned() {
-			return nil, false
-		}
-		b.WriteString(text.Value.Value(d.source))
-		if text.SoftLineBreak() {
-			b.WriteByte(' ')
-		}
-	}
-	if b.Len() == 0 {
-		return nil, true
-	}
-	return []richdoc.Inline{richdoc.Text{Text: b.String()}}, true
-}
