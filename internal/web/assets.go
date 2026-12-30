@@ -96,7 +96,8 @@ const (
 	passkeyInput = "web/ts/passkey.ts"
 	// padInput is the script the pad loads beside it, which saves the text
 	// as the writer types: a build of its own, as no other page needs it.
-	padInput = "web/ts/pad.ts"
+	padInput  = "web/ts/pad.ts"
+	richInput = "web/ts/rich.ts"
 )
 
 // AssetKind is the element a page loads an asset with. The zero AssetKind
@@ -161,18 +162,18 @@ func (t AssetTag) CrossOrigin() bool {
 	return t.crossOrigin
 }
 
-// Assets is the front end as pages load it: the tags of its six entries,
+// Assets is the front end as pages load it: the tags of its entries,
 // the stylesheet, that of an embed's card, the script, the script of the
 // pages that set a password, that of the pages with a passkey ceremony,
-// and the pad's, and the handler that serves its files.
+// the pad's and the rich editor's, and the handler that serves its files.
 // Outside dev mode both come from a build's manifest; in dev mode, every
 // tag but the card's, which has none, points at the Vite dev server. An
 // Assets never changes once made, and is safe for concurrent use. The zero
 // Assets has no tags and serves nothing, as for a build with no manifest.
 type Assets struct {
-	// style, card, script, password, passkey and pad are the entries' tags:
+	// style, card, script, password, passkey, pad and rich are the entries' tags:
 	// the zero AssetTag where there is none.
-	style, card, script, password, passkey, pad AssetTag
+	style, card, script, password, passkey, pad, rich AssetTag
 	// files holds each file Handler serves, by its path in the build.
 	files map[string]file
 	// dev is the Vite dev server's origin in dev mode, and empty outside.
@@ -221,6 +222,7 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 			password: AssetTag{kind: Script, url: origin + staticURL(passwordInput), crossOrigin: true},
 			passkey:  AssetTag{kind: Script, url: origin + staticURL(passkeyInput), crossOrigin: true},
 			pad:      AssetTag{kind: Script, url: origin + staticURL(padInput), crossOrigin: true},
+			rich:     AssetTag{kind: Script, url: origin + staticURL(richInput), crossOrigin: true},
 			dev:      origin,
 		}, nil
 	}
@@ -252,6 +254,7 @@ func NewAssets(ctx context.Context, fsys fs.FS, base config.BaseURL, dev config.
 		password: m.tag(passwordInput, Script, files),
 		passkey:  m.tag(passkeyInput, Script, files),
 		pad:      m.tag(padInput, Script, files),
+		rich:     m.tag(richInput, Script, files),
 		files:    files,
 	}, nil
 }
@@ -307,6 +310,12 @@ func (a *Assets) PasskeyTag() (AssetTag, bool) {
 // in dev mode always.
 func (a *Assets) PadTag() (AssetTag, bool) {
 	return a.pad, a.pad.url != ""
+}
+
+// RichTag returns the rich editor's script tag when its entry is present
+// in the build, and always in dev mode.
+func (a *Assets) RichTag() (AssetTag, bool) {
+	return a.rich, a.rich.url != ""
 }
 
 // DevClient returns the tag of Vite's client, which keeps a page in step
@@ -425,10 +434,16 @@ func parseManifest(raw []byte) (manifest, error) {
 			}
 		}
 	}
-	// StyleTag gives a stylesheet, and ScriptTag, PasswordTag, PasskeyTag
-	// and PadTag a script, whatever the manifest says the inputs build to.
+	// StyleTag gives a stylesheet, and ScriptTag, PasswordTag, PasskeyTag,
+	// PadTag and RichTag scripts, whatever the manifest says.
 	inputs := [...]struct{ input, ext string }{
-		{styleInput, ".css"}, {cardInput, ".css"}, {scriptInput, ".js"}, {passwordInput, ".js"}, {passkeyInput, ".js"}, {padInput, ".js"},
+		{styleInput, ".css"},
+		{cardInput, ".css"},
+		{scriptInput, ".js"},
+		{passwordInput, ".js"},
+		{passkeyInput, ".js"},
+		{padInput, ".js"},
+		{richInput, ".js"},
 	}
 	for _, want := range inputs {
 		if c, ok := m[want.input]; ok && c.IsEntry && path.Ext(c.File) != want.ext {

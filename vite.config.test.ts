@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import { globSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
 import { expect, it, vi } from "vite-plus/test";
 
 import type { ConfigEnv } from "vite-plus";
@@ -218,5 +221,36 @@ it("refuses to load the configuration with a malformed certificate variable", as
   } finally {
     vi.unstubAllEnvs();
     vi.resetModules();
+  }
+});
+
+function rich(path: string): boolean {
+  const dir = resolve("web/ts/rich");
+  return path === dir || path === dir + ".ts" || path.startsWith(dir + "/");
+}
+
+// Vite would put a module shared with the editor into a separate file,
+// which the page could not check against the entry's integrity value.
+it("keeps the rich editor's imports inside its entry", () => {
+  for (const file of globSync("web/ts/**/*.ts")) {
+    if (file.endsWith(".test.ts")) {
+      continue;
+    }
+    const source = readFileSync(file, "utf8");
+    const editor = rich(resolve(file));
+    expect(source, file).not.toMatch(/\bimport\s*\(/u);
+    for (const [, specifier] of source.matchAll(/\b(?:import|from)\s*["']([^"']+)["']/gu)) {
+      if (specifier === undefined) {
+        continue;
+      }
+      if (editor) {
+        expect(specifier, file).not.toMatch(/(?:^node:|\.css(?:$|\?))/u);
+      }
+      const path = specifier.replace(/[?#].*$/u, "");
+      if (path.startsWith(".") || path.startsWith("/")) {
+        const target = path.startsWith("/") ? resolve("." + path) : resolve(dirname(file), path);
+        expect(rich(target), file).toBe(editor);
+      }
+    }
   }
 });

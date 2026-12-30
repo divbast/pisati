@@ -181,7 +181,7 @@ function addedSections(
   }
   const texts = added.texts.map((file) => {
     const text = read(`${noticesDir}${file}`);
-    if (text === undefined) {
+    if (text === undefined || text.trim() === "") {
       throw new Error(`${noticesDir}${file} is not there, and the notice of ${name} needs it`);
     }
     return `${file}:\n\n${text.trim()}`;
@@ -234,9 +234,15 @@ export function legalNotice(
   const sections = packages.map((p) => {
     const terms = termsFiles.flatMap((file) => {
       const text = read(`${p.dir}/${file}`);
-      return text === undefined ? [] : [`${file}:\n\n${text.trim()}`];
+      return text === undefined || text.trim() === "" ? [] : [`${file}:\n\n${text.trim()}`];
     });
     const added = addedSections(p.name, addedTerms[p.name], read);
+    if (
+      !terms.some((term) => term.startsWith("LICENSE")) &&
+      (addedTerms[p.name]?.texts.length ?? 0) === 0
+    ) {
+      throw new Error(`${p.name} has no licence text`);
+    }
     return [`${p.name} ${p.version}, licensed ${p.license}.`, ...terms, ...added].join("\n\n");
   });
   const body = ["This file bundles these packages:", ...sections].join("\n\n");
