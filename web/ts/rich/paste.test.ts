@@ -172,3 +172,42 @@ it("keeps pasted addresses as links", () => {
   const line = paste("text/plain", "see https://example.org/");
   expect(line?.lastChild?.marks[0]?.attrs["href"]).toBe("https://example.org/");
 });
+
+it.each(["absent", "empty", "unsupported", "unreadable"])(
+  "cancels %s clipboard data without opening a native target",
+  (kind) => {
+    const { dom, editor } = editing(post("original"));
+    const data = new DataTransfer();
+    if (kind === "unsupported") data.setData("application/json", "{}");
+    if (kind === "unreadable")
+      data.getData = () => {
+        throw new Error("Unavailable");
+      };
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: kind === "absent" ? null : data });
+    expect(dom.dispatchEvent(event)).toBe(false);
+    expect(dom.parentElement?.childElementCount).toBe(1);
+    expect(editor.state.doc.textContent).toBe("original");
+  },
+);
+
+it("pastes only after the input method commits its text", async () => {
+  const { dom, editor, type } = editing();
+  dom.dispatchEvent(new CompositionEvent("compositionstart"));
+  const data = new DataTransfer();
+  data.setData("text/plain", "river");
+  data.setData("text/html", "<b>river</b>");
+  const event = new ClipboardEvent("paste", {
+    clipboardData: data,
+    bubbles: true,
+    cancelable: true,
+  });
+  expect(dom.dispatchEvent(event)).toBe(false);
+  expect(dom.parentElement?.childElementCount).toBe(1);
+  expect(editor.state.doc.textContent).toBe("");
+  type("川");
+  dom.dispatchEvent(new CompositionEvent("compositionend"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(editor.state.doc.textContent).toBe("川river");
+  expect(editor.state.doc.firstChild?.lastChild?.marks[0]?.type.name).toBe("bold");
+});

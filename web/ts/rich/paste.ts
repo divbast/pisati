@@ -142,3 +142,38 @@ export function cleanPasted(html: string): string {
   }
   return result;
 }
+
+// Let the editor read ordinary transfers. Never let it fall back to a
+// live paste target when the transfer has no usable content.
+export function usablePaste(
+  view: { readonly composing: boolean; readonly dom: HTMLElement },
+  data: Pick<DataTransfer, "getData">,
+) {
+  const text =
+    data.getData("text/plain") ||
+    data.getData("Text") ||
+    data.getData("text/uri-list").replaceAll(/\r?\n/gu, " ");
+  const html = data.getData("text/html");
+  if (!text && !html) return false;
+  if (!view.composing) return true;
+
+  // Clipboard access ends with the event. Replay through the same filters
+  // after the input method commits, provided this editor is still mounted.
+  const { dom } = view;
+  const saved = new DataTransfer();
+  if (text) saved.setData("text/plain", text);
+  if (html) saved.setData("text/html", html);
+  dom.addEventListener(
+    "compositionend",
+    () => {
+      queueMicrotask(() => {
+        if (!dom.isConnected) return;
+        const paste = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(paste, "clipboardData", { value: saved });
+        dom.dispatchEvent(paste);
+      });
+    },
+    { once: true },
+  );
+  return false;
+}

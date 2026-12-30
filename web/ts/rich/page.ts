@@ -4,7 +4,7 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { RichBrowser } from "./browser.ts";
 import { markdown, open, type Opened } from "./open.ts";
-import { hasFiles } from "./paste.ts";
+import { hasFiles, usablePaste } from "./paste.ts";
 import { docVersion } from "./shape.ts";
 
 export interface MountParts {
@@ -241,10 +241,20 @@ export function fileEvents(form: HTMLFormElement) {
   };
   return {
     paste(
-      _view: unknown,
-      event: Pick<Event, "preventDefault"> & { readonly clipboardData: Transfer },
+      view: { readonly composing: boolean; readonly dom: HTMLElement },
+      event: Pick<Event, "preventDefault"> & {
+        readonly clipboardData: (Transfer & Pick<DataTransfer, "getData">) | null;
+      },
     ) {
-      return reject(event.clipboardData, event);
+      const data = event.clipboardData;
+      try {
+        if (reject(data, event)) return true;
+        if (data && usablePaste(view, data)) return false;
+      } catch {
+        // The clipboard can be unavailable even when a transfer was supplied.
+      }
+      event.preventDefault();
+      return true;
     },
     drop(
       _view: unknown,
