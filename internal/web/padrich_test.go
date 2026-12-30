@@ -376,6 +376,16 @@ func checkPanelFields(t *testing.T, doc *html.Node) {
 		{"table", "columns:number rows:number", "insert cancel add-row add-column delete-row delete-column align-left align-center align-right align-none delete-table"},
 	} {
 		panel := one(t, byAttr(doc, "dialog", "data-rich-panel", tc.panel), tc.panel)
+		if tc.panel != "table" {
+			problem := one(t, byAttr(panel, "p", "data-rich-address-problem", ""), tc.panel+" problem")
+			want := msg.RichLinkProblem(msg.English)
+			if tc.panel == "image" {
+				want = msg.RichImageProblem(msg.English)
+			}
+			if _, hidden := attr(problem, "hidden"); !hidden || text(problem) != want || valueOfAttr(problem, "id") == "" {
+				t.Errorf("missing hidden address problem for %s", tc.panel)
+			}
+		}
 		var fields, actions []string
 		for _, input := range all(panel, "input") {
 			key := valueOfAttr(input, "data-rich-field")

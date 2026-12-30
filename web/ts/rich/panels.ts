@@ -35,18 +35,39 @@ function show(panel: Panel, editor: Editing) {
     const values = editor.getAttributes(kind);
     for (const input of panel.querySelectorAll<HTMLInputElement>("input")) {
       input.value = String(values[input.dataset["richField"] ?? ""] ?? "");
-      input.removeAttribute("aria-invalid");
     }
+    clearAddressProblem(panel);
   }
   panel.showModal();
   panel.querySelector<HTMLElement>("input:not([hidden] *), button:not([hidden] *)")?.focus();
+}
+
+function clearAddressProblem(panel: Panel) {
+  const problem = panel.querySelector<HTMLElement>("[data-rich-address-problem]");
+  if (problem) problem.hidden = true;
+  const input = panel.querySelector("input[aria-invalid]");
+  input?.removeAttribute("aria-invalid");
+  input?.removeAttribute("aria-describedby");
+}
+
+function allowed(
+  input: { readonly value: string; readonly dataset: Readonly<DOMStringMap> },
+  schemes: readonly string[],
+) {
+  const value = input.value.trim();
+  return input.dataset["richField"] === "href" ? linkAllowed(value, schemes) : imageAllowed(value);
 }
 
 function address(panel: Panel, editor: Editing, schemes: readonly string[]) {
   const link = panel.dataset["richPanel"] === "link";
   const input = field(panel, link ? "href" : "src");
   const value = input.value.trim();
-  if (!(link ? linkAllowed(value, schemes) : imageAllowed(value))) {
+  if (!allowed(input, schemes)) {
+    const problem = panel.querySelector<HTMLElement>("[data-rich-address-problem]");
+    if (problem) {
+      problem.hidden = false;
+      input.setAttribute("aria-describedby", problem.id);
+    }
     input.setAttribute("aria-invalid", "true");
     input.focus();
     return false;
@@ -177,11 +198,29 @@ function apply(
   )
     close();
 }
+
+function watchAddress(panel: Panel, schemes: readonly string[], signal: AbortSignal) {
+  panel.addEventListener(
+    "input",
+    (event: { readonly target: unknown }) => {
+      const input = event.target;
+      if (
+        input instanceof HTMLInputElement &&
+        input.hasAttribute("aria-invalid") &&
+        allowed(input, schemes)
+      )
+        clearAddressProblem(panel);
+    },
+    { signal },
+  );
+}
+
 function bind(panel: Panel, editor: Editing, signal: AbortSignal, schemes: readonly string[]) {
   const close = () => {
     panel.close();
     editor.view.focus();
   };
+  watchAddress(panel, schemes, signal);
   panel.addEventListener(
     "click",
     (event: { readonly target: unknown }) => {

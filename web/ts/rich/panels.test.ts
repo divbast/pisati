@@ -135,3 +135,31 @@ it("adds and removes a column in a header-only table", () => {
   expect(first()?.firstChild?.childCount).toBe(1);
   editor.state.doc.check();
 });
+
+it.each([
+  ["link", "href", "ftp://e.example", "/story"],
+  ["image", "src", "http://e.example", "https://e.example/image"],
+])(
+  "explains a refused %s and clears the error on correction and reopening",
+  (kind, name, bad, good) => {
+    editing();
+    button(kind).click();
+    const input = field(name, bad);
+    const problem = document.querySelector<HTMLElement>("dialog[open] [data-rich-address-problem]");
+    press(input, "Enter");
+    expect(document.activeElement).toBe(input);
+    expect(problem?.hidden).toBe(false);
+    expect(input.getAttribute("aria-describedby")).toBe(problem?.id);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    field(name, good).dispatchEvent(new Event("input", { bubbles: true }));
+    expect(problem?.hidden).toBe(true);
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    press(field(name, bad), "Enter");
+    press(input, "Escape");
+    button(kind).click();
+    expect(problem?.hidden).toBe(true);
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+  },
+);

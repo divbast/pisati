@@ -42,7 +42,16 @@ test("a writer uses the link, image and table panels by keyboard", async ({
   const dialog = page.getByRole("dialog");
   const address = dialog.locator('[data-rich-field="href"]');
   await expect(address).toBeFocused();
+  await page.keyboard.insertText("ftp://e.example");
+  await page.keyboard.press("Enter");
+  await expectProblem(
+    page,
+    "href",
+    "Use a relative address or an HTTP, HTTPS, mailto, Gopher, or Gemini link.",
+  );
+  await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText("https://e.example");
+  await expect(dialog.getByRole("alert")).toBeHidden();
   await page.keyboard.press(tab);
   await page.keyboard.press(tab);
   await page.keyboard.press("Enter");
@@ -76,10 +85,11 @@ async function useImagePanel(page: Page, tab: string): Promise<void> {
   await page.keyboard.press(tab);
   await page.keyboard.press(tab);
   await page.keyboard.press("Enter");
-  await expect(dialog.locator('[data-rich-field="src"]')).toHaveAttribute("aria-invalid", "true");
+  await expectProblem(page, "src", "Enter an HTTPS image address.");
   await servePicture(page);
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(riverPicture);
+  await expect(dialog.getByRole("alert")).toBeHidden();
   await page.keyboard.press(tab);
   await page.keyboard.insertText("River");
   await page.keyboard.press("Enter");
@@ -161,4 +171,14 @@ async function requireCount(page: Page, name: string): Promise<void> {
     ),
   ).not.toBe("");
   await count.fill(before);
+}
+
+async function expectProblem(page: Page, name: string, words: string): Promise<void> {
+  const dialog = page.getByRole("dialog");
+  const field = dialog.locator(`[data-rich-field="${name}"]`);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toHaveText(words);
+  await expect(field).toHaveAccessibleDescription(words);
 }

@@ -292,6 +292,10 @@ func (english) richTitle() string        { return "Title (optional)" }
 func (english) richRemove() string       { return "Remove link" }
 func (english) richCancel() string       { return "Cancel" }
 func (english) richImageAddress() string { return "Image address (https)" }
+func (english) richLinkProblem() string {
+	return "Use a relative address or an HTTP, HTTPS, mailto, Gopher, or Gemini link."
+}
+func (english) richImageProblem() string { return "Enter an HTTPS image address." }
 func (english) richDescription() string  { return "Description" }
 func (english) richInsert() string       { return "Insert" }
 func (english) richColumns() string      { return "Columns" }

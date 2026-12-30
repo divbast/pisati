@@ -590,6 +590,12 @@ func RichCancel(l Lang) string { return l.text().richCancel() }
 // RichImageAddress labels the HTTPS address of an image.
 func RichImageAddress(l Lang) string { return l.text().richImageAddress() }
 
+// RichLinkProblem describes the addresses allowed for links.
+func RichLinkProblem(l Lang) string { return l.text().richLinkProblem() }
+
+// RichImageProblem explains how to correct an image address.
+func RichImageProblem(l Lang) string { return l.text().richImageProblem() }
+
 // RichDescription labels an image's alternative text.
 func RichDescription(l Lang) string { return l.text().richDescription() }
 

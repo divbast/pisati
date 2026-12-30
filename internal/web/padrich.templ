@@ -74,6 +74,7 @@ templ richPanels(l msg.Lang) {
 	<dialog data-rich-panel="link" aria-labelledby="rich-link-name">
 		<h2 id="rich-link-name">{ msg.RichLink(l) }</h2>
 		<label>{ msg.RichAddress(l) } <input type="url" data-rich-field="href"/></label>
+		<p id="rich-link-problem" data-rich-address-problem role="alert" hidden>{ msg.RichLinkProblem(l) }</p>
 		<label>{ msg.RichTitle(l) } <input type="text" data-rich-field="title"/></label>
 		@richAct("apply", msg.ApplyButton(l))
 		@richAct("remove", msg.RichRemove(l))
@@ -82,6 +83,7 @@ templ richPanels(l msg.Lang) {
 	<dialog data-rich-panel="image" aria-labelledby="rich-image-name">
 		<h2 id="rich-image-name">{ msg.RichImage(l) }</h2>
 		<label>{ msg.RichImageAddress(l) } <input type="url" data-rich-field="src"/></label>
+		<p id="rich-image-problem" data-rich-address-problem role="alert" hidden>{ msg.RichImageProblem(l) }</p>
 		<label>{ msg.RichDescription(l) } <input type="text" data-rich-field="alt"/></label>
 		<label>{ msg.RichTitle(l) } <input type="text" data-rich-field="title"/></label>
 		@richAct("insert", msg.RichInsert(l))
