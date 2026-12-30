@@ -374,6 +374,9 @@ func NewTokenCaller(acct account.Account, g apitoken.Grant, id int64, publicID a
 	return newTokenCaller(acct, g, id, publicID, name)
 }
 
+// AppTokenName is appTokenName, for the tests.
+var AppTokenName = appTokenName
+
 // AppLookup exposes the lookup used by the consent flow for tests.
 func AppLookup(d appTransport, log *slog.Logger) func(context.Context, indieauth.ClientID) ClientDetails {
 	return newAppClients(d, time.Now, log, "1.0").details

@@ -182,6 +182,7 @@ func TestCaps(t *testing.T) {
 type appReplies struct {
 	calls  int
 	status int
+	kind   string
 }
 
 func (d *appReplies) Do(ctx context.Context, _ *http.Request) (*http.Response, error) {
@@ -189,7 +190,23 @@ func (d *appReplies) Do(ctx context.Context, _ *http.Request) (*http.Response, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &http.Response{StatusCode: d.status, Body: http.NoBody}, nil
+	return &http.Response{StatusCode: d.status, Header: http.Header{"Content-Type": {d.kind}}, Body: http.NoBody}, nil
+}
+
+// TestAppStatusIsLogged: an app's site that answers with an error is told
+// apart in the log from one whose document can't be used.
+func TestAppStatusIsLogged(t *testing.T) {
+	t.Parallel()
+	for status, want := range map[int]string{
+		http.StatusBadGateway: "kind=status status=502", http.StatusOK: "kind=response status=200",
+	} {
+		var logs strings.Builder
+		d := &appReplies{status: status, kind: "application/json"}
+		app.AppLookup(d, slog.New(slog.NewTextHandler(&logs, nil)))(t.Context(), clientID(t, appURL))
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("logged %q, want %q", logs.String(), want)
+		}
+	}
 }
 
 func TestCacheTimes(t *testing.T) {

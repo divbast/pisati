@@ -2313,7 +2313,7 @@ func TestConsentTexts(t *testing.T) {
 		app.AppFaultClientID:  "The app's address isn't one this site accepts.",
 		app.AppFaultRedirect:  "The address the app wants to return you to isn't one it has shown to be its own.",
 		app.AppFaultTooLong:   "The app's request is too long.",
-		app.AppFaultNoBlog:    "None of your blogs can be used with apps. A blog that is private or behind a password can't be.",
+		app.AppFaultNoBlog:    "None of your blogs can be used with apps. A blog can't be when it is private, behind a password, or on a site that only members can read.",
 		app.AppFaultSuspended: "This blog is suspended, so no app can be approved for it.",
 		app.AppFaultEnded:     "This request has ended. Go back to the app and start again.",
 	} {

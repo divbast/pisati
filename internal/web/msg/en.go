@@ -2784,7 +2784,7 @@ func (english) consentProblem(why app.ConsentFault) string {
 	case app.AppFaultTooLong:
 		return "The app's request is too long."
 	case app.AppFaultNoBlog:
-		return "None of your blogs can be used with apps. A blog that is private or behind a password can't be."
+		return "None of your blogs can be used with apps. A blog can't be when it is private, behind a password, or on a site that only members can read."
 	case app.AppFaultSuspended:
 		return "This blog is suspended, so no app can be approved for it."
 	case app.AppFaultEnded:

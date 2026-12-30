@@ -73,7 +73,7 @@ func appQuery() url.Values {
 		"client_id": {"https://EXAMPLE.com"}, "redirect_uri": {"https://EXAMPLE.com/back?x=private"},
 		"state": {"hello"}, "response_type": {"code"},
 		"code_challenge": {strings.Repeat("A", 43)}, "code_challenge_method": {"S256"},
-		"scope": {"draft media create draft profile read delete update"}, "me": {"https://BLOG.example/alice/"},
+		"scope": {"draft media create draft profile read delete update"}, "me": {"https://BLOG.example/alice"},
 	}
 }
 
@@ -402,6 +402,23 @@ func TestWaitingRequests(t *testing.T) {
 		w.clock.set(at.Add(time.Since(start)))
 		wantAppFault(t, second(w.apps.Refuse(t.Context(), w.session, secondConsent.Handle)), app.AppFaultEnded)
 	})
+}
+
+// TestTokenNameKeepsTheHost: a name too long for a token's is cut in the
+// app's own part, which anyone may choose, and never in its host.
+func TestTokenNameKeepsTheHost(t *testing.T) {
+	t.Parallel()
+	host := strings.Repeat("a", apitoken.MaxNameChars) + ".example.com"
+	for _, c := range []struct{ name, host, want string }{
+		{"Pen", "example.com", "Pen (example.com)"},
+		{strings.Repeat("é", 60), "example.com", strings.Repeat("é", apitoken.MaxNameChars-14) + " (example.com)"},
+		{"Pen", host, host[len(host)-apitoken.MaxNameChars:]},
+	} {
+		got, err := app.AppTokenName(c.name, c.host)
+		if err != nil || got.String() != c.want {
+			t.Errorf("%s at %s: %q, %v; want %q", c.name, c.host, got.String(), err, c.want)
+		}
+	}
 }
 
 func TestRefuseSendsAccessDenied(t *testing.T) {

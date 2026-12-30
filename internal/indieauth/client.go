@@ -70,7 +70,11 @@ func clientDocument(base *url.URL, body []byte) (Client, error) {
 		URI       string   `json:"client_uri"`
 		Redirects []string `json:"redirect_uris"`
 	}
-	if json.Unmarshal(body, &doc) != nil || doc.ID != base.String() {
+	if json.Unmarshal(body, &doc) != nil {
+		return Client{}, errClient
+	}
+	// base is in the one form ParseClientID gives; the document may use any.
+	if id, err := ParseClientID(doc.ID); err != nil || id.String() != base.String() {
 		return Client{}, errClient
 	}
 	c := Client{Name: cleanName(doc.Name), URI: doc.URI, Fetched: true}

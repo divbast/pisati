@@ -108,6 +108,18 @@ func TestJSONClientIDMustMatch(t *testing.T) {
 	}
 }
 
+// TestJSONClientIDInAnyForm: the document may write its own address in any
+// form ParseClientID takes for the same one.
+func TestJSONClientIDInAnyForm(t *testing.T) {
+	for _, host := range []string{"App.Example", "app.example:443"} {
+		own := strings.Replace(appURL, "app.example", host, 1)
+		p := page{kind: "application/json", body: `{"client_id":"` + own + `","client_name":"Ink"}`}
+		if c, err := ia.FetchClient(t.Context(), &p, clientID(t, appURL)); err != nil || c.Name != "Ink" {
+			t.Errorf("%s: %+v, %v", own, c, err)
+		}
+	}
+}
+
 func TestClientJSONFieldNames(t *testing.T) {
 	for _, body := range []string{
 		`{"CLIENT_ID":"` + appURL + `"}`,

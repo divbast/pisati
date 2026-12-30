@@ -86,7 +86,7 @@ func (a *Apps) wait(s Session, q url.Values, req indieauth.AuthRequest, c Consen
 	}
 	hint, hintErr := indieauth.ParseClientID(req.Me)
 	for i, b := range c.Blogs {
-		c.Blogs[i].Hinted = hintErr == nil && hint.String() == a.Me(b.Name)
+		c.Blogs[i].Hinted = hintErr == nil && strings.TrimSuffix(hint.String(), "/") == strings.TrimSuffix(a.Me(b.Name), "/")
 		p.blogs = append(p.blogs, b.ID)
 	}
 	handle, err := drawToken(a.rnd, "a consent handle")
@@ -310,13 +310,18 @@ func (p pendingApp) decision(d ConsentDecision) (tokenForm, error) {
 	return f, nil
 }
 
+// appTokenName names the token of the app at host that calls itself name.
+// The name is the app's own claim, so a label too long is cut there; a
+// host too long alone keeps its end, which says whose it is.
 func appTokenName(name, host string) (apitoken.Name, error) {
-	label := host
-	if name != "" {
-		label = name + " (" + host + ")"
+	at := []rune(host)
+	at = at[max(0, len(at)-apitoken.MaxNameChars):]
+	label := string(at)
+	chars := []rune(name)
+	if room := apitoken.MaxNameChars - len(at) - len(" ()"); room > 0 && name != "" {
+		label = strings.TrimSpace(string(chars[:min(len(chars), room)])) + " (" + label + ")"
 	}
-	chars := []rune(label)
-	return apitoken.NewName(string(chars[:min(len(chars), apitoken.MaxNameChars)]))
+	return apitoken.NewName(label)
 }
 
 func (p pendingApp) row(code auth.Token, blogID int64, f tokenForm, now time.Time) storedb.InsertAppCodeParams {

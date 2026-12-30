@@ -10,14 +10,24 @@ import (
 	"time"
 )
 
-// ErrorRedirect returns an authorization failure with state and issuer.
+// ErrorRedirect returns an authorization failure with issuer, and state
+// unless the request had none.
 func ErrorRedirect(r Redirect, code ErrorCode, description, state, issuer string) string {
-	return r.With(url.Values{"error": {string(code)}, "error_description": {description}, "state": {state}, "iss": {issuer}})
+	return redirect(r, url.Values{"error": {string(code)}, "error_description": {description}}, state, issuer)
 }
 
-// CodeRedirect returns an authorization success with state and issuer.
+// CodeRedirect returns an authorization success with issuer, and state
+// unless the request had none.
 func CodeRedirect(r Redirect, code, state, issuer string) string {
-	return r.With(url.Values{"code": {code}, "state": {state}, "iss": {issuer}})
+	return redirect(r, url.Values{"code": {code}}, state, issuer)
+}
+
+func redirect(r Redirect, params url.Values, state, issuer string) string {
+	params.Set("iss", issuer)
+	if state != "" {
+		params.Set("state", state)
+	}
+	return r.With(params)
 }
 
 // Profile exposes the public blog name and address.
