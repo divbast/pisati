@@ -112,7 +112,7 @@ func (r *Renderer) draw(ctx context.Context, post account.PublicID, in render.In
 	error,
 ) {
 	var outcome mathsOutcome
-	out, err := r.core.Render(in, r.mathsIn(ctx, post, &outcome))
+	out, err := r.core.Render(in, r.mathsIn(ctx, "post", post, &outcome))
 	return out, outcome, err
 }
 

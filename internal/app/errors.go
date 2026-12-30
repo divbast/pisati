@@ -71,6 +71,13 @@ type InvalidError struct {
 // it, and never build one from what a request holds.
 type Field string
 
+const (
+	// FieldDrawKind names the editor's drawing kind.
+	FieldDrawKind Field = "kind"
+	// FieldDrawSource names the editor's drawing source.
+	FieldDrawSource Field = "source"
+)
+
 // Reason is the rule an input breaks: one of the constants below, which a
 // transport maps each to a message of its own. It is a number, so it can
 // carry no text of the input's. The zero Reason is unspecified. The set

@@ -37,13 +37,13 @@ func transient(err error) bool {
 		errors.Is(err, maths.ErrRuntime)
 }
 
-// mathsIn returns the core's Maths for one render of the post post: the
+// mathsIn returns the core's Maths for one render of a post or blog: the
 // engine drawing each span under ctx, which a closure holds, as the core
 // takes no context. A span the engine gives no MathML is not drawn, and
 // the core shows its TeX; one whose MathML the allow-list refused is
-// logged at warn. A span not drawn for a reason that passes sets
+// logged at warn with key and id. A span not drawn for a reason that passes sets
 // *outcome to mathsTransient.
-func (r *Renderer) mathsIn(ctx context.Context, post account.PublicID, outcome *mathsOutcome) render.MathsFunc {
+func (r *Renderer) mathsIn(ctx context.Context, key string, id account.PublicID, outcome *mathsOutcome) render.MathsFunc {
 	return func(spans []render.MathSpan) []render.MathResult {
 		in := make([]maths.Span, len(spans))
 		for i, s := range spans {
@@ -62,7 +62,7 @@ func (r *Renderer) mathsIn(ctx context.Context, post account.PublicID, outcome *
 				if errors.Is(res.Err, maths.ErrUnchecked) {
 					// The kind alone: the error names the element or
 					// attribute, which the writer's TeX made.
-					r.log.WarnContext(ctx, "a maths expression could not be checked", "post", post.String(),
+					r.log.WarnContext(ctx, "a maths expression could not be checked", key, id.String(),
 						"reason", maths.ErrUnchecked.Error())
 				}
 				continue
