@@ -304,10 +304,11 @@ func TestRevokeFromTheList(t *testing.T) {
 	}
 }
 
-// TestAPIOffKeepsRevoke: with the site's API off, the list says so in
-// place of the link to the form, and still revokes; the form's page and
-// the form show that list, and make nothing.
-func TestAPIOffKeepsRevoke(t *testing.T) {
+// TestTokensOffKeepsRevoke: with the site's API and writing apps off, the
+// list says so in place of the link to the form, and still revokes; the
+// form's page and the form show that list, and make nothing. With apps on,
+// a token can be made again.
+func TestTokensOffKeepsRevoke(t *testing.T) {
 	t.Parallel()
 	l := msg.English
 
@@ -327,8 +328,8 @@ func TestAPIOffKeepsRevoke(t *testing.T) {
 			continue
 		}
 		doc := parse(t, w)
-		if !strings.Contains(text(doc), msg.TokenAPIOff(l)) {
-			t.Errorf("%s does not say the API is off", what)
+		if !strings.Contains(text(doc), msg.TokensOff(l)) {
+			t.Errorf("%s does not say that no token can be made", what)
 		}
 		if len(byAttr(doc, "a", "href", "/account/tokens/new")) != 0 || len(byAttr(doc, "form", "action", "/account/tokens")) != 0 {
 			t.Errorf("%s offers to make a token", what)
@@ -339,10 +340,14 @@ func TestAPIOffKeepsRevoke(t *testing.T) {
 		t.Errorf("%d tokens, want the one made before", n)
 	}
 	wantRedirect(t, p.postFromPage("/account/tokens", "/account/tokens/"+id+"/revoke", url.Values{}, uma.cookie),
-		"/account/tokens", "the revoke with the API off")
+		"/account/tokens", "the revoke with tokens off")
 	if n := p.count(`SELECT count(*) FROM api_tokens WHERE ended_why = 'revoked'`); n != 1 {
 		t.Errorf("%d tokens revoked, want the one", n)
 	}
+
+	// A token of one blog works with writing apps alone.
+	p.exec(`UPDATE site_settings SET apps = 1`)
+	p.makeToken(uma, "pen")
 }
 
 // TestTokenPagesWithoutJavaScript: the token pages load no script of

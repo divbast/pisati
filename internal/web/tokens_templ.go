@@ -22,7 +22,7 @@ import (
 )
 
 // tokensContent is the list of the account's tokens: its heading and what
-// a token is; while the site's API is off, the line that says so, and
+// a token is; while the site's API and apps are off, the line that says so, and
 // otherwise the link to the form that makes one; then the tokens, the
 // live ones first, each with a button that revokes it, described by its
 // name, then those that ended, until the sweep removes them. Every form
@@ -74,15 +74,15 @@ func tokensContent(l msg.Lang, v tokensView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		if v.apiOff {
+		if v.tokensOff {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<p>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var4 string
-			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(msg.TokenAPIOff(l))
+			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(msg.TokensOff(l))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/tokens.templ`, Line: 24, Col: 25}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/web/tokens.templ`, Line: 24, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {

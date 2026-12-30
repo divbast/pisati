@@ -1660,8 +1660,8 @@ func (english) tokenTooMany(n int) string {
 	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before making another."
 }
 
-func (english) tokenAPIOff() string {
-	return "The API is turned off on this site, so new tokens can't be made. You can still revoke the ones below."
+func (english) tokensOff() string {
+	return "The API and writing apps are turned off on this site, so new tokens can't be made. You can still revoke the ones below."
 }
 
 // tokenScopeHint says what a token with the scope sc may do.

@@ -2538,9 +2538,9 @@ func TokenBadName(l Lang, most int) string { return l.text().tokenBadName(most) 
 // it may.
 func TokenTooMany(l Lang, n int) string { return l.text().tokenTooMany(n) }
 
-// TokenAPIOff says no new token can be made while the site's API is off,
+// TokensOff says no new token can be made while the site's API and apps are off,
 // and that the tokens listed can still be revoked.
-func TokenAPIOff(l Lang) string { return l.text().tokenAPIOff() }
+func TokensOff(l Lang) string { return l.text().tokensOff() }
 
 // EmailHeading heads the account's email page, and its link.
 func EmailHeading(l Lang) string { return l.text().emailHeading() }
