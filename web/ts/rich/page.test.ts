@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import type { Answer } from "./browser.ts";
 import { mountOn } from "./mount.ts";
 import { enhanceRich, type Mount } from "./page.ts";
+import { pause } from "./readback.ts";
 import { article, FakeBrowser, kept, ok, post } from "./richfixture.ts";
 
 class View implements Mount {
@@ -50,7 +51,7 @@ beforeEach(() => {
   browser = new FakeBrowser();
   view = new View();
   document.body.innerHTML = `<form data-pad data-rich data-rich-version="1" data-rich-label="Words"
-  data-rich-endpoint="/blogs/{blog}/editor/" data-rich-different="Different" data-rich-failed="Failed" data-rich-code-font="Code">
+  data-rich-endpoint="/blogs/{blog}/editor/" data-rich-different="Different" data-rich-failed="Failed" data-rich-code-font="Code" data-rich-read-back="Read back">
   <textarea name="text" id="text">old
 </textarea><input type="hidden" name="wrote" value="pad">
   <div hidden data-rich-toolbar></div><div hidden data-rich-area></div><p id="hint" hidden data-rich-hint></p><p data-rich-note></p>
@@ -276,4 +277,17 @@ it("history without a replacement keeps the editor and its changes", async () =>
   expect(inputs).toBe(1);
   expect(box.value).toBe("new");
   visible(true);
+});
+
+it("shows the read-back notice and takes it back", async () => {
+  await start(article("old"), kept);
+  view.change?.(post("first"));
+  browser.answers.push(ok({ doc: post("other").toJSON() as unknown }));
+  await vi.advanceTimersByTimeAsync(pause);
+  expect(browser.sent.at(-1)?.url).toBe("/blogs/a/editor/document");
+  expect(element("[data-rich-note]").textContent).toBe("Read back");
+  view.change?.(post("new"));
+  browser.answers.push(ok({ doc: post("new").toJSON() as unknown }));
+  await vi.advanceTimersByTimeAsync(pause);
+  expect(element("[data-rich-note]").textContent).toBe("");
 });

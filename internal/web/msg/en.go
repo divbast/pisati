@@ -256,6 +256,10 @@ func (english) richHint() string {
 func (english) richFiles() string {
 	return "Files can't be pasted or dropped here. Add an image by its address, with the Image button."
 }
+
+func (english) richReadBack() string {
+	return "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."
+}
 func (english) richFormatting() string   { return "Formatting" }
 func (english) richBold() string         { return "Bold" }
 func (english) richItalic() string       { return "Italic" }

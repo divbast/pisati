@@ -299,6 +299,7 @@ func richScriptData(l msg.Lang) templ.Attributes {
 		"data-rich-failed":           msg.RichFailed(l),
 		"data-rich-code-font":        msg.RichCodeFont(l),
 		"data-rich-files":            msg.RichFiles(l),
+		"data-rich-read-back":        msg.RichReadBack(l),
 		"data-rich-tex":              msg.RichTeX(l),
 		"data-rich-own-line":         msg.RichOwnLine(l),
 		"data-rich-stale":            msg.RichStale(l),

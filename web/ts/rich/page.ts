@@ -5,6 +5,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import type { RichBrowser } from "./browser.ts";
 import { markdown, open, type Opened } from "./open.ts";
 import { hasFiles, usablePaste } from "./paste.ts";
+import { readBack } from "./readback.ts";
 import { docVersion } from "./shape.ts";
 
 export interface MountParts {
@@ -196,7 +197,8 @@ function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, contro
       area.className = "font-" + face;
       mount = mountOn(parts);
       mount.setDoc(result.doc, result.maths);
-      mount.onChange(changes(result, () => generation === current, controls));
+      const source = { url, font: face, live: () => generation === current };
+      mount.onChange(changes(parts, result, source, controls));
       const focused = controls.focused();
       show(true);
       if (focused) mount.focus();
@@ -208,22 +210,42 @@ function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, contro
       mount = undefined;
     }
   };
-
   return { start, cancel };
 }
 
+interface Source {
+  readonly url: string;
+  readonly font: string;
+  /** Whether the editor still shows the document opened from here. */
+  readonly live: () => boolean;
+}
+
+function reading({ form, browser }: MountParts, { url, font, live }: Source, maths: boolean) {
+  const note = form.querySelector("[data-rich-note]");
+  const notice = form.dataset["richReadBack"] ?? "";
+  const send = (text: string) => browser.post(url + "document", { text, font });
+  return readBack(browser, send, maths, (differs) => {
+    // A reading that agrees takes back only its own notice.
+    if (note && live() && (differs || note.textContent === notice))
+      note.textContent = differs ? notice : "";
+  });
+}
+
 function changes(
+  parts: MountParts,
   result: Extract<Opened, { kind: "opened" }>,
-  current: () => boolean,
+  source: Source,
   controls: Controls,
 ) {
+  const check = reading(parts, source, result.maths);
   let last = result.written;
   return (node: PMNode) => {
-    if (!current() || !controls.reconcile()) return;
+    if (!source.live() || !controls.reconcile()) return;
     const next = markdown(node, result.maths);
     if (next !== last) {
       last = next;
       controls.write(next);
+      check(next, node);
     }
   };
 }

@@ -482,6 +482,9 @@ func RichHint(l Lang) string { return l.text().richHint() }
 // RichFiles explains how to insert an image in place of a dropped file.
 func RichFiles(l Lang) string { return l.text().richFiles() }
 
+// RichReadBack warns that the saved Markdown reads back as other formatting than the editor shows.
+func RichReadBack(l Lang) string { return l.text().richReadBack() }
+
 // RichFormatting names the toolbar.
 func RichFormatting(l Lang) string { return l.text().richFormatting() }
 

@@ -284,6 +284,7 @@ func TestRichPage(t *testing.T) {
 		"-failed":           msg.RichFailed(msg.English),
 		"-code-font":        msg.RichCodeFont(msg.English),
 		"-files":            msg.RichFiles(msg.English),
+		"-read-back":        msg.RichReadBack(msg.English),
 		"-tex":              msg.RichTeX(msg.English),
 		"-own-line":         msg.RichOwnLine(msg.English),
 		"-stale":            msg.RichStale(msg.English),
