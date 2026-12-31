@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { expect, it } from "vite-plus/test";
-import { relabel } from "./footnotes.ts";
 import { markdown } from "./open.ts";
 import { cleanPasted } from "./paste.ts";
 import { editing, post } from "./richfixture.ts";
@@ -71,9 +70,11 @@ it("reads forged TeX that is not one formula as text", () => {
   );
 });
 
-it("carries a formula of two lines, which the blog reads, through a copy and a paste", () => {
-  const formula = schema.node("maths", { tex: "a\nb", display: true });
-  const { editor } = editing(schema.node("doc", null, schema.node("paragraph", null, formula)));
+it.each([
+  ["a formula of two lines", schema.node("paragraph", null, schema.node("maths", { tex: "a\nb" }))],
+  ["a maths block with an empty line", schema.node("mathsBlock", { tex: "a\n\nb" })],
+])("carries %s, which the blog reads, through a copy and a paste", (_, node) => {
+  const { editor } = editing(schema.node("doc", null, node));
   const before = markdown(editor.state.doc, true);
   editor.commands.selectAll();
   const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
@@ -97,10 +98,24 @@ it("ends emphasis it added from a style where the styled element ends", () => {
   );
 });
 
-it("lets a footnote's text dragged to another place keep its label", () => {
+it.each<readonly [string, boolean, readonly string[]]>([
+  ["moved", true, ["1"]],
+  ["copied", false, ["1", "2"]],
+])("gives a footnote's text that a drag %s the label it then needs", (_, move, labels) => {
   const { editor } = editing(schema.node("doc", null, [para("p", "1"), note("1", "n"), para("")]));
-  editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
-  const slice = editor.state.selection.content();
-  expect(relabel(slice, { state: editor.state, dragging: { move: true } }).eq(slice)).toBe(true);
-  expect(relabel(slice, { state: editor.state, dragging: { move: false } }).eq(slice)).toBe(false);
+  const from = editor.state.doc.child(0).nodeSize;
+  const text = editor.state.doc.child(1);
+  const tr = editor.state.tr.insert(editor.state.doc.content.size, text);
+  if (move) tr.delete(from, from + text.nodeSize);
+  editor.view.dispatch(tr.setMeta("uiEvent", "drop"));
+  const found = editor.state.doc.children.filter((node) => node.type.name === "footnoteText");
+  expect(found.map((node) => String(node.attrs["label"]))).toEqual(labels);
+});
+
+it("adds no emphasis around the parts of a table, and keeps an end tag in its table", () => {
+  expect(cleanPasted('<table><tr style="font-weight:bold"><td>a</table><p>after</p>')).toBe(
+    "<table><tr><td>a</table><p>after</p>",
+  );
+  const stray = "<div><table><tr><th>a</th></div><th>b</th></tr></table></div>";
+  expect(cleanPasted(stray)).toBe(stray);
 });

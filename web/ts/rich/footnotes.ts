@@ -1,68 +1,64 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
-import { Plugin, type EditorState } from "@tiptap/pm/state";
+import { combineTransactionSteps, getChangedRanges } from "@tiptap/core";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-function labels(doc: Pick<PMNode, "descendants">) {
+function labels(doc: PMNode) {
   const marks = new Set<string>();
   const texts = new Set<string>();
-  /** The texts that are nodes of their own, which can take another label. */
-  const nodes = new Set<string>();
+  /** The texts inside blocks kept as source, which can take no other label. */
+  const sources = new Set<string>();
   doc.descendants((node) => {
     const label = String(node.attrs["label"]);
     if (node.type.name === "footnoteMark") marks.add(label);
-    if (node.type.name === "footnoteText") {
-      texts.add(label);
-      nodes.add(label);
-    }
+    if (node.type.name === "footnoteText") texts.add(label);
     if (node.type.name === "kept") {
-      for (const match of node.textContent.matchAll(/\[\^([^\]\r\n]+)\]:/gu))
+      for (const match of node.textContent.matchAll(/\[\^([^\]\r\n]+)\]:/gu)) {
         texts.add(String(match[1]));
+        sources.add(String(match[1]));
+      }
     }
   });
-  return { marks, texts, nodes };
+  return { marks, texts, sources };
 }
 
-function relabelled(fragment: Fragment, names: ReadonlyMap<string, string>): Fragment {
-  return Fragment.fromArray(
-    fragment.content.map((node) => {
-      const name = names.get(String(node.attrs["label"]));
-      const content = relabelled(node.content, names);
-      return name !== undefined && node.type.name.startsWith("footnote")
-        ? node.type.create({ ...node.attrs, label: name }, content, node.marks)
-        : node.copy(content);
-    }),
-  );
-}
-
-/** Give a pasted footnote text a label of its own, with its marks, when
- * the post already has a text under its label: one label takes one
- * text, so the pasted one would replace the other on the page. */
-export function relabel(
-  slice: Readonly<Pick<Slice, "content" | "openStart" | "openEnd">>,
-  view: {
-    readonly state: Pick<EditorState, "doc" | "tr">;
-    readonly dragging: { readonly move: boolean } | null;
-  },
-): Slice {
-  // A paste replaces the selection and a drag moves it, so its labels
-  // are free again. A drag that copies leaves it where it is.
-  const stays = view.dragging?.move === false;
-  const here = labels(stays ? view.state.doc : view.state.tr.deleteSelection().doc);
-  const pasted = labels(slice.content);
+// Whatever a paste or a drop brings, one label takes one text: a second
+// text under it would replace the first on the page. A text that came
+// with the paste takes a free number, and the marks that came with it
+// follow. This looks at the post after the change, so it holds however
+// the text arrived and whether or not the paste replaced something.
+function distinct(transactions: readonly Transaction[], old: EditorState, state: EditorState) {
+  const ranges: (readonly [number, number])[] = [];
+  for (const { newRange } of getChangedRanges(combineTransactionSteps(old.doc, [...transactions])))
+    ranges.push([newRange.from, newRange.to]);
+  const came: { readonly pos: number; readonly label: string; readonly text: boolean }[] = [];
+  const here = labels(state.doc);
+  const stayed = new Set<string>();
+  state.doc.descendants((node, pos) => {
+    const text = node.type.name === "footnoteText";
+    if (!text && node.type.name !== "footnoteMark") return;
+    const label = String(node.attrs["label"]);
+    if (ranges.some(([from, to]) => pos >= from && pos < to)) came.push({ pos, label, text });
+    else if (text) stayed.add(label);
+  });
   const names = new Map<string, string>();
-  const used = new Set([...here.marks, ...here.texts, ...pasted.marks, ...pasted.texts]);
   let number = 1;
-  for (const label of pasted.nodes) {
-    if (!here.texts.has(label)) continue;
-    while (used.has(String(number))) number++;
-    used.add(String(number));
+  for (const { label, text } of came) {
+    const taken = stayed.has(label) || here.sources.has(label);
+    if (!text || !taken || names.has(label)) continue;
+    while (here.marks.has(String(number)) || here.texts.has(String(number))) number++;
+    here.texts.add(String(number));
     names.set(label, String(number));
   }
-  const content = names.size === 0 ? slice.content : relabelled(slice.content, names);
-  return new Slice(content, slice.openStart, slice.openEnd);
+  const { tr } = state;
+  for (const { pos, label } of came) {
+    const name = names.get(label);
+    if (name !== undefined) tr.setNodeAttribute(pos, "label", name);
+  }
+  return names.size === 0 ? null : tr;
 }
 
 export function footnote(state: EditorState) {
@@ -196,5 +192,9 @@ export function footnotes(form: HTMLFormElement) {
         return this.getState(state);
       },
     },
+    appendTransaction: (transactions, old, state) =>
+      transactions.some((tr) => ["paste", "drop"].includes(String(tr.getMeta("uiEvent"))))
+        ? distinct(transactions, old, state)
+        : null,
   });
 }

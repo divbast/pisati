@@ -186,16 +186,19 @@ class Opened {
     if (end) {
       // A table's own end tag ends its element from anywhere inside it:
       // one tag left open in a cell must not take in what follows the
-      // table. Any other end tag stays inside the cell it is in.
+      // table. Any other end tag stays inside its cell and its table.
       const at = this.last(name);
-      if (at >= 0 && (tableParts.has(name) || at > cell)) return result + this.closed(at);
+      const reach = Math.max(cell, this.last("table"));
+      if (at >= 0 && (tableParts.has(name) || at > reach)) return result + this.closed(at);
       return result + (emit ? `</${name}>` : "");
     }
     // A cell or a row ends the cell before it, whose end tag can be left
     // out, unless a table inside that cell is its own.
     if (cell > this.last("table") && (cells.has(name) || name === "tr"))
       result += this.closed(cell);
-    const { tag, open, close } = formatting(this.kind(name), style);
+    // Emphasis fits in a cell, not around a row or a table's other parts.
+    const styled = tableParts.has(name) && !cells.has(name) ? "" : style;
+    const { tag, open, close } = formatting(this.kind(name), styled);
     if (emit) result += `<${tag}${attrs}>`;
     if (empty.has(name)) return result;
     this.push({ name, marks: close, tag: emit ? `</${tag}>` : "" });

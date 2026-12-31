@@ -119,8 +119,10 @@ function form(inline: boolean, display: boolean) {
 
 // TeX from a clipboard that is not one formula stays the text it is. A
 // formula of several lines is one the blog may read, so its lines are
-// judged as one. An empty line ends any formula.
+// judged as one. An empty line ends a formula inside the text: a maths
+// block is written between fences, which hold any TeX.
 function pastable(tex: string, kind: "inline" | "display" | "block"): boolean {
+  if (kind === "block") return true;
   const lines = tex.replaceAll("\r\n", "\n");
   return !/\n\s*\n/u.test(lines) && oneExpression(lines.replaceAll("\n", " "), kind, false);
 }
