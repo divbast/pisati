@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/divbast/pisati/internal/app"
 	"github.com/divbast/pisati/internal/core/account"
@@ -140,9 +141,12 @@ func (c mpCall) changeTags(e *app.Edit, op micropub.Update) (bool, error) {
 		return false, err
 	}
 	if content {
+		was := text
 		text = first(op.Replace, "content")
-		// As on creation, categories alone cannot supply the post.
-		if empty(app.Edit{Title: e.Title, Text: text}) {
+		// As on creation, categories alone cannot supply the post. One
+		// that is its hashtags alone already reads as no text in source,
+		// and an app sends that back.
+		if strings.TrimSpace(was) != "" && empty(app.Edit{Title: e.Title, Text: text}) {
 			return false, invalid(noContent)
 		}
 	}

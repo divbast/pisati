@@ -400,6 +400,15 @@ func TestTextAndTagsRoundTrip(t *testing.T) {
 			t.Errorf("after %s got %q", step.change, props)
 		}
 	}
+	// A post of hashtags alone reads as no text, and takes that back.
+	only := p.create("content=" + url.QueryEscape("#Paris"))
+	p.send(204, update(only, `"replace":{"content":[""],"category":["Paris"]}`))
+	if props := p.sourceProperties(only); !slices.Equal(props["content"], []string{""}) || !slices.Equal(props["category"], []string{"Paris"}) {
+		t.Errorf("a post of hashtags alone came back as %q", props)
+	}
+	p.send(400, update(only, `"replace":{"content":[""],"category":[]}`))
+	// Any other post keeps its text: categories alone cannot supply one.
+	p.send(400, update(at, `"replace":{"content":[""],"category":["Rome"]}`))
 }
 
 func TestKeepDraft(t *testing.T) {
