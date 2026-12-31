@@ -110,7 +110,11 @@ function tokens(parent: PMNode, rest: boolean): readonly PMNode[] {
   const keep: boolean[] = [];
   for (const [i, node] of visible.entries()) {
     if (!token(node)) continue;
-    const ok = readable(parent.copy(Fragment.fromArray(visible)), i);
+    // A fragment joins texts that share their marks, so the token's
+    // place in the line is found by where it starts, not by i.
+    const line = parent.copy(Fragment.fromArray(visible));
+    const start = visible.slice(0, i).reduce((size, before) => size + before.nodeSize, 0);
+    const ok = readable(line, line.resolve(start).index());
     keep.push(ok);
     if (!ok) visible[i] = plainToken(node);
   }

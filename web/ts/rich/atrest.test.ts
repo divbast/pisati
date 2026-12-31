@@ -173,3 +173,9 @@ it("keeps a tag only where the delimiter after it cannot join it", () => {
 it("writes a backslash before a line break so that the break is still read", () => {
   expect(markdown(doc([p(t("a\\"), br, t("b"))]), true)).toBe("a&#92;\\\nb");
 });
+
+it("judges each tag of a line by its own neighbours, after one before it is refused", () => {
+  const other = { type: "hashtag", attrs: { text: "b" } };
+  const line = doc([p(t("see x"), tag, t(" and "), other, t(" m"))]);
+  expect(markdown(line, true)).toBe("see x\\#tag and #b m");
+});
