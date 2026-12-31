@@ -16,7 +16,7 @@ type (
 )
 
 func TestUnknownKindKeepsItsBlock(t *testing.T) {
-	parser := newBodyParser(nil)
+	parser := newBoundedParser(nil).tables
 	for _, tc := range []struct{ where, source string }{
 		{"block", "first\r\nsecond"},
 		{"list", "- first\r\n  second"},

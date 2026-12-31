@@ -31,7 +31,9 @@ const MaxDocumentBytes = 16 * MaxTextBytes
 // Document returns the editor's document of in.Text, read by the parser
 // Render uses. Draw requests published maths and code drawings. With
 // maths on, drawing requires a non-nil m. It returns ErrDocumentTooLarge
-// for a text whose document would be larger than MaxDocumentBytes.
+// for a text whose document would be larger than MaxDocumentBytes, and
+// for one Render reads without its tables or some of its reference
+// links: writing that document would change the text.
 func (r *Renderer) Document(in DocumentInput, m Maths) (richdoc.Doc, error) {
 	if len(in.Text) > MaxTextBytes {
 		return richdoc.Doc{}, ErrTextTooLong
@@ -53,7 +55,11 @@ func (r *Renderer) Document(in DocumentInput, m Maths) (richdoc.Doc, error) {
 			d.maths = m
 		}
 	}
-	doc, err := d.document(p.Parse(d.source))
+	root, whole := p.parse(d.source)
+	if !whole {
+		return richdoc.Doc{}, ErrDocumentTooLarge
+	}
+	doc, err := d.document(root)
 	if err == nil && doc.Size() > MaxDocumentBytes {
 		return richdoc.Doc{}, ErrDocumentTooLarge
 	}

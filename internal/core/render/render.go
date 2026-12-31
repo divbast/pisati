@@ -93,8 +93,8 @@ type Renderer struct {
 	clock       Clock
 	fingerprint Fingerprint
 	highlighter highlighter
-	plain       parser.Parser
-	maths       parser.Parser
+	plain       *bodyParser
+	maths       *bodyParser
 	line        parser.Parser
 	html        ghtml.Renderer
 	lineHTML    ghtml.Renderer
@@ -117,13 +117,13 @@ func New(c Config) (*Renderer, error) {
 		clock:       c.Clock,
 		fingerprint: c.Fingerprint,
 		highlighter: h,
-		plain:       newBodyParser(nil),
+		plain:       newBoundedParser(nil),
 		line:        newLineParser(),
 		html:        newBodyRenderer(),
 		lineHTML:    newLineRenderer(),
 	}
 	if c.MathsParser != nil {
-		r.maths = newBodyParser(c.MathsParser)
+		r.maths = newBoundedParser(c.MathsParser)
 	}
 	return r, nil
 }
@@ -296,7 +296,7 @@ type rendered struct {
 // renderPart takes text, all of in.Text or the part before its
 // <!--more-->, through steps (1) to (6), parsed by p, highlighting code
 // within b.
-func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *budget) (rendered, error) {
+func (r *Renderer) renderPart(p *bodyParser, in Input, text, nonce string, b *budget) (rendered, error) {
 	var out rendered
 	var raw string
 	if in.Font == FontCode {

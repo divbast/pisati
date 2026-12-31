@@ -112,13 +112,23 @@ func TestHeadingIDsSkipLiteralTitles(t *testing.T) {
 	}
 }
 
-// A link's address is repeated on every run of text inside the link:
-// this text of 32 KiB asked for a document of 90 MB.
-func TestShortTextCannotAskForAHugeDocument(t *testing.T) {
+// Each text asked for a page or an editor document thousands of times
+// its own length: from these 32 KiB, 90 MB, 38 MB and 1.4 GB.
+func TestShortTextCannotAskForAHugeAnswer(t *testing.T) {
+	r := newRenderer(t)
 	const n = 32 << 10
-	text := "[" + strings.Repeat("a *b* ", n/12) + "](/" + strings.Repeat("x", n/2) + ")"
-	_, err := newRenderer(t).Document(render.DocumentInput{Text: text}, nil)
-	if !errors.Is(err, render.ErrDocumentTooLarge) {
-		t.Errorf("Document: %v, want ErrDocumentTooLarge", err)
+	for name, text := range map[string]string{
+		"one link":   "[" + strings.Repeat("a *b* ", n/12) + "](/" + strings.Repeat("x", n/2) + ")",
+		"references": strings.Repeat("[a][x] ", n/14) + "\n\n[x]: /" + strings.Repeat("x", n/2),
+		"table":      strings.Repeat("|a", n/8) + "\n" + strings.Repeat("|-", n/8) + "\n" + strings.Repeat("a\n", n/4),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := r.Document(render.DocumentInput{Text: text}, nil); !errors.Is(err, render.ErrDocumentTooLarge) {
+				t.Errorf("Document: %v, want ErrDocumentTooLarge", err)
+			}
+			if got := len(renderText(t, r, text, render.TrustSafe).Body.String()); got > 8*len(text) {
+				t.Errorf("a page of %d bytes from a text of %d", got, len(text))
+			}
+		})
 	}
 }
