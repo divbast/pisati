@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/divbast/pisati/internal/core/richdoc"
@@ -53,6 +54,31 @@ func TestJSONShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertJSON(t, doc, true, want)
+	if size := doc.Size(); size > len(want) {
+		t.Errorf("Size = %d, more than the %d bytes of the JSON", size, len(want))
+	}
+}
+
+// A link's address is written once for each run of text inside it,
+// which is how a short text can ask for a huge document.
+func TestSizeCountsALinkOnEveryRun(t *testing.T) {
+	t.Parallel()
+
+	const runs, address = 50, 1000
+	link := richdoc.Marks{Linked: true, Link: richdoc.Link{Href: strings.Repeat("x", address)}}
+	inlines := make([]richdoc.Inline, runs)
+	for i := range inlines {
+		inlines[i] = richdoc.Text{Text: "a", Marks: link}
+		link.Italic = !link.Italic
+	}
+	doc := withInlines(inlines...)
+	encoded, err := doc.JSON(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := doc.Size(); size < runs*address || size > len(encoded) {
+		t.Errorf("Size = %d, want from %d to the JSON's %d", size, runs*address, len(encoded))
+	}
 }
 
 func TestJSONPreservesDrawings(t *testing.T) {
