@@ -141,12 +141,14 @@ func typed(n *ast.Text, source []byte) string {
 
 // Goldmark renders only text descendants into alt. Render first turns
 // tags and mentions inside an image into text. Keep the block as source
-// if alt would lose a destination, a formula or any other payload.
+// if alt would lose a destination, a formula or any other payload. The
+// description is the text as typed, as body text is, so that writing
+// it again publishes the same quotes and dashes.
 func imageText(out *strings.Builder, parent ast.Node, source []byte) bool {
 	for child := range parent.Children() {
 		switch n := child.(type) {
 		case *ast.Text:
-			out.WriteString(n.Value.Value(source))
+			out.WriteString(typed(n, source))
 			if n.HardLineBreak() {
 				out.WriteString("<br>\n")
 			} else if n.SoftLineBreak() {

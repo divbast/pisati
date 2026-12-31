@@ -5,7 +5,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tests } from "commonmark-spec";
 import { expect, it } from "vite-plus/test";
 import { atRest } from "./atrest.ts";
-import { adjacentMarks, generated, handMade, type Made, markedRuns } from "./made.ts";
+import { adjacentMarks, generated, handMade, type Made } from "./made.ts";
+import { markedRuns } from "./marked.ts";
 import { schema } from "./schema.ts";
 import { canonical, shape } from "./shape.ts";
 import { write } from "./write.ts";
@@ -96,7 +97,7 @@ it("each is written as committed", () => {
 });
 
 it("the made documents are as committed", () => {
-  expect(handMade).toHaveLength(46);
+  expect(handMade).toHaveLength(55);
   const random = generated(8, 200);
   expect(random).toHaveLength(200);
   const covered = new Set<string>();

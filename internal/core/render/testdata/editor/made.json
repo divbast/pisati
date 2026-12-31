@@ -1733,6 +1733,541 @@
     }
   },
   {
+    "name": "empty last sub-item",
+    "maths": true,
+    "markdown": "- a\n\n  - b\n\n  c\n\n- d",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "b"
+                            }
+                          ]
+                        }
+                      ],
+                      "attrs": {
+                        "task": ""
+                      }
+                    }
+                  ],
+                  "attrs": {
+                    "tight": true
+                  }
+                },
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "c"
+                    }
+                  ]
+                }
+              ],
+              "attrs": {
+                "task": ""
+              }
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "d"
+                    }
+                  ]
+                }
+              ],
+              "attrs": {
+                "task": ""
+              }
+            }
+          ],
+          "attrs": {
+            "tight": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty last item two lists down",
+    "maths": true,
+    "markdown": "- a\n\n  - b\n    - x\n\n  ___",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "a"
+                    }
+                  ]
+                },
+                {
+                  "type": "bulletList",
+                  "content": [
+                    {
+                      "type": "listItem",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "b"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "bulletList",
+                          "content": [
+                            {
+                              "type": "listItem",
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "x"
+                                    }
+                                  ]
+                                }
+                              ],
+                              "attrs": {
+                                "task": ""
+                              }
+                            }
+                          ],
+                          "attrs": {
+                            "tight": true
+                          }
+                        }
+                      ],
+                      "attrs": {
+                        "task": ""
+                      }
+                    }
+                  ],
+                  "attrs": {
+                    "tight": true
+                  }
+                },
+                {
+                  "type": "horizontalRule"
+                }
+              ],
+              "attrs": {
+                "task": ""
+              }
+            }
+          ],
+          "attrs": {
+            "tight": false
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "links named like a box",
+    "maths": true,
+    "markdown": "- [&#88;](https://x.com/me)\n- [&#120;](u) more\n- ## [&#32;](u)",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://x.com/me",
+                            "title": ""
+                          }
+                        }
+                      ],
+                      "text": "X"
+                    }
+                  ]
+                }
+              ],
+              "attrs": {
+                "task": ""
+              }
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "u",
+                            "title": ""
+                          }
+                        }
+                      ],
+                      "text": "x"
+                    },
+                    {
+                      "type": "text",
+                      "text": " more"
+                    }
+                  ]
+                }
+              ],
+              "attrs": {
+                "task": ""
+              }
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "heading",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "u",
+                            "title": ""
+                          }
+                        }
+                      ],
+                      "text": " "
+                    }
+                  ],
+                  "attrs": {
+                    "level": 2
+                  }
+                }
+              ],
+              "attrs": {
+                "task": ""
+              }
+            }
+          ],
+          "attrs": {
+            "tight": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "addresses no autolink reads",
+    "maths": true,
+    "markdown": "[info\\@müller.de](mailto:info@müller.de) [a\\@b.org.](mailto:a@b.org.) [abcdefghijklmnopqrstuvwxyzabcdefg:x](abcdefghijklmnopqrstuvwxyzabcdefg:x)",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "mailto:info@müller.de",
+                    "title": ""
+                  }
+                }
+              ],
+              "text": "info@müller.de"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "mailto:a@b.org.",
+                    "title": ""
+                  }
+                }
+              ],
+              "text": "a@b.org."
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "abcdefghijklmnopqrstuvwxyzabcdefg:x",
+                    "title": ""
+                  }
+                }
+              ],
+              "text": "abcdefghijklmnopqrstuvwxyzabcdefg:x"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "break before a block tag",
+    "maths": true,
+    "markdown": "a <div>x",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "a "
+            },
+            {
+              "type": "htmlInline",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "<div>"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": "x"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "pipes in a cell",
+    "maths": true,
+    "markdown": "| [https\\://e.org/a\\|b](https://e.org/a\\|b)<i title=\"a\\|b\"> |\n| --- |\n| [https\\://e.org/a\\|b](https://e.org/a\\|b)<i title=\"a\\|b\"> |",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "table",
+          "content": [
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableHeader",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://e.org/a|b",
+                            "title": ""
+                          }
+                        }
+                      ],
+                      "text": "https://e.org/a|b"
+                    },
+                    {
+                      "type": "htmlInline",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "<i title=\"a\\|b\">"
+                        }
+                      ]
+                    }
+                  ],
+                  "attrs": {
+                    "align": ""
+                  }
+                }
+              ]
+            },
+            {
+              "type": "tableRow",
+              "content": [
+                {
+                  "type": "tableCell",
+                  "content": [
+                    {
+                      "type": "text",
+                      "marks": [
+                        {
+                          "type": "link",
+                          "attrs": {
+                            "href": "https://e.org/a|b",
+                            "title": ""
+                          }
+                        }
+                      ],
+                      "text": "https://e.org/a|b"
+                    },
+                    {
+                      "type": "htmlInline",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "<i title=\"a\\|b\">"
+                        }
+                      ]
+                    }
+                  ],
+                  "attrs": {
+                    "align": ""
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "typed description",
+    "maths": true,
+    "markdown": "![it's \"a\" -- b ...](https://e.org/x)",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "image",
+              "attrs": {
+                "src": "https://e.org/x",
+                "alt": "it's \"a\" -- b ...",
+                "title": ""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "title without an address",
+    "maths": true,
+    "markdown": "[x](<> \"t\")",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "",
+                    "title": "t"
+                  }
+                }
+              ],
+              "text": "x"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "tildes beside struck text",
+    "maths": true,
+    "markdown": "&#126;~~5&#126;~~",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "~"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "strike"
+                }
+              ],
+              "text": "5~"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "name": "generated 1",
     "maths": false,
     "markdown": "## ~~<span>~~ [`$x$`](u) \\[^1\\] [$x^2$](u)",

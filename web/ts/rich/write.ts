@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import type { Mark, Node as PMNode } from "@tiptap/pm/model";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import { MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
-import { destination, literal, textOf } from "./escape.ts";
+import { auto, destination, inCell, literal, reference, textOf } from "./escape.ts";
 import { marking, ordered } from "./marking.ts";
 
 const fenceBlocks = new Set(["codeBlock", "mathsBlock", "heading", "horizontalRule"]);
@@ -28,24 +28,6 @@ export function needsBlank(before: PMNode, after: PMNode): boolean {
   return true;
 }
 
-function auto(mark: Mark, parent: PMNode, index: number): boolean {
-  const node = parent.child(index);
-  if (
-    mark.attrs["title"] !== "" ||
-    !node.isText ||
-    node.marks.at(-1) !== mark ||
-    mark.isInSet(parent.maybeChild(index - 1)?.marks ?? []) ||
-    mark.isInSet(parent.maybeChild(index + 1)?.marks ?? [])
-  )
-    return false;
-  const text = node.textContent;
-  const href = String(mark.attrs["href"]);
-  return (
-    (href === text && /^[a-z][a-z0-9+.-]+:[^\s<>]*$/iu.test(text)) ||
-    (href === "mailto:" + text && /^[^\s<>@]+@[^\s<>@]+$/u.test(text))
-  );
-}
-
 function fence(text: string, symbol: string, min: number): string {
   let length = min;
   for (const run of text.matchAll(symbol === "`" ? /`+/gu : /~+/gu))
@@ -67,12 +49,6 @@ function ticks(text: string, open: boolean): string {
     (text.startsWith(" ") && text.endsWith(" ") && /[^ ]/u.test(text));
   if (!pad) return delim;
   return open ? delim + " " : " " + delim;
-}
-
-function inCell(parent: PMNode, value: string): string {
-  return parent.type.name === "tableCell" || parent.type.name === "tableHeader"
-    ? value.replaceAll("|", "\\|")
-    : value;
 }
 
 type State = Pick<
@@ -125,7 +101,7 @@ function indent(markdown: string, width: number): string {
   return markdown.replaceAll(/\n(?=[^\n])/gu, "\n" + " ".repeat(width));
 }
 
-function cell(state: State, node: PMNode): void {
+function tableCell(state: State, node: PMNode): void {
   state.write(" ");
   state.renderInline(ordered(node));
   state.write(" |");
@@ -173,8 +149,8 @@ const blocks: Renderers = {
     state.renderContent(row);
     if (index === 0) state.write("\n| " + row.content.content.map(delimiter).join(" | ") + " |");
   },
-  tableCell: cell,
-  tableHeader: cell,
+  tableCell,
+  tableHeader: tableCell,
   marker: block((state, node) => {
     state.write("<!--" + String(node.attrs["kind"]) + "-->");
   }),
@@ -276,9 +252,12 @@ export function write(doc: PMNode, maths: boolean): string {
       const width = parent.type.name === "orderedList" ? ordinal(parent, index).length + 2 : 2;
       const task = String(item.attrs["task"]);
       if (task === "done" || task === "todo") state.write(task === "done" ? "[x] " : "[ ] ");
-      state.write(
-        indent(serializer.serialize(item, { tightLists: Boolean(parent.attrs["tight"]) }), width),
-      );
+      const text = serializer.serialize(item, { tightLists: Boolean(parent.attrs["tight"]) });
+      // Goldmark reads [x] at the start of an item as a ticked box, also
+      // where it is the whole text of a link.
+      const first = /^(?:#{1,6} )?\[(?=[xX ]\]\()/u.exec(task === "" ? text : "")?.[0] ?? "";
+      const box = text.slice(first.length, first.length + (first === "" ? 0 : 1));
+      state.write(indent(first + reference(box) + text.slice(first.length + box.length), width));
     },
     footnoteText: block((state, node) => {
       // A leading space before a fence, list or raw HTML becomes part

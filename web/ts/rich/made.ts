@@ -49,7 +49,7 @@ function table(alignments: readonly string[], line: () => readonly PMNode[]) {
   );
 }
 
-function made(name: string, ...content: readonly PMNode[]): Made {
+export function made(name: string, ...content: readonly PMNode[]): Made {
   return { name, maths: true, doc: schema.node("doc", null, content) };
 }
 
@@ -121,6 +121,46 @@ export const handMade: readonly Made[] = [
   made("emailsub", marker("emailsub")),
   made("mention", p(schema.node("mention", { text: "@a@e.org" }), t(".com"))),
   made("display", p(math("x", true), math("y"), math("z", true))),
+  made(
+    "empty last sub-item",
+    bullets(item("", a, bullets(item("", b), item("", p())), p(t("c"))), item("", p(t("d")))),
+  ),
+  made(
+    "empty last item two lists down",
+    bullets(item("", a, bullets(item("", b, bullets(item("", p(t("x"))), item("", p())))), rule)),
+  ),
+  made(
+    "links named like a box",
+    bullets(
+      item("", p(t("X", link("https://x.com/me")))),
+      item("", p(t("x", link()), t(" more"))),
+      item("", schema.node("heading", { level: 2 }, t(" ", link()))),
+    ),
+  ),
+  made(
+    "addresses no autolink reads",
+    p(
+      t("info@müller.de", link("mailto:info@müller.de")),
+      t(" "),
+      t("a@b.org.", link("mailto:a@b.org.")),
+      t(" "),
+      t("abcdefghijklmnopqrstuvwxyzabcdefg:x", link("abcdefghijklmnopqrstuvwxyzabcdefg:x")),
+    ),
+  ),
+  made("break before a block tag", p(t("a"), br, source("htmlInline", "<div>"), t("x"))),
+  made(
+    "pipes in a cell",
+    table([""], () => [
+      t("https://e.org/a|b", link("https://e.org/a|b")),
+      source("htmlInline", '<i title="a|b">'),
+    ]),
+  ),
+  made(
+    "typed description",
+    p(schema.node("image", { src: "https://e.org/x", alt: 'it\'s "a" -- b ...', title: "" })),
+  ),
+  made("title without an address", p(t("x", schema.mark("link", { href: "", title: "t" })))),
+  made("tildes beside struck text", p(t("~"), t("5~", strike))),
 ];
 
 export const tex = ["x", "x^2", "a+b", "a|b", "a\\|b"];
@@ -250,42 +290,3 @@ export function adjacentMarks(seed: number): Made {
   );
   return made("adjacent marks", adjacent);
 }
-
-function subsets(of: readonly Mark[]): readonly (readonly Mark[])[] {
-  return Array.from({ length: 2 ** of.length }, (_, chosen) =>
-    of.filter((_mark, i) => Math.floor(chosen / 2 ** i) % 2 === 1),
-  );
-}
-
-// Three runs between two plain texts, with every choice of these marks
-// on each run: nested, adjacent and crossing, in every order.
-function runs(name: string, of: readonly Mark[], texts: readonly string[]): Made[] {
-  const [before = "", one = "", two = "", three = "", after = ""] = texts;
-  const sets = subsets(of);
-  return sets.flatMap((first, i) =>
-    sets.flatMap((second, j) =>
-      sets.map((third, k) =>
-        made(
-          [name, i, j, k].join(" "),
-          p(t(before), t(one, ...first), t(two, ...second), t(three, ...third), t(after)),
-        ),
-      ),
-    ),
-  );
-}
-
-const letters = ["a", "b", "c", "d", "e"];
-
-/** Every pairing of delimiters the writer can produce beside letters,
- * white space and punctuation. */
-export const markedRuns: readonly Made[] = [
-  ...runs("letters", [bold, italic, strike], letters),
-  ...runs("spaces", [bold, italic, strike], ["a", "b ", " c ", " d", "e"]),
-  ...runs("punctuation", [bold, italic, strike], ["a", "b", "(c)", "d", "e"]),
-  ...runs("Chinese", [bold, italic, strike], ["漢", "字", "「文」", "書", "語"]),
-  ...[bold, italic, strike].flatMap((mark) =>
-    [link(), code].flatMap((other) =>
-      runs(mark.type.name + " and " + other.type.name, [mark, other], letters),
-    ),
-  ),
-];

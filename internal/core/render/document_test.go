@@ -262,9 +262,10 @@ func TestDocumentInlines(t *testing.T) {
 
 func TestDocumentImageAlt(t *testing.T) {
 	r := newRenderer(t)
+	// Quotes and dashes stay as typed, as in body text: made.json has one.
 	const img = "https://e.example/i.png"
 	for _, s := range []string{
-		"alt *x*", "#t", "a &copy; -- @a@e.example", "a\nb", "a  \nb",
+		"alt *x*", "#t", "a &copy; @a@e.example", "a\nb", "a  \nb",
 		"a&#13;b", "a&#13;&#10;b", "a&#13;*&#10;b*",
 	} {
 		t.Run(s, func(t *testing.T) {

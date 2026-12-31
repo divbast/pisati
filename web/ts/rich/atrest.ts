@@ -4,6 +4,7 @@
 import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { token, readable, plainToken } from "./atoms.ts";
 import { emphasis, marking, ordered } from "./marking.ts";
+import { opensHTML, unbroken } from "./htmlline.ts";
 import { barePipe } from "./mathsrule.ts";
 import { needsBlank, write } from "./write.ts";
 
@@ -17,12 +18,17 @@ function singleLine(source: string): string {
   return source.replaceAll(/[\r\n]+/gu, " ");
 }
 
-function flatten(node: PMNode, paragraph: boolean): PMNode {
+// HTML is kept as its source, and a cell's source escapes each pipe.
+function flatten(node: PMNode, parent: PMNode): PMNode {
   const { schema } = node.type;
   if (node.isText) return schema.text(singleLine(node.textContent), node.marks);
-  if (!paragraph && node.type.name === "htmlInline" && node.childCount > 0)
-    return node.copy(Fragment.from(schema.text(singleLine(node.textContent))));
-  if (!paragraph && node.type.name === "maths") {
+  if (parent.type.name === "paragraph") return node;
+  if (node.type.name === "htmlInline" && node.childCount > 0) {
+    const line = singleLine(node.textContent);
+    const source = parent.type.name === "heading" ? line : line.replaceAll(/(?<!\\)\|/gu, "\\|");
+    return node.copy(Fragment.from(schema.text(source)));
+  }
+  if (node.type.name === "maths") {
     const tex = singleLine(String(node.attrs["tex"]));
     if (tex !== node.attrs["tex"])
       return node.type.create({ ...node.attrs, tex, html: "" }, null, node.marks);
@@ -86,9 +92,7 @@ function trim(nodes: readonly PMNode[], left: boolean): PMNode[] {
 }
 
 function edges(parent: PMNode): PMNode[] {
-  const plain = expel(parent).content.content.map((node) =>
-    flatten(node, parent.type.name === "paragraph"),
-  );
+  const plain = expel(parent).content.content.map((node) => flatten(node, parent));
   return trim(trim(plain, true).toReversed(), false).toReversed();
 }
 
@@ -152,32 +156,12 @@ function blank(node: PMNode): boolean {
   );
 }
 
-// CommonMark HTML blocks that may interrupt a paragraph.
-const blockTags = new Set(
-  "address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem meta nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul".split(
-    " ",
-  ),
-);
-
-function opensHTML(parent: PMNode): boolean {
-  const first = parent.firstChild;
-  if (first?.type.name !== "htmlInline" || first.marks.length > 0) return false;
-  // A complete open or closing tag alone on its line starts a type 7
-  // HTML block, even for an inline element such as <br>.
-  const html = first.textContent;
-  if (parent.childCount === 1 && /^<\/?[a-zA-Z][a-zA-Z0-9-]*(?:[\t ][^<>\r\n]*)?\/?>$/u.test(html))
-    return true;
-  if (/^<(?:!--|\?|![a-zA-Z]|!\[CDATA\[|(?:script|pre|style|textarea)(?=[\s>]|$))/iu.test(html))
-    return true;
-  const name = /^<\/?([a-zA-Z0-9]+)(?=[\s>]|\/>|$)/u.exec(html)?.[1];
-  return name !== undefined && blockTags.has(name.toLowerCase());
-}
-
 function inline(parent: PMNode, maths: boolean, rest: boolean): PMNode {
   const cell = parent.type.name === "tableHeader" || parent.type.name === "tableCell";
   const nodes = tokens(parent, rest).map((node) => formula(node, maths, cell));
-  const result = parent.copy(Fragment.fromArray(nodes));
-  if (parent.type.name !== "paragraph" || !opensHTML(result)) return result;
+  if (parent.type.name !== "paragraph") return parent.copy(Fragment.fromArray(nodes));
+  const result = parent.copy(Fragment.fromArray(unbroken(nodes)));
+  if (!opensHTML(result)) return result;
   const { schema } = parent.type;
   const source = write(schema.node("doc", null, result), maths);
   return schema.node("htmlBlock", null, schema.text(source));
@@ -241,6 +225,29 @@ function adjust(node: PMNode, maths: boolean, rest: boolean): PMNode {
   return node;
 }
 
+function listed(node: PMNode): boolean {
+  return node.type.name === "bulletList" || node.type.name === "orderedList";
+}
+
+function emptyItem(item: PMNode): boolean {
+  const only = item.childCount === 1 ? item.firstChild : null;
+  return item.attrs["task"] === "" && only?.type.name === "paragraph" && only.childCount === 0;
+}
+
+// Goldmark ends every open list after an empty item and a blank line, so
+// a block that follows the list in the same item would leave that item.
+// Drop the empty item, also at the end of a list nested in the last one.
+function ended(node: PMNode): PMNode[] {
+  const last = node.lastChild;
+  if (last === null) return [node];
+  const before = node.content.content.slice(0, -1);
+  if (emptyItem(last)) return before.length > 0 ? [node.copy(Fragment.fromArray(before))] : [];
+  const inner = last.lastChild;
+  if (inner === null || !listed(inner)) return [node];
+  const blocks = [...last.content.content.slice(0, -1), ...ended(inner)];
+  return [node.copy(Fragment.fromArray([...before, last.copy(Fragment.fromArray(blocks))]))];
+}
+
 // Trim before testing sibling counts. A container always retains
 // one paragraph when everything inside has disappeared.
 function clean(node: PMNode, labels: Pick<ReadonlySet<string>, "has">): PMNode {
@@ -251,7 +258,11 @@ function clean(node: PMNode, labels: Pick<ReadonlySet<string>, "has">): PMNode {
     .map((child) => clean(child, labels))
     .filter((child) => child.type.name !== "paragraph" || child.childCount > 0);
   if (children.length === 0) children.push(node.type.schema.node("paragraph"));
-  return node.copy(Fragment.fromArray(children));
+  if (node.type.name !== "listItem") return node.copy(Fragment.fromArray(children));
+  const blocks = children.flatMap((child, i) =>
+    i + 1 < children.length && listed(child) ? ended(child) : [child],
+  );
+  return node.copy(Fragment.fromArray(blocks));
 }
 
 function settle(node: PMNode, maths: boolean, rest: boolean): PMNode {

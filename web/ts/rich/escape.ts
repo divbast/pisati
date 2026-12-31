@@ -30,8 +30,9 @@ export function literal(
     .replace(/^(\d+)([.)])(?=\s|$)/u, "$1\\$2");
 }
 
-function reference(ch: string): string {
-  return "&#" + String(ch.codePointAt(0)) + ";";
+/** A character as a reference, which starts and ends no Markdown. */
+export function reference(ch: string): string {
+  return ch === "" ? "" : "&#" + String(ch.codePointAt(0)) + ";";
 }
 
 export function textOf(
@@ -73,7 +74,44 @@ function balanced(address: string): boolean {
 export function destination(address: string, title: string): string {
   const escaped = address.replaceAll(/[\\<>]/gu, "\\$&").replaceAll(entity, "\\$&");
   const url = /[\s<>]/u.test(address) || !balanced(address) ? "<" + escaped + ">" : escaped;
-  return title === ""
-    ? url
-    : url + ' "' + title.replaceAll(/["\\]/gu, "\\$&").replaceAll(entity, "\\$&") + '"';
+  if (title === "") return url;
+  // Without brackets, the title would be read as the address.
+  return (
+    (url === "" ? "<>" : url) +
+    ' "' +
+    title.replaceAll(/["\\]/gu, "\\$&").replaceAll(entity, "\\$&") +
+    '"'
+  );
+}
+
+// CommonMark's two autolinks. Goldmark shows any other text between
+// angle brackets as it is, so that link is written with its address.
+const uri = /^[a-z][a-z0-9+.-]{1,31}:[^\s<>]*$/iu;
+const email =
+  /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/u;
+
+function cell(parent: PMNode): boolean {
+  return parent.type.name === "tableCell" || parent.type.name === "tableHeader";
+}
+
+/** Whether a link is written between angle brackets, as its own address. */
+export function auto(mark: Mark, parent: PMNode, index: number): boolean {
+  const node = parent.child(index);
+  if (
+    mark.attrs["title"] !== "" ||
+    !node.isText ||
+    node.marks.at(-1) !== mark ||
+    mark.isInSet(parent.maybeChild(index - 1)?.marks ?? []) ||
+    mark.isInSet(parent.maybeChild(index + 1)?.marks ?? [])
+  )
+    return false;
+  const text = node.textContent;
+  const href = String(mark.attrs["href"]);
+  // A backslash cannot escape the cell separator inside an autolink.
+  if (text.includes("|") && cell(parent)) return false;
+  return (href === text && uri.test(text)) || (href === "mailto:" + text && email.test(text));
+}
+
+export function inCell(parent: PMNode, value: string): string {
+  return cell(parent) ? value.replaceAll("|", "\\|") : value;
 }
