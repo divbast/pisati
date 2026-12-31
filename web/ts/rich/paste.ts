@@ -136,44 +136,63 @@ interface Open {
 /** The elements still open while a paste is cleaned. */
 class Opened {
   private readonly stack: Open[] = [];
+  /** Where the open elements of each name are in the stack. */
+  private readonly places = new Map<string, number[]>();
   private readonly rows = new Map<Open, string>();
+
+  private last(name: string): number {
+    return this.places.get(name)?.at(-1) ?? -1;
+  }
+
+  private push(open: Open): void {
+    const places = this.places.get(open.name) ?? [];
+    this.places.set(open.name, places);
+    places.push(this.stack.length);
+    this.stack.push(open);
+  }
+
+  private closed(to: number): string {
+    let result = "";
+    while (this.stack.length > to) {
+      const open = this.stack.pop();
+      this.places.get(open?.name ?? "")?.pop();
+      result += open?.close ?? "";
+    }
+    return result;
+  }
 
   // The editor's rows are all headings or all cells. A row's first
   // cell decides, and the other cells of the row take its kind.
   private kind(name: string): string {
-    const row = cells.has(name) ? this.stack.findLast((open) => open.name === "tr") : undefined;
+    const row = cells.has(name) ? this.stack[this.last("tr")] : undefined;
     if (!row) return name;
     const first = this.rows.get(row) ?? name;
     this.rows.set(row, first);
     return first;
   }
 
-  private closed(to: number): string {
-    let result = "";
-    while (this.stack.length > to) result += this.stack.pop()?.close ?? "";
-    return result;
-  }
-
   /** What one tag adds to the cleaned HTML. */
   tag({ name, end, style, attrs }: Readonly<NonNullable<ReturnType<typeof readTag>>>): string {
-    const cell = this.stack.findLastIndex((open) => cells.has(open.name));
+    const cell = Math.max(this.last("td"), this.last("th"));
     const flat = blocks.has(name) && cell >= 0;
     const emit = elements.has(name) && !flat;
     let result = flat ? " " : "";
     if (end) {
-      // An end tag also ends what is still open inside its element. In
-      // a cell it never reaches an element that is around the table.
-      const at = this.stack.findLastIndex((open) => open.name === name);
-      if (at > cell || (at >= 0 && tableParts.has(name))) return result + this.closed(at);
-      return result + (emit && at < 0 ? `</${name}>` : "");
+      // An end tag of a table's own also ends what is still open inside
+      // it: one tag left open in a cell must not take in what follows
+      // the table. Any other end tag ends only the element it is in.
+      const at = this.last(name);
+      const ends = tableParts.has(name) ? at >= 0 : at >= 0 && at === this.stack.length - 1;
+      return result + (ends ? this.closed(at) : emit ? `</${name}>` : "");
     }
-    // A cell or a row ends the cell before it, whose end tag can be left out.
-    const nested = this.stack.slice(Math.max(cell, 0)).some((open) => open.name === "table");
-    if (cell >= 0 && !nested && (cells.has(name) || name === "tr")) result += this.closed(cell);
+    // A cell or a row ends the cell before it, whose end tag can be left
+    // out, unless a table inside that cell is its own.
+    if (cell > this.last("table") && (cells.has(name) || name === "tr"))
+      result += this.closed(cell);
     const { tag, open, close } = formatting(this.kind(name), style);
     if (emit) result += `<${tag}${attrs}>`;
     if (empty.has(name)) return result;
-    this.stack.push({ name, close: close + (emit ? `</${tag}>` : "") });
+    this.push({ name, close: close + (emit ? `</${tag}>` : "") });
     return result + open;
   }
 }

@@ -8,16 +8,21 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 function labels(doc: Pick<PMNode, "descendants">) {
   const marks = new Set<string>();
   const texts = new Set<string>();
+  /** The texts that are nodes of their own, which can take another label. */
+  const nodes = new Set<string>();
   doc.descendants((node) => {
     const label = String(node.attrs["label"]);
     if (node.type.name === "footnoteMark") marks.add(label);
-    if (node.type.name === "footnoteText") texts.add(label);
+    if (node.type.name === "footnoteText") {
+      texts.add(label);
+      nodes.add(label);
+    }
     if (node.type.name === "kept") {
       for (const match of node.textContent.matchAll(/\[\^([^\]\r\n]+)\]:/gu))
         texts.add(String(match[1]));
     }
   });
-  return { marks, texts };
+  return { marks, texts, nodes };
 }
 
 function relabelled(fragment: Fragment, names: ReadonlyMap<string, string>): Fragment {
@@ -37,15 +42,17 @@ function relabelled(fragment: Fragment, names: ReadonlyMap<string, string>): Fra
  * text, so the pasted one would replace the other on the page. */
 export function relabel(
   slice: Readonly<Pick<Slice, "content" | "openStart" | "openEnd">>,
-  view: { readonly state: Pick<EditorState, "tr"> },
+  view: { readonly state: Pick<EditorState, "doc" | "tr">; readonly dragging: unknown },
 ): Slice {
-  // What the paste replaces is gone by then.
-  const here = labels(view.state.tr.deleteSelection().doc);
+  // A paste replaces the selection. A drag leaves it or moves it, and
+  // either way the post still has its labels until the drop.
+  const dragged = view.dragging !== null && view.dragging !== undefined;
+  const here = labels(dragged ? view.state.doc : view.state.tr.deleteSelection().doc);
   const pasted = labels(slice.content);
   const names = new Map<string, string>();
   const used = new Set([...here.marks, ...here.texts, ...pasted.marks, ...pasted.texts]);
   let number = 1;
-  for (const label of pasted.texts) {
+  for (const label of pasted.nodes) {
     if (!here.texts.has(label)) continue;
     while (used.has(String(number))) number++;
     used.add(String(number));

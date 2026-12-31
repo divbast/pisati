@@ -68,3 +68,13 @@ it("reads forged TeX that is not one formula as text", () => {
     "a t",
   );
 });
+
+it("carries a formula of two lines, which the blog reads, through a copy and a paste", () => {
+  const formula = schema.node("maths", { tex: "a\nb", display: true });
+  const { editor } = editing(schema.node("doc", null, schema.node("paragraph", null, formula)));
+  const before = markdown(editor.state.doc, true);
+  editor.commands.selectAll();
+  const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
+  editor.view.pasteHTML(dom.innerHTML);
+  expect(markdown(editor.state.doc, true)).toBe(before);
+});

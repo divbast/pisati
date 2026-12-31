@@ -3,7 +3,7 @@
 
 import { Node, type Attribute } from "@tiptap/core";
 import type { Node as PMNode, TagParseRule } from "@tiptap/pm/model";
-import { oneExpression } from "../mathsrule.ts";
+import { refusal } from "../mathsrule.ts";
 
 export interface NodeProps {
   readonly node: PMNode;
@@ -128,14 +128,17 @@ function maths(name: string, inline: boolean): Node {
       html: drawn,
       ...(inline ? { display: carriedFlag("display", false) } : {}),
     }),
-    // TeX from a clipboard that is not one formula stays the text it is.
+    // TeX from a clipboard that is not one formula stays the text it
+    // is. A line break is the blog's to judge, as it is on open.
     parseHTML: () =>
       own(tag, name, {
         getAttrs: (element: Pick<HTMLElement, "getAttribute">) =>
-          oneExpression(
-            element.getAttribute(prefix + "tex") ?? "",
-            form(inline, element.getAttribute(prefix + "display") === "true"),
-            false,
+          ["", "line"].includes(
+            refusal(
+              element.getAttribute(prefix + "tex") ?? "",
+              form(inline, element.getAttribute(prefix + "display") === "true"),
+              false,
+            ),
           ) && null,
       }),
     renderHTML: ({ node, HTMLAttributes }: Drawn) => [
