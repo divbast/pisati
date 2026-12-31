@@ -22,9 +22,16 @@ type DocumentInput struct {
 	Draw  bool
 }
 
+// MaxDocumentBytes is the largest [richdoc.Doc.Size] Document returns:
+// 16 times MaxTextBytes. A link's address is written once in a page but
+// once for every run of text inside the link in a document, so a short
+// text can ask for a document thousands of times its length.
+const MaxDocumentBytes = 16 * MaxTextBytes
+
 // Document returns the editor's document of in.Text, read by the parser
 // Render uses. Draw requests published maths and code drawings. With
-// maths on, drawing requires a non-nil m.
+// maths on, drawing requires a non-nil m. It returns ErrDocumentTooLarge
+// for a text whose document would be larger than MaxDocumentBytes.
 func (r *Renderer) Document(in DocumentInput, m Maths) (richdoc.Doc, error) {
 	if len(in.Text) > MaxTextBytes {
 		return richdoc.Doc{}, ErrTextTooLong
@@ -46,7 +53,11 @@ func (r *Renderer) Document(in DocumentInput, m Maths) (richdoc.Doc, error) {
 			d.maths = m
 		}
 	}
-	return d.document(p.Parse(d.source))
+	doc, err := d.document(p.Parse(d.source))
+	if err == nil && doc.Size() > MaxDocumentBytes {
+		return richdoc.Doc{}, ErrDocumentTooLarge
+	}
+	return doc, err
 }
 
 func (d documentMapper) document(root ast.Node) (richdoc.Doc, error) {

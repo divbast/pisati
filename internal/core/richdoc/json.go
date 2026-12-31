@@ -57,6 +57,36 @@ func (d Doc) JSON(maths bool) ([]byte, error) {
 	})
 }
 
+// Size returns no more than the length of d's JSON: the bytes of every
+// node's name, text and attributes, and of every mark. A link's address
+// and title count once for each run of text inside the link, as JSON
+// writes them, so Size can be far larger than the text d was read from.
+func (d Doc) Size() int {
+	return wireNode{Type: "doc", Content: blockContent(d.Blocks)}.size()
+}
+
+func (n wireNode) size() int {
+	size := len(`{"type":""}`) + len(n.Type) + len(n.Text)
+	if a := n.Attrs; a != nil {
+		size += len(`,"attrs":{"align":""}`)
+		for _, s := range []*string{a.Info, a.HTML, a.Label, a.TeX, a.Src, a.Alt, a.Title, a.Text} {
+			if s != nil {
+				size += len(*s)
+			}
+		}
+	}
+	for _, m := range n.Marks {
+		size += len(`{"type":""}`) + len(m.Type)
+		if m.Attrs != nil {
+			size += len(m.Attrs.Href) + len(m.Attrs.Title)
+		}
+	}
+	for _, child := range n.Content {
+		size += child.size()
+	}
+	return size
+}
+
 func blockContent(blocks []Block) []wireNode {
 	if len(blocks) == 0 {
 		return []wireNode{{Type: "paragraph"}}

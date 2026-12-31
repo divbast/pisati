@@ -18,6 +18,9 @@ var (
 	ErrNoDocument = errors.New("a post in the code font is one plain block, and has no document")
 	// ErrTextTooLong is a text of more than MaxTextBytes bytes.
 	ErrTextTooLong = errors.New("the text is longer than " + strconv.Itoa(MaxTextBytes) + " bytes")
+	// ErrDocumentTooLarge is a text of an allowed length whose editor
+	// document would be too large, or would not hold all of the text.
+	ErrDocumentTooLarge = errors.New("the text's editor document would be too large")
 	// ErrNoMaths is a text to be rendered with maths on, by a Renderer
 	// made without a maths parser or given no Maths to draw it.
 	ErrNoMaths = errors.New("maths is on, but the renderer was given no maths parser or no maths engine")

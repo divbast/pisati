@@ -160,7 +160,7 @@ func editorDrawingError(outcome mathsOutcome, err error) error {
 	switch {
 	case outcome == mathsTransient || errors.Is(err, render.ErrHighlightBudget):
 		return ErrEditorBusy
-	case errors.Is(err, render.ErrTextTooLong):
+	case errors.Is(err, render.ErrTextTooLong), errors.Is(err, render.ErrDocumentTooLarge):
 		return &InvalidError{Field: FieldText, Reason: TooLong}
 	case errors.Is(err, render.ErrTooDeep):
 		return fmt.Errorf("%w: %w", &InvalidError{Field: FieldText, Reason: Malformed}, err)

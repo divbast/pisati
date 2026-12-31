@@ -4,6 +4,7 @@
 package render_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -108,5 +109,16 @@ func TestHeadingIDsSkipLiteralTitles(t *testing.T) {
 	want := []string{"a", "a-1", "a-2", "a-3", "a-3-1", "a-4"}
 	if strings.Join(ids, " ") != strings.Join(want, " ") {
 		t.Fatalf("heading IDs %q, want %q", ids, want)
+	}
+}
+
+// A link's address is repeated on every run of text inside the link:
+// this text of 32 KiB asked for a document of 90 MB.
+func TestShortTextCannotAskForAHugeDocument(t *testing.T) {
+	const n = 32 << 10
+	text := "[" + strings.Repeat("a *b* ", n/12) + "](/" + strings.Repeat("x", n/2) + ")"
+	_, err := newRenderer(t).Document(render.DocumentInput{Text: text}, nil)
+	if !errors.Is(err, render.ErrDocumentTooLarge) {
+		t.Errorf("Document: %v, want ErrDocumentTooLarge", err)
 	}
 }
