@@ -163,7 +163,11 @@ func TestWrittenDocumentsComeBack(t *testing.T) {
 		Markdown string          `json:"markdown"`
 		Doc      json.RawMessage `json:"doc"`
 	}
-	for _, tc := range decodeFixture[[]made](t, fixtureBytes(t, editorDir+"made.json")) {
+	cases := slices.Concat(
+		decodeFixture[[]made](t, fixtureBytes(t, editorDir+"made.json")),
+		decodeFixture[[]made](t, fixtureBytes(t, editorDir+"marks.json")),
+	)
+	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
 			in := render.DocumentInput{Text: tc.Markdown, Maths: render.MathsOff}
 			if tc.Maths {

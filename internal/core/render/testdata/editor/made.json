@@ -1318,7 +1318,7 @@
   {
     "name": "crossing",
     "maths": true,
-    "markdown": "**a*b***_c_",
+    "markdown": "**a**_**b**c_",
     "doc": {
       "type": "doc",
       "content": [
@@ -1363,7 +1363,7 @@
   {
     "name": "opposite crossing",
     "maths": true,
-    "markdown": "*a**b***__c__",
+    "markdown": "*a*__*b*c__",
     "doc": {
       "type": "doc",
       "content": [
@@ -30442,7 +30442,7 @@
   {
     "name": "adjacent marks",
     "maths": true,
-    "markdown": "water**water*فارسی***_فارسی_&#28450;字",
+    "markdown": "water**water**_**فارسی**فارسی_&#28450;字",
     "doc": {
       "type": "doc",
       "content": [

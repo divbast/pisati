@@ -273,6 +273,7 @@ SPDX-License-Identifier = "AGPL-3.0-only AND CC-BY-SA-4.0"
 [[annotations]]
 path = [
   "internal/core/render/testdata/editor/made.json",
+  "internal/core/render/testdata/editor/marks.json",
   "internal/core/render/testdata/editor/pad.txt",
 ]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"

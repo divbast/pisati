@@ -3,7 +3,8 @@
 
 import type { Mark, Node as PMNode } from "@tiptap/pm/model";
 import { MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
-import { destination, emphasisMarks, literal, ordered, textOf } from "./escape.ts";
+import { destination, literal, textOf } from "./escape.ts";
+import { marking, ordered } from "./marking.ts";
 
 const fenceBlocks = new Set(["codeBlock", "mathsBlock", "heading", "horizontalRule"]);
 
@@ -181,7 +182,14 @@ const blocks: Renderers = {
   kept: block(source),
 };
 
+const star: MarkdownSerializer["marks"][string] = {
+  open: (_state: State, mark, parent, index) => marking(parent).delimiter(mark, index, true),
+  close: (_state: State, mark, parent, index) => marking(parent).delimiter(mark, index, false),
+};
+
 const marks: MarkdownSerializer["marks"] = {
+  bold: star,
+  italic: star,
   strike: { open: "~~", close: "~~" },
   link: {
     open(_state: State, mark, parent, index) {
@@ -205,7 +213,7 @@ const marks: MarkdownSerializer["marks"] = {
   },
 };
 
-function inlines(maths: boolean, after: (parent: PMNode, index: number) => boolean): Renderers {
+function inlines(maths: boolean): Renderers {
   return {
     htmlInline: source,
     hardBreak(state) {
@@ -242,10 +250,7 @@ function inlines(maths: boolean, after: (parent: PMNode, index: number) => boole
       const raw =
         inner?.type.name === "code" || (inner?.type.name === "link" && auto(inner, parent, index));
       state.write(
-        inCell(
-          parent,
-          raw ? node.textContent : textOf(state, node, parent, index, maths, after(parent, index)),
-        ),
+        inCell(parent, raw ? node.textContent : textOf(state, node, parent, index, maths)),
       );
     },
   };
@@ -253,10 +258,9 @@ function inlines(maths: boolean, after: (parent: PMNode, index: number) => boole
 
 /** Serialize a document at rest in Pisati's Markdown dialect. */
 export function write(doc: PMNode, maths: boolean): string {
-  const { bold, italic, afterUnderscore } = emphasisMarks();
   const nodes: Renderers = {
     ...blocks,
-    ...inlines(maths, afterUnderscore),
+    ...inlines(maths),
     blockquote: block((state, node) => {
       state.write(
         serializer
@@ -287,7 +291,7 @@ export function write(doc: PMNode, maths: boolean): string {
   };
   // atRest already trims emphasis around breaks. The serializer's
   // hardBreakNodeName filter would also strip a link ending on a break.
-  const serializer = new MarkdownSerializer(nodes, { ...marks, bold, italic });
+  const serializer = new MarkdownSerializer(nodes, marks);
   const markdown = serializer.serialize(doc);
   // A raw HTML block includes its line ending in the published markup.
   return doc.lastChild?.type.name === "htmlBlock" ? markdown + "\n" : markdown;

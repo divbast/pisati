@@ -5,24 +5,36 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { tests } from "commonmark-spec";
 import { expect, it } from "vite-plus/test";
 import { atRest } from "./atrest.ts";
-import { adjacentMarks, generated, handMade } from "./made.ts";
+import { adjacentMarks, generated, handMade, type Made, markedRuns } from "./made.ts";
 import { schema } from "./schema.ts";
 import { canonical, shape } from "./shape.ts";
 import { write } from "./write.ts";
 
 const dir = "internal/core/render/testdata/editor/";
 
-function fixture(file: string, data: unknown) {
+// Long generated lists take one line for each entry.
+function fixture(file: string, data: unknown, lines: readonly unknown[] = []) {
   const path = dir + file;
   if (process.env["UPDATE_FIXTURES"] === "1") {
+    const text =
+      lines.length > 0
+        ? "[\n" + lines.map((line) => JSON.stringify(line)).join(",\n") + "\n]"
+        : JSON.stringify(data, null, 2);
     // Leave invisible direction and joining characters visible in reviews.
-    const json = JSON.stringify(data, null, 2).replaceAll(
+    const json = text.replaceAll(
       /[\u200B-\u200F\u2028-\u202E\u2066-\u2069\uFEFF]/gu,
       (ch) => "\\u" + Number(ch.codePointAt(0)).toString(16),
     );
     writeFileSync(path, json + "\n");
   }
   expect(JSON.parse(readFileSync(path, "utf8"))).toStrictEqual(data);
+}
+
+function proof({ name, maths, doc }: Made) {
+  doc.check();
+  const rest = atRest(doc, maths);
+  rest.check();
+  return { name, maths, markdown: write(rest, maths), doc: canonical(rest.toJSON()) };
 }
 
 interface Entry {
@@ -98,11 +110,11 @@ it("the made documents are as committed", () => {
   expect(covered).toStrictEqual(new Set(Object.keys(shape)));
   fixture(
     "made.json",
-    [...handMade, ...random, adjacentMarks(8)].map(({ name, maths, doc }) => {
-      doc.check();
-      const rest = atRest(doc, maths);
-      rest.check();
-      return { name, maths, markdown: write(rest, maths), doc: canonical(rest.toJSON()) };
-    }),
+    [...handMade, ...random, adjacentMarks(8)].map((entry) => proof(entry)),
   );
+});
+
+it("the marked runs are as committed", () => {
+  const proofs = markedRuns.map((entry) => proof(entry));
+  fixture("marks.json", proofs, proofs);
 });

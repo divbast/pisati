@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Mark, type Node as PMNode } from "@tiptap/pm/model";
-import { punctuationEdge } from "./escape.ts";
+import { emphasis, letter } from "./marking.ts";
 
 // Keep these boundaries and the rune count in sync with render's
 // hashtagParser, mentionParser and MaxTagRunes.
@@ -83,12 +83,20 @@ export function token(node: PMNode): boolean {
   return node.type.name === "hashtag" || node.type.name === "mention";
 }
 
+// A delimiter that opens after a letter needs a letter inside it, or the
+// letter written as a reference. A token cannot be written as one.
+function opensAfter(node: PMNode, after: PMNode): boolean {
+  const opened = after.marks.filter((mark) => !mark.isInSet(node.marks));
+  if (!opened.some((mark) => emphasis(mark))) return false;
+  return opened.length > 1 || !after.isText || !letter(/^./u.exec(after.textContent)?.[0] ?? "");
+}
+
 export function readable(
   node: PMNode,
   before: PMNode | undefined,
   after: PMNode | undefined,
 ): boolean {
-  if (after !== undefined && punctuationEdge(after, node, true)) return false;
+  if (after !== undefined && opensAfter(node, after)) return false;
   const accepts = node.type.name === "hashtag" ? isTagHere : isMentionHere;
   return accepts(
     boundary(node, before, true),

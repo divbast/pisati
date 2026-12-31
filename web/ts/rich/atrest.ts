@@ -3,10 +3,10 @@
 
 import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { token, readable, plainToken } from "./atoms.ts";
+import { emphasis, marking, ordered } from "./marking.ts";
 import { barePipe } from "./mathsrule.ts";
 import { needsBlank, write } from "./write.ts";
 
-const emphasis = new Set(["bold", "italic", "strike"]);
 const lines = new Set(["paragraph", "heading", "tableHeader", "tableCell"]);
 
 function carries(node: PMNode, name: string): boolean {
@@ -30,39 +30,43 @@ function flatten(node: PMNode, paragraph: boolean): PMNode {
   return node;
 }
 
-// Pass over both ends of runs. A run can span many nodes which
-// differ only by another mark or consist entirely of white space.
-function expel(nodes: readonly PMNode[], left: boolean): PMNode[] {
-  const result: PMNode[] = [];
-  let active: readonly Mark[] = [];
-  for (const node of nodes) {
-    const prior = active;
-    const remove = node.marks.filter(
-      (mark) => emphasis.has(mark.type.name) && !mark.isInSet(prior),
-    );
-    const space =
-      node.isText && !carries(node, "code")
-        ? ((left ? /^\p{White_Space}+/u : /\p{White_Space}+$/u).exec(node.textContent)?.[0] ?? "")
-        : "";
-    if (remove.length === 0 || (space === "" && node.type.name !== "hardBreak")) {
-      result.push(node);
-      active = node.marks;
-      continue;
-    }
-    const marks = node.marks.filter((mark) => !remove.includes(mark));
-    if (!node.isText || space === node.textContent) {
-      result.push(node.mark(marks));
-      active = marks;
-      continue;
-    }
-    const at = left ? space.length : node.textContent.length - space.length;
-    const start = node.cut(0, at);
-    const end = node.cut(at);
-    if (left) result.push(start.mark(marks), end);
-    else result.push(end.mark(marks), start);
-    active = node.marks;
-  }
+function without(node: PMNode, marks: readonly Mark[]): PMNode {
+  return node.mark(node.marks.filter((mark) => !mark.isInSet(marks)));
+}
+
+function loosened(node: PMNode, opened: readonly Mark[], closed: readonly Mark[]): PMNode[] {
+  if (node.type.name === "hardBreak") return [without(node, [...opened, ...closed])];
+  if (!node.isText || carries(node, "code")) return [node];
+  const text = node.textContent;
+  const lead = opened.length > 0 ? (/^\p{White_Space}+/u.exec(text)?.[0].length ?? 0) : 0;
+  if (lead === text.length) return [without(node, [...opened, ...closed])];
+  const trail = closed.length > 0 ? (/\p{White_Space}+$/u.exec(text)?.[0].length ?? 0) : 0;
+  const end = text.length - trail;
+  const result = end > lead ? [node.cut(lead, end)] : [];
+  if (lead > 0) result.unshift(without(node.cut(0, lead), opened));
+  if (trail > 0) result.push(without(node.cut(end), closed));
   return result;
+}
+
+// White space beside a delimiter keeps it from opening or closing. It
+// loses every emphasis mark written next to it, also one which a
+// crossing run closes and opens again. That can leave a delimiter
+// beside the next white space, so repeat until none moves.
+function expel(parent: PMNode): PMNode {
+  let line = parent;
+  for (;;) {
+    const { closed, opened } = marking(ordered(line));
+    const nodes = line.content.content.flatMap((node, i) =>
+      loosened(
+        node,
+        (opened[i] ?? []).filter((mark) => emphasis(mark)),
+        (closed[i + 1] ?? []).filter((mark) => emphasis(mark)),
+      ),
+    );
+    const next = line.copy(Fragment.fromArray(nodes));
+    if (next.eq(line)) return line;
+    line = next;
+  }
 }
 
 function trim(nodes: readonly PMNode[], left: boolean): PMNode[] {
@@ -82,8 +86,9 @@ function trim(nodes: readonly PMNode[], left: boolean): PMNode[] {
 }
 
 function edges(parent: PMNode): PMNode[] {
-  const nodes = expel(expel(parent.content.content, true).toReversed(), false).toReversed();
-  const plain = nodes.map((node) => flatten(node, parent.type.name === "paragraph"));
+  const plain = expel(parent).content.content.map((node) =>
+    flatten(node, parent.type.name === "paragraph"),
+  );
   return trim(trim(plain, true).toReversed(), false).toReversed();
 }
 
