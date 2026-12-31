@@ -29,6 +29,19 @@ export async function newRich(page: Page): Promise<string> {
   return blog;
 }
 
+/**
+ * Waits until the rich editor shows text: the post has opened, and no
+ * request of its opening is still on its way. A journey that leaves the
+ * page sooner fails now and then in WebKit. WebKit writes a console
+ * error for a request that a navigation cuts off ("... due to access
+ * control checks"), and Playwright's WebKit driver reports that line as
+ * an uncaught script error. The page itself catches the failure and
+ * loses nothing.
+ */
+export async function opened(page: Page, text: string): Promise<void> {
+  await expect(editor(page)).toContainText(text);
+}
+
 export function command(page: Page, name: string): Locator {
   return page.locator(`[data-rich-do="${name}"]`);
 }

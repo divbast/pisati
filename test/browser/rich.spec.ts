@@ -7,7 +7,7 @@ import { drawMaths, signedInWriter, writer } from "./blogs.ts";
 import { expect } from "./fixtures.ts";
 import { startLight } from "./looks.ts";
 import { clickAndLoad } from "./navigation.ts";
-import { savedLine, status } from "./padkit.ts";
+import { autosaved } from "./padkit.ts";
 import { loaded, send, writePost } from "./posts.ts";
 import {
   chooseRich,
@@ -15,6 +15,7 @@ import {
   editor,
   expectPublished,
   newRich,
+  opened,
   richLook,
   riverPicture,
   servePicture,
@@ -36,10 +37,11 @@ test("a new rich post", async ({ page }) => {
 test("the first autosave and an explicit save keep the rich editor", async ({ page }) => {
   await newRich(page);
   await page.locator("#post-title").fill("On the river");
+  const saved = autosaved(page, "Water");
   await command(page, "bold").click();
   await page.keyboard.insertText("Water");
   await expect(editor(page).locator("strong")).toHaveText("Water");
-  await expect(status(page)).toHaveText(savedLine);
+  await saved;
   await page.reload();
   await expect(editor(page).locator("strong")).toHaveText("Water");
   await send(page, "save");
@@ -98,6 +100,7 @@ test("the first rich edit keeps the earlier text in history", async ({ page }) =
   await page.goto(`/posts/${id}/edit`);
   await editor(page).fill("Low water");
   await send(page, "save");
+  await opened(page, "Low water");
   await page.goto(`/posts/${id}/history`);
   await page.getByRole("link", { name: "Compare with now" }).last().click();
   await expect(page.locator(".comparison del").first()).toContainText("High");
@@ -197,7 +200,10 @@ test("changing the code language changes its highlighting", async ({ page }) => 
       nodes.map((node) => node.getAttribute("class")),
     );
   const before = await classes();
-  await editor(page).locator(".rich-field input").fill("python");
+  // The language is taken as a whole word, when the writer leaves the field.
+  const language = editor(page).locator(".rich-field input");
+  await language.fill("python");
+  await language.press("Enter");
   await expect
     .poll(async () => {
       const after = await classes();
@@ -226,6 +232,7 @@ test("publishing a final hashtag turns it into a tag link", async ({ page }) => 
   await page.locator("#post-title").fill("River");
   await editor(page).fill("Beside the #river");
   await send(page, "publish");
+  await opened(page, "#river");
   await page.goto("/uma/river");
   await expect(page.locator(".post-body").getByRole("link", { name: "#river" })).toHaveAttribute(
     "href",
@@ -267,18 +274,18 @@ test("a rich post keeps its formatting through autosave, reload and publication"
   await tex.press("Escape");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
+  const saved = autosaved(page, "|");
   await command(page, "table").click();
   await dialog.getByRole("button", { name: "Insert" }).click();
   await expect(area.locator("table")).toBeVisible();
-  await expect.poll(() => page.locator("#text").inputValue()).toContain("|");
-  await expect(status(page)).toHaveText(savedLine);
+  await saved;
   await page.reload();
   await expect(area.locator("h2")).toHaveText("At the river");
   await expect(area.locator("strong")).toHaveText("High water");
   await expect(area.locator("li")).toHaveText("Thames");
   await expect(area.locator("table")).toBeVisible();
   await send(page, "publish");
-  await expect(area.getByRole("heading", { name: "At the river", level: 2 })).toBeVisible();
+  await opened(page, "At the river");
   await page.goto("/uma/water-levels");
   await expectPublished(page.locator(".post-body"));
 });

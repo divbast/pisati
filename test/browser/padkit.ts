@@ -40,6 +40,24 @@ export async function typeAndAutosave(page: Page, text: string): Promise<void> {
   await expect(status(page)).toHaveText(savedLine);
 }
 
+/**
+ * Waits for the answer, 200, to an autosave whose text holds part. Start
+ * it before the change and await it after: the status line still says
+ * "Saved" from an earlier autosave, so it can't say this one is stored.
+ */
+export async function autosaved(page: Page, part: string): Promise<void> {
+  await page.waitForResponse((response) => {
+    const request = response.request();
+    const text = new URLSearchParams(request.postData() ?? "").get("text") ?? "";
+    return (
+      request.method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/autosave") &&
+      response.status() === 200 &&
+      text.includes(part)
+    );
+  });
+}
+
 /** Writes a post of the writer's blog, and leaves page on its pad, loaded. */
 export async function padOfNewPost(page: Page): Promise<string> {
   const { blog } = await signedInWriter(page);
