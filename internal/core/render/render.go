@@ -147,6 +147,9 @@ type Input struct {
 	// Mentions are the links of the mentions found: a mention with one
 	// renders as a link to it, and one without as text.
 	Mentions MentionLinks
+	// Spaces is how the blog's pages show the text's line breaks and
+	// runs of spaces. Only Kept reads it: the page's HTML is the same.
+	Spaces Spaces
 }
 
 // Output is a render of a post.

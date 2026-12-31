@@ -14,7 +14,12 @@ import (
 // space and dropping them beside block tags. Text in pre and code
 // keeps all its spaces, including those across nested inline elements.
 func SameMarkup(a, b string) bool {
-	left, right := markup(a), markup(b)
+	return sameMarkup(a, b, SpacesFolded)
+}
+
+// sameMarkup folds no space of a page that shows its spaces as written.
+func sameMarkup(a, b string, sp Spaces) bool {
+	left, right := markup(a, sp), markup(b, sp)
 	for {
 		x, y := left.next(), right.next()
 		if x.Type != y.Type || x.Data != y.Data || !slices.Equal(x.Attr, y.Attr) {
@@ -33,12 +38,13 @@ type markupReader struct {
 	current    xhtml.Token
 	afterBlock bool
 	verbatim   int
+	spaces     Spaces
 }
 
-func markup(s string) *markupReader {
+func markup(s string, sp Spaces) *markupReader {
 	z := xhtml.NewTokenizer(strings.NewReader(s))
 	z.Next()
-	return &markupReader{z: z, current: z.Token()}
+	return &markupReader{z: z, current: z.Token(), spaces: sp}
 }
 
 func (r *markupReader) next() xhtml.Token {
@@ -46,7 +52,7 @@ func (r *markupReader) next() xhtml.Token {
 		tok := r.current
 		r.z.Next()
 		r.current = r.z.Token()
-		if tok.Type == xhtml.TextToken && r.verbatim == 0 {
+		if tok.Type == xhtml.TextToken && r.verbatim == 0 && r.spaces == SpacesFolded {
 			tok.Data = r.foldSpaces(tok.Data)
 			if tok.Data == "" {
 				continue
@@ -104,15 +110,21 @@ func (r *markupReader) foldSpaces(s string) string {
 // SamePage compares the published body and excerpt, the title, tags,
 // mentions, signature rule and everything the page needs to load.
 func SamePage(a, b Output) bool {
+	return samePage(a, b, SpacesFolded)
+}
+
+func samePage(a, b Output, sp Spaces) bool {
 	return a.DisplayTitle == b.DisplayTitle && a.Signature == b.Signature &&
 		slices.Equal(a.Tags, b.Tags) && slices.Equal(a.Mentions, b.Mentions) &&
 		a.Needs.Maths == b.Needs.Maths && a.Needs.Code == b.Needs.Code && a.Needs.Styles == b.Needs.Styles &&
 		slices.Equal(a.Needs.Frames, b.Needs.Frames) && slices.Equal(a.Needs.Media, b.Needs.Media) &&
-		SameMarkup(a.Body.s, b.Body.s) && SameMarkup(a.Excerpt.s, b.Excerpt.s)
+		sameMarkup(a.Body.s, b.Body.s, sp) && sameMarkup(a.Excerpt.s, b.Excerpt.s, sp)
 }
 
 // Kept reports whether written gives the same page and editor document
 // as in.Text. Both pages draw their maths with m, without mention links.
+// With in.Spaces SpacesShown the pages' text must match space for space,
+// so a paragraph of several lines is not kept by one line.
 // An interrupted highlight returns ErrHighlightBudget.
 func (r *Renderer) Kept(in Input, written string, m Maths) (bool, error) {
 	if in.Font == FontCode {
@@ -141,5 +153,5 @@ func (r *Renderer) Kept(in Input, written string, m Maths) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return SamePage(original, rewrite) && a.Same(b), nil
+	return samePage(original, rewrite, in.Spaces) && a.Same(b), nil
 }

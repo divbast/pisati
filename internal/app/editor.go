@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -97,9 +98,13 @@ func (p *Posts) editorInput(ctx context.Context, q *storedb.Queries, s Session, 
 	if !ok {
 		return render.Input{}, errors.New("a blog's direction in the database is not one")
 	}
+	css, err := q.BlogCSS(ctx, row.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return render.Input{}, fmt.Errorf("a blog's CSS cannot be read from the database: %w", err)
+	}
 	return render.Input{
 		Maths: mathsOf(row.Maths), Trust: render.TrustOf(role), Embeds: embeds, Base: base,
-		Lang: lang, Dir: dir,
+		Lang: lang, Dir: dir, Spaces: render.CSSSpaces(css.Rewritten),
 	}, nil
 }
 

@@ -107,6 +107,27 @@ func TestEditorBusy(t *testing.T) {
 	}
 }
 
+// A blog whose CSS shows line breaks as written shows two lines here.
+// Joining them would change the page, so the check must not pass.
+func TestEditorKeptSeesTheBlogsLineBreaks(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	s, id := w.sess(t, alice), alice.blog.PublicID
+	for _, tc := range []struct {
+		css  string
+		want bool
+	}{{"p { color: red }", true}, {".post-body p { white-space: pre-line }", false}} {
+		if err := w.blogs.SaveCSS(t.Context(), s, id, tc.css); err != nil {
+			t.Fatal(err)
+		}
+		kept, err := w.posts.EditorKept(t.Context(), s, id, "Roses\nViolets", "Roses Violets", render.FontSerif)
+		if err != nil || kept != tc.want {
+			t.Errorf("with %q: kept %t, %v, want %t", tc.css, kept, err, tc.want)
+		}
+	}
+}
+
 func TestEditorDrawRefuses(t *testing.T) {
 	t.Parallel()
 	w := newPostWorld(t)

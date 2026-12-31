@@ -50,6 +50,36 @@ func TestSameMarkup(t *testing.T) {
 	}
 }
 
+func TestKeptComparesTheSpacesABlogShows(t *testing.T) {
+	r := newRenderer(t)
+	in := input(t, "Roses\nViolets", render.TrustSafe)
+	for sp, want := range map[render.Spaces]bool{render.SpacesFolded: true, render.SpacesShown: false} {
+		in.Spaces = sp
+		if kept, err := r.Kept(in, "Roses Violets", nil); kept != want || err != nil {
+			t.Errorf("spaces %d: kept %t, %v, want %t", sp, kept, err, want)
+		}
+		if kept, err := r.Kept(in, in.Text, nil); !kept || err != nil {
+			t.Errorf("spaces %d: the same text: kept %t, %v", sp, kept, err)
+		}
+	}
+	for css, want := range map[string]render.Spaces{
+		"":                                          render.SpacesFolded,
+		"p{color:red;white-space:nowrap}":           render.SpacesFolded,
+		"p{white-space : NORMAL !important}":        render.SpacesFolded,
+		"p{transition:white-space 1s}":              render.SpacesFolded,
+		".poem p{white-space:pre-line}":             render.SpacesShown,
+		"p{WHITE-SPACE:Pre}":                        render.SpacesShown,
+		"p{white-space-collapse:preserve}":          render.SpacesShown,
+		"p{white-space:var(--w)}":                   render.SpacesShown,
+		`p{white\-space:pre}`:                       render.SpacesShown,
+		"p{white-space:normal;white-space:pre-wrap": render.SpacesShown,
+	} {
+		if got := render.CSSSpaces(css); got != want {
+			t.Errorf("CSSSpaces(%q) = %d, want %d", css, got, want)
+		}
+	}
+}
+
 func TestSamePageFields(t *testing.T) {
 	r := newRenderer(t)
 	page := func(s string) render.Output { return renderText(t, r, s, render.TrustRich) }
