@@ -18,7 +18,7 @@ import { signedInWriter } from "./blogs.ts";
 import { expect, test, themeCookie } from "./fixtures.ts";
 import { elsewhere, enrolled, phrase } from "./journeys.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
-import { confirmAddress, turnNewsletterOn } from "./mailjourneys.ts";
+import { confirmAddress, mailedLink, turnNewsletterOn } from "./mailjourneys.ts";
 import type { Mail } from "./mailbox.ts";
 import { clickAndLoad } from "./navigation.ts";
 import { writePost } from "./posts.ts";
@@ -62,7 +62,7 @@ async function subscribeFromFooter(
   await clickAndLoad(page, page.getByRole("button", { name: "Subscribe" }));
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Check your inbox");
   const confirm = await mail.arrives(address, "Confirm your subscription to uma");
-  return mail.link(confirm.text, `${base}/_/subscription/`);
+  return mailedLink(mail, confirm.text, `${base}/_/subscription/`);
 }
 
 /** Looks at the blog's two forms, then at the answer to text that is no address. */
@@ -93,7 +93,7 @@ async function subscribedWithLooks(reader: Page, mail: Mail, base: string): Prom
   await expect(reader.getByRole("status")).toContainText("a link to confirm is on its way");
   await expectEveryLook(reader, "subscribe-sent");
   const confirm = await mail.arrives("reader@example.org", "Confirm your subscription to uma");
-  await reader.goto(mail.link(confirm.text, `${base}/_/subscription/`));
+  await reader.goto(await mailedLink(mail, confirm.text, `${base}/_/subscription/`));
   await expect(reader.getByRole("heading", { level: 1 })).toHaveText("Subscribe to uma?");
   await expectEveryLook(reader, "subscribe-confirm", { retheme: reload });
   await clickAndLoad(reader, reader.getByRole("button", { name: "Confirm subscription" }));
@@ -141,7 +141,10 @@ test("readers subscribe from the blog, a post reaches them, and one unsubscribes
   await mail.arrives("other@example.org", "First news");
   expect(mailed.headers["list-unsubscribe-post"]).toEqual(["List-Unsubscribe=One-Click"]);
   await asVisitor(newContext, pisati.url, async (reader) => {
-    await unsubscribedWithLooks(reader, mail.link(mailed.text, `${pisati.url}/_/unsubscribe/`));
+    await unsubscribedWithLooks(
+      reader,
+      await mailedLink(mail, mailed.text, `${pisati.url}/_/unsubscribe/`),
+    );
   });
 
   // The other reader's copy of the next post has come: had the first

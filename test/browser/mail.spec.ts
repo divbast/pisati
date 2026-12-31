@@ -18,7 +18,7 @@ import { expect, test } from "./fixtures.ts";
 import { enrolled, phrase } from "./journeys.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
 import type { Mail } from "./mailbox.ts";
-import { addAddress } from "./mailjourneys.ts";
+import { addAddress, mailedLink } from "./mailjourneys.ts";
 import { clickAndLoad } from "./navigation.ts";
 import { user } from "./users.ts";
 
@@ -51,7 +51,7 @@ async function addedAndConfirmed(
   await expect(page.getByText(`We sent a link to ${old}.`)).toBeVisible();
   await expectEveryLook(page, "email-pending");
   const confirm = await mail.arrives(old, "confirm your email address");
-  const link = mail.link(confirm.text, `${site}/_/email/`);
+  const link = await mailedLink(mail, confirm.text, `${site}/_/email/`);
   await page.goto(link);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Confirm your email address");
   await expectEveryLook(page, "email-confirm", { retheme: reload });
@@ -80,10 +80,10 @@ async function changed(page: Page, mail: Mail, site: string, code: string): Prom
   await addAddress(page, next, code);
   const changing = await mail.arrives(old, "your email address is changing");
   const newConfirm = await mail.arrives(next, "confirm your email address");
-  await page.goto(mail.link(newConfirm.text, `${site}/_/email/`));
+  await page.goto(await mailedLink(mail, newConfirm.text, `${site}/_/email/`));
   await clickAndLoad(page, page.getByRole("button", { name: "Confirm" }));
   await expect(page.getByRole("status")).toHaveText(`Done. ${next} is now your email address.`);
-  return mail.link(changing.text, `${site}/_/email-report/`);
+  return mailedLink(mail, changing.text, `${site}/_/email-report/`);
 }
 
 test("an address is added, confirmed, changed and, from the old address's notice, put back", async ({

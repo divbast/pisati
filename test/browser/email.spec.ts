@@ -13,7 +13,7 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
 import { drawMaths, signedInWriter } from "./blogs.ts";
 import { expect, expectNoAxeViolations, expectScreenshot, settle, test } from "./fixtures.ts";
 import { elsewhere, phrase } from "./journeys.ts";
-import { turnNewsletterOn, type Newsletter } from "./mailjourneys.ts";
+import { mailedLink, turnNewsletterOn, type Newsletter } from "./mailjourneys.ts";
 import type { Mail, Message, Opened } from "./mailbox.ts";
 import { clickAndLoad } from "./navigation.ts";
 import { picture } from "./picture.ts";
@@ -145,7 +145,7 @@ test("the newsletter, whole and in part", async ({ newContext, page, mail: relay
     length: "full",
   });
   await elsewhere(newContext, async (reader) => {
-    await reader.goto(mail.link(confirm.text, `${pisati.url}/_/subscription/`));
+    await reader.goto(await mailedLink(mail, confirm.text, `${pisati.url}/_/subscription/`));
     await clickAndLoad(reader, reader.getByRole("button", { name: "Confirm subscription" }));
   });
 

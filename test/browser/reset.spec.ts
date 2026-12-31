@@ -17,7 +17,7 @@ import { expect, test } from "./fixtures.ts";
 import { enrolled, phrase, savePassword, signOut } from "./journeys.ts";
 import { expectEveryLook, reload, startLight } from "./looks.ts";
 import type { Mail } from "./mailbox.ts";
-import { confirmAddress } from "./mailjourneys.ts";
+import { confirmAddress, mailedLink } from "./mailjourneys.ts";
 import { clickAndLoad } from "./navigation.ts";
 import { totpCode } from "./totp.ts";
 import { newcomer, user } from "./users.ts";
@@ -40,7 +40,7 @@ async function linkMailed(
   await page.getByLabel("Username or email address").fill(who);
   await clickAndLoad(page, page.getByRole("button", { name: "Send me a link" }));
   const sent = await mail.arrives(to, "reset your password");
-  return mail.link(sent.text, `${site}/login/reset/`);
+  return mailedLink(mail, sent.text, `${site}/login/reset/`);
 }
 
 test.describe("an account with an app", () => {
@@ -144,7 +144,7 @@ async function confirmedWithPasskey(page: Page, mail: Mail, site: string): Promi
   await page.getByRole("button", { name: "Add address" }).click();
   await expect(page.getByRole("status")).toContainText("Check your inbox.");
   const confirm = await mail.arrives("robin@example.org", "confirm your email address");
-  await page.goto(mail.link(confirm.text, `${site}/_/email/`));
+  await page.goto(await mailedLink(mail, confirm.text, `${site}/_/email/`));
   await clickAndLoad(page, page.getByRole("button", { name: "Confirm" }));
   await expect(page.getByRole("status")).toContainText("is now your email address");
   await page.goto("/account");

@@ -14,7 +14,7 @@ import { signedInWriter } from "./blogs.ts";
 import { expect, test, themeCookie } from "./fixtures.ts";
 import { elsewhere, enrolled, phrase } from "./journeys.ts";
 import { expectEveryLook, phone, reload, startLight } from "./looks.ts";
-import { confirmAddress, turnNewsletterOn } from "./mailjourneys.ts";
+import { confirmAddress, mailedLink, turnNewsletterOn } from "./mailjourneys.ts";
 import type { Mail } from "./mailbox.ts";
 import { clickAndLoad } from "./navigation.ts";
 import type { Pisati } from "./pisati.ts";
@@ -42,7 +42,7 @@ async function subscribe(page: Page, mail: Mail, base: string, address: string):
   await page.getByLabel("Your email address").fill(address);
   await clickAndLoad(page, page.getByRole("button", { name: "Subscribe" }));
   const confirm = await mail.arrives(address, "Confirm your subscription to uma");
-  await page.goto(mail.link(confirm.text, `${base}/_/subscription/`));
+  await page.goto(await mailedLink(mail, confirm.text, `${base}/_/subscription/`));
   await clickAndLoad(page, page.getByRole("button", { name: "Confirm subscription" }));
   await expect(page.getByRole("status")).toContainText("You're subscribed to uma.");
 }
