@@ -6,6 +6,7 @@ package render_test
 import (
 	"errors"
 	"html"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -307,6 +308,14 @@ func FuzzDocument(f *testing.F) {
 	for _, s := range seeds {
 		f.Add(s)
 	}
+	// The sanitiser's seeds have little that is hard for the mapper.
+	golden, err := filepath.Glob("testdata/golden/*.md")
+	if err != nil || len(golden) == 0 {
+		f.Fatalf("golden files: %v", err)
+	}
+	for _, path := range golden {
+		f.Add(string(fixtureBytes(f, path)))
+	}
 	r := newRenderer(f)
 	f.Fuzz(func(t *testing.T, text string) {
 		for _, sw := range []render.MathsSwitch{render.MathsOff, render.MathsOn} {
@@ -324,7 +333,7 @@ func FuzzDocument(f *testing.F) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wellFormed(t, doc)
+			wellFormed(t, doc, text)
 			again, err := r.Document(in, nil)
 			if err != nil || !doc.Same(again) {
 				t.Fatalf("document changed: %#v, %#v, %v", doc, again, err)
@@ -341,10 +350,16 @@ type documentCheck struct {
 	kept               []string
 }
 
-func wellFormed(t *testing.T, doc richdoc.Doc) {
+func wellFormed(t *testing.T, doc richdoc.Doc, text string) {
 	t.Helper()
 	c := documentCheck{marks: make(map[string]bool), definitions: make(map[string]bool)}
 	c.blocks(t, doc.Blocks, 0)
+	// What the editor keeps as source is the writer's own text, unchanged.
+	for _, kept := range c.kept {
+		if !strings.Contains(text, kept) {
+			t.Fatalf("kept source %q is not part of %q", kept, text)
+		}
+	}
 	for label := range c.marks {
 		if !c.definitions[label] && !slices.ContainsFunc(c.kept, func(s string) bool { return strings.Contains(s, "[^"+label+"]:") }) {
 			t.Fatalf("missing footnote %q", label)

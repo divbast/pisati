@@ -32,7 +32,7 @@ type editorText struct {
 	draw render.MathsFunc
 }
 
-func fixtureBytes(t *testing.T, path string) []byte {
+func fixtureBytes(t testing.TB, path string) []byte {
 	t.Helper()
 	b, err := fs.ReadFile(os.DirFS("."), path)
 	if err != nil {
@@ -149,6 +149,15 @@ func TestRewriteNeverChangesAPage(t *testing.T) {
 		lines.WriteString(name + "\n")
 	}
 	const path = editorDir + "pad.txt"
+	// A new line is a kind of post the rich editor has stopped opening.
+	// An update must not accept that by itself: it would turn a writer
+	// regression into a passing fixture.
+	before := strings.Split(string(fixtureBytes(t, path)), "\n")
+	for _, name := range pad {
+		if !slices.Contains(before, name) {
+			t.Fatalf("%s is no longer kept; if that is meant, add it to pad.txt by hand", name)
+		}
+	}
 	updateFixture(t, path, lines.Bytes())
 	if !bytes.Equal(fixtureBytes(t, path), lines.Bytes()) {
 		t.Errorf("pad.txt differs, got:\n%s", lines.String())

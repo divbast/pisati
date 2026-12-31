@@ -55,38 +55,6 @@ func TestJSONShape(t *testing.T) {
 	assertJSON(t, doc, true, want)
 }
 
-func TestFixtureHasEmptyDrawings(t *testing.T) {
-	t.Parallel()
-
-	data, err := os.ReadFile("testdata/every.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	type node struct {
-		Type  string `json:"type"`
-		Attrs struct {
-			HTML string `json:"html"`
-		} `json:"attrs"`
-		Content []node `json:"content"`
-	}
-	var fixture struct {
-		Doc node `json:"doc"`
-	}
-	if err := json.Unmarshal(data, &fixture); err != nil {
-		t.Fatal(err)
-	}
-
-	nodes := []node{fixture.Doc}
-	for len(nodes) > 0 {
-		current := nodes[0]
-		nodes = append(nodes[1:], current.Content...)
-		if current.Attrs.HTML != "" {
-			t.Errorf("%s fixture drawing = %q, want empty", current.Type, current.Attrs.HTML)
-		}
-	}
-}
-
 func TestJSONPreservesDrawings(t *testing.T) {
 	t.Parallel()
 

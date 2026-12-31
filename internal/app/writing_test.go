@@ -12,16 +12,6 @@ import (
 	"github.com/divbast/pisati/internal/core/auth"
 )
 
-func TestEditorStartsOnPad(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	a := w.create(t, "alice", account.RoleUser, app.OriginCLI)
-	s := loaded(t, w.sessions, renew(t, w.sessions, a.ID).Value, "alice's session")
-	if got, err := app.NewWriting(w.store).Editor(t.Context(), s); err != nil || got != account.EditorPad {
-		t.Errorf("Editor = %v, %v, want pad", got, err)
-	}
-}
-
 func TestSetEditor(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

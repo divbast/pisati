@@ -128,6 +128,20 @@ func TestEditorKeptSeesTheBlogsLineBreaks(t *testing.T) {
 	}
 }
 
+// The page takes a refusal to mean "open in the plain pad" and any other
+// failure to mean "try again", which would never help here.
+func TestEditorRefusesTextNestedTooDeep(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	deep := strings.Repeat("> ", 513) + "a"
+	_, err := w.posts.EditorDocument(t.Context(), w.sess(t, alice), alice.blog.PublicID, deep, render.FontSerif)
+	want := app.InvalidError{Field: app.FieldText, Reason: app.Malformed}
+	if got, ok := errors.AsType[*app.InvalidError](err); !ok || *got != want {
+		t.Errorf("a text nested too deep = %v, want %v", err, &want)
+	}
+}
+
 func TestEditorDrawRefuses(t *testing.T) {
 	t.Parallel()
 	w := newPostWorld(t)

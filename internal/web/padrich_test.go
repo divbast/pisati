@@ -148,6 +148,9 @@ func TestSaveKeepsTheAskedEditor(t *testing.T) {
 	}
 }
 
+// The pad's own field says which editor wrote the text. The address asks
+// only which editor to show: a writer whose setting is the rich editor
+// sends none, and the rich editor asked for can still have stayed on the pad.
 func TestWroteReachesTheSave(t *testing.T) {
 	t.Parallel()
 	p := newPisati(t, options{})
@@ -156,7 +159,7 @@ func TestWroteReachesTheSave(t *testing.T) {
 	_, doc := p.page(padPath(id), http.StatusOK, u.cookie)
 	form := padOf(t, doc, postPath(id))
 	form.Set("text", "second")
-	form.Set("editor", "rich")
+	form.Set("editor", "")
 	form.Set("wrote", "rich")
 	form.Set("date", "soon")
 	form.Set("do", "save")
@@ -168,7 +171,7 @@ func TestWroteReachesTheSave(t *testing.T) {
 	form = padOf(t, parse(t, invalid), postPath(id))
 	form.Set("date", "")
 	form.Set("do", "save")
-	wantRedirect(t, p.post(postPath(id), form, u.cookie), padPath(id)+"?editor=rich", "rich save")
+	wantRedirect(t, p.post(postPath(id), form, u.cookie), padPath(id), "rich save")
 	if n := p.revisionCount(id); n != 2 {
 		t.Errorf("revisions = %d, want earlier copy and save", n)
 	}
@@ -178,13 +181,26 @@ func TestWroteReachesTheSave(t *testing.T) {
 		t.Fatalf("stale save = %d", w.Code)
 	}
 	mine := padOf(t, parse(t, w), postPath(id))
-	if mine.Get("editor") != "rich" || mine.Get("wrote") != "rich" {
+	if mine.Get("editor") != "" || mine.Get("wrote") != "rich" {
 		t.Errorf("missing editor fields in %v", mine)
 	}
 	mine.Set("do", "autosave")
 	w = p.post(autosavePath(id), mine, u.cookie)
 	if w.Code != http.StatusOK || p.revisionCount(id) != 2 || p.view(u, id).Copy.Text != "third" {
 		t.Error("rich autosave should keep only the new working copy")
+	}
+
+	other := p.newPost(u, edit("first"), app.HowAutosave)
+	_, doc = p.page(padPath(other)+"?editor=rich", http.StatusOK, u.cookie)
+	form = padOf(t, doc, postPath(other))
+	form.Set("text", "second")
+	form.Set("do", "autosave")
+	if form.Get("editor") != "rich" || form.Get("wrote") != "pad" {
+		t.Fatalf("the rich page starts with editor %q and wrote %q", form.Get("editor"), form.Get("wrote"))
+	}
+	w = p.post(autosavePath(other), form, u.cookie)
+	if w.Code != http.StatusOK || p.revisionCount(other) != 0 {
+		t.Errorf("the pad's save on the rich page = %d with %d revisions, want none kept", w.Code, p.revisionCount(other))
 	}
 }
 

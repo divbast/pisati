@@ -81,6 +81,7 @@ it("leaves unsupported elements out of the editor", () => {
   const line = paste("text/html", "<p>a<script>b</script><iframe>c</iframe><form>d</form></p>");
   expect(line?.firstChild?.isText).toBe(true);
   expect(line?.firstChild?.marks).toEqual([]);
+  expect(line?.textContent).toBe("ad");
 });
 
 it.each([
