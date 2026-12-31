@@ -99,3 +99,8 @@ func ReplacedBlockForTest(r *Renderer, source string, pos int) (richdoc.Doc, err
 	root.ReplaceChild(root.FirstChild().NextSibling(), replacement)
 	return d.document(root)
 }
+
+// TableCellsForTest returns the cells the bound counts for text.
+func TableCellsForTest(text string) int {
+	return tableCells([]byte(text))
+}

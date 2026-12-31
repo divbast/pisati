@@ -179,6 +179,7 @@ func FuzzRender(f *testing.F) {
 		f.Add(s, false)
 		f.Add(s, true)
 	}
+	f.Add("> |a|b|\n> |-|-|\n    >\nx\r\n\ny\n", false)
 	r := newRenderer(f)
 	f.Fuzz(func(t *testing.T, text string, rich bool) {
 		tr := render.TrustSafe
@@ -188,6 +189,12 @@ func FuzzRender(f *testing.F) {
 		_, out, ok := fuzzRender(t, r, input(t, text, tr), nil)
 		if ok && mathElements(t, out.Body.String()) != 0 {
 			t.Fatalf("maths off draws maths: %q", out.Body)
+		}
+		if !ok {
+			return
+		}
+		if counted, made := render.TableCellsForTest(text), cellsOf(out.Body.String(), text); counted < made {
+			t.Fatalf("the table bound counts %d cells, goldmark makes %d: %q", counted, made, text)
 		}
 	})
 }

@@ -63,23 +63,33 @@ func (p *bodyParser) parse(source []byte) (ast.Node, bool) { //nolint:ireturn //
 }
 
 // tableCells returns no fewer cells than goldmark makes for the tables
-// of source. A table's rows are the lines of its paragraph, so they end
-// at the next blank line at the latest.
+// of source. It reads less closely than goldmark does, and every
+// difference counts more cells, never fewer:
+//
+//   - A table's rows are lines of one paragraph, and no paragraph goes
+//     past a line of only white space. Any other line counts as a row
+//     of the widest table begun since the last such line.
+//   - A table's width is that of its rule, the line of dashes, colons
+//     and bars under its header, which has at most one column more than
+//     it has bars. Goldmark takes a rule after the quote marks and the
+//     indent of its block, and lets any white space stand in it.
+//
+// FuzzRender holds the two to this.
 func tableCells(source []byte) int {
 	cells, columns := 0, 0
 	for line := range bytes.Lines(source) {
-		// Every block that can hold a table starts its lines with these.
-		line = bytes.Trim(line, " \t>\r\n")
-		switch {
-		case len(line) == 0:
+		if len(bytes.Trim(line, " \t\r\n")) == 0 {
 			columns = 0
-		case bytes.IndexByte(line, '-') >= 0 && len(bytes.Trim(line, "-:| \t")) == 0:
-			columns = max(columns, bytes.Count(line, []byte{'|'})+1)
-			// The header's cells and this line's own.
-			cells += 2 * columns
-		default:
-			cells += columns
+			continue
 		}
+		rule := bytes.TrimLeft(line, " \t>")
+		if bytes.IndexByte(rule, '-') >= 0 && len(bytes.Trim(rule, "-:| \t\r\n\v\f")) == 0 {
+			columns = max(columns, bytes.Count(rule, []byte{'|'})+1)
+			// The header's cells: the rule's own line is no row.
+			cells += columns
+			continue
+		}
+		cells += columns
 	}
 	return cells
 }

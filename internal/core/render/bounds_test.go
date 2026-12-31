@@ -121,6 +121,7 @@ func TestShortTextCannotAskForAHugeAnswer(t *testing.T) {
 		"one link":   "[" + strings.Repeat("a *b* ", n/12) + "](/" + strings.Repeat("x", n/2) + ")",
 		"references": strings.Repeat("[a][x] ", n/14) + "\n\n[x]: /" + strings.Repeat("x", n/2),
 		"table":      strings.Repeat("|a", n/8) + "\n" + strings.Repeat("|-", n/8) + "\n" + strings.Repeat("a\n", n/4),
+		"table 2":    strings.Repeat("|a", n/8) + "\n" + strings.Repeat("|-", n/8) + "\n    >\n" + strings.Repeat("a\n", n/4),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := r.Document(render.DocumentInput{Text: text}, nil); !errors.Is(err, render.ErrDocumentTooLarge) {
@@ -130,5 +131,36 @@ func TestShortTextCannotAskForAHugeAnswer(t *testing.T) {
 				t.Errorf("a page of %d bytes from a text of %d", got, len(text))
 			}
 		})
+	}
+}
+
+// cellsOf returns the table cells in a page, and no more than the text
+// could have written as HTML of its own.
+func cellsOf(page, text string) int {
+	cells := func(html string) int {
+		return strings.Count(html, "<td") + strings.Count(html, "<th") - strings.Count(html, "<thead")
+	}
+	return cells(page) - cells(strings.ToLower(text))
+}
+
+// The bound reads the text's lines itself, before goldmark does. It
+// must never count fewer cells than goldmark then makes.
+func TestTableBoundCountsEveryCell(t *testing.T) {
+	t.Parallel()
+	r := newRenderer(t)
+	const table = "|a|b|c|\n|-|-|-|\n"
+	for name, text := range map[string]string{
+		"plain":              table + "x\ny\n",
+		"quoted":             "> |a|b|\n> |-|-|\n> x\n>\n> y\n",
+		"quote mark as text": table + "    >\nx\ny\n",
+		"carriage returns":   "|a|b|c|\r\n|-|-|-|\r\nx\r\ny\r\n",
+		"return in the rule": "|a|b|c|\n|-|\r-|-|\nx\ny\n",
+		"in a list":          "- |a|b|\n  |-|-|\n  x\ny\n",
+		"two tables":         table + "x\n\n" + table + "y\n",
+	} {
+		made := cellsOf(renderText(t, r, text, render.TrustSafe).Body.String(), text)
+		if counted := render.TableCellsForTest(text); made == 0 || counted < made {
+			t.Errorf("%s: the bound counts %d cells, goldmark makes %d", name, counted, made)
+		}
 	}
 }
