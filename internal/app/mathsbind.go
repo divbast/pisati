@@ -51,6 +51,7 @@ func (r *Renderer) mathsIn(ctx context.Context, key string, id account.PublicID,
 		}
 		results := r.engine.RenderAll(ctx, in)
 		out := make([]render.MathResult, len(spans))
+		logged := false
 		for i, res := range results {
 			if i >= len(out) {
 				break
@@ -58,6 +59,12 @@ func (r *Renderer) mathsIn(ctx context.Context, key string, id account.PublicID,
 			if res.Err != nil {
 				if transient(res.Err) {
 					*outcome = mathsTransient
+				}
+				if errors.Is(res.Err, maths.ErrRuntime) && !logged {
+					// A fault of the server, not of the text: the error
+					// holds why the runtime did not start, never the TeX.
+					r.log.ErrorContext(ctx, "the maths engine could not start a runtime", key, id.String(), "error", res.Err)
+					logged = true
 				}
 				if errors.Is(res.Err, maths.ErrUnchecked) {
 					// The kind alone: the error names the element or

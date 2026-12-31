@@ -162,13 +162,15 @@ func (p *Posts) EditorDraw(ctx context.Context, s Session, blog account.PublicID
 }
 
 func editorDrawingError(outcome mathsOutcome, err error) error {
+	// A text the editor can never open is refused whatever else happened:
+	// answering busy would have the page ask again for ever.
 	switch {
-	case outcome == mathsTransient || errors.Is(err, render.ErrHighlightBudget):
-		return ErrEditorBusy
 	case errors.Is(err, render.ErrTextTooLong), errors.Is(err, render.ErrDocumentTooLarge):
 		return &InvalidError{Field: FieldText, Reason: TooLong}
 	case errors.Is(err, render.ErrTooDeep):
 		return fmt.Errorf("%w: %w", &InvalidError{Field: FieldText, Reason: Malformed}, err)
+	case outcome == mathsTransient || errors.Is(err, render.ErrHighlightBudget):
+		return ErrEditorBusy
 	default:
 		return err
 	}
