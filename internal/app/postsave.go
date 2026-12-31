@@ -516,7 +516,7 @@ func (p *Posts) Save(ctx context.Context, c Caller, id account.PublicID, base po
 				return err
 			}
 		}
-		if err := saveWorkingCopy(ctx, q, w, e.richColumn(c)); err != nil {
+		if err := saveWorkingCopy(ctx, q, w, e.richColumnOver(c, row, pe.copy.Text.String())); err != nil {
 			return err
 		}
 		res, err = p.apply(ctx, tx, q, w)
@@ -535,6 +535,19 @@ func (e Edit) richColumn(c Caller) int64 {
 		return 1
 	}
 	return 0
+}
+
+// richColumnOver is richColumn for a save over the stored row, whose new
+// text is text. The website's pad sends every save as its own, also one
+// that changes only the title of a text the rich editor wrote. Such a
+// save leaves the text's origin as it is: cleared, the rich editor's next
+// save would keep its own text as if the pad had written it, once for
+// every visit to the page.
+func (e Edit) richColumnOver(c Caller, stored storedb.OwnedPostRow, text string) int64 {
+	if _, token := c.(TokenCaller); !token && !e.Rich && text == stored.Body {
+		return stored.Rich
+	}
+	return e.richColumn(c)
 }
 
 // saveWorkingCopy replaces the working copy after checking the base in

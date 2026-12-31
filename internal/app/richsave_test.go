@@ -5,6 +5,7 @@ package app_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -208,5 +209,30 @@ func TestRichAutosaveRequeuesStoredMaths(t *testing.T) {
 	if revs := w.revisions(t, id); len(revs) != 1 || !strings.Contains(revs[0].html, "math-failed") ||
 		len(w.postJobsFor(w.row(t, id).id)) != 1 {
 		t.Fatalf("want one saved revision with maths to draw again, got %+v", revs)
+	}
+}
+
+// Each visit to the page changes the title first, which the pad sends as
+// its own save, and then the text, which the rich editor sends. The text
+// stays the rich editor's throughout, so only the pad's original is kept.
+func TestTitleSaveLeavesTheTextsOrigin(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("ORIGINAL"), app.HowAutosave)
+	v := post.Version(1)
+	w.saved(t, alice, id, v, richText("rich 0"), app.HowAutosave)
+	for i := 1; i <= 3; i++ {
+		title := text(fmt.Sprintf("rich %d", i-1))
+		title.Title = fmt.Sprintf("title %d", i)
+		v++
+		w.saved(t, alice, id, v, title, app.HowAutosave)
+		body := richText(fmt.Sprintf("rich %d", i))
+		body.Title = title.Title
+		v++
+		w.saved(t, alice, id, v, body, app.HowAutosave)
+	}
+	if revs := w.revisions(t, id); len(revs) != 1 || revs[0].body != "ORIGINAL" {
+		t.Errorf("%d revisions, want the original alone", len(revs))
 	}
 }
