@@ -104,9 +104,8 @@ function candidate(state: EditorState, pos: number, finish: boolean) {
   const text = (tag ? tagAt : mentionAt)(word, source.slice(word.length).match(/^./u)?.[0] ?? "");
   if (text === undefined) return null;
   const atom = state.schema.node(tag ? "hashtag" : "mention", { text }, undefined, node.marks);
-  return readable(atom, at.nodeBefore ?? undefined, state.doc.resolve(end).nodeAfter ?? undefined)
-    ? { atom, end }
-    : null;
+  const made = state.tr.replaceWith(pos, end, atom).doc.resolve(pos);
+  return readable(made.parent, made.index()) ? { atom, end } : null;
 }
 
 function convert(state: EditorState, finish: boolean) {

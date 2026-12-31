@@ -3,6 +3,7 @@
 
 import { expect, it } from "vite-plus/test";
 import { atRest, settled } from "./atrest.ts";
+import { markdown } from "./open.ts";
 import { schema } from "./schema.ts";
 
 const bold = { type: "bold" };
@@ -159,4 +160,16 @@ it("settles a single item whose only separator precedes a table as tight", () =>
 it("keeps a tag spanning two lines inline", () => {
   const tagLine = p(source("htmlInline", '<a href="foo  \nbar">'));
   check([tagLine], [tagLine]);
+});
+
+it("keeps a tag only where the delimiter after it cannot join it", () => {
+  const italic = { type: "italic" };
+  const line = (first: unknown) => doc([p(first, t("see ", italic), { ...tag, marks: [italic] })]);
+  // Italic that opens directly after bold closes is written in underscores.
+  expect(markdown(line(t("bold", bold)), true)).toBe("**bold**_see \\#tag_");
+  expect(markdown(line(t("plain ")), true)).toBe("plain *see #tag*");
+});
+
+it("writes a backslash before a line break so that the break is still read", () => {
+  expect(markdown(doc([p(t("a\\"), br, t("b"))]), true)).toBe("a&#92;\\\nb");
 });

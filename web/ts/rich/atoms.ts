@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Mark, type Node as PMNode } from "@tiptap/pm/model";
-import { emphasis, letter } from "./marking.ts";
+import { emphasis, letter, marking, ordered } from "./marking.ts";
 
 // Keep these boundaries and the rune count in sync with render's
 // hashtagParser, mentionParser and MaxTagRunes.
@@ -56,8 +56,23 @@ export function mentionAt(typed: string, next: string): string | undefined {
   return isMentionHere(typed[start - 1] ?? "", text, next) ? text : undefined;
 }
 
-function boundary(node: PMNode, other: PMNode | undefined, previous: boolean): string {
-  if (!Mark.sameSet(node.marks, other?.marks ?? [])) return "*";
+// The first character of what the writer puts after child index, where
+// its marks change. Only an underscore matters: it would join a tag.
+function closing(parent: PMNode, index: number): string {
+  const line = ordered(parent);
+  const { closed, opened, delimiter } = marking(line);
+  const [close] = closed[index + 1] ?? [];
+  const [open] = opened[index + 1] ?? [];
+  const text = close
+    ? delimiter(close, index + 1, false)
+    : open && delimiter(open, index + 1, true);
+  return text?.startsWith("_") === true ? "_" : "*";
+}
+
+function boundary(parent: PMNode, index: number, previous: boolean): string {
+  const node = parent.child(index);
+  const other = parent.maybeChild(previous ? index - 1 : index + 1) ?? undefined;
+  if (!Mark.sameSet(node.marks, other?.marks ?? [])) return previous ? "*" : closing(parent, index);
   if (other === undefined || other.type.name === "hardBreak") return "";
   if (other.isText) return (previous ? /.$/u : /^./u).exec(other.textContent)?.[0] ?? "";
   if (previous) return "*";
@@ -91,17 +106,17 @@ function opensAfter(node: PMNode, after: PMNode): boolean {
   return opened.length > 1 || !after.isText || !letter(/^./u.exec(after.textContent)?.[0] ?? "");
 }
 
-export function readable(
-  node: PMNode,
-  before: PMNode | undefined,
-  after: PMNode | undefined,
-): boolean {
-  if (after !== undefined && opensAfter(node, after)) return false;
+/** Whether the renderer would read the token at index of parent, as the
+ * writer writes the line. */
+export function readable(parent: PMNode, index: number): boolean {
+  const node = parent.child(index);
+  const after = parent.maybeChild(index + 1);
+  if (after !== null && opensAfter(node, after)) return false;
   const accepts = node.type.name === "hashtag" ? isTagHere : isMentionHere;
   return accepts(
-    boundary(node, before, true),
+    boundary(parent, index, true),
     String(node.attrs["text"]),
-    boundary(node, after, false),
+    boundary(parent, index, false),
   );
 }
 

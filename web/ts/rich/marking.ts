@@ -191,11 +191,14 @@ function mailbox(node: PMNode): boolean {
 }
 
 // A digit after a formula would stop its last dollar from closing it.
+// Goldmark reads a backslash, its escape and the backslash of a line
+// break as two backslashes and no break.
 function needed(parent: PMNode, start: boolean): boolean[] {
   return parent.content.content.map((node, i) => {
     if (!node.isText) return false;
     const other = parent.maybeChild(start ? i - 1 : i + 1);
     if (start) return other?.type.name === "maths" && /^\d/u.test(node.textContent);
+    if (other?.type.name === "hardBreak") return node.textContent.endsWith("\\");
     return other !== null && /\S$/u.test(node.textContent) && mailbox(other);
   });
 }

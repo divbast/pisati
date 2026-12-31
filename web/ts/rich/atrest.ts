@@ -110,7 +110,7 @@ function tokens(parent: PMNode, rest: boolean): readonly PMNode[] {
   const keep: boolean[] = [];
   for (const [i, node] of visible.entries()) {
     if (!token(node)) continue;
-    const ok = readable(node, visible[i - 1], visible[i + 1]);
+    const ok = readable(parent.copy(Fragment.fromArray(visible)), i);
     keep.push(ok);
     if (!ok) visible[i] = plainToken(node);
   }
