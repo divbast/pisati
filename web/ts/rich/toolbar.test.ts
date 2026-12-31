@@ -49,6 +49,7 @@ it("shows a task checkbox and changes its state", () => {
   button("task-list").click();
   const task = dom.querySelector<HTMLInputElement>('input[type="checkbox"]');
   expect(task?.checked).toBe(false);
+  if (task) expect(press(task, "Enter")).toBe(false);
   task?.click();
   expect(first()?.firstChild?.attrs["task"]).toBe("done");
 });

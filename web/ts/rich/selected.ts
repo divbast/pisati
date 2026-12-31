@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import type { Editing } from "./panels.ts";
+
+export function item(state: EditorState) {
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name === "listItem") return { node, pos: $from.before(depth) };
+  }
+  return null;
+}
+
+const lines = ["paragraph", "heading", "tableHeader", "tableCell"];
+
+/** The kind of text block the toolbar answers for. A selection of the
+ * whole post starts in the document itself, so the blocks inside it
+ * decide: one that takes formatting before one that takes none. */
+export function line(state: EditorState) {
+  const { $from, to } = state.selection;
+  if ($from.depth > 0) return $from.parent.type.name;
+  const found = new Set<string>();
+  state.doc.nodesBetween($from.pos, to, (node) => {
+    if (node.isTextblock) found.add(node.type.name);
+  });
+  return lines.find((name) => found.has(name)) ?? [...found][0] ?? $from.parent.type.name;
+}
+
+/** Move the selection to its own end, with nothing selected. The
+ * buttons that add a footnote or a block add it there: a writer who
+ * selects the words a footnote is about means to keep them. */
+export function atEnd(state: EditorState) {
+  const { $to } = state.selection;
+  const end = $to.parent.inlineContent
+    ? TextSelection.create(state.doc, $to.pos)
+    : Selection.near($to, 1);
+  return state.tr.setSelection(end);
+}
+
+/** Give every selected item a task box, or take it from each: as the
+ * item the selection starts in changes, so do the others. */
+export function task(editor: Editing) {
+  if (!item(editor.state)) editor.chain().setParagraph().toggleBulletList().run();
+  const { state } = editor;
+  const current = item(state);
+  if (!current) return;
+  const value = current.node.attrs["task"] === "" ? "todo" : "";
+  const { from, to } = state.selection;
+  const tr = state.tr.setNodeAttribute(current.pos, "task", value);
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    const first = node.firstChild;
+    if (
+      node.type.name === "listItem" &&
+      first?.type.name === "paragraph" &&
+      from < pos + 1 + first.nodeSize &&
+      to > pos + 1
+    )
+      tr.setNodeAttribute(pos, "task", value);
+  });
+  editor.view.dispatch(tr);
+}

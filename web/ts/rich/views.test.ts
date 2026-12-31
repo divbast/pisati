@@ -131,7 +131,9 @@ it("requests drawings of inserted inline, display and fenced maths", async () =>
   await vi.advanceTimersByTimeAsync(400);
   expect(editor.state.doc.nodeAt(1)?.attrs["display"]).toBe(true);
   button("maths-block").click();
-  enter(field(), "x\n\ny");
+  const block = [...dom.querySelectorAll("textarea")].at(-1);
+  if (!block) throw new TypeError("No maths block");
+  enter(block, "x\n\ny");
   await vi.advanceTimersByTimeAsync(400);
   expect(browser.sent.map((call) => call.fields["kind"])).toEqual([
     "maths",
@@ -152,7 +154,8 @@ it("keeps colours through edits and draws code even with maths off", async () =>
   expect(dom.querySelector(".chroma .kn")?.textContent).toBe("go");
   const language = dom.querySelector("input");
   if (!(language instanceof HTMLInputElement)) throw new TypeError("No language");
-  enter(language, "js");
+  language.value = "js";
+  language.dispatchEvent(new Event("change", { bubbles: true }));
   editor.view.dispatch(editor.state.tr.insertText("a", 3));
   expect(dom.querySelector(".kn")?.textContent).toBe("go");
   const { doc } = editor.state;
@@ -256,31 +259,25 @@ it("keeps the accepted TeX and form through a mark that recreates the view", asy
   expect(dom.querySelector("math")?.textContent).toBe("y");
 });
 
-it.each(["tex", "language"])("defers %s changes while composing", async (kind: string) => {
-  const tex = kind === "tex";
-  const code = schema.node("codeBlock", { info: "go" }, schema.text("x"));
-  const { editor, dom, browser, mount } = editing(tex ? formula() : schema.node("doc", null, code));
-  if (tex) editor.commands.setNodeSelection(1);
-  const box = tex ? field() : dom.querySelector("input");
-  if (!(box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement))
-    throw new TypeError("field");
+it("defers TeX changes while composing", async () => {
+  const { editor, browser, mount } = editing(formula());
+  editor.commands.setNodeSelection(1);
+  const box = field();
   const { doc } = editor.state;
   let updates = 0;
   mount.onChange(() => {
     updates++;
   });
   box.dispatchEvent(new Event("compositionstart", { bubbles: true }));
-  enter(box, tex ? "intermediate" : "math");
+  enter(box, "intermediate");
   await vi.advanceTimersByTimeAsync(400);
   expect(editor.state.doc).toBe(doc);
   expect(browser.sent).toEqual([]);
   expect(box.isConnected).toBe(true);
-  if (tex) box.value = "甲";
-  if (tex) enter(box, box.value);
+  enter(box, "甲");
   box.dispatchEvent(new Event("compositionend", { bubbles: true }));
-  if (!tex) enter(box, "js");
   await vi.advanceTimersByTimeAsync(400);
   expect(updates).toBe(1);
   expect(browser.sent).toHaveLength(1);
-  expect(browser.sent[0]?.fields[tex ? "source" : "info"]).toBe(box.value);
+  expect(browser.sent[0]?.fields["source"]).toBe("甲");
 });

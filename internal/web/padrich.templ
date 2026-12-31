@@ -95,7 +95,6 @@ templ richPanels(l msg.Lang) {
 			<label>{ msg.RichColumns(l) } <input type="number" required data-rich-field="columns" min="1" max="20" value="3"/></label>
 			<label>{ msg.RichRows(l) } <input type="number" required data-rich-field="rows" min="1" max="20" value="2"/></label>
 			@richAct("insert", msg.RichInsert(l))
-			@richAct("cancel", msg.RichCancel(l))
 		</div>
 		<div data-rich-group="in">
 			@richAct("add-row", msg.RichAddRow(l))
@@ -111,6 +110,7 @@ templ richPanels(l msg.Lang) {
 			</fieldset>
 			@richAct("delete-table", msg.RichDeleteTable(l))
 		</div>
+		@richAct("cancel", msg.RichCancel(l))
 	</dialog>
 }
 

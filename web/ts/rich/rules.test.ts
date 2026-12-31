@@ -20,11 +20,19 @@ it.each([
   ["- ", "bulletList"],
   ["1. ", "orderedList"],
   ["> ", "blockquote"],
-  ["```", "codeBlock"],
+  ["```js ", "codeBlock"],
 ])("converts %s", (text: string, block: string) => {
   const { first, type } = editing();
   type(text);
   expect(first()?.type.name).toBe(block);
+});
+it("reads the language of a code fence before it converts", () => {
+  const { first, type } = editing();
+  type("```c++");
+  expect(first()?.type.name).toBe("paragraph");
+  type(" ");
+  expect(first()?.attrs["info"]).toBe("c++");
+  expect(first()?.textContent).toBe("");
 });
 it("adds a task box to an item until the first block becomes code", () => {
   const { first, type } = editing();

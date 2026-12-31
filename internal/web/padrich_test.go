@@ -435,7 +435,7 @@ func checkPanelFields(t *testing.T, doc *html.Node) {
 	for _, tc := range []struct{ panel, fields, actions string }{
 		{"link", "href:url title:text", "apply remove cancel"},
 		{"image", "src:url alt:text title:text", "insert cancel"},
-		{"table", "columns:number rows:number", "insert cancel add-row add-column delete-row delete-column align-left align-center align-right align-none delete-table"},
+		{"table", "columns:number rows:number", "insert add-row add-column delete-row delete-column align-left align-center align-right align-none delete-table cancel"},
 	} {
 		panel := one(t, byAttr(doc, "dialog", "data-rich-panel", tc.panel), tc.panel)
 		if tc.panel != "table" {
@@ -464,6 +464,11 @@ func checkPanelFields(t *testing.T, doc *html.Node) {
 		}
 		for _, b := range all(panel, "button") {
 			actions = append(actions, valueOfAttr(b, "data-rich-act"))
+			// Only one group of the table's buttons shows at a time,
+			// and a touch screen has no Escape key.
+			if valueOfAttr(b, "data-rich-act") == "cancel" && b.Parent != panel {
+				t.Errorf("%s: Cancel is inside a group, which can be hidden", tc.panel)
+			}
 		}
 		if strings.Join(fields, " ") != tc.fields || strings.Join(actions, " ") != tc.actions {
 			t.Errorf("%s fields %q and actions %q", tc.panel, fields, actions)

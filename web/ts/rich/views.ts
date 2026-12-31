@@ -6,7 +6,7 @@ import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { NodeView } from "@tiptap/pm/view";
 import type { Drawer, Drawn } from "./draw.ts";
 import { barePipe, oneExpression } from "./mathsrule.ts";
-import { exitKey, onCommittedInput } from "./keys.ts";
+import { after, exitKey, onCommittedInput } from "./keys.ts";
 import { recolour } from "./runs.ts";
 
 /** Only the document and drawing endpoints supply checked MathML. Check
@@ -131,7 +131,7 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
   };
   onCommittedInput(tex, edit);
   own.addEventListener("change", edit);
-  exitKey(box, view);
+  exitKey(box, after(view, pos));
   return { ...selection(dom, box, tex), drawing, note, fields, mark };
 }
 
@@ -233,7 +233,9 @@ export function formula(node: PMNode, options: Box): NodeView {
 function languageField(info: string, view: View, pos: Box["pos"]) {
   const language = document.createElement("input");
   language.value = info;
-  onCommittedInput(language, () => {
+  // A language is a whole word. Taken letter by letter, "mathematica"
+  // would turn the code into a formula at its fourth letter.
+  language.addEventListener("change", () => {
     const at = pos();
     if (at !== undefined && view.state.doc.nodeAt(at)?.attrs["info"] !== language.value)
       view.dispatch(view.state.tr.setNodeAttribute(at, "info", language.value));

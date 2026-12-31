@@ -7,6 +7,7 @@ import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { footnote } from "./footnotes.ts";
 import { rove } from "./keys.ts";
 import { formula, panels, type Editing } from "./panels.ts";
+import { atEnd, item, line as lineOf, task } from "./selected.ts";
 
 export type Command =
   | "bold"
@@ -28,15 +29,6 @@ export type Command =
   | "undo"
   | "redo";
 type Status = Readonly<Record<Command, { readonly on: boolean; readonly can: boolean }>>;
-function item(state: EditorState) {
-  const { $from } = state.selection;
-  for (let depth = $from.depth; depth > 0; depth--) {
-    const node = $from.node(depth);
-    if (node.type.name === "listItem") return { node, pos: $from.before(depth) };
-  }
-  return null;
-}
-
 function allows(state: EditorState, name: string) {
   for (const { $from, $to } of state.selection.ranges) {
     let allowed = true;
@@ -53,7 +45,7 @@ function allows(state: EditorState, name: string) {
 }
 
 export function toolbarState(state: EditorState, maths: boolean): Status {
-  const line = state.selection.$from.parent.type.name;
+  const line = lineOf(state);
   const inline = ["paragraph", "heading", "tableHeader", "tableCell"].includes(line);
   const block = line === "paragraph" || line === "heading";
   const mark = (name: string) => ({ on: isMarkActive(state, name), can: inline });
@@ -84,24 +76,12 @@ export function toolbarState(state: EditorState, maths: boolean): Status {
   };
 }
 
-function task(editor: Editing) {
-  if (!item(editor.state)) editor.chain().setParagraph().toggleBulletList().run();
-  const current = item(editor.state);
-  if (current)
-    editor.view.dispatch(
-      editor.state.tr.setNodeAttribute(
-        current.pos,
-        "task",
-        current.node.attrs["task"] === "" ? "todo" : "",
-      ),
-    );
-}
-
 function more(editor: Editing, name: string) {
   const { commands } = editor;
   switch (name) {
-    case "maths": {
-      const tr = formula(editor.state);
+    case "maths":
+    case "footnote": {
+      const tr = name === "maths" ? formula(editor.state) : footnote(editor.state);
       if (tr) editor.view.dispatch(tr);
       return tr !== null;
     }
@@ -132,9 +112,13 @@ function more(editor: Editing, name: string) {
   }
 }
 
+const adds = "footnote rule maths-block html-block more-line no-signature email-sign-up";
+
 function execute(editor: Editing, name: string) {
   // Let the selected formula take focus in its own view.
   if (name !== "maths-block" && name !== "maths") editor.view.focus();
+  if (adds.split(" ").includes(name) && !editor.state.selection.empty)
+    editor.view.dispatch(atEnd(editor.state));
   const { commands } = editor;
   switch (name) {
     case "bold":
@@ -169,9 +153,6 @@ function execute(editor: Editing, name: string) {
       break;
     case "redo":
       commands.redo();
-      break;
-    case "footnote":
-      editor.view.dispatch(footnote(editor.state));
       break;
 
     default:

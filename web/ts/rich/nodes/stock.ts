@@ -59,7 +59,7 @@ function block(node: Node): Node {
         addInputRules() {
           return [
             textblockTypeInputRule({
-              find: /^(?:`{3}|~{3})([a-z]+)?\s$/u,
+              find: /^(?:`{3}|~{3})([^\s`]+)?\s$/u,
               type: this.type,
               getAttributes: (match: readonly string[]) => ({ info: match[1] ?? "" }),
             }),

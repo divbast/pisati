@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import { Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import {
+  Plugin,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "@tiptap/pm/state";
 import { goToNextCell, isInTable } from "@tiptap/pm/tables";
 import { addRow } from "./panels.ts";
 
@@ -45,6 +51,8 @@ export function keys(form: HTMLFormElement) {
           view: { readonly composing: boolean },
           event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "preventDefault">,
         ) {
+          // Shift+Tab sends two keys. The first must not undo the Escape.
+          if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return false;
           const leave = escape && event.key === "Tab";
           escape = event.key === "Escape";
           if (leave) return true;
@@ -116,13 +124,39 @@ export function rove(group: HTMLElement, signal: AbortSignal) {
   };
 }
 
+/** Give a way back to the text from the fields of the node at pos. It
+ * puts the cursor after the node first: with the node still selected,
+ * the next letter typed would replace it. */
+export function after(
+  view: TableView & { readonly focus: () => void },
+  pos: () => number | undefined,
+) {
+  return {
+    focus() {
+      const at = pos();
+      const node = at === undefined ? null : view.state.doc.nodeAt(at);
+      if (at !== undefined && node) {
+        const next = view.state.doc.resolve(at + node.nodeSize);
+        view.dispatch(view.state.tr.setSelection(Selection.near(next, 1)));
+      }
+      view.focus();
+    },
+  };
+}
+
+// Enter in a one-line field or on a checkbox would send the post's form.
 export function exitKey(field: HTMLElement, view: { readonly focus: () => void }) {
   field.addEventListener(
     "keydown",
-    (event: Pick<KeyboardEvent, "key" | "isComposing" | "preventDefault">) => {
+    (
+      event: Pick<KeyboardEvent, "key" | "isComposing" | "preventDefault"> & {
+        readonly target: unknown;
+      },
+    ) => {
       if (
         !event.isComposing &&
-        (event.key === "Escape" || (event.key === "Enter" && field instanceof HTMLInputElement))
+        (event.key === "Escape" ||
+          (event.key === "Enter" && event.target instanceof HTMLInputElement))
       ) {
         event.preventDefault();
         view.focus();

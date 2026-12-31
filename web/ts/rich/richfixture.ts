@@ -79,8 +79,8 @@ export function editing(doc = post(""), maths = true) {
     <div data-rich-area></div><p data-rich-note></p></form>
     <dialog data-rich-panel="link"><input type="url" data-rich-field="href"><p id="link-error" data-rich-address-problem hidden>Link problem</p>${title}<button data-rich-act="apply">Apply</button><button data-rich-act="remove">Remove</button>${cancel}</dialog>
     <dialog data-rich-panel="image"><input data-rich-field="src"><p id="image-error" data-rich-address-problem hidden>Image problem</p><input data-rich-field="alt">${title}${insert}${cancel}</dialog>
-    <dialog data-rich-panel="table"><div data-rich-group="new"><input data-rich-field="columns" type="number" required min="1" max="20" value="3"><input data-rich-field="rows" type="number" required min="1" max="20" value="2">${insert}${cancel}</div>
-    <div data-rich-group="in"><button data-rich-act="add-column">Column</button><button data-rich-act="delete-column">Remove</button><button data-rich-act="add-row">Add</button><button data-rich-act="align-center">Centre</button><button data-rich-act="delete-row">Delete</button></div></dialog>`;
+    <dialog data-rich-panel="table"><div data-rich-group="new"><input data-rich-field="columns" type="number" required min="1" max="20" value="3"><input data-rich-field="rows" type="number" required min="1" max="20" value="2">${insert}</div>
+    <div data-rich-group="in"><button data-rich-act="add-column">Column</button><button data-rich-act="delete-column">Remove</button><button data-rich-act="add-row">Add</button><button data-rich-act="align-center">Centre</button><button data-rich-act="delete-row">Delete</button></div>${cancel}</dialog>`;
   for (const toggle of "bold italic strike bullet-list ordered-list task-list quote code".split(
     " ",
   ))

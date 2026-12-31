@@ -214,15 +214,7 @@ export function typing(maths: boolean) {
         const prefix = before + text;
         const start = at.start();
         const first = before.length === at.parentOffset && at.parent.type.name === "paragraph";
-        const item = at.node(-1).type.name === "listItem" && at.index(-1) === 0;
-        if (first && prefix === "```") {
-          view.dispatch(
-            state.tr
-              .delete(start, from)
-              .setBlockType(start, start, state.schema.node("codeBlock").type),
-          );
-          return true;
-        }
+        const item = at.depth > 0 && at.node(-1).type.name === "listItem" && at.index(-1) === 0;
         if (first && prefix === "[ ] " && item) {
           view.dispatch(
             state.tr.delete(start, from).setNodeAttribute(at.before(-1), "task", "todo"),

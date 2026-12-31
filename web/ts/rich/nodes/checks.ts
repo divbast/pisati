@@ -33,6 +33,19 @@ export const setMark: RawCommands["setMark"] =
     return commands.setMark(type, attrs)(props);
   };
 
+// A cell holds text directly, so the stock command takes it for a
+// paragraph to reset and throws. Every stock block shortcut that cannot
+// apply as it is goes through here: in a table, none does anything.
+export const clearNodes: RawCommands["clearNodes"] = () => (props) => {
+  const { doc, selection } = props.tr;
+  let table = false;
+  doc.nodesBetween(selection.from, selection.to, (node) => {
+    table ||= node.type.name === "table";
+    return !table;
+  });
+  return !table && commands.clearNodes()(props);
+};
+
 function validRows(content: Fragment): boolean {
   return content.content.every(
     (row, index) => row.firstChild?.type.name === (index === 0 ? "tableHeader" : "tableCell"),

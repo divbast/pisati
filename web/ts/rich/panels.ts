@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import type { Editor } from "@tiptap/core";
-import { selectionCell } from "@tiptap/pm/tables";
+import { selectedRect, selectionCell } from "@tiptap/pm/tables";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { imageAllowed, linkAllowed } from "./nodes/stock.ts";
 import { oneExpression } from "./mathsrule.ts";
@@ -73,7 +73,13 @@ function address(panel: Panel, editor: Editing, schemes: readonly string[]) {
     return false;
   }
   const title = field(panel, "title").value;
-  if (!link) return editor.commands.setImage({ src: value, alt: field(panel, "alt").value, title });
+  if (!link) {
+    const image = { src: value, alt: field(panel, "alt").value, title };
+    // A selected image is changed where it is, so a link on it stays.
+    return editor.isActive("image")
+      ? editor.commands.updateAttributes("image", image)
+      : editor.commands.setImage(image);
+  }
   const attrs = { href: value, title };
   if (editor.state.selection.empty && !editor.isActive("link")) {
     return editor.commands.insertContent({
@@ -95,22 +101,20 @@ function size(panel: Panel, name: string) {
   return 0;
 }
 
-// A header is mandatory. Promote the next row in the same step
-// as deleting the first so no invalid table ever enters the document.
+// A header is mandatory. When the rows to delete include it, promote the
+// row after them in the same step, so no invalid table enters the document.
 function deleteRow(editor: Editing) {
   const { state } = editor;
-  const { $from } = state.selection;
-  const table = $from.node(-2);
-  if (table.childCount === 1) return editor.commands.deleteTable();
-  if ($from.index(-2) !== 0) return editor.commands.deleteRow();
-  const start = $from.start(-2);
-  const top = table.child(0);
-  const second = table.child(1);
-  const cells = second.content.content.map((cell) =>
-    state.schema.node("tableHeader", cell.attrs, cell.content),
-  );
+  const { top, bottom, table, tableStart } = selectedRect(state);
+  if (bottom - top >= table.childCount) return editor.commands.deleteTable();
+  if (top > 0) return editor.commands.deleteRow();
+  let end = tableStart;
+  for (let row = 0; row <= bottom; row++) end += table.child(row).nodeSize;
+  const cells = table
+    .child(bottom)
+    .content.content.map((cell) => state.schema.node("tableHeader", cell.attrs, cell.content));
   const row = state.schema.node("tableRow", null, cells);
-  editor.view.dispatch(state.tr.replaceWith(start, start + top.nodeSize + second.nodeSize, row));
+  editor.view.dispatch(state.tr.replaceWith(tableStart, end, row));
   return true;
 }
 

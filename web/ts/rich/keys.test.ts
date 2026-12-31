@@ -12,6 +12,7 @@ it("Tab indents in a list, Escape then Tab lets focus leave", () => {
   type("b");
 
   press(dom, "Escape");
+  press(dom, "Shift");
   expect(press(dom, "Tab")).toBe(true);
   expect(editor.state.selection.$from.depth).toBe(3);
   expect(press(dom, "Tab")).toBe(false);

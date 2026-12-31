@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Extension, getSchema, type Extensions } from "@tiptap/core";
-import { constrain, setMark } from "./nodes/checks.ts";
+import { clearNodes, constrain, setMark } from "./nodes/checks.ts";
 import { customNodes } from "./nodes/custom.ts";
 import { image, kit, table } from "./nodes/stock.ts";
 
@@ -16,7 +16,7 @@ export function extensions(schemes: readonly string[]): Extensions {
     ...customNodes,
     Extension.create({
       name: "documentChecks",
-      addCommands: () => ({ setMark }),
+      addCommands: () => ({ setMark, clearNodes }),
       onBeforeCreate() {
         constrain(this.editor.schema);
       },

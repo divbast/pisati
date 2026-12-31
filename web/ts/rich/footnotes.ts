@@ -26,7 +26,10 @@ export function footnote(state: EditorState) {
   while (marks.has(String(number)) || texts.has(String(number))) number++;
   const attrs = { label: String(number) };
   const { schema, tr } = state;
-  tr.replaceSelectionWith(schema.node("footnoteMark", attrs), false);
+  const mark = schema.node("footnoteMark", attrs);
+  const { $from } = state.selection;
+  if (!$from.parent.canReplaceWith($from.index(), $from.index(), mark.type)) return null;
+  tr.replaceSelectionWith(mark, false);
   return tr.insert(
     tr.doc.content.size,
     schema.node("footnoteText", attrs, schema.node("paragraph")),
@@ -62,6 +65,10 @@ function checkbox(pos: number, node: PMNode, form: HTMLFormElement) {
       input.type = "checkbox";
       input.checked = node.attrs["task"] === "done";
       input.setAttribute("aria-label", label);
+      // Enter on a box inside a form would send the form.
+      input.addEventListener("keydown", (event: Pick<KeyboardEvent, "key" | "preventDefault">) => {
+        if (event.key === "Enter") event.preventDefault();
+      });
       input.addEventListener("change", () => {
         const at = getPos();
         if (at !== undefined)
