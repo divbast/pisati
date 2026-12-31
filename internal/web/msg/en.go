@@ -264,6 +264,22 @@ func (english) richReadBack() string {
 func (english) richSwitchRefused() string {
 	return "Save the post first. Switching editors now would lose your changes to the address, date, kind, menu place or blog."
 }
+
+func (english) richTyped() string {
+	return "The plain editor stays open because you started writing. Load the page again to use the rich editor."
+}
+
+func (english) richOneLine() string {
+	return "A formula inside the text must be on one line. Use a maths block for a formula with several lines."
+}
+
+func (english) richCodeStale() string {
+	return "The code colours are out of date."
+}
+
+func (english) richStopped() string {
+	return "The editor has stopped saving your changes. Copy your text, then load the page again."
+}
 func (english) richFormatting() string   { return "Formatting" }
 func (english) richBold() string         { return "Bold" }
 func (english) richItalic() string       { return "Italic" }

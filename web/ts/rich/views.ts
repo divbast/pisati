@@ -5,7 +5,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import type { NodeView } from "@tiptap/pm/view";
 import type { Drawer, Drawn } from "./draw.ts";
-import { barePipe, oneExpression } from "./mathsrule.ts";
+import { refusal } from "./mathsrule.ts";
 import { after, exitKey, onCommittedInput } from "./keys.ts";
 import { recolour } from "./runs.ts";
 
@@ -68,14 +68,13 @@ function inputBox(inline: boolean, data: Box["data"]) {
   box.hidden = true;
   box.append(label(data["richTex"], tex));
   if (inline) box.append(label(data["richOwnLine"], own));
-  box.append(error);
   const mark = (line: string | undefined) => {
     error.textContent = line ?? "";
     tex.setAttribute("aria-invalid", String(Boolean(line)));
     if (line !== undefined && line !== "") tex.setAttribute("aria-description", line);
     else tex.removeAttribute("aria-description");
   };
-  return { tex, own, box, mark };
+  return { tex, own, box, mark, error };
 }
 
 function selection(
@@ -102,14 +101,18 @@ function selection(
   };
 }
 
+const reasons = { pipe: "richInTable", line: "richOneLine", "not-one": "richNotOne" } as const;
+
 function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expression) => void) {
   const dom = document.createElement(inline ? "span" : "div");
   dom.className = "rich-formula";
   const drawing = document.createElement(inline ? "span" : "div");
   drawing.className = "math-box";
   const note = message();
-  const { tex, own, box, mark } = inputBox(inline, data);
-  dom.append(drawing, note, box);
+  const { tex, own, box, mark, error } = inputBox(inline, data);
+  // The refusal stays beside the drawing after the box is left: the
+  // text it refuses is in the box alone, and is not saved.
+  dom.append(drawing, note, error, box);
   // Mouse selection focuses the editor again before delivering the click.
   drawing.addEventListener("click", () => {
     if (box.hidden === false) tex.focus();
@@ -122,12 +125,12 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
     const at = pos();
     if (at === undefined) return;
     const cell = view.state.doc.resolve(at).parent.type.name.startsWith("table");
-    if (!oneExpression(tex.value, inline ? (own.checked ? "display" : "inline") : "block", cell)) {
-      mark(data[cell && barePipe(tex.value) ? "richInTable" : "richNotOne"]);
-      return;
-    }
-    mark("");
-    write({ tex: tex.value, display: own.checked });
+    // A space before a formula inside the text cannot be kept. Taking it
+    // out of the box shows that, where a refusal would have no words.
+    const source = inline && !own.checked ? tex.value.trimStart() : tex.value;
+    const why = refusal(source, inline ? (own.checked ? "display" : "inline") : "block", cell);
+    mark(why === "" || why === "unfinished" ? "" : data[reasons[why]]);
+    if (why === "") write({ tex: source, display: own.checked });
   };
   onCommittedInput(tex, edit);
   own.addEventListener("change", edit);
@@ -258,7 +261,7 @@ export function code(node: PMNode, { view, pos, data, drawer, key, opened }: Box
   note.contentEditable = "false";
   dom.append(title, note, pre);
   const draw = () => {
-    note.textContent = data["richStale"] ?? "";
+    note.textContent = (info || pre.className ? data["richCodeStale"] : "") ?? "";
     drawer.ask(key, { kind: "code", info, source }, (answer: Drawn) => {
       const at = pos();
       if (at === undefined) return;

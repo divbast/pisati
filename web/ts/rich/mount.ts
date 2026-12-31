@@ -13,7 +13,8 @@ import { keys } from "./keys.ts";
 import { triggers, words, typing, settleChanges } from "./rules.ts";
 import type { Editing } from "./panels.ts";
 import { toolbar } from "./toolbar.ts";
-import { fileEvents, type Mount, type MountParts } from "./page.ts";
+import { fileEvents } from "./files.ts";
+import type { Mount, MountParts } from "./page.ts";
 import { cleanPasted, plainPaste } from "./paste.ts";
 import { extensions } from "./schema.ts";
 

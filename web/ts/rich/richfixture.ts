@@ -70,7 +70,7 @@ const insert = '<button data-rich-act="insert">Insert</button>';
 const title = '<input data-rich-field="title">';
 
 export function editing(doc = post(""), maths = true) {
-  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell" data-rich-tex="TeX" data-rich-own-line="own line" data-rich-stale="stale" data-rich-not-one="one" data-rich-language="Language" data-rich-plain="plain"
+  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell" data-rich-tex="TeX" data-rich-own-line="own line" data-rich-stale="stale" data-rich-code-stale="colours" data-rich-one-line="line" data-rich-not-one="one" data-rich-language="Language" data-rich-plain="plain"
     data-rich-footnote="Footnote {label}" data-rich-footnote-missing="missing" data-rich-footnote-unused="unused">
     <div data-rich-toolbar role="toolbar">${buttons("bold italic strike heading bullet-list ordered-list task-list quote code maths link image table footnote rule more undo redo")}</div>
     <div data-rich-menu="heading" id="rich-menu-heading" role="menu" popover>${buttons("heading-0 heading-2")}</div>
@@ -109,4 +109,17 @@ export function editing(doc = post(""), maths = true) {
     }
   };
   return { editor, dom, form, type, browser, mount, first: () => editor.state.doc.firstChild };
+}
+
+/** The pad's page as the server sends it, before any script has run. */
+export function padPage() {
+  document.body.innerHTML = `<form data-pad data-rich data-rich-version="1" data-rich-label="Words"
+  data-rich-endpoint="/blogs/{blog}/editor/" data-rich-different="Different" data-rich-failed="Failed" data-rich-code-font="Code" data-rich-read-back="Read back" data-rich-typed="Typed" data-rich-stopped="Stopped">
+  <textarea name="text" id="text">old
+</textarea><input type="hidden" name="wrote" value="pad">
+  <div hidden data-rich-toolbar></div><div hidden data-rich-area></div><p id="hint" hidden data-rich-hint></p><p data-rich-note></p>
+  <select name="blog"><option>a</option><option>b</option></select>
+  <input name="lang" value="ar"><input type="radio" name="dir" value="rtl" checked>
+  <input type="radio" name="font" value="sans" checked><input type="radio" name="font" value="code">
+  </form>`;
 }

@@ -7,7 +7,7 @@ import type { Answer } from "./browser.ts";
 import { mountOn } from "./mount.ts";
 import { enhanceRich, type Mount } from "./page.ts";
 import { pause } from "./readback.ts";
-import { article, FakeBrowser, kept, ok, post } from "./richfixture.ts";
+import { article, FakeBrowser, kept, ok, padPage, post } from "./richfixture.ts";
 
 class View implements Mount {
   text = "";
@@ -50,15 +50,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   browser = new FakeBrowser();
   view = new View();
-  document.body.innerHTML = `<form data-pad data-rich data-rich-version="1" data-rich-label="Words"
-  data-rich-endpoint="/blogs/{blog}/editor/" data-rich-different="Different" data-rich-failed="Failed" data-rich-code-font="Code" data-rich-read-back="Read back">
-  <textarea name="text" id="text">old
-</textarea><input type="hidden" name="wrote" value="pad">
-  <div hidden data-rich-toolbar></div><div hidden data-rich-area></div><p id="hint" hidden data-rich-hint></p><p data-rich-note></p>
-  <select name="blog"><option>a</option><option>b</option></select>
-  <input name="lang" value="ar"><input type="radio" name="dir" value="rtl" checked>
-  <input type="radio" name="font" value="sans" checked><input type="radio" name="font" value="code">
-  </form>`;
+  padPage();
   form = element("form", HTMLFormElement);
   box = element("#text", HTMLTextAreaElement);
   wrote = element("[name=wrote]", HTMLInputElement);
@@ -187,6 +179,7 @@ it("an edit while opening keeps the text box", async () => {
   visible(false);
   expect(box.value).toBe("mine");
   expect(view.text).toBe("");
+  expect(element("[data-rich-note]").textContent).toBe("Typed");
 });
 
 it("a mount that throws leaves the text box", async () => {

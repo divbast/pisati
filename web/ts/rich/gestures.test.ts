@@ -129,3 +129,33 @@ it("takes a letter typed at the gap before a table", () => {
   type("a");
   expect(first()?.textContent).toBe("a");
 });
+it.each([
+  ["a$b", "x", "one", "a$b"],
+  ["a\n+ b", "x", "line", "a\n+ b"],
+  ["y + \\", "x", "", "y + \\"],
+  [" y", "y", "", "y"],
+])("takes %j from a formula's box as %j, saying %j", (typed, tex, says, shown) => {
+  const maths = schema.node("maths", { tex: "x", html: "<math><mi>x</mi></math>" });
+  const { editor, dom, first } = editing(
+    schema.node("doc", null, schema.node("paragraph", null, maths)),
+  );
+  editor.commands.setNodeSelection(1);
+  const box = dom.querySelector("textarea");
+  if (!box) throw new TypeError("No box");
+  box.value = typed;
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+  expect(first()?.firstChild?.attrs["tex"]).toBe(tex);
+  expect(box.value).toBe(shown);
+  // The reason is beside the drawing, outside the box that leaving hides.
+  const [, reason] = dom.querySelectorAll(".rich-formula > [role=status]");
+  expect(reason?.textContent).toBe(says);
+  expect(box.getAttribute("aria-invalid")).toBe(String(says !== ""));
+});
+it("shows no note for code that has no language", () => {
+  const code = schema.node("codeBlock", null, schema.text("x"));
+  const { editor, dom } = editing(schema.node("doc", null, code));
+  editor.view.dispatch(editor.state.tr.insertText("y", 2));
+  expect(dom.textContent).not.toContain("colours");
+  editor.view.dispatch(editor.state.tr.setNodeAttribute(0, "info", "go"));
+  expect(dom.textContent).toContain("colours");
+});

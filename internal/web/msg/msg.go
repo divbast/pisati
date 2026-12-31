@@ -488,6 +488,18 @@ func RichReadBack(l Lang) string { return l.text().richReadBack() }
 // RichSwitchRefused refuses a switch of editor that would lose settings not yet saved.
 func RichSwitchRefused(l Lang) string { return l.text().richSwitchRefused() }
 
+// RichTyped says why the plain pad stayed when the writer typed while the post was opening.
+func RichTyped(l Lang) string { return l.text().richTyped() }
+
+// RichOneLine refuses a line break in a formula inside the text.
+func RichOneLine(l Lang) string { return l.text().richOneLine() }
+
+// RichCodeStale marks a code block whose colours are older than its text.
+func RichCodeStale(l Lang) string { return l.text().richCodeStale() }
+
+// RichStopped says that the rich editor can no longer write the post's text.
+func RichStopped(l Lang) string { return l.text().richStopped() }
+
 // RichFormatting names the toolbar.
 func RichFormatting(l Lang) string { return l.text().richFormatting() }
 

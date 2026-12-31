@@ -52,7 +52,10 @@ export async function open(
     if (check.status !== 200) return refusal(check.status);
     if (!object(check.body) || typeof check.body["kept"] !== "boolean") return { kind: "failed" };
     return check.body["kept"] ? { kind: "opened", doc, maths, written } : { kind: "different" };
-  } catch {
+  } catch (error) {
+    // A lost connection is an answer, not an exception. What arrives
+    // here is a fault in the editor, which a report needs to show.
+    console.error(error);
     return { kind: "failed" };
   }
 }

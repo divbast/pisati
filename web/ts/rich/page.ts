@@ -4,7 +4,6 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { RichBrowser } from "./browser.ts";
 import { markdown, open, type Opened } from "./open.ts";
-import { hasFiles, usablePaste } from "./paste.ts";
 import { readBack } from "./readback.ts";
 import { docVersion } from "./shape.ts";
 
@@ -163,13 +162,18 @@ interface Controls {
 }
 
 function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, controls: Controls) {
-  const { area, form, browser, endpoint } = parts;
-  const { richCodeFont, richFailed, richDifferent } = form.dataset;
-  const { show, language, note } = controls;
+  const { form, browser, endpoint } = parts;
+  const { richCodeFont, richFailed, richDifferent, richTyped } = form.dataset;
+  const { show, note } = controls;
   const font = () => form.querySelector<HTMLInputElement>("[name=font]:checked")?.value ?? "";
   let generation = 0;
+  // The opening still waiting for the blog's answers, by its generation.
+  let opening = 0;
   let mount: Mount | undefined;
   const cancel = () => {
+    // The pad stays for this visit. Without a word, the writer who chose
+    // the rich editor would not know why, or that a reload brings it.
+    if (opening === generation) note.textContent = richTyped ?? "";
     generation += 1;
   };
   const start = async () => {
@@ -185,32 +189,52 @@ function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, contro
     }
     const text = controls.text();
     const url = endpoint();
+    opening = current;
     const result = await open(browser, url, text, face);
-    if (generation !== current || controls.text() !== text || font() !== face || endpoint() !== url)
+    if (generation !== current) return;
+    opening = 0;
+    // A browser can restore the form with no event. Open what it holds now.
+    if (controls.text() !== text || font() !== face || endpoint() !== url) {
+      void start();
       return;
+    }
     if (result.kind !== "opened") {
       note.textContent = (result.kind === "different" ? richDifferent : richFailed) ?? "";
       return;
     }
-    try {
-      language();
-      area.className = "font-" + face;
-      mount = mountOn(parts);
-      mount.setDoc(result.doc, result.maths);
-      const source = { url, font: face, live: () => generation === current };
-      mount.onChange(changes(parts, result, source, controls));
-      const focused = controls.focused();
-      show(true);
-      if (focused) mount.focus();
-    } catch {
-      cancel();
-      show(false);
-      note.textContent = richFailed ?? "";
-      mount?.destroy();
-      mount = undefined;
-    }
+    const source = { url, font: face, live: () => generation === current };
+    mount = place(parts, mountOn, result, source, controls) ?? undefined;
+    if (mount) return;
+    generation += 1;
+    show(false);
+    note.textContent = richFailed ?? "";
   };
   return { start, cancel };
+}
+
+function place(
+  parts: MountParts,
+  mountOn: (parts: MountParts) => Mount,
+  result: Extract<Opened, { kind: "opened" }>,
+  source: Source,
+  controls: Controls,
+) {
+  let mount: Mount | null = null;
+  try {
+    controls.language();
+    parts.area.className = "font-" + source.font;
+    mount = mountOn(parts);
+    mount.setDoc(result.doc, result.maths);
+    mount.onChange(changes(parts, result, source, controls));
+    const focused = controls.focused();
+    controls.show(true);
+    if (focused) mount.focus();
+    return mount;
+  } catch (error) {
+    console.error(error);
+    mount?.destroy();
+    return null;
+  }
 }
 
 interface Source {
@@ -241,48 +265,16 @@ function changes(
   let last = result.written;
   return (node: PMNode) => {
     if (!source.live() || !controls.reconcile()) return;
-    const next = markdown(node, result.maths);
-    if (next !== last) {
+    try {
+      const next = markdown(node, result.maths);
+      if (next === last) return;
       last = next;
       controls.write(next);
       check(next, node);
+    } catch (error) {
+      // The text box no longer follows the screen, and Save sends the box.
+      console.error(error);
+      controls.note.textContent = parts.form.dataset["richStopped"] ?? "";
     }
-  };
-}
-
-type Transfer = Parameters<typeof hasFiles>[0];
-
-/** Intercept files before the editor reads any text that came with them. */
-export function fileEvents(form: HTMLFormElement) {
-  const reject = (data: Transfer, event: Pick<Event, "preventDefault">) => {
-    if (!hasFiles(data)) return false;
-    event.preventDefault();
-    const note = form.querySelector("[data-rich-note]");
-    if (note) note.textContent = form.dataset["richFiles"] ?? "";
-    return true;
-  };
-  return {
-    paste(
-      view: { readonly composing: boolean; readonly dom: HTMLElement },
-      event: Pick<Event, "preventDefault"> & {
-        readonly clipboardData: (Transfer & Pick<DataTransfer, "getData">) | null;
-      },
-    ) {
-      const data = event.clipboardData;
-      try {
-        if (reject(data, event)) return true;
-        if (data && usablePaste(view, data)) return false;
-      } catch {
-        // The clipboard can be unavailable even when a transfer was supplied.
-      }
-      event.preventDefault();
-      return true;
-    },
-    drop(
-      _view: unknown,
-      event: Pick<Event, "preventDefault"> & { readonly dataTransfer: Transfer },
-    ) {
-      return reject(event.dataTransfer, event);
-    },
   };
 }

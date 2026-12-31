@@ -5,32 +5,43 @@ export function barePipe(tex: string): boolean {
   return /(?<!\\)\|/u.test(tex);
 }
 
-/** Mirror the dollar scanner. The post parser still decides whether a
- * continuation line starts another block instead of staying in the span. */
-export function oneExpression(
+/** Why TeX cannot be written in a form: "" for TeX that can. "unfinished"
+ * is what a writer passes through while typing, such as the backslash
+ * that starts a command, and deserves no complaint. */
+export type Refusal = "" | "unfinished" | "line" | "pipe" | "not-one";
+
+/** Mirror the dollar scanner. A formula inside the text takes no line
+ * break at all: whether the next line would start another block is the
+ * post parser's to say, and the Markdown must not wait for its answer. */
+export function refusal(
   tex: string,
   form: "inline" | "display" | "block",
   inCell: boolean,
-): boolean {
-  if (inCell && barePipe(tex)) return false;
-  if (form === "block") return true;
+): Refusal {
+  if (inCell && barePipe(tex)) return "pipe";
+  if (form === "block") return "";
   const inline = form === "inline";
-  if (
-    !/\P{White_Space}/u.test(tex) ||
-    (inline && /^\p{White_Space}/u.test(tex)) ||
-    /\n[ \t\r\n]/u.test(tex)
-  )
-    return false;
+  if (!/\P{White_Space}/u.test(tex)) return "unfinished";
+  if (/[\r\n]/u.test(tex)) return "line";
+  if (inline && /^\p{White_Space}/u.test(tex)) return "not-one";
   // Scan through the first dollar of the proposed closer. A trailing
   // backslash would escape it, a trailing dollar might close too soon.
   for (let i = 0; i < tex.length; i++) {
     const c = tex[i];
     if (c === "\\") {
       i++;
-      if (i === tex.length) return false;
+      if (i === tex.length) return "unfinished";
     } else if (c === "$") {
-      if (inline || (i > 0 && (tex[i + 1] === "$" || i + 1 === tex.length))) return false;
-    } else if (inline && i + 1 === tex.length && /[ \t\r\n]/u.test(c ?? "")) return false;
+      if (inline || (i > 0 && (tex[i + 1] === "$" || i + 1 === tex.length))) return "not-one";
+    } else if (inline && i + 1 === tex.length && /[ \t]/u.test(c ?? "")) return "unfinished";
   }
-  return true;
+  return "";
+}
+
+export function oneExpression(
+  tex: string,
+  form: "inline" | "display" | "block",
+  inCell: boolean,
+): boolean {
+  return refusal(tex, form, inCell) === "";
 }

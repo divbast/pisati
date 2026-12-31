@@ -210,13 +210,13 @@ it("keeps the previous code colours on mismatch and clears them on plain", async
   editor.view.dispatch(editor.state.tr.insertText("x", 3));
   await vi.advanceTimersByTimeAsync(400);
   expect(dom.querySelector(".kn")?.textContent).toBe("go");
-  expect(dom.textContent).toContain("stale");
+  expect(dom.textContent).toContain("colours");
   editor.view.dispatch(editor.state.tr.setNodeAttribute(0, "info", ""));
   await vi.advanceTimersByTimeAsync(400);
   expect(dom.querySelector(".kn")).toBeNull();
   expect(dom.querySelector(".chroma")).toBeNull();
   expect(dom.querySelector("pre code")?.textContent).toBe("gox");
-  expect(dom.textContent).not.toContain("stale");
+  expect(dom.textContent).not.toContain("colours");
 });
 it("undo after rejection never restores the rejected source and reaches earlier edits", async () => {
   const { editor, browser, mount } = editing(formula());
