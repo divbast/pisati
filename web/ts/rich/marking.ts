@@ -6,7 +6,13 @@ import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
 // Sort by start first, then stably by descending end. This keeps the
 // earlier opening mark outside when both runs end together, and keeps
 // schema order for identical intervals. Two passes avoid rescanning runs.
+// A parent gives the same node each time, so that marking knows it again:
+// a line is asked about once for every token in it.
+const orderings = new WeakMap<PMNode, PMNode>();
+
 export function ordered(parent: PMNode): PMNode {
+  const known = orderings.get(parent);
+  if (known) return known;
   const starts = new Map<string, number>();
   const nodes = parent.content.content.map((child, i) => {
     const previous = parent.maybeChild(i - 1);
@@ -27,7 +33,9 @@ export function ordered(parent: PMNode): PMNode {
     const end = (mark: Mark) => (mark.type.name === "code" ? -1 : (ends.get(mark.type.name) ?? i));
     nodes[i] = child.mark(child.marks.toSorted((a, b) => end(b) - end(a)));
   }
-  return parent.copy(Fragment.fromArray(nodes));
+  const result = parent.copy(Fragment.fromArray(nodes));
+  orderings.set(parent, result);
+  return result;
 }
 
 // CommonMark punctuation also includes Unicode symbols.
