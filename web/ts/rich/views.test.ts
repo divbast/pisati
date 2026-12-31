@@ -3,6 +3,7 @@
 
 import { undoDepth } from "@tiptap/pm/history";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { markdown } from "./open.ts";
 import { button, editing, ok, press } from "./richfixture.ts";
 import { schema } from "./schema.ts";
 import { setMathML } from "./views.ts";
@@ -90,6 +91,20 @@ it("a new drawing changes no document", async () => {
   expect(doc.nodeAt(1)?.attrs["html"]).toBe(html);
   expect(undoDepth(editor.state)).toBe(before);
   expect(changes).toBe(1);
+});
+it("an emptied box leaves no formula in the text, and undo brings it back", async () => {
+  const { editor, dom, browser } = editing(formula());
+  editor.commands.setNodeSelection(1);
+  enter(field(), " ");
+  expect(editor.state.doc.nodeAt(1)?.attrs["tex"]).toBe("");
+  expect(dom.querySelector("math")).toBeNull();
+  expect(dom.textContent).not.toContain("stale");
+  expect(markdown(editor.state.doc, true)).toBe("");
+  await vi.advanceTimersByTimeAsync(400);
+  expect(browser.sent).toEqual([]);
+  editor.commands.undo();
+  expect(editor.state.doc.nodeAt(1)?.attrs["tex"]).toBe("x");
+  expect(field().value).toBe("x");
 });
 it("not-one restores the last server-accepted expression while keeping the draft", async () => {
   const { editor, browser, dom } = editing(formula());

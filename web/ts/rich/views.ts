@@ -100,6 +100,7 @@ function selection(
   };
 }
 
+const visible = /\P{White_Space}/u;
 const reasons = { pipe: "richInTable", line: "richOneLine", "not-one": "richNotOne" } as const;
 
 function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expression) => void) {
@@ -129,12 +130,21 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
     const source = inline && !own.checked ? tex.value.trimStart() : tex.value;
     const why = refusal(source, inline ? (own.checked ? "display" : "inline") : "block", cell);
     mark(why === "" || why === "unfinished" ? "" : data[reasons[why]]);
-    if (why === "") write({ tex: source, display: own.checked });
+    // An empty box means no formula: the text at rest then holds none.
+    if (!visible.test(source)) write({ tex: "", display: own.checked });
+    else if (why === "") write({ tex: source, display: own.checked });
   };
   onCommittedInput(tex, edit);
   own.addEventListener("change", edit);
   exitKey(box, after(view, pos));
   return { ...selection(dom, box, tex), drawing, note, fields, mark };
+}
+
+function asText(source: string) {
+  const fallback = document.createElement("code");
+  fallback.className = "math-failed";
+  fallback.textContent = source;
+  return fallback;
 }
 
 function paint(
@@ -151,16 +161,21 @@ function paint(
   saved.set(node.attrs, accepted);
   let previous = "";
   const plain = (source: string) => {
-    const fallback = document.createElement("code");
-    fallback.className = "math-failed";
-    fallback.textContent = source;
-    drawing.replaceChildren(fallback);
+    drawing.replaceChildren(asText(source));
     previous = source ? (data["richPlain"] ?? "") : "";
     note.textContent = previous;
   };
   if (!setMathML(drawing, accepted.drawing)) plain(accepted.tex);
   return (next: PMNode) => {
     const { tex: source, display } = expression(next);
+    if (!visible.test(source)) {
+      // Nothing to draw, and no answer may bring an earlier formula back.
+      drawer.cancel(key);
+      drawing.replaceChildren();
+      note.textContent = previous = "";
+      saved.set(next.attrs, (accepted = { tex: source, display, drawing: "" }));
+      return;
+    }
     saved.set(next.attrs, accepted);
     if (!accepted.tex) drawing.textContent = source;
     note.textContent = data["richStale"] ?? "";
@@ -174,11 +189,8 @@ function paint(
         return;
       }
       if (result.state === "plain") plain(source);
-      else {
-        if (!setMathML(drawing, result.html)) return;
-        previous = "";
-        note.textContent = "";
-      }
+      else if (setMathML(drawing, result.html)) note.textContent = previous = "";
+      else return;
       accepted = { tex: source, display, drawing: result.state === "drawn" ? result.html : "" };
       saved.set(next.attrs, accepted);
     });
