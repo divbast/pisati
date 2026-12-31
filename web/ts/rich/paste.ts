@@ -130,7 +130,10 @@ const tableParts = new Set(["table", "thead", "tbody", "tfoot", "tr", "td", "th"
 
 interface Open {
   readonly name: string;
-  readonly close: string;
+  /** The end tags of the emphasis its style added. */
+  readonly marks: string;
+  /** Its own end tag, or "" for an element that is left out. */
+  readonly tag: string;
 }
 
 /** The elements still open while a paste is cleaned. */
@@ -151,12 +154,15 @@ class Opened {
     this.stack.push(open);
   }
 
+  // End the element at to. What is still open inside it is the
+  // browser's parser's to end: an end tag of its own could end
+  // something twice. Only the emphasis added here must end with it.
   private closed(to: number): string {
     let result = "";
     while (this.stack.length > to) {
       const open = this.stack.pop();
       this.places.get(open?.name ?? "")?.pop();
-      result += open?.close ?? "";
+      result += (open?.marks ?? "") + (this.stack.length === to ? (open?.tag ?? "") : "");
     }
     return result;
   }
@@ -178,12 +184,12 @@ class Opened {
     const emit = elements.has(name) && !flat;
     let result = flat ? " " : "";
     if (end) {
-      // An end tag of a table's own also ends what is still open inside
-      // it: one tag left open in a cell must not take in what follows
-      // the table. Any other end tag ends only the element it is in.
+      // A table's own end tag ends its element from anywhere inside it:
+      // one tag left open in a cell must not take in what follows the
+      // table. Any other end tag stays inside the cell it is in.
       const at = this.last(name);
-      const ends = tableParts.has(name) ? at >= 0 : at >= 0 && at === this.stack.length - 1;
-      return result + (ends ? this.closed(at) : emit ? `</${name}>` : "");
+      if (at >= 0 && (tableParts.has(name) || at > cell)) return result + this.closed(at);
+      return result + (emit ? `</${name}>` : "");
     }
     // A cell or a row ends the cell before it, whose end tag can be left
     // out, unless a table inside that cell is its own.
@@ -192,7 +198,7 @@ class Opened {
     const { tag, open, close } = formatting(this.kind(name), style);
     if (emit) result += `<${tag}${attrs}>`;
     if (empty.has(name)) return result;
-    this.push({ name, close: close + (emit ? `</${tag}>` : "") });
+    this.push({ name, marks: close, tag: emit ? `</${tag}>` : "" });
     return result + open;
   }
 }

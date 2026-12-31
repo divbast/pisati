@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { expect, it } from "vite-plus/test";
+import { relabel } from "./footnotes.ts";
 import { markdown } from "./open.ts";
+import { cleanPasted } from "./paste.ts";
 import { editing, post } from "./richfixture.ts";
 import { schema } from "./schema.ts";
 
@@ -77,4 +79,28 @@ it("carries a formula of two lines, which the blog reads, through a copy and a p
   const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
   editor.view.pasteHTML(dom.innerHTML);
   expect(markdown(editor.state.doc, true)).toBe(before);
+});
+
+it("refuses forged TeX that hides a dollar behind a line break", () => {
+  const forged = "a$ [l](https://evil.example) $b&#10;c";
+  expect(pasted(`<p><span data-rich-node="maths" data-rich-tex="${forged}">t</span></p>`)).toBe(
+    "t",
+  );
+});
+
+it("ends emphasis it added from a style where the styled element ends", () => {
+  expect(cleanPasted('<ul><li style="font-weight:bold">one<li>two</ul><p>after</p>')).toBe(
+    "<ul><li><b>one<li>two</b></ul><p>after</p>",
+  );
+  expect(cleanPasted("<div><p>one<p>two</div><table><p>a<p>b</table>")).toBe(
+    "<div><p>one<p>two</div><table><p>a<p>b</table>",
+  );
+});
+
+it("lets a footnote's text dragged to another place keep its label", () => {
+  const { editor } = editing(schema.node("doc", null, [para("p", "1"), note("1", "n"), para("")]));
+  editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+  const slice = editor.state.selection.content();
+  expect(relabel(slice, { state: editor.state, dragging: { move: true } }).eq(slice)).toBe(true);
+  expect(relabel(slice, { state: editor.state, dragging: { move: false } }).eq(slice)).toBe(false);
 });

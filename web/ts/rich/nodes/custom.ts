@@ -3,7 +3,7 @@
 
 import { Node, type Attribute } from "@tiptap/core";
 import type { Node as PMNode, TagParseRule } from "@tiptap/pm/model";
-import { refusal } from "../mathsrule.ts";
+import { oneExpression } from "../mathsrule.ts";
 
 export interface NodeProps {
   readonly node: PMNode;
@@ -117,6 +117,14 @@ function form(inline: boolean, display: boolean) {
   return display ? "display" : "inline";
 }
 
+// TeX from a clipboard that is not one formula stays the text it is. A
+// formula of several lines is one the blog may read, so its lines are
+// judged as one. An empty line ends any formula.
+function pastable(tex: string, kind: "inline" | "display" | "block"): boolean {
+  const lines = tex.replaceAll("\r\n", "\n");
+  return !/\n\s*\n/u.test(lines) && oneExpression(lines.replaceAll("\n", " "), kind, false);
+}
+
 function maths(name: string, inline: boolean): Node {
   const tag = inline ? "span" : "div";
   return Node.create({
@@ -128,17 +136,12 @@ function maths(name: string, inline: boolean): Node {
       html: drawn,
       ...(inline ? { display: carriedFlag("display", false) } : {}),
     }),
-    // TeX from a clipboard that is not one formula stays the text it
-    // is. A line break is the blog's to judge, as it is on open.
     parseHTML: () =>
       own(tag, name, {
         getAttrs: (element: Pick<HTMLElement, "getAttribute">) =>
-          ["", "line"].includes(
-            refusal(
-              element.getAttribute(prefix + "tex") ?? "",
-              form(inline, element.getAttribute(prefix + "display") === "true"),
-              false,
-            ),
+          pastable(
+            element.getAttribute(prefix + "tex") ?? "",
+            form(inline, element.getAttribute(prefix + "display") === "true"),
           ) && null,
       }),
     renderHTML: ({ node, HTMLAttributes }: Drawn) => [

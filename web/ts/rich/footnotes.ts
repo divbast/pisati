@@ -42,12 +42,15 @@ function relabelled(fragment: Fragment, names: ReadonlyMap<string, string>): Fra
  * text, so the pasted one would replace the other on the page. */
 export function relabel(
   slice: Readonly<Pick<Slice, "content" | "openStart" | "openEnd">>,
-  view: { readonly state: Pick<EditorState, "doc" | "tr">; readonly dragging: unknown },
+  view: {
+    readonly state: Pick<EditorState, "doc" | "tr">;
+    readonly dragging: { readonly move: boolean } | null;
+  },
 ): Slice {
-  // A paste replaces the selection. A drag leaves it or moves it, and
-  // either way the post still has its labels until the drop.
-  const dragged = view.dragging !== null && view.dragging !== undefined;
-  const here = labels(dragged ? view.state.doc : view.state.tr.deleteSelection().doc);
+  // A paste replaces the selection and a drag moves it, so its labels
+  // are free again. A drag that copies leaves it where it is.
+  const stays = view.dragging?.move === false;
+  const here = labels(stays ? view.state.doc : view.state.tr.deleteSelection().doc);
   const pasted = labels(slice.content);
   const names = new Map<string, string>();
   const used = new Set([...here.marks, ...here.texts, ...pasted.marks, ...pasted.texts]);
