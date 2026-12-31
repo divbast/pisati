@@ -36,8 +36,11 @@ type GotoOptions = Readonly<NonNullable<Parameters<Page["goto"]>[1]>>;
 /**
  * Makes each page.goto on page, in WebKit on Linux alone, give up after
  * hangAfter and go once more, saying so in the test's output and its
- * annotations, so that every retry shows in a run's log. A second hang
- * fails the test as any navigation that never finishes does. A goto that
+ * annotations, so that every retry shows in a run's log. The time the
+ * hang took is added to the test's limit: it is most of that limit, and
+ * without it a test that needs more than the rest fails for the hang
+ * alone. A second hang of the same navigation fails the test as any
+ * navigation that never finishes does. A goto that
  * names a timeout of its own is left as it is. Remove this once a
  * Playwright release fixes microsoft/playwright#44440.
  */
@@ -59,6 +62,7 @@ export function retryHungNavigation(page: Page, browserName: string, testInfo: T
       const said = `page.goto(${url}) did not finish in ${hangAfter / 1000} s: WebKit on Linux, microsoft/playwright#44440; going once more`;
       console.warn(said);
       testInfo.annotations.push({ type: "playwright#44440", description: said });
+      testInfo.setTimeout(testInfo.timeout + hangAfter);
       return goto(url, options);
     }
   };
