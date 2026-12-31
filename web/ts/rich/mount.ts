@@ -15,7 +15,7 @@ import type { Editing } from "./panels.ts";
 import { toolbar } from "./toolbar.ts";
 import { fileEvents } from "./files.ts";
 import type { Mount, MountParts } from "./page.ts";
-import { cleanPasted, plainPaste } from "./paste.ts";
+import { cleanPasted, pasteText, plainPaste } from "./paste.ts";
 import { extensions } from "./schema.ts";
 
 // The page's policy allows no style element made by a script.
@@ -86,7 +86,8 @@ function connect(
   // which would take Tab first. words comes before settleChanges: a
   // word made into a tag is then settled in the same round, and words
   // leaves alone what settling changed. triggers comes after history,
-  // whose event counts it follows.
+  // whose event counts it follows. pasteText comes after every plugin
+  // that handles a paste.
   editor.registerPlugin(keys(form), (key, plugins: readonly Plugin[]) => [
     key,
     typing(maths),
@@ -96,6 +97,7 @@ function connect(
     drawings(parts, maths),
     ...plugins,
     triggers(),
+    pasteText(),
   ]);
   toolbar(form, editor, maths, schemes);
   const row = form.querySelector("[data-rich-toolbar]");

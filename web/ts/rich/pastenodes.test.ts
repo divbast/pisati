@@ -118,4 +118,33 @@ it("adds no emphasis around the parts of a table, and keeps an end tag in its ta
   );
   const stray = "<div><table><tr><th>a</th></div><th>b</th></tr></table></div>";
   expect(cleanPasted(stray)).toBe(stray);
+  expect(cleanPasted('<table><colgroup style="font-weight:bold"><col><tr><td>a</table>')).toBe(
+    "<table><tr><td>a</table>",
+  );
+});
+
+it("leaves one text under a label when a drag takes half of a footnote's text away", () => {
+  const [first, second] = [para("a", "1"), para("para")];
+  const blocks = [first, second, note("1", "NOTE"), para("last")];
+  const { editor } = editing(schema.node("doc", null, blocks));
+  const from = first.nodeSize + 1;
+  editor.commands.setTextSelection({ from, to: from + second.nodeSize + 4 });
+  const slice = editor.state.selection.content();
+  const tr = editor.state.tr.deleteSelection();
+  const end = tr.doc.content.size;
+  editor.view.dispatch(tr.replaceRange(end, end, slice).setMeta("uiEvent", "drop"));
+  const texts: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === "footnoteText") texts.push(`${node.attrs["label"]}:${node.textContent}`);
+  });
+  expect(texts).toEqual(["1:E", "2:NOT"]);
+});
+
+it("pastes what a table cell cannot hold as its text", () => {
+  const table = "<table><tr><th>h</th></tr><tr><td>c</td></tr></table>";
+  const { editor } = editing(post(""));
+  editor.view.pasteHTML(table);
+  editor.commands.setTextSelection(3);
+  editor.view.pasteHTML(`${table}<p>x</p>`);
+  expect(markdown(editor.state.doc, true)).toBe("| h c xh |\n| --- |\n| c |");
 });

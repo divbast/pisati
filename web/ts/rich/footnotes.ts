@@ -25,40 +25,61 @@ function labels(doc: PMNode) {
   return { marks, texts, sources };
 }
 
-// Whatever a paste or a drop brings, one label takes one text: a second
-// text under it would replace the first on the page. A text that came
-// with the paste takes a free number, and the marks that came with it
-// follow. This looks at the post after the change, so it holds however
-// the text arrived and whether or not the paste replaced something.
-function distinct(transactions: readonly Transaction[], old: EditorState, state: EditorState) {
+interface Came {
+  readonly pos: number;
+  readonly label: string;
+  readonly text: boolean;
+}
+
+// The footnote marks and texts inside what the transactions changed, and
+// the labels of the texts outside it.
+function arrived(transactions: readonly Transaction[], old: EditorState, doc: PMNode) {
   const ranges: (readonly [number, number])[] = [];
   for (const { newRange } of getChangedRanges(combineTransactionSteps(old.doc, [...transactions])))
     ranges.push([newRange.from, newRange.to]);
-  const came: { readonly pos: number; readonly label: string; readonly text: boolean }[] = [];
-  const here = labels(state.doc);
+  const came: Came[] = [];
   const stayed = new Set<string>();
-  state.doc.descendants((node, pos) => {
+  doc.descendants((node, pos) => {
     const text = node.type.name === "footnoteText";
     if (!text && node.type.name !== "footnoteMark") return;
     const label = String(node.attrs["label"]);
     if (ranges.some(([from, to]) => pos >= from && pos < to)) came.push({ pos, label, text });
     else if (text) stayed.add(label);
   });
+  return { came, stayed };
+}
+
+// Whatever a paste or a drop brings, one label takes one text: a second
+// text under it would replace the first on the page. A text that came
+// with the change and finds its label taken takes a free number. Where
+// a text that was there before had the label, the marks that came with
+// the change follow the new text. This looks at the post after the
+// change, so it holds however the text arrived and whether or not the
+// change replaced something.
+function distinct(transactions: readonly Transaction[], old: EditorState, state: EditorState) {
+  const { came, stayed } = arrived(transactions, old, state.doc);
+  const here = labels(state.doc);
+  for (const label of here.sources) stayed.add(label);
+  const first = new Set<string>();
   const names = new Map<string, string>();
+  const { tr } = state;
   let number = 1;
-  for (const { label, text } of came) {
-    const taken = stayed.has(label) || here.sources.has(label);
-    if (!text || !taken || names.has(label)) continue;
+  for (const { pos, label, text } of came) {
+    if (!text) continue;
+    if (!stayed.has(label) && !first.has(label)) {
+      first.add(label);
+      continue;
+    }
     while (here.marks.has(String(number)) || here.texts.has(String(number))) number++;
     here.texts.add(String(number));
-    names.set(label, String(number));
+    tr.setNodeAttribute(pos, "label", String(number));
+    if (stayed.has(label) && !names.has(label)) names.set(label, String(number));
   }
-  const { tr } = state;
-  for (const { pos, label } of came) {
+  for (const { pos, label, text } of came) {
     const name = names.get(label);
-    if (name !== undefined) tr.setNodeAttribute(pos, "label", name);
+    if (!text && name !== undefined) tr.setNodeAttribute(pos, "label", name);
   }
-  return names.size === 0 ? null : tr;
+  return tr.docChanged ? tr : null;
 }
 
 export function footnote(state: EditorState) {

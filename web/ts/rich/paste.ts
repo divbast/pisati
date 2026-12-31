@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Fragment, Slice, type ResolvedPos } from "@tiptap/pm/model";
+import { Plugin } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 
 /** Keep one paragraph per line, including empty ones. ProseMirror handles
  * code as a single text node before it invokes this parser. */
@@ -127,6 +129,7 @@ function afterComment(html: string, start: number): number {
 const unread = new Set(["style", "script", "iframe", "title"]);
 const cells = new Set(["td", "th"]);
 const tableParts = new Set(["table", "thead", "tbody", "tfoot", "tr", "td", "th"]);
+const around = new Set(["table", "thead", "tbody", "tfoot", "tr", "colgroup", "col"]);
 
 interface Open {
   readonly name: string;
@@ -197,7 +200,7 @@ class Opened {
     if (cell > this.last("table") && (cells.has(name) || name === "tr"))
       result += this.closed(cell);
     // Emphasis fits in a cell, not around a row or a table's other parts.
-    const styled = tableParts.has(name) && !cells.has(name) ? "" : style;
+    const styled = around.has(name) ? "" : style;
     const { tag, open, close } = formatting(this.kind(name), styled);
     if (emit) result += `<${tag}${attrs}>`;
     if (empty.has(name)) return result;
@@ -265,4 +268,30 @@ export function usablePaste(
     { once: true },
   );
   return false;
+}
+
+/** Paste as its text what the place cannot hold. ProseMirror throws on
+ * some of these, a table with a paragraph into a table cell among them,
+ * and the browser would then paste by itself, uncleaned. This comes
+ * after every other paste handler. */
+export function pasteText(): Plugin {
+  return new Plugin({
+    props: {
+      handlePaste(
+        view: Pick<EditorView, "state" | "dispatch">,
+        _: unknown,
+        slice: Readonly<Slice>,
+      ) {
+        try {
+          view.state.tr.replaceSelection(slice);
+          return false;
+        } catch {
+          const text = slice.content.textBetween(0, slice.content.size, " ");
+          const tr = view.state.tr.insertText(text).scrollIntoView();
+          view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
+          return true;
+        }
+      },
+    },
+  });
 }
