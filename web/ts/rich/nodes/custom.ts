@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Node, type Attribute } from "@tiptap/core";
-import type { Node as PMNode } from "@tiptap/pm/model";
+import type { Node as PMNode, TagParseRule } from "@tiptap/pm/model";
+import { oneExpression } from "../mathsrule.ts";
 
 export interface NodeProps {
   readonly node: PMNode;
@@ -71,14 +72,8 @@ interface Drawn {
 
 // Above the stock rules, so that a pre or code of the editor's own is
 // not read as a code block or as the code mark.
-function own(tag: string, name: string, whitespace?: "full") {
-  return [
-    {
-      tag: `${tag}[${prefix}node="${name}"]`,
-      priority: 60,
-      ...(whitespace ? { preserveWhitespace: whitespace } : {}),
-    },
-  ];
+function own(tag: string, name: string, more: Readonly<Partial<TagParseRule>> = {}) {
+  return [{ tag: `${tag}[${prefix}node="${name}"]`, priority: 60, ...more }];
 }
 
 function named(name: string, attributes: Drawn["HTMLAttributes"] = {}) {
@@ -95,7 +90,9 @@ function source(name: string, group: string, inline = false): Node {
     content: "text*",
     marks: "",
     code: true,
-    parseHTML: () => own(tag, name, "full"),
+    // A block pasted alone stays the block it was.
+    defining: !inline,
+    parseHTML: () => own(tag, name, { preserveWhitespace: "full" }),
     renderHTML: () => [tag, named(name), 0],
   });
 }
@@ -115,6 +112,11 @@ function literal(name: string, attribute: string, before = ""): Node {
   });
 }
 
+function form(inline: boolean, display: boolean) {
+  if (!inline) return "block";
+  return display ? "display" : "inline";
+}
+
 function maths(name: string, inline: boolean): Node {
   const tag = inline ? "span" : "div";
   return Node.create({
@@ -126,7 +128,16 @@ function maths(name: string, inline: boolean): Node {
       html: drawn,
       ...(inline ? { display: carriedFlag("display", false) } : {}),
     }),
-    parseHTML: () => own(tag, name),
+    // TeX from a clipboard that is not one formula stays the text it is.
+    parseHTML: () =>
+      own(tag, name, {
+        getAttrs: (element: Pick<HTMLElement, "getAttribute">) =>
+          oneExpression(
+            element.getAttribute(prefix + "tex") ?? "",
+            form(inline, element.getAttribute(prefix + "display") === "true"),
+            false,
+          ) && null,
+      }),
     renderHTML: ({ node, HTMLAttributes }: Drawn) => [
       tag,
       named(name, HTMLAttributes),
@@ -140,6 +151,7 @@ export const customNodes = [
     name: "footnoteText",
     group: "block",
     content: "block+",
+    defining: true,
     addAttributes: () => ({ label: carriedText("label") }),
     parseHTML: () => own("div", "footnoteText"),
     renderHTML: ({ HTMLAttributes }: Drawn) => ["div", named("footnoteText", HTMLAttributes), 0],

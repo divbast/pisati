@@ -8,7 +8,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { code, formula, type Accepted, type View } from "./views.ts";
 import { Drawer } from "./draw.ts";
 import { colours, codeRuns, decorations, remap } from "./runs.ts";
-import { footnotes } from "./footnotes.ts";
+import { footnotes, relabel } from "./footnotes.ts";
 import { keys } from "./keys.ts";
 import { triggers, words, typing, settleChanges } from "./rules.ts";
 import type { Editing } from "./panels.ts";
@@ -22,6 +22,11 @@ import { extensions } from "./schema.ts";
 // web/css/editor.css holds the rules Tiptap would add: check them
 // against Tiptap's own when it moves.
 const injectCSS = false;
+const pasting = {
+  clipboardTextParser: plainPaste,
+  transformPastedHTML: cleanPasted,
+  transformPasted: relabel,
+};
 
 /** Each post gets its own editor, including selection and undo history. */
 export function mountOn(parts: MountParts): Mount {
@@ -49,8 +54,7 @@ export function mountOn(parts: MountParts): Mount {
         enableContentCheck: true,
         content,
         editorProps: {
-          clipboardTextParser: plainPaste,
-          transformPastedHTML: cleanPasted,
+          ...pasting,
           handleDOMEvents: fileEvents(form),
           attributes: {
             role: "textbox",

@@ -116,48 +116,90 @@ function skipContent(html: string, name: string, start: number) {
   return html.length;
 }
 
+function afterComment(html: string, start: number): number {
+  if (!html.startsWith("<!", start) && !html.startsWith("<?", start)) return -1;
+  const comment = html.startsWith("<!--", start);
+  const delimiter = comment ? "-->" : ">";
+  const end = html.indexOf(delimiter, start + (comment ? 4 : 2));
+  return end < 0 ? html.length : end + delimiter.length;
+}
+
+const unread = new Set(["style", "script", "iframe", "title"]);
+const cells = new Set(["td", "th"]);
+const tableParts = new Set(["table", "thead", "tbody", "tfoot", "tr", "td", "th"]);
+
+interface Open {
+  readonly name: string;
+  readonly close: string;
+}
+
+/** The elements still open while a paste is cleaned. */
+class Opened {
+  private readonly stack: Open[] = [];
+  private readonly rows = new Map<Open, string>();
+
+  // The editor's rows are all headings or all cells. A row's first
+  // cell decides, and the other cells of the row take its kind.
+  private kind(name: string): string {
+    const row = cells.has(name) ? this.stack.findLast((open) => open.name === "tr") : undefined;
+    if (!row) return name;
+    const first = this.rows.get(row) ?? name;
+    this.rows.set(row, first);
+    return first;
+  }
+
+  private closed(to: number): string {
+    let result = "";
+    while (this.stack.length > to) result += this.stack.pop()?.close ?? "";
+    return result;
+  }
+
+  /** What one tag adds to the cleaned HTML. */
+  tag({ name, end, style, attrs }: Readonly<NonNullable<ReturnType<typeof readTag>>>): string {
+    const cell = this.stack.findLastIndex((open) => cells.has(open.name));
+    const flat = blocks.has(name) && cell >= 0;
+    const emit = elements.has(name) && !flat;
+    let result = flat ? " " : "";
+    if (end) {
+      // An end tag also ends what is still open inside its element. In
+      // a cell it never reaches an element that is around the table.
+      const at = this.stack.findLastIndex((open) => open.name === name);
+      if (at > cell || (at >= 0 && tableParts.has(name))) return result + this.closed(at);
+      return result + (emit && at < 0 ? `</${name}>` : "");
+    }
+    // A cell or a row ends the cell before it, whose end tag can be left out.
+    const nested = this.stack.slice(Math.max(cell, 0)).some((open) => open.name === "table");
+    if (cell >= 0 && !nested && (cells.has(name) || name === "tr")) result += this.closed(cell);
+    const { tag, open, close } = formatting(this.kind(name), style);
+    if (emit) result += `<${tag}${attrs}>`;
+    if (empty.has(name)) return result;
+    this.stack.push({ name, close: close + (emit ? `</${tag}>` : "") });
+    return result + open;
+  }
+}
+
 /** Strip styles before the clipboard parser can apply them, keeping
  * supported emphasis as ordinary elements. */
 export function cleanPasted(html: string): string {
-  const stack: Readonly<{ name: string; close: string }>[] = [];
+  const opened = new Opened();
   let result = "";
   let pos = 0;
   while (pos < html.length) {
     const start = html.indexOf("<", pos);
     if (start < 0) return result + html.slice(pos);
     result += html.slice(pos, start);
-    if (html.startsWith("<!", start) || html.startsWith("<?", start)) {
-      const comment = html.startsWith("<!--", start);
-      const delimiter = comment ? "-->" : ">";
-      const end = html.indexOf(delimiter, start + (comment ? 4 : 2));
-      pos = end < 0 ? html.length : end + delimiter.length;
-      continue;
-    }
-    const token = readTag(html, start);
-    if (!token) {
+    const comment = afterComment(html, start);
+    const token = comment < 0 ? readTag(html, start) : null;
+    if (comment >= 0) pos = comment;
+    else if (!token) {
       result += "&lt;";
       pos = start + 1;
-      continue;
+    } else if (!token.end && unread.has(token.name)) {
+      pos = skipContent(html, token.name, token.next);
+    } else {
+      pos = token.next;
+      result += opened.tag(token);
     }
-    const { name, end, style, attrs, next } = token;
-    pos = next;
-    if (!end && ["style", "script", "iframe", "title"].includes(name)) {
-      pos = skipContent(html, name, pos);
-      continue;
-    }
-    const flat = blocks.has(name) && stack.some((open) => open.name === "td" || open.name === "th");
-    if (flat) result += " ";
-    const emit = elements.has(name) && !flat;
-    if (end) {
-      if (stack.at(-1)?.name === name) result += stack.pop()?.close;
-      else if (emit) result += `</${name}>`;
-      continue;
-    }
-    const { tag, open, close } = formatting(name, style);
-    if (emit) result += `<${tag}${attrs}>`;
-    if (empty.has(name)) continue;
-    result += open;
-    stack.push({ name, close: close + (emit ? `</${tag}>` : "") });
   }
   return result;
 }

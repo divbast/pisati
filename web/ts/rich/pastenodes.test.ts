@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+import { expect, it } from "vite-plus/test";
+import { markdown } from "./open.ts";
+import { editing, post } from "./richfixture.ts";
+import { schema } from "./schema.ts";
+
+const para = (text: string, label = "") =>
+  schema.node("paragraph", null, [
+    ...(text ? [schema.text(text)] : []),
+    ...(label ? [schema.node("footnoteMark", { label })] : []),
+  ]);
+const note = (label: string, text: string) => schema.node("footnoteText", { label }, para(text));
+
+function pasted(html: string, into = post("")) {
+  const { editor } = editing(into);
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+  editor.view.pasteHTML(html);
+  return markdown(editor.state.doc, true);
+}
+
+it.each([
+  ["an HTML block", schema.node("htmlBlock", null, schema.text("<div>x</div>"))],
+  ["a footnote's text", note("1", "note")],
+])("brings %s that was cut alone back as it was", (_, node) => {
+  const { editor } = editing(schema.node("doc", null, [para("a", "1"), node, para("")]));
+  const before = markdown(editor.state.doc, true);
+  editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+  const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
+  editor.commands.deleteSelection();
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+  editor.view.pasteHTML(dom.innerHTML);
+  expect(markdown(editor.state.doc, true)).toBe(before);
+});
+
+it("gives a pasted footnote a label of its own beside one with the same label", () => {
+  const from = editing(schema.node("doc", null, [para("q", "1"), note("1", "q note")]));
+  from.editor.commands.selectAll();
+  const { dom } = from.editor.view.serializeForClipboard(from.editor.state.selection.content());
+  const into = schema.node("doc", null, [para("p", "1"), note("1", "p note"), para("")]);
+  expect(pasted(dom.innerHTML, into)).toBe("p[^1]\n\n[^1]: p note\n\nq[^2]\n\n[^2]: q note");
+});
+
+it.each([
+  [
+    "row headings",
+    "<table><tr><th>h</th><th>i</th></tr><tr><th>r1</th><td>1</td></tr></table>",
+    "| h | i |\n| --- | --- |\n| r1 | 1 |",
+  ],
+  [
+    "a tag left open in a cell",
+    "<table><tr><td><p>a</td></tr></table><p>one</p><h2>two</h2>",
+    "| a |\n| --- |\n\none\n\n## two",
+  ],
+  [
+    "end tags left out",
+    "<div><table><tr><td>a</div><td>b<tr><td>c<td>d</table><p>one</p></div><p>two</p>",
+    "| a | b |\n| --- | --- |\n| c | d |\n\none\n\ntwo",
+  ],
+])("reads a pasted table with %s, and what follows it", (_, html, written) => {
+  expect(pasted(html)).toBe(written);
+});
+
+it("reads forged TeX that is not one formula as text", () => {
+  const forged = "a$ [l](https://evil.example) $b";
+  expect(pasted(`<p>a <span data-rich-node="maths" data-rich-tex="${forged}">t</span></p>`)).toBe(
+    "a t",
+  );
+});

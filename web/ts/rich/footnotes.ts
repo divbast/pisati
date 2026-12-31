@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import type { Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
-function labels(doc: PMNode) {
+function labels(doc: Pick<PMNode, "descendants">) {
   const marks = new Set<string>();
   const texts = new Set<string>();
   doc.descendants((node) => {
@@ -18,6 +18,41 @@ function labels(doc: PMNode) {
     }
   });
   return { marks, texts };
+}
+
+function relabelled(fragment: Fragment, names: ReadonlyMap<string, string>): Fragment {
+  return Fragment.fromArray(
+    fragment.content.map((node) => {
+      const name = names.get(String(node.attrs["label"]));
+      const content = relabelled(node.content, names);
+      return name !== undefined && node.type.name.startsWith("footnote")
+        ? node.type.create({ ...node.attrs, label: name }, content, node.marks)
+        : node.copy(content);
+    }),
+  );
+}
+
+/** Give a pasted footnote text a label of its own, with its marks, when
+ * the post already has a text under its label: one label takes one
+ * text, so the pasted one would replace the other on the page. */
+export function relabel(
+  slice: Readonly<Pick<Slice, "content" | "openStart" | "openEnd">>,
+  view: { readonly state: Pick<EditorState, "tr"> },
+): Slice {
+  // What the paste replaces is gone by then.
+  const here = labels(view.state.tr.deleteSelection().doc);
+  const pasted = labels(slice.content);
+  const names = new Map<string, string>();
+  const used = new Set([...here.marks, ...here.texts, ...pasted.marks, ...pasted.texts]);
+  let number = 1;
+  for (const label of pasted.texts) {
+    if (!here.texts.has(label)) continue;
+    while (used.has(String(number))) number++;
+    used.add(String(number));
+    names.set(label, String(number));
+  }
+  const content = names.size === 0 ? slice.content : relabelled(slice.content, names);
+  return new Slice(content, slice.openStart, slice.openEnd);
 }
 
 export function footnote(state: EditorState) {
