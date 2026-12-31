@@ -7,6 +7,7 @@ import { signedInWriter } from "./blogs.ts";
 import { expect, test as base } from "./fixtures.ts";
 import { expectEveryLook } from "./looks.ts";
 import { clickAndLoad } from "./navigation.ts";
+import { autosaved } from "./padkit.ts";
 import { loaded } from "./posts.ts";
 
 export function editor(page: Page): Locator {
@@ -40,6 +41,16 @@ export async function newRich(page: Page): Promise<string> {
  */
 export async function opened(page: Page, text: string): Promise<void> {
   await expect(editor(page)).toContainText(text);
+}
+
+/**
+ * Waits until the text that holds part is stored and the editor's check
+ * of it is answered. Both go out after the same pause, and a reload
+ * while either is on its way fails in WebKit, as opened says. Start it
+ * before the change and await it before leaving the page.
+ */
+export async function written(page: Page, part: string): Promise<void> {
+  await Promise.all([autosaved(page, part), autosaved(page, part, "/editor/document")]);
 }
 
 export function command(page: Page, name: string): Locator {

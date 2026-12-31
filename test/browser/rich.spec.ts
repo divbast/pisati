@@ -7,7 +7,6 @@ import { drawMaths, signedInWriter, writer } from "./blogs.ts";
 import { expect } from "./fixtures.ts";
 import { startLight } from "./looks.ts";
 import { clickAndLoad } from "./navigation.ts";
-import { autosaved } from "./padkit.ts";
 import { loaded, send, writePost } from "./posts.ts";
 import {
   chooseRich,
@@ -17,6 +16,7 @@ import {
   newRich,
   opened,
   richLook,
+  written,
   riverPicture,
   servePicture,
   test,
@@ -37,7 +37,7 @@ test("a new rich post", async ({ page }) => {
 test("the first autosave and an explicit save keep the rich editor", async ({ page }) => {
   await newRich(page);
   await page.locator("#post-title").fill("On the river");
-  const saved = autosaved(page, "Water");
+  const saved = written(page, "Water");
   await command(page, "bold").click();
   await page.keyboard.insertText("Water");
   await expect(editor(page).locator("strong")).toHaveText("Water");
@@ -274,7 +274,7 @@ test("a rich post keeps its formatting through autosave, reload and publication"
   await tex.press("Escape");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  const saved = autosaved(page, "|");
+  const saved = written(page, "|");
   await command(page, "table").click();
   await dialog.getByRole("button", { name: "Insert" }).click();
   await expect(area.locator("table")).toBeVisible();
