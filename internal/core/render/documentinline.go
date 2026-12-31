@@ -32,6 +32,8 @@ type inlineBuilder struct {
 	nodes      []richdoc.Inline
 	run        strings.Builder
 	marks      richdoc.Marks
+	// added counts the texts and nodes taken so far.
+	added int
 }
 
 func (b *inlineBuilder) children(parent ast.Node, m richdoc.Marks) bool {
@@ -54,6 +56,9 @@ func (b *inlineBuilder) node(node ast.Node, m richdoc.Marks) bool {
 	case *ast.Link:
 		m.Linked = true
 		m.Link = richdoc.Link{Href: n.Destination.Value(b.source), Title: n.Title.Value(b.source)}
+		// A link around nothing leaves no node to carry its address.
+		before := b.added
+		return b.children(node, m) && b.added > before
 	case *ast.Image:
 		var alt strings.Builder
 		if !imageText(&alt, n, b.source) {
@@ -202,6 +207,7 @@ func (b *inlineBuilder) text(s string, m richdoc.Marks) {
 	if s == "" {
 		return
 	}
+	b.added++
 	if b.marks != m {
 		b.flush()
 		b.marks = m
@@ -210,6 +216,7 @@ func (b *inlineBuilder) text(s string, m richdoc.Marks) {
 }
 
 func (b *inlineBuilder) push(node richdoc.Inline) {
+	b.added++
 	b.flush()
 	b.nodes = append(b.nodes, node)
 }

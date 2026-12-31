@@ -17755,7 +17755,13 @@
       "type": "doc",
       "content": [
         {
-          "type": "paragraph"
+          "type": "kept",
+          "content": [
+            {
+              "type": "text",
+              "text": "[](./target.md)"
+            }
+          ]
         }
       ]
     }
@@ -17821,7 +17827,13 @@
       "type": "doc",
       "content": [
         {
-          "type": "paragraph"
+          "type": "kept",
+          "content": [
+            {
+              "type": "text",
+              "text": "[]()"
+            }
+          ]
         }
       ]
     }

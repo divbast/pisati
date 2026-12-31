@@ -299,6 +299,9 @@ func TestDocumentOfForeignText(t *testing.T) {
 	r := newRenderer(t)
 	const kept = "> a\r\n>\r\n> [x]: u"
 	checkDocument(t, r, kept+"\r\n\r\n\t\tx", render.MathsOff, richdoc.Kept{Source: kept}, richdoc.CodeBlock{Text: "\tx"})
+	// The page shows nothing of this link, and no node could hold its address.
+	const empty = "a [](javascript:secret)b"
+	checkDocument(t, r, empty, render.MathsOff, richdoc.Kept{Source: empty})
 	const bom = "\ufeff# a"
 	doc, err := r.Document(render.DocumentInput{Text: bom}, nil)
 	if err != nil {

@@ -22,5 +22,3 @@ commonmark/464
 commonmark/465
 commonmark/466
 commonmark/468
-commonmark/484
-commonmark/487
