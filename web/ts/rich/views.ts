@@ -7,7 +7,6 @@ import type { NodeView } from "@tiptap/pm/view";
 import type { Drawer, Drawn } from "./draw.ts";
 import { refusal } from "./mathsrule.ts";
 import { after, exitKey, onCommittedInput } from "./keys.ts";
-import { recolour } from "./runs.ts";
 
 /** Only the document and drawing endpoints supply checked MathML. Check
  * that their fragment has one math root before changing the live page. */
@@ -25,7 +24,7 @@ export interface View {
   readonly dispatch: (tr: Transaction) => void;
   readonly focus: () => void;
 }
-interface Box {
+export interface Box {
   readonly view: View;
   readonly data: Readonly<DOMStringMap>;
   readonly pos: () => number | undefined;
@@ -35,7 +34,7 @@ interface Box {
   readonly saved: Pick<WeakMap<PMNode["attrs"], Accepted>, "get" | "set">;
 }
 
-function label(text: string | undefined, field: HTMLElement) {
+export function label(text: string | undefined, field: HTMLElement) {
   const el = document.createElement("label");
   el.contentEditable = "false";
   el.className = "rich-field";
@@ -43,7 +42,7 @@ function label(text: string | undefined, field: HTMLElement) {
   return el;
 }
 
-function message() {
+export function message() {
   const el = document.createElement("span");
   el.className = "rich-note";
   el.setAttribute("role", "status");
@@ -224,70 +223,6 @@ export function formula(node: PMNode, options: Box): NodeView {
           mark("");
           draw(next);
         }
-      }
-      return true;
-    },
-    destroy() {
-      drawer.cancel(key);
-    },
-  };
-}
-
-function languageField(info: string, view: View, pos: Box["pos"]) {
-  const language = document.createElement("input");
-  language.value = info;
-  // A language is a whole word. Taken letter by letter, "mathematica"
-  // would turn the code into a formula at its fourth letter.
-  language.addEventListener("change", () => {
-    const at = pos();
-    if (at !== undefined && view.state.doc.nodeAt(at)?.attrs["info"] !== language.value)
-      view.dispatch(view.state.tr.setNodeAttribute(at, "info", language.value));
-  });
-  exitKey(language, view);
-  return language;
-}
-
-export function code(node: PMNode, { view, pos, data, drawer, key, opened }: Box): NodeView {
-  const dom = document.createElement("div");
-  const pre = document.createElement("pre");
-  pre.classList.toggle("chroma", opened && node.attrs["html"] !== "");
-  const contentDOM = document.createElement("code");
-  pre.append(contentDOM);
-  let source = node.textContent;
-  let info = String(node.attrs["info"]);
-  const language = languageField(info, view, pos);
-  const title = label(data["richLanguage"], language);
-  const note = message();
-  note.contentEditable = "false";
-  dom.append(title, note, pre);
-  const draw = () => {
-    note.textContent = (info || pre.className ? data["richCodeStale"] : "") ?? "";
-    drawer.ask(key, { kind: "code", info, source }, (answer: Drawn) => {
-      const at = pos();
-      if (at === undefined) return;
-      const tr = recolour(view.state, at + 1, source, answer);
-      if (tr) {
-        pre.classList.toggle("chroma", answer.state === "drawn");
-        note.textContent = "";
-        view.dispatch(tr);
-      }
-    });
-  };
-  if (!opened && info && source) draw();
-  return {
-    dom,
-    contentDOM,
-    stopEvent: (event: { readonly target: unknown }) => event.target === language,
-    ignoreMutation: (mutation: { readonly target: unknown; readonly type: string }) =>
-      mutation.type !== "selection" &&
-      mutation.target instanceof Node &&
-      !contentDOM.contains(mutation.target),
-    update(next) {
-      if (source !== next.textContent || info !== next.attrs["info"]) {
-        source = next.textContent;
-        info = String(next.attrs["info"]);
-        if (language.value !== info) language.value = info;
-        draw();
       }
       return true;
     },
