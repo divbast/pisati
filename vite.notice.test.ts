@@ -38,6 +38,7 @@ it("starts a bundle with the terms of each package it holds, in the order of the
     ],
     files({
       [`${scoped}/package.json`]: '{"name": "@scope/data", "version": "2.0.0", "license": "MIT"}',
+      [`${scoped}/LICENSE.md`]: "MIT terms",
       [`${scoped}/NOTICE.md`]: "Data from a source that asks to be named.\n",
       [`${plain}/package.json`]: '{"name": "lev", "version": "1.0.0", "license": "MIT"}',
       [`${plain}/LICENSE.md`]: "MIT License\n\nCopyright (c) 2020 Someone\n",
@@ -49,6 +50,10 @@ it("starts a bundle with the terms of each package it holds, in the order of the
       "This file bundles these packages:",
       "",
       "@scope/data 2.0.0, licensed MIT.",
+      "",
+      "LICENSE.md:",
+      "",
+      "MIT terms",
       "",
       "NOTICE.md:",
       "",
@@ -200,4 +205,27 @@ it("refuses a dictionary the notice names no source of, naming it", () => {
   expect(() => {
     checkSourcesNamed("@zxcvbn-ts/language-xx", ["words-xx"]);
   }).toThrow("@zxcvbn-ts/language-xx ships words-xx");
+});
+
+it("refuses a package with no licence file and no added text", () => {
+  const dir = "/src/node_modules/bare";
+  const manifest = '{"name":"bare","version":"1","license":"MIT"}';
+  expect(() =>
+    legalNotice(
+      [`${dir}/index.js`],
+      files({ [`${dir}/package.json`]: manifest, [`${dir}/NOTICE.md`]: "Just an attribution." }),
+    ),
+  ).toThrow("bare has no licence text");
+});
+
+it("includes a package's LICENSE-MIT.txt in the bundle", () => {
+  const dir = "/src/node_modules/punycode.js";
+  const notice = legalNotice(
+    [`${dir}/punycode.es6.js`],
+    files({
+      [`${dir}/package.json`]: '{"name":"punycode.js","version":"2.3.1","license":"MIT"}',
+      [`${dir}/LICENSE-MIT.txt`]: "MIT terms",
+    }),
+  );
+  expect(notice).toContain("LICENSE-MIT.txt:\n\nMIT terms");
 });

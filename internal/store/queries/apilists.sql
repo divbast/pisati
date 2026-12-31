@@ -22,7 +22,7 @@ LIMIT sqlc.arg(most);
 -- OwnedPost reads each: of the kind kind and the state state, where an
 -- empty one matches every post.
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
-    p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.version, p.created_at, p.updated_at,
+    p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.rich, p.version, p.created_at, p.updated_at,
     b.public_id AS blog_public_id, b.name AS blog_name, b.time_zone AS blog_time_zone, b.maths AS blog_maths,
     b.standing AS blog_standing
 FROM posts AS p

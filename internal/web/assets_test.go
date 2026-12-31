@@ -31,6 +31,7 @@ const (
 	passwordScript = "assets/password-Dk3s9aQ1.js"
 	passkeyScript  = "assets/passkey-Hq7v2LmT.js"
 	padScript      = "assets/pad-Rt4w8NcZ.js"
+	richScript     = "assets/rich-Tu2w8NcZ.js"
 	manifest       = `{
   "web/css/layers.css": {
     "file": "assets/layers-CzttEyLW.css",
@@ -62,12 +63,18 @@ const (
     "name": "pad",
     "src": "web/ts/pad.ts",
     "isEntry": true
+  },
+  "web/ts/rich.ts": {
+    "file": "assets/rich-Tu2w8NcZ.js",
+    "name": "rich",
+    "src": "web/ts/rich.ts",
+    "isEntry": true
   }
 }`
 	immutable = "public, max-age=31536000, immutable"
 )
 
-// build returns a build's files: manifest, the three files the manifest
+// build returns a build's files: manifest, the files the manifest
 // above names, a picture only some manifests name, an older build's
 // script, a script beside the manifest, and the placeholder every
 // checkout has.
@@ -79,6 +86,7 @@ func build(manifest string) fstest.MapFS {
 		passwordScript:                {Data: []byte(`/*! the packages' terms */document.title="";`)},
 		passkeyScript:                 {Data: []byte(`document.body.dataset.passkey="";`)},
 		padScript:                     {Data: []byte(`document.body.dataset.pad="";`)},
+		richScript:                    {Data: []byte(`document.body.dataset.rich="";`)},
 		"assets/stale-Q1w2e3r4.js":    {Data: []byte("an older build's file")},
 		".vite/stale-Q1w2e3r4.js":     {Data: []byte("not the build's")},
 		"PLACEHOLDER":                 {Data: []byte("keeps go:embed compiling")},
@@ -147,6 +155,7 @@ var tags = []struct {
 	{name: "PasswordTag", of: (*web.Assets).PasswordTag},
 	{name: "PasskeyTag", of: (*web.Assets).PasskeyTag},
 	{name: "PadTag", of: (*web.Assets).PadTag},
+	{name: "RichTag", of: (*web.Assets).RichTag},
 }
 
 func TestAssetsHashedImmutableWithSRI(t *testing.T) {
@@ -171,6 +180,10 @@ func TestAssetsHashedImmutableWithSRI(t *testing.T) {
 		},
 		{
 			name: "PadTag", of: (*web.Assets).PadTag, file: padScript, kind: web.Script,
+			contentType: "text/javascript; charset=utf-8",
+		},
+		{
+			name: "RichTag", of: (*web.Assets).RichTag, file: richScript, kind: web.Script,
 			contentType: "text/javascript; charset=utf-8",
 		},
 	} {
@@ -346,6 +359,7 @@ func TestNewAssetsRefusesAnInputOfTheWrongKind(t *testing.T) {
 		"web/ts/password.ts": `{"web/ts/password.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 		"web/ts/passkey.ts":  `{"web/ts/passkey.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 		"web/ts/pad.ts":      `{"web/ts/pad.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
+		"web/ts/rich.ts":     `{"web/ts/rich.ts": {"file": "assets/layers-CzttEyLW.css", "isEntry": true}}`,
 	} {
 		t.Run(input, func(t *testing.T) {
 			a, err := web.NewAssets(t.Context(), build(m), baseURL(t, "https://blog.example.org"), config.Dev{})
@@ -409,6 +423,7 @@ func TestDevModeOnlyOnLocalhost(t *testing.T) {
 				{name: "PasswordTag", input: "web/ts/password.ts", of: (*web.Assets).PasswordTag, kind: web.Script},
 				{name: "PasskeyTag", input: "web/ts/passkey.ts", of: (*web.Assets).PasskeyTag, kind: web.Script},
 				{name: "PadTag", input: "web/ts/pad.ts", of: (*web.Assets).PadTag, kind: web.Script},
+				{name: "RichTag", input: "web/ts/rich.ts", of: (*web.Assets).RichTag, kind: web.Script},
 			} {
 				tag, ok := want.of(a)
 				if !ok {
@@ -499,7 +514,8 @@ func TestTagsOnlyForTheBuildInputs(t *testing.T) {
 			"web/ts/main.ts": {"file": "assets/main-BvRk9kiK.js"},
 			"web/ts/password.ts": {"file": "assets/password-Dk3s9aQ1.js"},
 			"web/ts/passkey.ts": {"file": "assets/passkey-Hq7v2LmT.js"},
-			"web/ts/pad.ts": {"file": "assets/pad-Rt4w8NcZ.js"}}`,
+			"web/ts/pad.ts": {"file": "assets/pad-Rt4w8NcZ.js"},
+			"web/ts/rich.ts": {"file": "assets/rich-Tu2w8NcZ.js"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := production(t, build(m))

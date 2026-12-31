@@ -47,7 +47,29 @@ const (
 // their Lucide names, in name order. Adding one here, then running
 // cmd/genicons, adds it to the icons package.
 func Icons() []string {
-	return []string{"monitor", "moon", "sun"}
+	return []string{
+		"bold",
+		"code",
+		"ellipsis",
+		"heading",
+		"image",
+		"italic",
+		"link",
+		"list",
+		"list-ordered",
+		"list-todo",
+		"minus",
+		"monitor",
+		"moon",
+		"redo-2",
+		"sigma",
+		"strikethrough",
+		"sun",
+		"superscript",
+		"table",
+		"text-quote",
+		"undo-2",
+	}
 }
 
 // Generate writes the icons package's source for icons, read from src,

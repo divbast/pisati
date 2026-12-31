@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-// The pad as the writer types. The pad is a plain form that saves when a
-// button is pressed; with this script it also saves on its own: 2 s after
-// the writer stops typing, and at most 20 s apart while typing goes on,
-// one request at a time, to the form's data-autosave address, which
-// answers in JSON. A new post is saved under its pad's draft key until the
+// Autosave sends one request at a time, 2 s after typing stops or
+// every 20 s while typing. A new post uses the draft key until the
 // first answer names it; then the pad moves to the post's own address,
 // and a new post's kept copy is offered back (padkept.ts).
 // A save that cannot go keeps the text in the browser (padcopy.ts), and
@@ -22,12 +19,13 @@ import { askWhichToKeep, isTheirs, type Choice, type Theirs } from "./padconflic
 import { confirmed, copyKey, keep, moveCopy, sameText, type Copy } from "./padcopy.ts";
 import {
   copyOf,
-  field,
+  focusText,
   fill,
   formBody,
   holdSubmits,
   moveForm,
   say,
+  watchText,
   setVersion,
   value,
 } from "./padform.ts";
@@ -88,6 +86,7 @@ class Pad {
   }
 
   start(): void {
+    watchText(this.form);
     this.form.addEventListener("input", () => {
       this.words?.later();
       this.timer.key();
@@ -241,7 +240,9 @@ class Pad {
     this.post = post;
     moveForm(this.form, post);
     moveCopy(this.browser.store, before, this.key(), this.browser.tab);
-    this.browser.replaceURL(`/posts/${post}/edit`);
+    const editor = value(this.form, "editor");
+    const query = editor === "rich" || editor === "pad" ? `?editor=${editor}` : "";
+    this.browser.replaceURL(`/posts/${post}/edit${query}`);
     this.lock();
   }
 
@@ -282,14 +283,15 @@ class Pad {
   private choose(theirs: Theirs, choice: Choice): void {
     this.choosing = false;
     if (choice === "theirs") {
-      fill(this.doc, this.form, { ...theirs, version: String(theirs.version) });
+      const { title, text, version } = theirs;
+      fill(this.doc, this.form, { title, text, version: String(version) });
       if (this.held !== undefined) {
         this.release(this.held);
       }
       this.status(this.phrase("savedAt").replace("{date}", theirs.saved));
       this.words?.now();
     }
-    field(this.form, "text")?.focus();
+    focusText(this.form);
     if (choice === "mine") {
       setVersion(this.doc, this.form, String(theirs.version));
       this.save();

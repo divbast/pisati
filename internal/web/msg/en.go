@@ -222,6 +222,139 @@ func (english) waitingBody() string {
 // dateTime is DateTime's form: 26 November 2026, 14:05 UTC.
 func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2006, 15:04 UTC") }
 
+func (english) writingHeading() string  { return "Writing" }
+func (english) editorLegend() string    { return "Editor" }
+func (english) editorPadLabel() string  { return "Plain pad: you write Markdown as text" }
+func (english) editorRichLabel() string { return "Rich editor: you see the formatting while you write" }
+
+func (english) editorHelp() string {
+	return "Posts are stored as Markdown with either editor. " +
+		"You can open any post in the other editor from the writing page."
+}
+func (english) openRich() string { return "Open in the rich editor" }
+func (english) openPad() string  { return "Open in the plain pad" }
+func (english) richCodeFont() string {
+	return "Posts in the Code font are always written in the plain editor."
+}
+
+func (english) richSaveRefused() string {
+	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."
+}
+
+func (english) richDifferent() string {
+	return "This post has Markdown the rich editor can't keep exactly, so it is open in the plain editor."
+}
+
+func (english) richFailed() string {
+	return "The rich editor couldn't open this post just now, so it is open in the plain editor. Load the page again to try once more."
+}
+
+func (english) richHint() string {
+	return "To leave the text with the keyboard, press Escape, then Tab."
+}
+
+func (english) richFiles() string {
+	return "Files can't be pasted or dropped here. Add an image by its address, with the Image button."
+}
+
+func (english) richReadBack() string {
+	return "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."
+}
+
+func (english) richSwitchRefused() string {
+	return "Save the post first. Switching editors now would lose your changes to the address, date, kind, menu place or blog."
+}
+
+func (english) richTyped() string {
+	return "The plain editor stays open because you started writing. Load the page again to use the rich editor."
+}
+
+func (english) richOneLine() string {
+	return "A formula inside the text must be on one line. Use a maths block for a formula with several lines."
+}
+
+func (english) richCodeStale() string {
+	return "The code colours are out of date."
+}
+
+func (english) richStopped() string {
+	return "The editor has stopped saving your changes. Copy your text, then load the page again."
+}
+func (english) richFormatting() string   { return "Formatting" }
+func (english) richBold() string         { return "Bold" }
+func (english) richItalic() string       { return "Italic" }
+func (english) richStrike() string       { return "Strikethrough" }
+func (english) richHeading() string      { return "Heading" }
+func (english) richHeadingOne() string   { return "Heading 1" }
+func (english) richHeadingTwo() string   { return "Heading 2" }
+func (english) richHeadingThree() string { return "Heading 3" }
+func (english) richHeadingFour() string  { return "Heading 4" }
+func (english) richHeadingFive() string  { return "Heading 5" }
+func (english) richHeadingSix() string   { return "Heading 6" }
+func (english) richBulletList() string   { return "Bulleted list" }
+func (english) richOrderedList() string  { return "Numbered list" }
+func (english) richTaskList() string     { return "Task list" }
+func (english) richQuote() string        { return "Quote" }
+func (english) richCode() string         { return "Code" }
+func (english) richMaths() string        { return "Maths" }
+func (english) richLink() string         { return "Link" }
+func (english) richImage() string        { return "Image" }
+func (english) richTable() string        { return "Table" }
+func (english) richFootnote() string     { return "Footnote" }
+func (english) richRule() string         { return "Horizontal line" }
+func (english) richMore() string         { return "More" }
+func (english) richUndo() string         { return "Undo" }
+func (english) richRedo() string         { return "Redo" }
+func (english) richCodeBlock() string    { return "Code block" }
+func (english) richMathsBlock() string   { return "Maths block" }
+func (english) richHTMLBlock() string    { return "HTML block" }
+func (english) richMoreLine() string     { return "Read-more line" }
+func (english) richNoSignature() string  { return "No signature under this post" }
+func (english) richEmailSignUp() string  { return "Email sign-up form" }
+func (english) richAddress() string      { return "Address" }
+func (english) richTitle() string        { return "Title (optional)" }
+func (english) richRemove() string       { return "Remove link" }
+func (english) richCancel() string       { return "Cancel" }
+func (english) richImageAddress() string { return "Image address (https)" }
+func (english) richLinkProblem() string {
+	return "Use a relative address or an HTTP, HTTPS, mailto, Gopher, or Gemini link."
+}
+func (english) richImageProblem() string { return "Enter an HTTPS image address." }
+func (english) richDescription() string  { return "Description" }
+func (english) richInsert() string       { return "Insert" }
+func (english) richColumns() string      { return "Columns" }
+func (english) richRows() string         { return "Rows" }
+func (english) richAddRow() string       { return "Add a row" }
+func (english) richAddColumn() string    { return "Add a column" }
+func (english) richDeleteRow() string    { return "Delete this row" }
+func (english) richDeleteColumn() string { return "Delete this column" }
+func (english) richAlign() string        { return "Align this column" }
+func (english) richLeft() string         { return "Left" }
+func (english) richCentre() string       { return "Centre" }
+func (english) richRight() string        { return "Right" }
+func (english) richNone() string         { return "Not set" }
+func (english) richDeleteTable() string  { return "Delete the table" }
+func (english) richTeX() string          { return "TeX" }
+func (english) richOwnLine() string      { return "Show on its own line" }
+func (english) richStale() string        { return "This drawing is out of date." }
+func (english) richPlain() string        { return "This TeX can't be drawn." }
+func (english) richNotOne() string {
+	return "This must be one expression. Remove the lone $ or the blank line."
+}
+
+func (english) richInTable() string {
+	return "In a table, a formula can't hold \"|\". Write \\vert in its place."
+}
+func (english) richMathsOff() string        { return "Maths is turned off for this blog." }
+func (english) richLanguage() string        { return "Language" }
+func (english) richHTML() string            { return "HTML, shown as source" }
+func (english) richKept() string            { return "Markdown, kept as written" }
+func (english) richFootnoteLabel() string   { return "Footnote {label}" }
+func (english) richFootnoteUnused() string  { return "No mark in the post points to this footnote." }
+func (english) richFootnoteMissing() string { return "This footnote mark has no text." }
+func (english) richMarkerMore() string      { return "Read-more line: the excerpt ends here" }
+func (english) editorSaved() string         { return "Your editor choice is saved." }
+
 func (english) securityTitle() string   { return "Sign-in and security" }
 func (english) sessionsHeading() string { return "Where you're signed in" }
 func (english) unknownBrowser() string  { return "Unknown browser" }
@@ -574,6 +707,7 @@ func (english) exportReadme() string {
 		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
 		"still open, your sessions and your security log, with the sign-in method each change was about. " +
+		"editor: the editor you chose for writing, pad or rich. " +
 		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
 		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
 		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +

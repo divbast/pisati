@@ -170,7 +170,7 @@ func workingCopyOf(row storedb.OwnedPostRow, was post.Post, held post.Copy, loc 
 	return WorkingCopy{
 		Title: held.Title.String(), Text: held.Text.String(), Slug: was.Slug.String(), Date: date,
 		Lang: held.Lang.String(), Menu: was.Menu.String(), Font: held.Font, Dir: held.Dir, Kind: was.Kind,
-		Blog: blogID,
+		Blog: blogID, Rich: row.Rich == 1,
 		Zone: loc, Version: was.Version, Saved: time.UnixMilli(row.UpdatedAt).UTC(),
 	}
 }

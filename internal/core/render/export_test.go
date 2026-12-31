@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/chroma/v3"
+	"github.com/divbast/pisati/internal/core/richdoc"
 )
 
 // CleanForTest runs step (4) of the pipeline on h: the style filter, for
@@ -86,4 +87,20 @@ func HighlightForTest(l chroma.Lexer, code string, clock Clock) (string, bool, e
 	}
 	out, ok := h.highlight(codeLexer{lexer: l}, code, newBudget(clock))
 	return out, ok, nil
+}
+
+// ReplacedBlockForTest simulates an extension replacing the second block
+// with a reference definition whose position may no longer be known.
+func ReplacedBlockForTest(r *Renderer, source string, pos int) (richdoc.Doc, error) {
+	d := documentMapper{source: []byte(source)}
+	root := r.plain.Parse(d.source)
+	replacement := r.plain.Parse([]byte("[x]: u")).FirstChild()
+	replacement.SetPos(pos)
+	root.ReplaceChild(root.FirstChild().NextSibling(), replacement)
+	return d.document(root)
+}
+
+// TableCellsForTest returns the cells the bound counts for text.
+func TableCellsForTest(text string) int {
+	return tableCells([]byte(text))
 }

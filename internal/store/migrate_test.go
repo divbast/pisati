@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 10
+const newestVersion store.SchemaVersion = 11
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.

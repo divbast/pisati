@@ -21,6 +21,7 @@ import (
 	"github.com/divbast/pisati/internal/core/blog"
 	"github.com/divbast/pisati/internal/core/post"
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/richdoc"
 	"github.com/divbast/pisati/internal/web/msg"
 )
 
@@ -41,6 +42,7 @@ const (
 	versionField app.Field = "version"
 	draftField   app.Field = "draft"
 	doField      app.Field = "do"
+	wroteField   app.Field = "wrote"
 )
 
 // padFields returns the pad's fields, which readForm may name as
@@ -48,7 +50,7 @@ const (
 func padFields() []app.Field {
 	return []app.Field{
 		app.FieldPostTitle, app.FieldText, app.FieldBlog, kindField, app.FieldMenu, fontField, app.FieldLang,
-		app.FieldDir, app.FieldSlug, app.FieldDate, versionField, draftField, doField,
+		app.FieldDir, app.FieldSlug, app.FieldDate, versionField, draftField, doField, editorField, wroteField,
 	}
 }
 
@@ -67,6 +69,9 @@ const (
 	actPublish
 	// actUnpublish makes a published or scheduled post a draft.
 	actUnpublish
+	// Switching editors writes the working copy before leaving the page.
+	actRich
+	actPad
 )
 
 // String returns a as its button sends it; "" for none.
@@ -80,17 +85,21 @@ func (a padAction) String() string {
 		return "publish"
 	case actUnpublish:
 		return "unpublish"
+	case actRich:
+		return account.EditorRich.String()
+	case actPad:
+		return account.EditorPad.String()
 	}
 	return ""
 }
 
-// how returns the way app saves for a: a preview writes the working copy
-// as an autosave does, keeping no revision.
+// how returns the way app saves for a. Previewing or switching editors
+// saves the working copy as an autosave does.
 func (a padAction) how() app.How {
 	switch a {
 	case actSave:
 		return app.HowSave
-	case actPreview:
+	case actPreview, actRich, actPad:
 		return app.HowAutosave
 	case actPublish:
 		return app.HowPublish
@@ -102,7 +111,7 @@ func (a padAction) how() app.How {
 
 // parseAction returns the action s names, and false for any other.
 func parseAction(s string) (padAction, bool) {
-	for _, a := range []padAction{actSave, actPreview, actPublish, actUnpublish} {
+	for _, a := range []padAction{actSave, actPreview, actPublish, actUnpublish, actRich, actPad} {
 		if a.String() == s {
 			return a, true
 		}
@@ -114,6 +123,8 @@ func parseAction(s string) (padAction, bool) {
 // or what a refused form sent.
 type padValues struct {
 	title, text, blog, kind, menu, font, lang, dir, slug, date string
+	asked                                                      string
+	wrote                                                      account.Editor
 }
 
 // padValuesOf returns the working copy c as the pad shows it.
@@ -148,7 +159,9 @@ func dateText(d post.DateGiven, loc *time.Location) string {
 // padValuesFrom returns the pad's form as form sent it.
 func padValuesFrom(form url.Values) padValues {
 	get := func(f app.Field) string { return form.Get(string(f)) }
+	wrote, _ := account.ParseEditor(get(wroteField))
 	return padValues{
+		asked: askedEditor(get(editorField)), wrote: wrote,
 		title: get(app.FieldPostTitle), text: get(app.FieldText), blog: get(app.FieldBlog), kind: get(kindField),
 		menu: get(app.FieldMenu), font: get(fontField), lang: get(app.FieldLang), dir: get(app.FieldDir),
 		slug: get(app.FieldSlug), date: get(app.FieldDate),
@@ -180,7 +193,7 @@ func (v padValues) edit(date post.DateGiven) (app.Edit, app.Field, bool) {
 	}
 	return app.Edit{
 		Title: v.title, Text: v.text, Slug: v.slug, Date: date, Lang: v.lang, Menu: v.menu, Font: font, Dir: dir,
-		Kind: kind, Blog: blogID,
+		Kind: kind, Blog: blogID, Rich: v.wrote == account.EditorRich,
 	}, "", true
 }
 
@@ -213,7 +226,26 @@ type padView struct {
 	suspended bool
 	// account is the writer's public ID, which a new post's offline copy
 	// is kept under; "" on a post's pad.
-	account string
+	account        string
+	rich, codeLine bool
+}
+
+// Only recognised choices travel with a form and its redirect.
+func askedEditor(value string) string {
+	if _, ok := account.ParseEditor(value); ok {
+		return value
+	}
+	return ""
+}
+
+func editorFor(setting account.Editor, asked string, f render.Font) account.Editor {
+	if f == render.FontCode {
+		return account.EditorPad
+	}
+	if editor, ok := account.ParseEditor(asked); ok {
+		return editor
+	}
+	return setting
 }
 
 // The placeholders the pad's texts with a date or a count hold, which the
@@ -255,6 +287,43 @@ func padScriptData(l msg.Lang, v padView) templ.Attributes {
 		a["data-discard-it"] = msg.DiscardItButton(l)
 	}
 	return a
+}
+
+// richScriptData supplies the editor's script with its endpoint, its
+// version, the link schemes and the words the script puts on the page.
+// The toolbar's, the menus' and the panels' words are in the page itself.
+func richScriptData(l msg.Lang) templ.Attributes {
+	return templ.Attributes{
+		"data-rich-endpoint":         editorPathTemplate,
+		"data-rich-version":          strconv.Itoa(richdoc.Version),
+		"data-rich-schemes":          render.LinkSchemes,
+		"data-rich-label":            msg.TextLabel(l),
+		"data-rich-different":        msg.RichDifferent(l),
+		"data-rich-failed":           msg.RichFailed(l),
+		"data-rich-code-font":        msg.RichCodeFont(l),
+		"data-rich-files":            msg.RichFiles(l),
+		"data-rich-stopped":          msg.RichStopped(l),
+		"data-rich-code-stale":       msg.RichCodeStale(l),
+		"data-rich-one-line":         msg.RichOneLine(l),
+		"data-rich-typed":            msg.RichTyped(l),
+		"data-rich-read-back":        msg.RichReadBack(l),
+		"data-rich-tex":              msg.RichTeX(l),
+		"data-rich-own-line":         msg.RichOwnLine(l),
+		"data-rich-stale":            msg.RichStale(l),
+		"data-rich-plain":            msg.RichPlain(l),
+		"data-rich-not-one":          msg.RichNotOne(l),
+		"data-rich-in-table":         msg.RichInTable(l),
+		"data-rich-maths-off":        msg.RichMathsOff(l),
+		"data-rich-language":         msg.RichLanguage(l),
+		"data-rich-html":             msg.RichHTML(l),
+		"data-rich-kept":             msg.RichKept(l),
+		"data-rich-footnote":         msg.RichFootnoteLabel(l),
+		"data-rich-footnote-unused":  msg.RichFootnoteUnused(l),
+		"data-rich-footnote-missing": msg.RichFootnoteMissing(l),
+		"data-rich-marker-more":      msg.RichMarkerMore(l),
+		"data-rich-marker-nosig":     msg.RichNoSignature(l),
+		"data-rich-marker-emailsub":  msg.RichEmailSignUp(l),
+	}
 }
 
 // newAutosavePath returns where the pad's script saves a new post of the
@@ -370,9 +439,9 @@ func (s *Site) showNewPad(w http.ResponseWriter, r *http.Request, status int, ch
 	if v.suspended = b.Standing == blog.StandingSuspended; v.suspended {
 		v.problem = msg.EditingRefused(l)
 	}
+	v.values.asked = askedEditor(r.URL.Query().Get(string(editorField)))
 	change(&v)
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.renderPad(w, r, status, v.heading, padContent(l, v))
+	s.renderPad(w, r, status, v)
 }
 
 // editPadPage serves the pad of the post the path names, the account's
@@ -416,9 +485,9 @@ func (s *Site) showPad(w http.ResponseWriter, r *http.Request, status int, chang
 	if v.suspended = suspendedIn(list, pv.Copy.Blog); v.suspended {
 		v.problem = msg.EditingRefused(l)
 	}
+	v.values.asked = askedEditor(r.URL.Query().Get(string(editorField)))
 	change(&v, pv)
-	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
-	s.renderPad(w, r, status, v.heading, padContent(l, v))
+	s.renderPad(w, r, status, v)
 }
 
 // suspendedIn reports whether the blog id, one of list, is suspended.
@@ -501,6 +570,49 @@ func (s *Site) readPad(w http.ResponseWriter, r *http.Request, form url.Values, 
 	return padForm{act: act, edit: e, values: values, refused: refused}, true
 }
 
+// asked returns the editor the form asks to come back to: the one a
+// switch names, else the one the page was opened with.
+func (pf padForm) asked() string {
+	if pf.act == actRich || pf.act == actPad {
+		return pf.act.String()
+	}
+	return pf.values.asked
+}
+
+// errUnsavedSettings is a switch of editor on a form whose settings are
+// not the saved ones. A switch saves as an autosave does and then loads
+// the page afresh, so it would drop them without a word.
+var errUnsavedSettings = errors.New("a switch of editor would lose settings that are not saved")
+
+// settings returns the fields an autosave does not save.
+func (v padValues) settings() [5]string {
+	return [5]string{v.slug, v.date, v.kind, v.menu, v.blog}
+}
+
+// switchKeeps returns errUnsavedSettings for a switch of editor on a form
+// whose settings differ from saved, and nil for any other form.
+func (pf padForm) switchKeeps(saved padValues) error {
+	if (pf.act == actRich || pf.act == actPad) && pf.values.settings() != saved.settings() {
+		return errUnsavedSettings
+	}
+	return nil
+}
+
+// save runs run with the form's edit. "Open in the plain pad" is the way
+// out of the rich editor, so it is never refused for an earlier text that
+// cannot be kept: only then is the text saved as the pad's own, which
+// keeps nothing first.
+func (pf padForm) save(ctx context.Context, run func(context.Context, app.Edit) (app.SaveResult, error),
+) (app.SaveResult, error) {
+	res, err := run(ctx, pf.edit)
+	if _, notKept := errors.AsType[*app.RevisionNotKeptError](err); notKept && pf.act == actPad {
+		e := pf.edit
+		e.Rich = false
+		res, err = run(ctx, e)
+	}
+	return res, err
+}
+
 // createPost answers a new post's pad: the form goes to app.Posts.Create
 // with its draft key, so that the same form sent twice makes one post. A
 // copy the key's post holds another of is sent as an edit of that post,
@@ -530,13 +642,19 @@ func (s *Site) createPost(w http.ResponseWriter, r *http.Request) {
 	var res app.SaveResult
 	err := pf.refused
 	if err == nil {
+		// A new pad shows these settings, and an autosave of it saves no other.
+		err = pf.switchKeeps(padValues{blog: blogID.String(), kind: post.KindPost.String()})
+	}
+	if err == nil {
 		var made app.Created
 		made, err = s.posts.Create(r.Context(), sess, blogID, key, pf.edit, pf.act.how())
 		id, res = made.ID, made.Result
 	}
 	if _, stale := res.(*app.Stale); err == nil && stale {
 		// The key made its post at version 1, with this page's first copy.
-		res, err = s.posts.Save(r.Context(), sess, id, 1, pf.edit, pf.act.how())
+		res, err = pf.save(r.Context(), func(ctx context.Context, e app.Edit) (app.SaveResult, error) {
+			return s.posts.Save(ctx, sess, id, 1, e, pf.act.how())
+		})
 	}
 	if err != nil {
 		s.padRefused(w, r, err, pf, func(status int, change func(*padView)) {
@@ -578,8 +696,16 @@ func (s *Site) savePost(w http.ResponseWriter, r *http.Request) {
 	sess, _ := SessionFrom(r.Context())
 	var res app.SaveResult
 	err = pf.refused
+	if err == nil && (pf.act == actRich || pf.act == actPad) {
+		var pv app.PostView
+		if pv, err = s.posts.Get(r.Context(), sess, id); err == nil {
+			err = pf.switchKeeps(padValuesOf(pv.Copy))
+		}
+	}
 	if err == nil {
-		res, err = s.posts.Save(r.Context(), sess, id, post.Version(base), pf.edit, pf.act.how())
+		res, err = pf.save(r.Context(), func(ctx context.Context, e app.Edit) (app.SaveResult, error) {
+			return s.posts.Save(ctx, sess, id, post.Version(base), e, pf.act.how())
+		})
 	}
 	if err != nil {
 		s.padRefused(w, r, err, pf, func(status int, change func(*padView)) {
@@ -603,7 +729,7 @@ func (s *Site) answerSave(w http.ResponseWriter, r *http.Request, id account.Pub
 			redirectTo(w, previewHref(id))
 			return
 		}
-		redirectTo(w, padPath(id))
+		redirectTo(w, editorPath(id, pf.asked()))
 	case *app.Stale:
 		s.showConflict(w, r, id, pf, res.Theirs)
 	default:
@@ -612,30 +738,50 @@ func (s *Site) answerSave(w http.ResponseWriter, r *http.Request, id account.Pub
 	}
 }
 
+// editorPath carries the validated editor choice back to the post.
+func editorPath(id account.PublicID, asked string) string {
+	if asked == "" {
+		return padPath(id)
+	}
+	return padPath(id) + "?editor=" + asked
+}
+
+// formRefusal returns what the pad says about the whole form for err, ""
+// for nothing, and whether err is such a refusal by itself, not only
+// inside a *app.ConflictError.
+func formRefusal(l msg.Lang, err error) (string, bool) {
+	_, notKept := errors.AsType[*app.RevisionNotKeptError](err)
+	switch {
+	case notKept:
+		return msg.RichSaveRefused(l), true
+	case errors.Is(err, errUnsavedSettings):
+		return msg.RichSwitchRefused(l), true
+	case errors.Is(err, post.ErrPageLimit):
+		return msg.PagesLimit(l, post.MaxPages), false
+	case errors.Is(err, post.ErrPostLimit):
+		return msg.PostsLimit(l, post.MaxPosts), false
+	case errors.Is(err, app.ErrBlogSuspended):
+		return msg.EditingRefused(l), false
+	}
+	return "", false
+}
+
 // padRefused answers a save that err refused, with show, which answers
-// with the pad and status, as its change sets it: a blog at its limit is
-// the pad with 409, saying so; an Unpublish of a post that is a draft
-// already, the pad with 409, which shows it as one; each refused field,
-// the pad with 200,
-// saying why beside it. The form is kept as pf sent it. Any other error,
+// with the pad and status, as its change sets it: a blog at its limit, an
+// earlier text that cannot be kept and a switch of editor that would lose
+// unsaved settings are the pad with 409, saying so; an Unpublish of a
+// post that is a draft already, the pad with 409, which shows it as one;
+// each refused field, the pad with 200, saying why beside it. The form is kept as pf sent it. Any other error,
 // and a refusal the pad has no words for, is answered as WriteError does.
 func (s *Site) padRefused(w http.ResponseWriter, r *http.Request, err error, pf padForm,
 	show func(status int, change func(*padView)),
 ) {
 	l := msg.English
 	keep := func(v *padView) { v.values, v.saved = pf.values, "" }
-	var limit string
-	switch {
-	case errors.Is(err, post.ErrPageLimit):
-		limit = msg.PagesLimit(l, post.MaxPages)
-	case errors.Is(err, post.ErrPostLimit):
-		limit = msg.PostsLimit(l, post.MaxPosts)
-	case errors.Is(err, app.ErrBlogSuspended):
-		limit = msg.EditingRefused(l)
-	}
+	limit, always := formRefusal(l, err)
 	_, conflict := errors.AsType[*app.ConflictError](err)
 	switch {
-	case conflict && limit != "":
+	case always || (conflict && limit != ""):
 		show(http.StatusConflict, func(v *padView) {
 			keep(v)
 			v.problem = limit
@@ -753,7 +899,7 @@ func (s *Site) showConflict(w http.ResponseWriter, r *http.Request, id account.P
 		action: postPath(id), theirs: theirs.Text, theirsSaved: msg.DateTime(l, theirs.Saved),
 		theirSettings: settingsShown(l, theirs, list),
 		version:       strconv.FormatUint(uint64(theirs.Version), 10), do: pf.act.String(), yours: pf.values,
-		back: padPath(id),
+		back: editorPath(id, pf.asked()),
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 	s.render(w, r, http.StatusConflict, msg.TwoVersionsTitle(l), conflictContent(l, v))

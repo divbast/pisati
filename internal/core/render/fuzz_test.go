@@ -6,6 +6,7 @@ package render_test
 import (
 	"errors"
 	"html"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,8 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/divbast/pisati/internal/core/render"
+	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/divbast/pisati/internal/maths"
 )
 
 // seeds are the texts every render fuzz target starts from: the switches
@@ -176,6 +179,7 @@ func FuzzRender(f *testing.F) {
 		f.Add(s, false)
 		f.Add(s, true)
 	}
+	f.Add("> |a|b|\n> |-|-|\n    >\nx\r\n\ny\n", false)
 	r := newRenderer(f)
 	f.Fuzz(func(t *testing.T, text string, rich bool) {
 		tr := render.TrustSafe
@@ -185,6 +189,12 @@ func FuzzRender(f *testing.F) {
 		_, out, ok := fuzzRender(t, r, input(t, text, tr), nil)
 		if ok && mathElements(t, out.Body.String()) != 0 {
 			t.Fatalf("maths off draws maths: %q", out.Body)
+		}
+		if !ok {
+			return
+		}
+		if counted, made := render.TableCellsForTest(text), cellsOf(out.Body.String(), text); counted < made {
+			t.Fatalf("the table bound counts %d cells, goldmark makes %d: %q", counted, made, text)
 		}
 	})
 }
@@ -297,6 +307,184 @@ func FuzzParseBasePath(f *testing.F) {
 		again, err := render.ParseBasePath(b.String())
 		if err != nil || again != b {
 			t.Fatalf("ParseBasePath(%q) = %v, %v; want %v", b, again, err, b)
+		}
+	})
+}
+
+func FuzzDocument(f *testing.F) {
+	for _, s := range seeds {
+		f.Add(s)
+	}
+	// The sanitiser's seeds have little that is hard for the mapper.
+	golden, err := filepath.Glob("testdata/golden/*.md")
+	if err != nil || len(golden) == 0 {
+		f.Fatalf("golden files: %v", err)
+	}
+	for _, path := range golden {
+		f.Add(string(fixtureBytes(f, path)))
+	}
+	r := newRenderer(f)
+	f.Fuzz(func(t *testing.T, text string) {
+		for _, sw := range []render.MathsSwitch{render.MathsOff, render.MathsOn} {
+			in := render.DocumentInput{Text: text, Maths: sw}
+			doc, err := r.Document(in, nil)
+			if len(text) > render.MaxTextBytes {
+				if !errors.Is(err, render.ErrTextTooLong) {
+					t.Fatalf("long input: %v", err)
+				}
+				continue
+			}
+			if errors.Is(err, render.ErrTooDeep) {
+				continue
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			wellFormed(t, doc, text)
+			again, err := r.Document(in, nil)
+			if err != nil || !doc.Same(again) {
+				t.Fatalf("document changed: %#v, %#v, %v", doc, again, err)
+			}
+			if _, err := doc.JSON(sw == render.MathsOn); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+}
+
+type documentCheck struct {
+	marks, definitions map[string]bool
+	kept               []string
+}
+
+func wellFormed(t *testing.T, doc richdoc.Doc, text string) {
+	t.Helper()
+	c := documentCheck{marks: make(map[string]bool), definitions: make(map[string]bool)}
+	c.blocks(t, doc.Blocks, 0)
+	// What the editor keeps as source is the writer's own text, unchanged.
+	for _, kept := range c.kept {
+		if !strings.Contains(text, kept) {
+			t.Fatalf("kept source %q is not part of %q", kept, text)
+		}
+	}
+	for label := range c.marks {
+		if !c.definitions[label] && !slices.ContainsFunc(c.kept, func(s string) bool { return strings.Contains(s, "[^"+label+"]:") }) {
+			t.Fatalf("missing footnote %q", label)
+		}
+	}
+}
+
+func (c *documentCheck) blocks(t *testing.T, blocks []richdoc.Block, depth int) {
+	t.Helper()
+	if len(blocks) == 0 {
+		t.Fatal("empty block sequence")
+	}
+	for _, block := range blocks {
+		switch n := block.(type) {
+		case richdoc.Paragraph:
+			c.inlines(t, n.Inlines, "paragraph")
+		case richdoc.Heading:
+			if n.Level < 1 || n.Level > 6 {
+				t.Fatalf("heading level %d", n.Level)
+			}
+			c.inlines(t, n.Inlines, "heading")
+		case richdoc.Quote:
+			c.blocks(t, n.Blocks, depth+1)
+		case richdoc.List:
+			if len(n.Items) == 0 {
+				t.Fatal("empty list")
+			}
+			for _, item := range n.Items {
+				c.blocks(t, item.Blocks, depth+1)
+			}
+		case richdoc.Table:
+			if len(n.Rows) == 0 || len(n.Rows[0].Cells) == 0 {
+				t.Fatal("empty table")
+			}
+			for _, row := range n.Rows {
+				if len(row.Cells) != len(n.Rows[0].Cells) {
+					t.Fatal("ragged table")
+				}
+				for _, cell := range row.Cells {
+					c.inlines(t, cell.Inlines, "cell")
+				}
+			}
+		case richdoc.FootnoteText:
+			c.definitions[n.Label] = true
+			c.blocks(t, n.Blocks, depth+1)
+		case richdoc.Kept:
+			if depth != 0 {
+				t.Fatal("nested kept block")
+			}
+			c.kept = append(c.kept, n.Source)
+		case richdoc.Rule, richdoc.CodeBlock, richdoc.MathsBlock, richdoc.Marker, richdoc.HTMLBlock:
+		default:
+			t.Fatalf("unknown block %T", n)
+		}
+	}
+}
+
+func (c *documentCheck) inlines(t *testing.T, nodes []richdoc.Inline, parent string) {
+	t.Helper()
+	for _, node := range nodes {
+		var m richdoc.Marks
+		switch n := node.(type) {
+		case richdoc.Text:
+			if n.Text == "" {
+				t.Fatal("empty text")
+			}
+			continue
+		case richdoc.HardBreak:
+			if parent != "paragraph" {
+				t.Fatalf("hard break in %s", parent)
+			}
+			m = n.Marks
+		case richdoc.FootnoteMark:
+			c.marks[n.Label] = true
+			m = n.Marks
+		case richdoc.Maths:
+			m = n.Marks
+		case richdoc.Image:
+			m = n.Marks
+		case richdoc.HTMLInline:
+			m = n.Marks
+		case richdoc.Hashtag:
+			m = n.Marks
+			if m.Linked {
+				t.Fatal("linked hashtag")
+			}
+		case richdoc.Mention:
+			m = n.Marks
+			if m.Linked {
+				t.Fatal("linked mention")
+			}
+		default:
+			t.Fatalf("unknown inline %T", n)
+		}
+		if m.Code {
+			t.Fatalf("code on %T", node)
+		}
+	}
+}
+
+func FuzzKept(f *testing.F) {
+	for _, s := range seeds {
+		f.Add(s)
+	}
+	r, err := render.New(render.Config{MathsParser: maths.NewParser(), Clock: clockAfter(0)})
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		for _, trust := range []render.Trust{render.TrustSafe, render.TrustRich} {
+			for _, sw := range []render.MathsSwitch{render.MathsOff, render.MathsOn} {
+				in := input(t, text, trust)
+				in.Maths = sw
+				got, err := r.Kept(in, text, render.MathsFunc(fakeMaths))
+				if err == nil && !got {
+					t.Fatalf("Kept(%q) false with trust %v, maths %v", text, trust, sw)
+				}
+			}
 		}
 	})
 }

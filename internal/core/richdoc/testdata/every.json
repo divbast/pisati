@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "maths": true,
+  "doc": {
+    "type": "doc",
+    "content": [
+      {
+        "type": "paragraph",
+        "content": [
+          {
+            "type": "text",
+            "text": "Hello",
+            "marks": [
+              { "type": "bold" },
+              { "type": "italic" },
+              { "type": "strike" },
+              { "type": "link", "attrs": { "href": "/post", "title": "Post" } },
+              { "type": "code" }
+            ]
+          },
+          { "type": "hardBreak" },
+          {
+            "type": "image",
+            "attrs": { "src": "https://example.com/photo.png", "alt": "Photo", "title": "A photo" }
+          },
+          { "type": "footnoteMark", "attrs": { "label": "note" } },
+          { "type": "maths", "attrs": { "tex": "x", "display": true, "html": "" } },
+          { "type": "hashtag", "attrs": { "text": "garden" } },
+          { "type": "mention", "attrs": { "text": "@writer@example.com" } },
+          { "type": "htmlInline", "content": [{ "type": "text", "text": "<span>raw</span>" }] }
+        ]
+      },
+      {
+        "type": "heading",
+        "attrs": { "level": 2 },
+        "content": [{ "type": "text", "text": "Heading" }]
+      },
+      { "type": "blockquote", "content": [{ "type": "paragraph" }] },
+      { "type": "horizontalRule" },
+      {
+        "type": "bulletList",
+        "attrs": { "tight": true },
+        "content": [
+          { "type": "listItem", "attrs": { "task": "todo" }, "content": [{ "type": "paragraph" }] }
+        ]
+      },
+      {
+        "type": "orderedList",
+        "attrs": { "start": 3, "tight": false },
+        "content": [
+          { "type": "listItem", "attrs": { "task": "done" }, "content": [{ "type": "paragraph" }] }
+        ]
+      },
+      {
+        "type": "codeBlock",
+        "attrs": { "info": "go sample", "html": "" },
+        "content": [{ "type": "text", "text": "line" }]
+      },
+      {
+        "type": "table",
+        "content": [
+          {
+            "type": "tableRow",
+            "content": [
+              { "type": "tableHeader", "attrs": { "align": "left" } },
+              { "type": "tableHeader", "attrs": { "align": "center" } }
+            ]
+          },
+          {
+            "type": "tableRow",
+            "content": [
+              { "type": "tableCell", "attrs": { "align": "right" } },
+              { "type": "tableCell", "attrs": { "align": "" } }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "footnoteText",
+        "attrs": { "label": "note" },
+        "content": [{ "type": "paragraph" }]
+      },
+      { "type": "mathsBlock", "attrs": { "tex": "y", "html": "" } },
+      { "type": "marker", "attrs": { "kind": "more" } },
+      { "type": "marker", "attrs": { "kind": "nosig" } },
+      { "type": "marker", "attrs": { "kind": "emailsub" } },
+      { "type": "htmlBlock", "content": [{ "type": "text", "text": "<div>raw</div>" }] },
+      { "type": "kept", "content": [{ "type": "text", "text": "original" }] }
+    ]
+  }
+}

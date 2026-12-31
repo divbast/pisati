@@ -493,7 +493,7 @@ func start(ctx context.Context, h Host, cfg config.Config, creds fs.FS, given se
 	}
 	uc := accountUseCases{
 		reading: base.snd.reading, unlocks: base.snd.unlocks, fed: base.snd.fed, mode: cfg.Site.Mode,
-		started: base.started, mail: base.sendMail.opts.On,
+		started: base.started, mail: base.sendMail.opts.On, writing: app.NewWriting(st.db),
 	}
 	if err := startAccounts(ctx, h, cfg, st, base, log, &uc); err != nil {
 		return nil, err
@@ -1173,6 +1173,7 @@ type accountUseCases struct {
 	enrolment   *app.Enrolment
 	stepUp      *app.StepUp
 	manage      *app.Manage
+	writing     *app.Writing
 	links       *app.Links
 	setup       *app.Setup
 	signups     *app.Signups
@@ -1303,7 +1304,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Assets: assets, Base: base, Reports: reports, IP: clientIP, Limiters: limiters, Log: log, SignIns: tel.SignIns(),
 		Sessions: uc.sessions, Accounts: uc.accounts, Settings: uc.settings, SecurityLog: uc.securityLog,
 		Flows: uc.flows, Credentials: uc.credentials, Throttle: uc.throttle, SignIn: uc.signIn, Notices: uc.notices,
-		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Links: uc.links, Setup: uc.setup,
+		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Writing: uc.writing, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Apps: uc.apps, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
 		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
@@ -1467,6 +1468,8 @@ func accountLimiters(clock func() time.Time) (web.Limiters, error) {
 		{&ls.Follow, httpx.FollowLimiterOptions()},
 		{&ls.Subscribe, httpx.SubscribeLimiterOptions()},
 		{&ls.Import, httpx.ImportLimiterOptions()},
+		{&ls.EditorOpen, httpx.EditorOpenLimiterOptions()},
+		{&ls.EditorDraw, httpx.EditorDrawLimiterOptions()},
 	} {
 		if *l.to, err = httpx.NewLimiter(l.opts, clock); err != nil {
 			return web.Limiters{}, err

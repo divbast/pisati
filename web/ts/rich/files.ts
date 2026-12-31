@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+import { hasFiles, usablePaste } from "./paste.ts";
+
+type Transfer = Parameters<typeof hasFiles>[0];
+
+/** Intercept files before the editor reads any text that came with them. */
+export function fileEvents(form: HTMLFormElement) {
+  const reject = (data: Transfer, event: Pick<Event, "preventDefault">) => {
+    if (!hasFiles(data)) return false;
+    event.preventDefault();
+    const note = form.querySelector("[data-rich-note]");
+    if (note) note.textContent = form.dataset["richFiles"] ?? "";
+    return true;
+  };
+  return {
+    paste(
+      view: { readonly composing: boolean; readonly dom: HTMLElement },
+      event: Pick<Event, "preventDefault"> & {
+        readonly clipboardData: (Transfer & Pick<DataTransfer, "getData">) | null;
+      },
+    ) {
+      const data = event.clipboardData;
+      try {
+        if (reject(data, event)) return true;
+        if (data && usablePaste(view, data)) return false;
+      } catch {
+        // The clipboard can be unavailable even when a transfer was supplied.
+      }
+      event.preventDefault();
+      return true;
+    },
+    drop(
+      _view: unknown,
+      event: Pick<Event, "preventDefault"> & { readonly dataTransfer: Transfer },
+    ) {
+      return reject(event.dataTransfer, event);
+    },
+  };
+}

@@ -138,9 +138,8 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     rolldownOptions: {
       // The stylesheet is an entry of its own, so a page links it with no
-      // script at all; so are password.ts, passkey.ts and pad.ts, which
-      // only the pages that set a password, run a passkey ceremony, or are
-      // the pad, load.
+      // script at all. Each page loads only the scripts it needs, each
+      // checked against its own integrity value.
       input: [
         "web/css/layers.css",
         "web/css/card.css",
@@ -148,6 +147,7 @@ export default defineConfig({
         "web/ts/password.ts",
         "web/ts/passkey.ts",
         "web/ts/pad.ts",
+        "web/ts/rich.ts",
       ],
       // A bundle of a package's code or data carries its terms.
       output: {
@@ -181,6 +181,8 @@ export default defineConfig({
       "**/*.yaml",
       "internal/maths/temml.cjs",
       "internal/maths/assets/temml.css",
+      // The editor proofs write their own JSON on both sides of the boundary.
+      "internal/core/render/testdata/editor/**",
     ],
   },
   lint: {
@@ -194,6 +196,19 @@ export default defineConfig({
       pedantic: "error",
     },
     rules: {
+      // The server alone reads Markdown. The editor uses the serializer.
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            { name: "markdown-it" },
+            {
+              name: "prosemirror-markdown",
+              importNames: ["MarkdownParser", "defaultMarkdownParser", "schema"],
+            },
+          ],
+        },
+      ],
       // The project's own parameters are readonly. The DOM's and the
       // libraries' types, Document, FormData or Vite's config among them,
       // are mutable by nature and cannot be, so the rule lets them be.
@@ -220,6 +235,23 @@ export default defineConfig({
                 "SVGElement",
                 "URL",
               ],
+            },
+            // Tiptap's extension callbacks receive the library's own
+            // mutable model and extension types.
+            {
+              from: "package",
+              package: "@tiptap/core",
+              name: ["Node", "Mark", "AnyExtension", "CommandProps"],
+            },
+            {
+              from: "package",
+              package: "prosemirror-state",
+              name: ["EditorState", "Transaction", "Plugin"],
+            },
+            {
+              from: "package",
+              package: "prosemirror-model",
+              name: ["Node", "Mark", "MarkType", "Fragment", "Schema"],
             },
             // Vite's types, as Vite+ ships them.
             {

@@ -48,7 +48,15 @@ templ padContent(l msg.Lang, v padView) {
 			data-pad
 		}
 		{ padScriptData(l, v)... }
+		if v.rich {
+			data-rich
+			{ richScriptData(l)... }
+		}
 	>
+		if !v.suspended {
+			@hiddenField(wroteField, v.values.wrote.String())
+			@hiddenField(editorField, v.values.asked)
+		}
 		if v.version != "" {
 			<input type="hidden" name={ string(versionField) } value={ v.version }/>
 		}
@@ -63,6 +71,12 @@ templ padContent(l msg.Lang, v padView) {
 			id: string(app.FieldText), label: msg.TextLabel(l), value: v.values.text,
 			problem: v.fieldProblem(app.FieldText), hints: hints("text-hint", msg.TextHint(l)),
 		}, 20)
+		if v.rich {
+			@richControls(l)
+		}
+		if v.codeLine {
+			<p data-rich-code-line>{ msg.RichCodeFont(l) }</p>
+		}
 		<p hidden aria-live="polite" data-word-count></p>
 		<fieldset>
 			<legend>{ msg.PostSettingsHeading(l) }</legend>
@@ -114,8 +128,16 @@ templ padContent(l msg.Lang, v padView) {
 			if v.unpublish != "" {
 				<button type="submit" name={ string(doField) } value={ actUnpublish.String() }>{ v.unpublish }</button>
 			}
+			if v.rich {
+				<button type="submit" name={ string(doField) } value={ actPad.String() }>{ msg.OpenPad(l) }</button>
+			} else {
+				<button type="submit" name={ string(doField) } value={ actRich.String() }>{ msg.OpenRich(l) }</button>
+			}
 		}
 	</form>
+	if v.rich {
+		@richPanels(l)
+	}
 	if v.post != "" {
 		<p>
 			<a href={ templ.SafeURL("/posts/" + v.post + "/history") }>{ msg.HistoryLink(l) }</a>

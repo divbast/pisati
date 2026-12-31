@@ -67,6 +67,8 @@ function securityPageOrder(page: Page): Locator[] {
   return [
     signOutButton(page),
     button(page, "Dismiss"),
+    page.locator("#editor-pad"),
+    page.locator("form:has(#editor-pad) button"),
     page.locator("#change-password-current"),
     page.locator("#new-password"),
     page.locator("#new-password-again"),

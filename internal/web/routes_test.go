@@ -58,6 +58,7 @@ var siteRoutes = []route{
 		contentType: "application/reports+json",
 	},
 	{method: http.MethodGet, target: "/account", pattern: "/account", isolated: true},
+	{method: http.MethodPost, target: "/account/editor", pattern: "/account/editor", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodGet, target: "/account/confirm", pattern: "/account/confirm", isolated: true},
 	{method: http.MethodPost, target: "/account/confirm", pattern: "/account/confirm", isolated: true, limit: httpx.FormLimit},
 	{method: http.MethodPost, target: "/account/password", pattern: "/account/password", isolated: true, limit: httpx.FormLimit},
@@ -161,6 +162,9 @@ var siteRoutes = []route{
 	},
 	{method: http.MethodGet, target: "/blogs/" + aBlog + "/write", pattern: "/blogs/{blog}/write"},
 	{method: http.MethodPost, target: "/blogs/" + aBlog + "/write", pattern: "/blogs/{blog}/write", limit: httpx.PadLimit},
+	{method: http.MethodPost, target: "/blogs/" + aBlog + "/editor/document", pattern: "/blogs/{blog}/editor/document", limit: httpx.PadLimit},
+	{method: http.MethodPost, target: "/blogs/" + aBlog + "/editor/check", pattern: "/blogs/{blog}/editor/check", limit: httpx.CheckLimit},
+	{method: http.MethodPost, target: "/blogs/" + aBlog + "/editor/draw", pattern: "/blogs/{blog}/editor/draw", limit: httpx.PadLimit},
 	{method: http.MethodGet, target: "/posts/" + aBlog + "/edit", pattern: "/posts/{post}/edit"},
 	{method: http.MethodPost, target: "/posts/" + aBlog, pattern: "/posts/{post}", limit: httpx.PadLimit},
 	{method: http.MethodGet, target: "/posts/" + aBlog + "/delete", pattern: "/posts/{post}/delete", isolated: true},
@@ -370,7 +374,7 @@ func TestNewSiteRefuses(t *testing.T) {
 	fields := []string{
 		"Assets", "Base", "Reports", "IP", "Log", "SignIns", "Sessions", "Accounts", "Settings", "SecurityLog",
 		"Flows", "Credentials", "Throttle", "SignIn", "Notices", "Enrolment", "StepUp", "Manage", "Links", "Setup",
-		"Signups", "Invites", "Tokens", "Apps", "Reading", "Started", "Addresses",
+		"Signups", "Invites", "Tokens", "Apps", "Reading", "Started", "Addresses", "Writing",
 	}
 	limiters := []string{"Limiters.SignIn", "Limiters.NewAccount", "Limiters.Setup", "Limiters.Invites"}
 	site, err := web.NewSite(web.Deps{})

@@ -221,3 +221,12 @@ func FuzzParser(f *testing.F) {
 		}
 	})
 }
+
+func TestMathFencePosition(t *testing.T) {
+	const source = "a\n\n```math\nx\n```"
+	fence := parser.New().Parse([]byte(source)).LastChild()
+	display := parse(t, source).LastChild()
+	if display.Kind() != maths.KindDisplay || display.Pos() != fence.Pos() {
+		t.Fatalf("got %v at %d, want display at %d", display.Kind(), display.Pos(), fence.Pos())
+	}
+}

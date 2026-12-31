@@ -35,6 +35,7 @@ type exportedDoc struct {
 	PublicID          string             `json:"public_id"`
 	Role              string             `json:"role"`
 	State             string             `json:"state"`
+	Editor            string             `json:"editor"`
 	Created           time.Time          `json:"created"`
 	ApplicationNote   string             `json:"application_note"`
 	Passkeys          []exportedPasskey  `json:"passkeys"`
@@ -265,7 +266,11 @@ func TestExportZip(t *testing.T) {
 	w.clock.set(start.Add(time.Minute))
 	value := renew(t, w.sessions, a.ID).Value
 
-	e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, value, "alice's session"))
+	s := loaded(t, w.sessions, value, "alice's session")
+	if err := app.NewWriting(w.store).SetEditor(t.Context(), s, account.EditorRich); err != nil {
+		t.Fatal(err)
+	}
+	e, err := w.accounts.Export(t.Context(), s)
 	if err != nil {
 		t.Fatalf("Export: %v", err)
 	}
@@ -280,6 +285,9 @@ func TestExportZip(t *testing.T) {
 		t.Errorf("README.md holds %q, want the README given, and a newline", got)
 	}
 	doc := u.document(t)
+	if doc.Editor != "rich" {
+		t.Errorf("editor = %q, want rich", doc.Editor)
+	}
 	exportZipCheckDocument(t, doc, a, exportZipWant{used: used, note: note, linked: linked, expires: expires})
 	exportZipCheckSessions(t, doc)
 	exportZipCheckLog(t, doc)

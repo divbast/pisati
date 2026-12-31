@@ -190,8 +190,8 @@ func (q *Queries) HighestMenuPlace(ctx context.Context, blogID int64) (int64, er
 
 const insertPost = `-- name: InsertPost :one
 INSERT INTO posts (public_id, blog_id, kind, state, slug, writer_date, scheduled_at, first_public_at, menu_place,
-    create_key, title, body, font, lang, dir, version, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    create_key, title, body, font, lang, dir, rich, version, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -211,6 +211,7 @@ type InsertPostParams struct {
 	Font          string
 	Lang          string
 	Dir           string
+	Rich          int64
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
@@ -234,6 +235,7 @@ func (q *Queries) InsertPost(ctx context.Context, arg InsertPostParams) (int64, 
 		arg.Font,
 		arg.Lang,
 		arg.Dir,
+		arg.Rich,
 		arg.Version,
 		arg.CreatedAt,
 		arg.UpdatedAt,
@@ -272,7 +274,7 @@ func (q *Queries) MovePost(ctx context.Context, arg MovePostParams) (int64, erro
 
 const ownedPost = `-- name: OwnedPost :one
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
-    p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.version, p.created_at, p.updated_at,
+    p.menu_place, p.title, p.body, p.font, p.lang, p.dir, p.rich, p.version, p.created_at, p.updated_at,
     b.public_id AS blog_public_id, b.name AS blog_name, b.time_zone AS blog_time_zone, b.maths AS blog_maths,
     b.standing AS blog_standing
 FROM posts AS p
@@ -301,6 +303,7 @@ type OwnedPostRow struct {
 	Font          string
 	Lang          string
 	Dir           string
+	Rich          int64
 	Version       int64
 	CreatedAt     int64
 	UpdatedAt     int64
@@ -334,6 +337,7 @@ func (q *Queries) OwnedPost(ctx context.Context, arg OwnedPostParams) (OwnedPost
 		&i.Font,
 		&i.Lang,
 		&i.Dir,
+		&i.Rich,
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
@@ -704,8 +708,8 @@ func (q *Queries) PublishedOfBlog(ctx context.Context, arg PublishedOfBlogParams
 const saveWorkingCopy = `-- name: SaveWorkingCopy :execrows
 UPDATE posts
 SET title = ?1, body = ?2, font = ?3, lang = ?4, dir = ?5,
-    version = version + 1, updated_at = ?6
-WHERE id = ?7 AND version = ?8
+    rich = ?6, version = version + 1, updated_at = ?7
+WHERE id = ?8 AND version = ?9
 `
 
 type SaveWorkingCopyParams struct {
@@ -714,6 +718,7 @@ type SaveWorkingCopyParams struct {
 	Font      string
 	Lang      string
 	Dir       string
+	Rich      int64
 	UpdatedAt int64
 	ID        int64
 	Version   int64
@@ -729,6 +734,7 @@ func (q *Queries) SaveWorkingCopy(ctx context.Context, arg SaveWorkingCopyParams
 		arg.Font,
 		arg.Lang,
 		arg.Dir,
+		arg.Rich,
 		arg.UpdatedAt,
 		arg.ID,
 		arg.Version,

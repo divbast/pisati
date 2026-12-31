@@ -20,6 +20,7 @@ import (
 	"github.com/divbast/pisati/internal/config"
 	"github.com/divbast/pisati/internal/core/account"
 	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/divbast/pisati/internal/core/render"
 	"github.com/divbast/pisati/internal/core/site"
 	"github.com/divbast/pisati/internal/httpx"
 	"github.com/divbast/pisati/internal/maths"
@@ -247,6 +248,9 @@ type Site struct {
 	subscribeLimit httpx.Middleware
 	// importLimit is the limiter of the imports of files, by account.
 	importLimit *httpx.Limiter
+	// The editor shares one account bucket for document and check, with
+	// a separate bucket for drawing.
+	editorOpenLimit, editorDrawLimit *httpx.Limiter
 	// importSlots holds a place for each import being served, up to
 	// maxImports at once across the site.
 	importSlots chan struct{}
@@ -278,6 +282,7 @@ type Site struct {
 	enrolment   *app.Enrolment
 	stepUp      *app.StepUp
 	manage      *app.Manage
+	writing     *app.Writing
 	links       *app.Links
 	setup       *app.Setup
 	signups     *app.Signups
@@ -373,11 +378,12 @@ func NewSite(d Deps) (*Site, error) {
 		newAccounts: d.Limiters.NewAccount, ip: d.IP,
 		sessions: d.Sessions, accounts: d.Accounts, settings: d.Settings, securityLog: d.SecurityLog, flows: d.Flows,
 		credentials: d.Credentials, throttle: d.Throttle, signIn: d.SignIn, notices: d.Notices, enrolment: d.Enrolment,
-		stepUp: d.StepUp, manage: d.Manage, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
+		stepUp: d.StepUp, manage: d.Manage, writing: d.Writing, links: d.Links, setup: d.Setup, signups: d.Signups, invites: d.Invites,
 		passkeys: d.Passkeys, tokens: d.Tokens, apps: d.Apps, blogs: d.Blogs, followers: d.Followers, followForm: d.FollowForm, posts: d.Posts, shares: d.Shares, maths: mathsFiles, oidc: d.OIDC, ways: d.Ways,
 		started: d.Started.UTC(), read: d.Reading, reader: d.Reader, feeds: d.Feeds, sitemaps: d.Sitemaps, mode: d.Mode, unlocks: d.Unlocks,
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost, imports: d.Import, importLimit: d.Limiters.Import,
+		editorOpenLimit: d.Limiters.EditorOpen, editorDrawLimit: d.Limiters.EditorDraw,
 		importSlots: make(chan struct{}, maxImports),
 	}
 	// The limiters answer a client they refuse with the site's own page.
@@ -480,6 +486,8 @@ func newSiteMissingLimiters(l Limiters) []error {
 		{"Search", "the limiter of searches", l.Search},
 		{"Subscribe", "the limiter of the subscribe form", l.Subscribe},
 		{"Import", "the limiter of the imports of files", l.Import},
+		{"EditorOpen", "the limiter of opening and checking editor documents", l.EditorOpen},
+		{"EditorDraw", "the limiter of editor drawings", l.EditorDraw},
 	} {
 		if c.l == nil {
 			errs = append(errs, siteDepMissing("Limiters."+c.field, c.what))
@@ -509,6 +517,9 @@ func newSiteMissingUseCases(d Deps) []error {
 	}
 	if d.Log == nil {
 		errs = append(errs, siteDepMissing("Log", "the logger"))
+	}
+	if d.Writing == nil {
+		errs = append(errs, siteDepMissing("Writing", "the account editor preference use case"))
 	}
 	if d.Jobs == nil {
 		errs = append(errs, siteDepMissing("Jobs", "the queue of jobs, which a change of the embed hosts adds to"))
@@ -672,6 +683,8 @@ func (s *Site) routes(mux *http.ServeMux) {
 	s.Route(mux, "POST /_/theme", &Public{}, httpx.NotIsolated, httpx.FormLimit, http.HandlerFunc(s.setTheme))
 	s.Route(mux, "POST /_/csp-report", &Public{}, httpx.NotIsolated, httpx.CSPReportLimit, s.reports(http.HandlerFunc(s.cspReport)))
 	s.Route(mux, "GET "+accountPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.accountPage)))
+	s.Route(mux, "POST "+accountEditorPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
+		storeNothing(http.HandlerFunc(s.setEditor)))
 	// A step-up and every form of the account's page that checks a
 	// password or a code pass the sign-in's limiter, as a sign-in's steps
 	// do. The confirm page takes any session, which it sends to set up
@@ -945,6 +958,12 @@ func (s *Site) routes(mux *http.ServeMux) {
 		storeNothing(http.HandlerFunc(s.createPost)))
 	s.Route(mux, "GET "+editPadPattern, &SignedIn{}, httpx.NotIsolated, noBody, storeNothing(http.HandlerFunc(s.editPadPage)))
 	s.Route(mux, "POST "+postPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit, storeNothing(http.HandlerFunc(s.savePost)))
+	s.Route(mux, "POST "+editorDocumentPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(http.HandlerFunc(s.editorDocument)))
+	s.Route(mux, "POST "+editorCheckPattern, &SignedIn{}, httpx.NotIsolated, httpx.CheckLimit,
+		storeNothing(http.HandlerFunc(s.editorCheck)))
+	s.Route(mux, "POST "+editorDrawPattern, &SignedIn{}, httpx.NotIsolated, httpx.PadLimit,
+		storeNothing(http.HandlerFunc(s.editorDraw)))
 	// The pad's script saves as the writer types, a new post under its
 	// draft key until the first save names it: a body as the pad's, each
 	// save through a limiter of its own, and an answer in JSON that no
@@ -1065,11 +1084,31 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title 
 }
 
 // renderPad answers as render does, for the pad, which loads the pad's
-// script beside the page's own.
-func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, title string, content templ.Component) {
-	p := s.page(r, title)
+// script beside the page's own. It chooses the editor. For the rich
+// editor it also loads that editor's script and the maths styles, and
+// lets the page load https images, so that the writer's pictures show
+// while editing as they do on the published page.
+func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, v padView) {
+	if !v.suspended {
+		sess, _ := SessionFrom(r.Context())
+		setting, err := s.writing.Editor(r.Context(), sess)
+		if err != nil {
+			s.WriteError(w, r, err)
+			return
+		}
+		font, _ := render.ParseFont(v.values.font)
+		v.rich = editorFor(setting, v.values.asked, font) == account.EditorRich
+		v.codeLine = font == render.FontCode && (setting == account.EditorRich || v.values.asked == account.EditorRich.String())
+	}
+	p := s.page(r, v.heading)
 	p.pad = assetOf(s.assets.PadTag)
-	s.renderPage(w, r, status, p, content)
+	if v.rich {
+		httpx.WithCSP(r.Context(), (*httpx.CSP).AllowHTTPSImages)
+		p.rich = assetOf(s.assets.RichTag)
+		p.styles = append(p.styles, s.maths.stylesheet())
+	}
+	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+	s.renderPage(w, r, status, p, padContent(msg.English, v))
 }
 
 // renderPage answers with status and the page content shows, inside the
@@ -1109,8 +1148,8 @@ type page struct {
 	// password is the script of a page that sets a password, which the
 	// page loads beside script: none for any other page; passkey that
 	// of a page with a passkey ceremony, while the site offers passkeys;
-	// and pad the pad's.
-	password, passkey, pad asset
+	// and pad and rich the writing page's.
+	password, passkey, pad, rich asset
 	// refresh is where a meta refresh sends the browser at once, as the
 	// page that sends it to the OIDC provider does: "" for none.
 	refresh string

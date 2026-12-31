@@ -11,8 +11,16 @@ import (
 // The ways rendering refuses. Each is returned as it is, so its message
 // is fixed and never holds what a writer wrote.
 var (
+	// ErrHighlightBudget means a page comparison could not finish
+	// because the highlighter ran out of time.
+	ErrHighlightBudget = errors.New("highlighting ran out of its time before the page was whole")
+	// ErrNoDocument is a code-font post, which opens as plain text.
+	ErrNoDocument = errors.New("a post in the code font is one plain block, and has no document")
 	// ErrTextTooLong is a text of more than MaxTextBytes bytes.
 	ErrTextTooLong = errors.New("the text is longer than " + strconv.Itoa(MaxTextBytes) + " bytes")
+	// ErrDocumentTooLarge is a text of an allowed length whose editor
+	// document would be too large, or would not hold all of the text.
+	ErrDocumentTooLarge = errors.New("the text's editor document would be too large")
 	// ErrNoMaths is a text to be rendered with maths on, by a Renderer
 	// made without a maths parser or given no Maths to draw it.
 	ErrNoMaths = errors.New("maths is on, but the renderer was given no maths parser or no maths engine")

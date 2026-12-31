@@ -48,6 +48,7 @@ type webExport struct {
 	PublicID string    `json:"public_id"`
 	Role     string    `json:"role"`
 	State    string    `json:"state"`
+	Editor   string    `json:"editor"`
 	Created  time.Time `json:"created"`
 	Passkeys []struct {
 		Name     string     `json:"name"`
@@ -215,6 +216,9 @@ func wantAliceExport(t *testing.T, doc webExport, a account.Account) {
 	if doc.Username != "alice" || doc.PublicID != a.PublicID.String() || len(doc.Passkeys) != 1 ||
 		len(doc.Sessions) != 1 || !doc.Sessions[0].Current || !doc.SecurityLogIntact || len(doc.Invites) != 1 {
 		t.Errorf("account.json holds %+v, want alice's, with her passkey, this session and a log that holds", doc)
+	}
+	if doc.Editor != "pad" {
+		t.Errorf("editor = %q, want pad", doc.Editor)
 	}
 	if doc.Provider == nil || doc.Provider.Name != "Example ID" || !doc.Provider.Linked.Equal(time.UnixMilli(1)) {
 		t.Errorf("the provider is %+v, want Example ID, linked at 1 ms", doc.Provider)

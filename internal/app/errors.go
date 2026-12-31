@@ -18,7 +18,8 @@
 // Every use case returns an error as error. When the caller can act on
 // it, it is, or wraps, an Error, which a transport finds with
 // errors.AsType[app.Error] and maps once, with a switch over every
-// variant. Any other error is the server's fault.
+// variant. The website also handles RevisionNotKeptError for the rich
+// editor alone. Any other error is the server's fault.
 package app
 
 import (
@@ -69,6 +70,13 @@ type InvalidError struct {
 // title or slug. Callers declare the names of their fields as constants of
 // it, and never build one from what a request holds.
 type Field string
+
+const (
+	// FieldDrawKind names the editor's drawing kind.
+	FieldDrawKind Field = "kind"
+	// FieldDrawSource names the editor's drawing source.
+	FieldDrawSource Field = "source"
+)
 
 // Reason is the rule an input breaks: one of the constants below, which a
 // transport maps each to a message of its own. It is a number, so it can
@@ -219,3 +227,12 @@ func (*StepUpRequiredError) appError()  {}
 func (*InvalidError) appError()         {}
 func (*ConflictError) appError()        {}
 func (*RateLimitedError) appError()     {}
+
+// RevisionNotKeptError means a rich edit could not be saved because the
+// stored copy nests too deep to draw and keep as a revision first.
+// Only the website answers it, so it is outside Error.
+type RevisionNotKeptError struct{}
+
+func (*RevisionNotKeptError) Error() string {
+	return "the stored copy nests too deep to keep as a revision"
+}

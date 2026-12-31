@@ -3,15 +3,22 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@tiptap/core": "3.35.3",
+    "@tiptap/extension-image": "3.35.3",
+    "@tiptap/extension-table": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
     "@zxcvbn-ts/language-en": "4.1.2",
+    "prosemirror-markdown": "1.14.3",
     "temml": "0.14.0"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.65.1",
     "browserslist": "4.29.6",
+    "commonmark-spec": "0.31.2",
     "happy-dom": "21.0.4",
     "lightningcss": "1.33.0",
     "lucide-static": "1.88.0",

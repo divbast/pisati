@@ -51,7 +51,15 @@ it("debounces to 2 s and caps at 20 s", async () => {
   expect(f.sent).toEqual([
     {
       url: `/posts/${post}/autosave`,
-      fields: { version: "3", "post-title": "", text: "ab", lang: "en", do: "autosave" },
+      fields: {
+        version: "3",
+        editor: "",
+        wrote: "pad",
+        "post-title": "",
+        text: "ab",
+        lang: "en",
+        do: "autosave",
+      },
       timeout: 15_000,
     },
   ]);
@@ -150,16 +158,19 @@ it("removes the copy once saved", async () => {
   expect(f.store.has(copyKey)).toBe(false);
 });
 
+function otherCopy(): Promise<Response> {
+  return json(409, {
+    version: 7,
+    title: "Theirs",
+    text: "Saved in the other tab.",
+    saved: "1 December 2026, 09:59 UTC",
+    settings: [],
+    yours: [],
+  });
+}
+
 it("shows both texts on 409 and keeps the copy", async () => {
-  f.answer = () =>
-    json(409, {
-      version: 7,
-      title: "Theirs",
-      text: "Saved in the other tab.",
-      saved: "1 December 2026, 09:59 UTC",
-      settings: [],
-      yours: [],
-    });
+  f.answer = otherCopy;
   enhancePad(document, f.browser);
   type("Mine, typed here.");
   await vi.advanceTimersByTimeAsync(autosaveDelay);
@@ -187,11 +198,17 @@ it("shows both texts on 409 and keeps the copy", async () => {
   await vi.advanceTimersByTimeAsync(autosaveCap);
   expect(f.sent).toHaveLength(1);
 
-  // Keep mine: the writer's text goes on the other version's version.
+  // Keep mine returns to the still-mounted editing host.
+  field("text").hidden = true;
+  element("form[data-pad]").insertAdjacentHTML(
+    "beforeend",
+    '<div data-rich-area><div role="textbox" tabindex="0"></div></div>',
+  );
   f.answer = () => json(200, { version: 8, saved: "1 December 2026, 10:08 UTC", post });
   element("[data-pad-conflict] button[value=mine]").click();
   await vi.advanceTimersByTimeAsync(0);
   expect(panel().hidden).toBe(true);
+  expect(document.activeElement).toBe(element("[role=textbox]"));
   expect(panel().hasAttribute("aria-labelledby")).toBe(false);
   expect(f.sent[1]?.fields).toMatchObject({ version: "7", text: "Mine, typed here, and more." });
   expect(f.store.has(copyKey)).toBe(false);
@@ -257,4 +274,27 @@ it("counts the words once typing pauses, not at each key", async () => {
   expect(wordCount().textContent).toBe("1 word");
   await vi.advanceTimersByTimeAsync(1);
   expect(wordCount().textContent).toBe("3 words");
+});
+
+it("a fill tells the page", async () => {
+  const seen: string[] = [];
+  const form = element("form[data-pad]");
+  form.addEventListener(
+    "pisati-pad-filled",
+    (event: Readonly<{ bubbles: boolean; target: unknown }>) => {
+      expect(event.bubbles).toBe(true);
+      expect(event.target).toBe(form);
+      seen.push(field("text").value);
+    },
+  );
+  const copy = { version: "2", title: "", text: "Restored", wrote: "rich" };
+  f.store.set(copyKey, JSON.stringify(copy));
+  f.answer = otherCopy;
+  enhancePad(document, f.browser);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(seen).toEqual(["Restored"]);
+  expect(field("wrote").value).toBe("rich");
+  element("[data-pad-conflict] button[value=theirs]").click();
+  expect(seen).toEqual(["Restored", "Saved in the other tab."]);
+  expect(field("wrote").value).toBe("pad");
 });

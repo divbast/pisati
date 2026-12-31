@@ -42,6 +42,13 @@ const changedQuery = "changed"
 // changedPath is the account's page after such a change.
 const changedPath = accountPath + "?" + changedQuery
 
+// The writing preference form and the flag on its confirmation page.
+const (
+	accountEditorPath           = "/account/editor"
+	editorSavedQuery            = "editor-saved"
+	editorField       app.Field = "editor"
+)
+
 // revokePath returns the path of the form that signs out the session
 // whose public ID is id.
 func revokePath(id string) string {
@@ -68,6 +75,8 @@ type sessionView struct {
 type accountView struct {
 	problem         string
 	fieldProblem    accountProblem
+	editor          account.Editor
+	editorSaved     bool
 	offer           bool
 	password, totp  bool
 	codes, codesLow bool
@@ -211,8 +220,15 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		s.WriteError(w, r, err)
 		return
 	}
+	editor, err := s.writing.Editor(r.Context(), sess)
+	if err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
 	l := msg.English
 	v := accountView{
+		editor:       editor,
+		editorSaved:  r.URL.Query().Has(editorSavedQuery),
 		fieldProblem: problem,
 		offer:        r.URL.Query().Has(changedQuery),
 		password:     a.Methods.Password,
@@ -268,6 +284,26 @@ func (s *Site) showAccountWith(w http.ResponseWriter, r *http.Request, status in
 		return
 	}
 	s.renderPage(w, r, status, p, content)
+}
+
+// setEditor saves the signed-in account's editor choice and returns to its
+// account page with a confirmation.
+func (s *Site) setEditor(w http.ResponseWriter, r *http.Request) {
+	form, ok := s.readForm(w, r, editorField)
+	if !ok {
+		return
+	}
+	editor, ok := account.ParseEditor(form.Get(string(editorField)))
+	if !ok || len(form[string(editorField)]) != 1 || len(form) != 1 {
+		s.WriteError(w, r, &app.InvalidError{Field: editorField, Reason: app.Malformed})
+		return
+	}
+	sess, _ := SessionFrom(r.Context())
+	if err := s.writing.SetEditor(r.Context(), sess, editor); err != nil {
+		s.WriteError(w, r, err)
+		return
+	}
+	redirectTo(w, accountPath+"?"+editorSavedQuery)
 }
 
 // loadsStrengthScript reports whether the page loads the script that says

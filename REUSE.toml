@@ -116,6 +116,12 @@ path = [
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
+# Rich editor wire fixtures are JSON, which does not support comments.
+[[annotations]]
+path = "internal/core/richdoc/testdata/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
 # The feed and sitemap cores' golden documents, which their tests compare
 # byte for byte with what the writers give: a header would be a comment
 # the writers never write. And the feed core's fuzz inputs, which Go's
@@ -250,5 +256,25 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 # and its fuzz inputs, in Go's fixed format.
 [[annotations]]
 path = "internal/importfile/testdata/**"
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The examples from commonmark-spec 0.31.2 (https://spec.commonmark.org/0.31.2/)
+# and their conversions to editor documents and back to Markdown.
+[[annotations]]
+path = [
+  "internal/core/render/testdata/editor/commonmark.json",
+  "internal/core/render/testdata/editor/documents.json",
+  "internal/core/render/testdata/editor/written.json",
+]
+SPDX-FileCopyrightText = ["2014-16 John MacFarlane", "2026 Aryan Ameri <github@aryan.ameri.coffee>"]
+SPDX-License-Identifier = "AGPL-3.0-only AND CC-BY-SA-4.0"
+
+[[annotations]]
+path = [
+  "internal/core/render/testdata/editor/made.json",
+  "internal/core/render/testdata/editor/marks.json",
+  "internal/core/render/testdata/editor/pad.txt",
+]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"

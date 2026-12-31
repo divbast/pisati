@@ -6,6 +6,7 @@ package render
 import (
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark/v2/ast"
@@ -36,24 +37,23 @@ func (tokenParsers) ParserOptions(_ *parser.Config) []parser.Option {
 	)}
 }
 
-// newBodyParser returns the parser of a post's body: CommonMark, GFM's
-// tables, strikethrough, task lists and autolinks (email addresses
-// among them), footnotes, the typographer, hashtags and mentions, and,
-// when maths is not nil, maths. Each parser gets extensions of its own,
-// as goldmark asks.
-func newBodyParser(maths parser.Extension) parser.Parser { //nolint:ireturn // goldmark's parser.New returns its Parser interface
+// newBodyParser returns the parser of a post's body: CommonMark,
+// strikethrough, task lists and autolinks (email addresses among them),
+// footnotes, the typographer, hashtags and mentions, with GFM's tables
+// when tables is not nil and maths when maths is not nil. Each parser
+// gets extensions of its own, as goldmark asks.
+func newBodyParser(tables, maths parser.Extension) parser.Parser { //nolint:ireturn // goldmark's parser.New returns its Parser interface
 	exts := []parser.Extension{
-		extension.NewTableParser(),
+		tables,
 		extension.NewStrikethroughParser(),
 		extension.NewTaskListItemParser(),
 		extension.NewLinkifyParser(),
 		extension.NewFootnoteParser(),
 		extension.NewTypographerParser(),
 		tokenParsers{},
+		maths,
 	}
-	if maths != nil {
-		exts = append(exts, maths)
-	}
+	exts = slices.DeleteFunc(exts, func(e parser.Extension) bool { return e == nil })
 	return parser.New(parser.WithExtensions(exts...))
 }
 
@@ -268,14 +268,23 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 // highlightedAttr, when its language is one chroma knows and the budget
 // lasts; else n stays plain.
 func (w *walk) highlightBlock(n *ast.CodeBlock) {
-	if w.highlight.budget == nil || w.highlight.budget.spent() {
+	b := w.highlight.budget
+	if b == nil {
+		return
+	}
+	if b.spent() {
+		// A block that would stay plain even with time left does not
+		// prevent a comparison. Publishing can skip the lookup.
+		if b.mode == comparePage && !b.interrupted {
+			_, b.interrupted = lexerOf(n, w.source)
+		}
 		return
 	}
 	l, ok := lexerOf(n, w.source)
 	if !ok {
 		return
 	}
-	out, ok := w.highlight.h.highlight(l, n.Value.Str(w.source), w.highlight.budget)
+	out, ok := w.highlight.h.highlight(l, n.Value.Str(w.source), b)
 	if !ok {
 		return
 	}

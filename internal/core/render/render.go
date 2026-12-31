@@ -93,8 +93,8 @@ type Renderer struct {
 	clock       Clock
 	fingerprint Fingerprint
 	highlighter highlighter
-	plain       parser.Parser
-	maths       parser.Parser
+	plain       *bodyParser
+	maths       *bodyParser
 	line        parser.Parser
 	html        ghtml.Renderer
 	lineHTML    ghtml.Renderer
@@ -117,13 +117,13 @@ func New(c Config) (*Renderer, error) {
 		clock:       c.Clock,
 		fingerprint: c.Fingerprint,
 		highlighter: h,
-		plain:       newBodyParser(nil),
+		plain:       newBoundedParser(nil),
 		line:        newLineParser(),
 		html:        newBodyRenderer(),
 		lineHTML:    newLineRenderer(),
 	}
 	if c.MathsParser != nil {
-		r.maths = newBodyParser(c.MathsParser)
+		r.maths = newBoundedParser(c.MathsParser)
 	}
 	return r, nil
 }
@@ -147,6 +147,9 @@ type Input struct {
 	// Mentions are the links of the mentions found: a mention with one
 	// renders as a link to it, and one without as text.
 	Mentions MentionLinks
+	// Spaces is how the blog's pages show the text's line breaks and
+	// runs of spaces. Only Kept reads it: the page's HTML is the same.
+	Spaces Spaces
 }
 
 // Output is a render of a post.
@@ -199,6 +202,19 @@ func (r *Renderer) Render(in Input, m Maths) (Output, error) {
 
 // render is Render, also returning the body as step (4) left it.
 func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
+	return r.renderPage(in, m, publishPage)
+}
+
+// Publishing falls back to plain code when time runs out. A comparison
+// needs to know that the highlighting could differ on a later render.
+type renderMode uint8
+
+const (
+	publishPage renderMode = iota
+	comparePage
+)
+
+func (r *Renderer) renderPage(in Input, m Maths, mode renderMode) (string, Output, error) {
 	if len(in.Text) > MaxTextBytes {
 		return "", Output{}, ErrTextTooLong
 	}
@@ -211,6 +227,7 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	}
 	nonce := mathNonce(in.Text)
 	b := newBudget(r.clock)
+	b.mode = mode
 	body, err := r.renderPart(p, in, in.Text, nonce, b)
 	if err != nil {
 		return "", Output{}, err
@@ -234,6 +251,10 @@ func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
 	failed += body.undrawn
 	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, excerptResults)
 	bodyHTML, excerptHTML = placeSubscribe(bodyHTML, nonce), placeSubscribe(excerptHTML, nonce)
+
+	if mode == comparePage && b.interrupted {
+		return "", Output{}, ErrHighlightBudget
+	}
 
 	needs := body.needs.union(excerpt.needs)
 	needs.Maths = bodyDrawn || excerptDrawn
@@ -278,7 +299,7 @@ type rendered struct {
 // renderPart takes text, all of in.Text or the part before its
 // <!--more-->, through steps (1) to (6), parsed by p, highlighting code
 // within b.
-func (r *Renderer) renderPart(p parser.Parser, in Input, text, nonce string, b *budget) (rendered, error) {
+func (r *Renderer) renderPart(p *bodyParser, in Input, text, nonce string, b *budget) (rendered, error) {
 	var out rendered
 	var raw string
 	if in.Font == FontCode {
