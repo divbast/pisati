@@ -109,6 +109,17 @@ it("a change writes the field once for each new Markdown", async () => {
   expect(wrote.value).toBe("rich");
 });
 
+it("a document changed back to the opened one gets the writer's own text again", async () => {
+  await start(article("old"), kept);
+  expect(box.value).toBe("old\n");
+  view.change?.(post("new"));
+  expect(wrote.value).toBe("rich");
+  view.change?.(post("old"));
+  expect(box.value).toBe("old\n");
+  expect(wrote.value).toBe("pad");
+  expect(inputs).toBe(2);
+});
+
 it.each([
   [true, "Different"],
   [false, "Failed"],

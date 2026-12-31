@@ -5,6 +5,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import type { RichBrowser } from "./browser.ts";
 import { markdown, open, type Opened } from "./open.ts";
 import { readBack } from "./readback.ts";
+import { holding } from "./held.ts";
 import { docVersion } from "./shape.ts";
 
 export interface MountParts {
@@ -75,14 +76,12 @@ function connect(
   language: () => void,
 ) {
   const { area, form } = parts;
-  const box = form.querySelector<HTMLTextAreaElement>("#text");
-  const wrote = form.querySelector<HTMLInputElement>("[name=wrote]");
+  const held = holding(form);
   const toolbar = form.querySelector<HTMLElement>("[data-rich-toolbar]");
-  if (!box || !wrote || !toolbar) return null;
-  // The original textarea may differ from the checked Markdown until the first edit.
-  let expected = box.value;
+  if (!held || !toolbar) return null;
+  const { box, wrote } = held;
   const show = (rich: boolean) => {
-    if (rich) expected = box.value;
+    if (rich) held.taken();
     area.hidden = !rich;
     toolbar.hidden = !rich;
     hint.hidden = !rich;
@@ -92,7 +91,7 @@ function connect(
   };
 
   const reconcile = () => {
-    if (box.hidden === true && box.value !== expected) {
+    if (held.replaced()) {
       void load.start();
       return false;
     }
@@ -105,12 +104,8 @@ function connect(
     show,
     focused: () => form.ownerDocument.activeElement === box,
     text: () => box.value,
-    write(next) {
-      box.value = next;
-      expected = box.value;
-      wrote.value = "rich";
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    },
+    write: held.write,
+    restore: held.restore,
   });
   watchHistory(parts, reconcile);
   return bindPad(form, box, load, () => {
@@ -161,6 +156,8 @@ interface Controls {
   readonly focused: () => boolean;
   readonly text: () => string;
   readonly write: (next: string) => void;
+  /** Puts back the text the box held when the editor opened. */
+  readonly restore: () => void;
 }
 
 function loader(parts: MountParts, mountOn: (parts: MountParts) => Mount, controls: Controls) {
@@ -276,7 +273,10 @@ function changes(
       if (controls.note.textContent === stopped) controls.note.textContent = "";
       if (next === last) return;
       last = next;
-      controls.write(next);
+      // The document is the opened one again, and the writer's own text
+      // for it gives the same page: the check on opening said so.
+      if (next === result.written) controls.restore();
+      else controls.write(next);
       check(next, node);
     } catch (error) {
       // The text box no longer follows the screen, and Save sends the box.
