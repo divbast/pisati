@@ -73,6 +73,9 @@ func (p *bodyParser) parse(source []byte) (ast.Node, bool) { //nolint:ireturn //
 //     and bars under its header, which has at most one column more than
 //     it has bars. Goldmark takes a rule after the quote marks and the
 //     indent of its block, and lets any white space stand in it.
+//   - The lines of a code block count as any other, so a rule of hundreds
+//     of bars in code, with hundreds of lines under it, takes the tables
+//     from the whole text.
 //
 // FuzzRender holds the two to this.
 func tableCells(source []byte) int {
