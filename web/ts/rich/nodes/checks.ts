@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { commands, type RawCommands } from "@tiptap/core";
-import type { Fragment, MarkType, Node as PMNode, Schema } from "@tiptap/pm/model";
+import { Fragment, type MarkType, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 
 function allowsMark(node: PMNode, name: string): boolean {
   if (name === "code") return node.isText;
@@ -37,6 +37,18 @@ function validRows(content: Fragment): boolean {
   return content.content.every(
     (row, index) => row.firstChild?.type.name === (index === 0 ? "tableHeader" : "tableCell"),
   );
+}
+
+/** Give a table one header row, the first. A paste can bring any other. */
+export function headed(table: PMNode): PMNode {
+  const { tableHeader, tableCell } = table.type.schema.nodes;
+  const rows = table.content.content.map((row, index) => {
+    const type = index === 0 ? tableHeader : tableCell;
+    if (type === undefined || row.content.content.every((cell) => cell.type === type)) return row;
+    const cells = row.content.content.map((cell) => type.create(cell.attrs, cell.content));
+    return row.copy(Fragment.fromArray(cells));
+  });
+  return validRows(table.content) ? table : table.copy(Fragment.fromArray(rows));
 }
 
 // ProseMirror's marks expression applies to every child alike. Its

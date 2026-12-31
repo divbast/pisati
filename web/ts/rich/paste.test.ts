@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import every from "../../../internal/core/richdoc/testdata/every.json";
+import { markdown } from "./open.ts";
 import { schema } from "./schema.ts";
 import { editing, post } from "./richfixture.ts";
 import { cleanPasted, hasFiles } from "./paste.ts";
@@ -210,4 +212,52 @@ it("pastes only after the input method commits its text", async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(editor.state.doc.textContent).toBe("川river");
   expect(editor.state.doc.firstChild?.lastChild?.marks[0]?.type.name).toBe("bold");
+});
+
+it("carries every kind of node through a cut and a paste", () => {
+  const { editor } = editing(schema.nodeFromJSON(every.doc));
+  const before = markdown(editor.state.doc, true);
+  editor.commands.selectAll();
+  const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
+  editor.view.pasteHTML(dom.innerHTML);
+  expect(markdown(editor.state.doc, true)).toBe(before);
+  editor.state.doc.check();
+});
+
+it("takes no drawing from a paste", () => {
+  const forged = '<img src=x onerror="alert(1)">';
+  const doc = pastedDoc(
+    "text/html",
+    `<span data-rich-node="maths" data-rich-tex="x" html='${forged}' data-rich-html='${forged}'>x</span>` +
+      `<pre html='${forged}' data-rich-info="go"><code>a</code></pre>`,
+  );
+  expect(doc.firstChild?.firstChild?.attrs).toEqual({ tex: "x", html: "", display: false });
+  expect(doc.child(1).attrs).toEqual({ info: "go", html: "" });
+});
+
+it.each([
+  ["a document editor's", "<td><p>Name</p><p>first</p></td><td><p>Age</p></td>", "Name first"],
+  ["a spreadsheet's", "<td>Name</td><td>Age</td>", "Name"],
+])("reads %s table as a table with one header row", (_, row, first) => {
+  const doc = pastedDoc(
+    "text/html",
+    `<table><tr>${row}</tr><tr><td><div>Ann<br>B</div></td><td>30</td></tr><tr><th>c</th><th>d</th></tr></table>`,
+  );
+  doc.check();
+  const rows = doc.firstChild?.children.map((line) =>
+    line.children.map((cell) => cell.type.name + ":" + cell.textContent),
+  );
+  expect(rows).toStrictEqual([
+    ["tableHeader:" + first, "tableHeader:Age"],
+    ["tableCell:Ann B", "tableCell:30"],
+    ["tableCell:c", "tableCell:d"],
+  ]);
+});
+
+it("joins the lines of plain text pasted into a cell", () => {
+  const cell = schema.node("tableHeader");
+  const table = schema.node("table", null, schema.node("tableRow", null, cell));
+  const doc = pastedDoc("text/plain", "one\r\ntwo\n\nthree", schema.node("doc", null, table));
+  expect(doc.firstChild?.firstChild?.childCount).toBe(1);
+  expect(doc.textContent).toBe("one two three");
 });

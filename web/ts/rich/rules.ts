@@ -145,6 +145,15 @@ export function words(form: HTMLFormElement, composing: () => boolean) {
   });
 }
 
+// Every step must leave a table with one header row, the first, so rows
+// which change kind change in one step, with their table.
+function recast(table: PMNode, after: PMNode) {
+  return (
+    table.type.name === "table" &&
+    table.children.some((row, i) => row.firstChild?.type !== after.maybeChild(i)?.firstChild?.type)
+  );
+}
+
 // Settling never changes the order of blocks. Match each original
 // node at its mapped position, preserving selections inside a list
 // whose tightness or task attributes alone changed.
@@ -154,7 +163,7 @@ function patch(tr: Transaction, next: PMNode, form: HTMLFormElement) {
     const start = tr.mapping.map(pos);
     const after = next.nodeAt(start);
     if (after && node.eq(after)) return false;
-    if (node.type === after?.type) {
+    if (node.type === after?.type && !recast(node, after)) {
       if (!node.sameMarkup(after)) tr.setNodeMarkup(start, undefined, after.attrs);
       return true;
     }

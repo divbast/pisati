@@ -8,6 +8,11 @@ import { Fragment, Slice, type ResolvedPos } from "@tiptap/pm/model";
 export function plainPaste(text: string, context: Pick<ResolvedPos, "parent" | "marks">): Slice {
   const { schema } = context.parent.type;
   const marks = context.marks();
+  // A table cell holds one line.
+  if (context.parent.type.name.startsWith("table")) {
+    const line = text.split(/[\r\n]+/u).join(" ");
+    return line ? new Slice(Fragment.from(schema.text(line, marks)), 0, 0) : Slice.empty;
+  }
   const lines = text
     .split(/\r\n?|\n/u)
     .map((line) => schema.node("paragraph", null, line ? schema.text(line, marks) : undefined));
@@ -33,7 +38,19 @@ const empty = new Set(
 );
 // ProseMirror reads data-pm-slice separately to reconstruct node context.
 // Only the ordinary HTML should determine the pasted document.
-const attributes = new Set("href title alt src start class".split(" "));
+// The data-rich names are the values nodes/custom.ts sends with a copy. The
+// drawing of a formula or of code is not among them.
+const attributes = new Set(
+  "href title alt src start class data-rich-node data-rich-tex data-rich-display data-rich-label data-rich-text data-rich-kind data-rich-task data-rich-info data-rich-align data-rich-tight".split(
+    " ",
+  ),
+);
+// A cell holds text alone: these become a space inside one.
+const blocks = new Set(
+  "article aside section main address header footer figure figcaption nav dl dt dd p div blockquote pre h1 h2 h3 h4 h5 h6 ol ul li br hr".split(
+    " ",
+  ),
+);
 
 function readTag(html: string, start: number) {
   const tag = /<(\/?)([a-z][^\t\n\f\r /<>]*)/iuy;
@@ -102,7 +119,7 @@ function skipContent(html: string, name: string, start: number) {
 /** Strip styles before the clipboard parser can apply them, keeping
  * supported emphasis as ordinary elements. */
 export function cleanPasted(html: string): string {
-  const stack: { name: string; close: string }[] = [];
+  const stack: Readonly<{ name: string; close: string }>[] = [];
   let result = "";
   let pos = 0;
   while (pos < html.length) {
@@ -128,7 +145,9 @@ export function cleanPasted(html: string): string {
       pos = skipContent(html, name, pos);
       continue;
     }
-    const emit = elements.has(name);
+    const flat = blocks.has(name) && stack.some((open) => open.name === "td" || open.name === "th");
+    if (flat) result += " ";
+    const emit = elements.has(name) && !flat;
     if (end) {
       if (stack.at(-1)?.name === name) result += stack.pop()?.close;
       else if (emit) result += `</${name}>`;

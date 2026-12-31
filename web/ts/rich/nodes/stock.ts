@@ -7,10 +7,18 @@ import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table
 import { StarterKit } from "@tiptap/starter-kit";
 import type { Mark as PMMark } from "@tiptap/pm/model";
 import { alignLinks } from "./autolink.ts";
-import { choice, textAttribute, type NodeProps } from "./custom.ts";
+import {
+  carriedChoice,
+  carriedFlag,
+  carriedText,
+  choice,
+  drawn,
+  textAttribute,
+  type NodeProps,
+} from "./custom.ts";
 
 const line = "(text | image | footnoteMark | maths | hashtag | mention | htmlInline)*";
-const tight = { default: true, validate: "boolean", rendered: false };
+const tight = carriedFlag("tight", true);
 
 function block(node: Node): Node {
   switch (node.name) {
@@ -43,11 +51,11 @@ function block(node: Node): Node {
     case "listItem":
       return node.extend({
         content: "block+",
-        addAttributes: () => ({ task: choice("", "todo", "done") }),
+        addAttributes: () => ({ task: carriedChoice("task", "", "todo", "done") }),
       });
     case "codeBlock":
       return node.extend({
-        addAttributes: () => ({ info: textAttribute, html: textAttribute }),
+        addAttributes: () => ({ info: carriedText("info"), html: drawn }),
         addInputRules() {
           return [
             textblockTypeInputRule({
@@ -114,7 +122,7 @@ const singleCell = {
     colspan: span,
     rowspan: span,
     colwidth: { default: null, validate: "null", parseHTML: () => null, rendered: false },
-    align: choice("", "left", "center", "right"),
+    align: carriedChoice("align", "", "left", "center", "right"),
   }),
 };
 export const table = [

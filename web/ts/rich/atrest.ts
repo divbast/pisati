@@ -5,6 +5,7 @@ import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { token, readable, plainToken } from "./atoms.ts";
 import { emphasis, marking, ordered } from "./marking.ts";
 import { opensHTML, unbroken } from "./htmlline.ts";
+import { headed } from "./nodes/checks.ts";
 import { barePipe } from "./mathsrule.ts";
 import { needsBlank, write } from "./write.ts";
 
@@ -217,6 +218,8 @@ function adjust(node: PMNode, maths: boolean, rest: boolean): PMNode {
     case "bulletList":
     case "orderedList":
       return list(node, rest);
+    case "table":
+      return headed(node);
     case "listItem":
       if (node.firstChild?.type.name !== "paragraph")
         return node.type.create({ ...node.attrs, task: "" }, node.content);
