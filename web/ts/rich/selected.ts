@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
 import type { Editing } from "./panels.ts";
 
@@ -33,10 +34,13 @@ export function line(state: EditorState) {
  * selects the words a footnote is about means to keep them. */
 export function atEnd(state: EditorState) {
   const { $to } = state.selection;
-  const end = $to.parent.inlineContent
+  const near = $to.parent.inlineContent
     ? TextSelection.create(state.doc, $to.pos)
     : Selection.near($to, 1);
-  return state.tr.setSelection(end);
+  // After a selected block, the nearest selection can be the whole of
+  // the next block, which an added block would replace. A gap adds it
+  // between the two.
+  return state.tr.setSelection(near instanceof TextSelection ? near : new GapCursor($to));
 }
 
 /** Give every selected item a task box, or take it from each: as the

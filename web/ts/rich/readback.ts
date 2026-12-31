@@ -54,7 +54,8 @@ export function readBack(
     const { status, body } = await send(written);
     busy = false;
     if (version !== latest) return;
-    if (status === 400 || status === 413) tell(true);
+    // A text that is too long is the save's to refuse, in its own words.
+    if (status === 400) tell(true);
     else if (status === 200 && object(body)) tell(!same(atRest(doc, maths), body["doc"]));
   };
   return (written, doc) => {

@@ -42,6 +42,8 @@ it("says nothing about a blog too busy to read, or a failed request", async () =
   expect(browser.sent).toHaveLength(3);
   expect(told).toStrictEqual([]);
   await change("d", 413);
+  expect(told).toStrictEqual([]);
+  await change("e", 400);
   expect(told).toStrictEqual([true]);
 });
 

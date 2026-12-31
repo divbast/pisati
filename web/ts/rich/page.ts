@@ -251,8 +251,10 @@ function reading({ form, browser }: MountParts, { url, font, live }: Source, mat
   const notice = form.dataset["richReadBack"] ?? "";
   const send = (text: string) => browser.post(url + "document", { text, font });
   return readBack(browser, send, maths, (differs) => {
-    // A reading that agrees takes back only its own notice.
-    if (note && live() && (differs || note.textContent === notice))
+    // A reading that agrees takes back only its own notice, and none
+    // replaces the notice that the editor has stopped saving.
+    const stopped = note?.textContent === form.dataset["richStopped"];
+    if (note && live() && !stopped && (differs || note.textContent === notice))
       note.textContent = differs ? notice : "";
   });
 }
@@ -264,11 +266,14 @@ function changes(
   controls: Controls,
 ) {
   const check = reading(parts, source, result.maths);
+  const stopped = parts.form.dataset["richStopped"] ?? "";
   let last = result.written;
   return (node: PMNode) => {
     if (!source.live() || !controls.reconcile()) return;
     try {
       const next = markdown(node, result.maths);
+      // The text is written again, so the box follows the screen.
+      if (controls.note.textContent === stopped) controls.note.textContent = "";
       if (next === last) return;
       last = next;
       controls.write(next);
@@ -276,7 +281,7 @@ function changes(
     } catch (error) {
       // The text box no longer follows the screen, and Save sends the box.
       console.error(error);
-      controls.note.textContent = parts.form.dataset["richStopped"] ?? "";
+      controls.note.textContent = stopped;
     }
   };
 }

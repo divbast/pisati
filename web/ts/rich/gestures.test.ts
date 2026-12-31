@@ -159,3 +159,12 @@ it("shows no note for code that has no language", () => {
   editor.view.dispatch(editor.state.tr.setNodeAttribute(0, "info", "go"));
   expect(dom.textContent).toContain("colours");
 });
+
+it("adds a block after a selected block, and keeps the block that follows", () => {
+  const blocks = ["FIRST", "SECOND"].map((tex) => schema.node("mathsBlock", { tex }));
+  const { editor } = editing(schema.node("doc", null, blocks));
+  editor.commands.setNodeSelection(0);
+  button("maths-block").click();
+  const texs = editor.state.doc.children.map((node) => String(node.attrs["tex"]));
+  expect(texs.slice(0, 3)).toEqual(["FIRST", "", "SECOND"]);
+});

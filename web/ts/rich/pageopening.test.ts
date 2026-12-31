@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { Answer } from "./browser.ts";
 import { enhanceRich, type Mount } from "./page.ts";
 import { article, FakeBrowser, kept, padPage } from "./richfixture.ts";
+import { schema } from "./schema.ts";
 
 async function settle() {
   await new Promise((resolve) => {
@@ -62,4 +63,7 @@ it("says so, and logs the fault, when it can no longer write the text", async ()
   expect(log).toHaveBeenCalledOnce();
   expect(box.value).toBe("old\n");
   log.mockRestore();
+  view.change(schema.node("doc", null, schema.node("paragraph", null, schema.text("new"))));
+  expect(note.textContent).toBe("");
+  expect(box.value).toBe("new");
 });
