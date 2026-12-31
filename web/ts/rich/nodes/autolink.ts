@@ -12,7 +12,10 @@ import { Plugin, type EditorState, type Transaction } from "@tiptap/pm/state";
 // The link detector uses offsets in textBetween as document positions.
 // An inline source node has two more positions than its text. Present
 // it as a separator of its full size, only in the blocks being edited.
-// The detector still adds marks to the real transaction.
+// The detector still adds marks to the real transaction. This follows
+// how Tiptap's link detector reads a change: when Tiptap moves, see that
+// "keeps autolinks after inline source in bounds" (commands.test.ts)
+// still fails without it.
 function linkState(
   transactions: readonly Transaction[],
   previous: EditorState,

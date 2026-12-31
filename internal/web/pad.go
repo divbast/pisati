@@ -93,7 +93,8 @@ func (a padAction) String() string {
 	return ""
 }
 
-// Previewing or switching editors saves the working copy as an autosave does.
+// how returns the way app saves for a. Previewing or switching editors
+// saves the working copy as an autosave does.
 func (a padAction) how() app.How {
 	switch a {
 	case actSave:
@@ -288,7 +289,9 @@ func padScriptData(l msg.Lang, v padView) templ.Attributes {
 	return a
 }
 
-// richScriptData supplies the editor with its endpoints and every word it shows.
+// richScriptData supplies the editor's script with its endpoint, its
+// version, the link schemes and the words the script puts on the page.
+// The toolbar's, the menus' and the panels' words are in the page itself.
 func richScriptData(l msg.Lang) templ.Attributes {
 	return templ.Attributes{
 		"data-rich-endpoint":         editorPathTemplate,

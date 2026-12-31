@@ -18,6 +18,11 @@ import type { Mount, MountParts } from "./page.ts";
 import { cleanPasted, plainPaste } from "./paste.ts";
 import { extensions } from "./schema.ts";
 
+// The page's policy allows no style element made by a script.
+// web/css/editor.css holds the rules Tiptap would add: check them
+// against Tiptap's own when it moves.
+const injectCSS = false;
+
 /** Each post gets its own editor, including selection and undo history. */
 export function mountOn(parts: MountParts): Mount {
   const { form, area } = parts;
@@ -38,7 +43,7 @@ export function mountOn(parts: MountParts): Mount {
       editor = new Editor({
         element: area,
         extensions: extensions(schemes),
-        injectCSS: false,
+        injectCSS,
         // Keep pasted Markdown literal while recognising web addresses.
         enablePasteRules: ["link"],
         enableContentCheck: true,
@@ -77,6 +82,11 @@ function connect(
   schemes: readonly string[],
 ) {
   const { form } = parts;
+  // The order matters. keys comes before the list and table keymaps,
+  // which would take Tab first. words comes before settleChanges: a
+  // word made into a tag is then settled in the same round, and words
+  // leaves alone what settling changed. triggers comes after history,
+  // whose event counts it follows.
   editor.registerPlugin(keys(form), (key, plugins: readonly Plugin[]) => [
     key,
     typing(maths),

@@ -1084,7 +1084,10 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, title 
 }
 
 // renderPad answers as render does, for the pad, which loads the pad's
-// script beside the page's own.
+// script beside the page's own. It chooses the editor. For the rich
+// editor it also loads that editor's script and the maths styles, and
+// lets the page load https images, so that the writer's pictures show
+// while editing as they do on the published page.
 func (s *Site) renderPad(w http.ResponseWriter, r *http.Request, status int, v padView) {
 	if !v.suspended {
 		sess, _ := SessionFrom(r.Context())

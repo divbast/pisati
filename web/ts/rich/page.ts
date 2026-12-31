@@ -87,6 +87,8 @@ function connect(
     toolbar.hidden = !rich;
     hint.hidden = !rich;
     box.hidden = rich;
+    // "Markdown works here." is about the text box, not the rich editor.
+    form.querySelector("#text-hint")?.toggleAttribute("hidden", rich);
   };
 
   const reconcile = () => {

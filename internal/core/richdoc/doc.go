@@ -6,7 +6,9 @@ package richdoc
 
 import "slices"
 
-// Version identifies the editor document's wire format.
+// Version identifies the editor document's wire format. The script's
+// docVersion (web/ts/rich/shape.ts) is the same number: raise the two
+// together, with json.go and the script's table of nodes.
 const Version = 1
 
 // Doc holds the document's top-level blocks.

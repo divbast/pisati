@@ -11,8 +11,11 @@ import (
 	xhtml "golang.org/x/net/html"
 )
 
-// Count only the outer preserving tag and namesakes nested inside it.
-// Other descendants inherit the same need for verbatim source.
+// spaceScope finds raw HTML whose style shows white space as written.
+// The editor document holds a line break inside a paragraph as a space,
+// which changes the page inside such an element, so a block with one is
+// kept as source. It counts only the outer preserving tag and namesakes
+// nested inside it: other descendants inherit the same need.
 type spaceScope struct {
 	tag   string
 	depth int

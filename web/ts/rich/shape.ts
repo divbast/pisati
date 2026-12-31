@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
+// The server's richdoc.Version (internal/core/richdoc/doc.go). Raise the
+// two together, with the table below and the server's json.go: a page
+// whose script and server disagree stays on the plain pad.
 export const docVersion = 1;
 
 // Attributes shared with the server. Tiptap also keeps editing details

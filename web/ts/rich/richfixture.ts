@@ -116,7 +116,7 @@ export function padPage() {
   document.body.innerHTML = `<form data-pad data-rich data-rich-version="1" data-rich-label="Words"
   data-rich-endpoint="/blogs/{blog}/editor/" data-rich-different="Different" data-rich-failed="Failed" data-rich-code-font="Code" data-rich-read-back="Read back" data-rich-typed="Typed" data-rich-stopped="Stopped">
   <textarea name="text" id="text">old
-</textarea><input type="hidden" name="wrote" value="pad">
+</textarea><p id="text-hint">Markdown</p><input type="hidden" name="wrote" value="pad">
   <div hidden data-rich-toolbar></div><div hidden data-rich-area></div><p id="hint" hidden data-rich-hint></p><p data-rich-note></p>
   <select name="blog"><option>a</option><option>b</option></select>
   <input name="lang" value="ar"><input type="radio" name="dir" value="rtl" checked>

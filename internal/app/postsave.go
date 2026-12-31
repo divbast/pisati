@@ -431,7 +431,8 @@ func createKeyColumn(key CreateKey) []byte {
 // unless e and h are what the server holds already, the same submit sent
 // twice, which is *Saved at the current version; either changes nothing.
 // Otherwise the copy is written, one version on. Before a rich edit
-// replaces a copy from another writer, that copy is kept as a saved
+// replaces a copy that the rich editor did not write (the pad, a token,
+// an import or a restore wrote it), that copy is kept as a saved
 // revision unless it is already the newest. If it nests too deep to
 // draw, Save returns a *RevisionNotKeptError and writes nothing.
 // An autosave writes nothing else. Any other save then writes the

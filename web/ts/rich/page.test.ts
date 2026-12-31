@@ -35,6 +35,7 @@ function element<T extends HTMLElement = HTMLElement>(selector: string, kind?: n
 
 function visible(rich: boolean) {
   expect(box.hidden).toBe(rich);
+  expect(element("#text-hint").hidden).toBe(rich);
   for (const name of ["area", "toolbar", "hint"])
     expect(element("[data-rich-" + name + "]").hidden).toBe(!rich);
 }
