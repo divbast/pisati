@@ -485,6 +485,9 @@ func RichFiles(l Lang) string { return l.text().richFiles() }
 // RichReadBack warns that the saved Markdown reads back as other formatting than the editor shows.
 func RichReadBack(l Lang) string { return l.text().richReadBack() }
 
+// RichSwitchRefused refuses a switch of editor that would lose settings not yet saved.
+func RichSwitchRefused(l Lang) string { return l.text().richSwitchRefused() }
+
 // RichFormatting names the toolbar.
 func RichFormatting(l Lang) string { return l.text().richFormatting() }
 

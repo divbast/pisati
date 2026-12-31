@@ -217,6 +217,67 @@ func TestOpenInThePadIsNeverRefused(t *testing.T) {
 	}
 }
 
+func TestOpenInThePadKeepsTheEarlierText(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	u := p.writer("uma", account.RoleUser)
+	id := p.newPost(u, edit("EARLIER"), app.HowAutosave)
+	_, doc := p.page(padPath(id)+"?editor=rich", http.StatusOK, u.cookie)
+	f := padOf(t, doc, postPath(id))
+	f.Set("wrote", "rich")
+	f.Set("text", "replaced by the rich editor")
+	f.Set("do", "pad")
+	wantRedirect(t, p.post(postPath(id), f, u.cookie), padPath(id)+"?editor=pad", "switching back")
+	if got := p.view(u, id).Copy.Text; got != "replaced by the rich editor" || p.revisionCount(id) != 1 {
+		t.Errorf("text %q with %d revisions, want the new text and the earlier one kept", got, p.revisionCount(id))
+	}
+}
+
+func TestSwitchOfEditorRefusesUnsavedSettings(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	u := p.writer("uma", account.RoleUser)
+	id := p.newPost(u, edit("first"), app.HowAutosave)
+	_, doc := p.page(padPath(id), http.StatusOK, u.cookie)
+	f := padOf(t, doc, postPath(id))
+	saved := f.Get("slug")
+	f.Set("do", "rich")
+	f.Set("text", "second")
+	f.Set("slug", "my-address")
+	w := p.post(postPath(id), f, u.cookie)
+	doc = parse(t, w)
+	const problem = "Save the post first. Switching editors now would lose your changes to the address, date, kind, menu place or blog."
+	if w.Code != http.StatusConflict || !strings.Contains(text(doc), problem) {
+		t.Fatalf("switch with a new address = %d, want the pad with the reason", w.Code)
+	}
+	if kept := padOf(t, doc, postPath(id)); kept.Get("slug") != "my-address" || kept.Get("text") != "second" {
+		t.Errorf("the refused form holds %q and %q, want it as sent", kept.Get("slug"), kept.Get("text"))
+	}
+	if got := p.view(u, id).Copy.Text; got != "first" {
+		t.Errorf("the refused switch saved %q", got)
+	}
+	f.Set("slug", saved)
+	wantRedirect(t, p.post(postPath(id), f, u.cookie), padPath(id)+"?editor=rich", "switching with the saved settings")
+}
+
+func TestKeepTheOtherOneKeepsTheEditorAskedFor(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	u := p.writer("uma", account.RoleUser)
+	id := p.newPost(u, edit("first"), app.HowAutosave)
+	_, doc := p.page(padPath(id), http.StatusOK, u.cookie)
+	f := padOf(t, doc, postPath(id))
+	f.Set("do", "save")
+	f.Set("text", "second")
+	p.post(postPath(id), f, u.cookie)
+	f.Set("do", "rich")
+	f.Set("text", "third")
+	w := p.post(postPath(id), f, u.cookie)
+	if got, _ := linkByText(parse(t, w), "Keep the other one"); w.Code != http.StatusConflict || got != padPath(id)+"?editor=rich" {
+		t.Errorf("stale switch = %d with the way back %q, want the rich editor", w.Code, got)
+	}
+}
+
 func TestRichSaveRefusedIsShown(t *testing.T) {
 	t.Parallel()
 	p := newPisati(t, options{})

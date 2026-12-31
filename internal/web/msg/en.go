@@ -260,6 +260,10 @@ func (english) richFiles() string {
 func (english) richReadBack() string {
 	return "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."
 }
+
+func (english) richSwitchRefused() string {
+	return "Save the post first. Switching editors now would lose your changes to the address, date, kind, menu place or blog."
+}
 func (english) richFormatting() string   { return "Formatting" }
 func (english) richBold() string         { return "Bold" }
 func (english) richItalic() string       { return "Italic" }
