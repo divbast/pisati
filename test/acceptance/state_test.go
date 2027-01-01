@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
 	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // The files Pisati keeps in the state directory, each of which it writes

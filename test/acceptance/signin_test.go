@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // TestSignInPageServed checks the sign-in page as a browser gets it from

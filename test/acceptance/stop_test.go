@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // stopWithin is how long a stop may take: Pisati's own deadline for

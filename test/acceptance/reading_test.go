@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // The one post every test here publishes. Its text holds a Latin word and

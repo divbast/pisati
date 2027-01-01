@@ -14,18 +14,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // lockfile is where the image holds the lockfile of the npm packages the
 // front end was built with, and repoLockfile that lockfile in this
 // repository, from this module's directory. lockfileLabel is the image's
-// label that names it, for divbast/ci's scan, which reads each lockfile
+// label that names it, for pisati-platform/ci's scan, which reads each lockfile
 // the label names and scans the packages it records.
 const (
 	lockfile      = "/usr/share/doc/pisati/pnpm-lock.yaml"
 	repoLockfile  = "../../pnpm-lock.yaml"
-	lockfileLabel = "io.github.divbast.scan.lockfiles"
+	lockfileLabel = "io.github.pisati-platform.scan.lockfiles"
 )
 
 // TestImageCarriesLockfile checks the image holds the lockfile of the npm
@@ -68,7 +68,7 @@ func TestImageCarriesLockfile(t *testing.T) {
 		fmt.Sprintf("%d bytes, against %d in %s", len(f.data), len(want), repoLockfile))
 }
 
-// TestImageNamesItsLockfile checks the image's label for divbast/ci's scan
+// TestImageNamesItsLockfile checks the image's label for pisati-platform/ci's scan
 // names exactly the lockfile the image holds, and nothing else: no other
 // path, and no list.
 func TestImageNamesItsLockfile(t *testing.T) {

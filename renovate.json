@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>divbast/renovate-config", "github>divbast/renovate-config:app"],
-  "description": "ignorePaths replaces config:recommended's list, since Renovate does not merge the option. So it is that list as Renovate 45.1.0's :ignoreModulesAndTests preset gives it, without **/test/**, and with test/acceptance and Go's testdata folders added. Without **/test/**, Renovate reads test/browser too, which holds no file a manager reads. test/acceptance/go.mod replaces github.com/divbast/ci with ../../.ci, the checkout just setup makes, which Renovate's clone lacks, so go mod tidy cannot run there, and Renovate leaves the module alone. It follows the root module instead: after each Go update of the root module, cmd/modsync gives it the root's version and go.sum lines of each module both require, as the rule below says. Go's testdata folders hold fixtures, which nothing builds or installs, such as the go.mod files cmd/modsync's tests read, so Renovate leaves them alone too.",
+  "extends": ["github>pisati-platform/ci//renovate/default"],
+  "description": "ignorePaths replaces config:recommended's list, since Renovate does not merge the option. So it is that list as Renovate 45.1.0's :ignoreModulesAndTests preset gives it, without **/test/**, and with test/acceptance and Go's testdata folders added. Without **/test/**, Renovate reads test/browser too, which holds no file a manager reads. test/acceptance/go.mod replaces github.com/pisati-platform/ci with ../../.ci, the checkout just setup makes, which Renovate's clone lacks, so go mod tidy cannot run there, and Renovate leaves the module alone. It follows the root module instead: after each Go update of the root module, cmd/modsync gives it the root's version and go.sum lines of each module both require, as the rule below says. Go's testdata folders hold fixtures, which nothing builds or installs, such as the go.mod files cmd/modsync's tests read, so Renovate leaves them alone too.",
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
@@ -33,7 +33,7 @@
       "postUpdateOptions": ["gomodTidy"]
     },
     {
-      "description": "test/acceptance follows the root module: after a Go update of the root module, and once go mod tidy has run, cmd/modsync gives test/acceptance the root's version, and the root go.sum's lines, of each module both require, and the PR commits test/acceptance's go.mod and go.sum with the update. It reads the two modules alone, with no network and no checkout of divbast/ci, and runs once for a branch however many updates it holds. A rule below that sets tasks of its own for the root module replaces these, since Renovate does not merge them, so it runs cmd/modsync too. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
+      "description": "test/acceptance follows the root module: after a Go update of the root module, and once go mod tidy has run, cmd/modsync gives test/acceptance the root's version, and the root go.sum's lines, of each module both require, and the PR commits test/acceptance's go.mod and go.sum with the update. It reads the two modules alone, with no network and no checkout of pisati-platform/ci, and runs once for a branch however many updates it holds. A rule below that sets tasks of its own for the root module replaces these, since Renovate does not merge them, so it runs cmd/modsync too. Go is the release mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
       "matchManagers": ["gomod"],
       "matchFileNames": ["go.mod"],
       "constraints": { "golang": "1.27.5" },
@@ -157,7 +157,7 @@
       "commitMessagePrefix": "tools:"
     },
     {
-      "description": "Playwright and axe-core never merge by themselves. A new Playwright brings new builds of Chromium, Firefox and WebKit, which can move pixels in the approved screenshot baselines, and a new axe-core can find what the last one did not, and no pull request's checks run the browser suite. So an update waits for approval on the Dependency Dashboard, and once approved it does not automerge: a person runs just browser, has any new baselines approved, and merges it.",
+      "description": "Playwright and axe-core never merge by themselves. A new Playwright brings new builds of Chromium, Firefox and WebKit, which can move pixels in the approved screenshot baselines, and a new axe-core can find what the last one did not, and no pull request's checks run the browser suite. So an update waits for approval on the Dependency Dashboard, and once approved it does not automerge: a person runs just browser, has any new baselines approved, and merges it. They have a group of their own because Renovate holds a whole group for approval when one member needs it: in the preset's toolchain group, they would hold every other tool's update as well.",
       "matchManagers": ["npm"],
       "matchDepNames": [
         "@playwright/test",
@@ -166,6 +166,7 @@
         "@axe-core/playwright",
         "axe-core"
       ],
+      "groupName": "browser tests",
       "dependencyDashboardApproval": true,
       "automerge": false
     }

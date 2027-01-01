@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // What Pisati needs to serve, and where it keeps what it writes.

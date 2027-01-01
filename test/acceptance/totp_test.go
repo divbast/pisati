@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // What a TOTP code is, as the site makes and checks one (RFC 6238, with

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // How the site's pages name a blog and a post: by its public ID, 26

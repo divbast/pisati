@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 )
 

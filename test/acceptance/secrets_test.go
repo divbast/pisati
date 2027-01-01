@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // TestSecretsNeverLogged serves with a setup token and runs every flow

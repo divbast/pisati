@@ -14,7 +14,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // atomFeed is what an Atom feed holds that the tests read: each entry's

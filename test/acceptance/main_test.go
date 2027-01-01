@@ -4,9 +4,9 @@
 // Package acceptance_test runs the acceptance suite against the image IMAGE
 // names, under the engine ENGINE names, docker unless it says podman.
 // Every container it starts runs under exactly the confinement the image's
-// contract claims, through divbast's harness, so no check can pass under a
-// looser one. With IMAGE unset there is nothing to test, and every test
-// skips.
+// contract claims, through pisati-platform/ci's harness, so no check can
+// pass under a looser one. With IMAGE unset there is nothing to test, and
+// every test skips.
 package acceptance_test
 
 import (
@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 	"go.uber.org/goleak"
 )
 

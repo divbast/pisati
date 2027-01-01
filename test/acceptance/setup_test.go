@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // TestSetupWithToken serves with a setup token, in a file mounted

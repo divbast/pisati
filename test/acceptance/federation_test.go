@@ -20,7 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 
 	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
 )

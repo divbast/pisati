@@ -6,8 +6,8 @@ module github.com/pisati-platform/pisati/test/acceptance
 go 1.27.4
 
 require (
-	github.com/divbast/ci v0.0.0-00010101000000-000000000000
 	github.com/ncruces/go-sqlite3 v0.38.2
+	github.com/pisati-platform/ci v0.0.0-00010101000000-000000000000
 	github.com/pisati-platform/pisati v0.0.0-00010101000000-000000000000
 	go.uber.org/goleak v1.3.0
 )
@@ -21,8 +21,8 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 )
 
-// The harness and the contract suite, from the checkout of divbast/ci that
+// The harness and the contract suite, from the checkout of pisati-platform/ci that
 // just setup makes at the commit the workflows pin
-replace github.com/divbast/ci => ../../.ci
+replace github.com/pisati-platform/ci => ../../.ci
 
 replace github.com/pisati-platform/pisati => ../..

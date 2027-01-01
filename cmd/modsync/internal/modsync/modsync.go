@@ -3,7 +3,7 @@
 
 // Package modsync keeps test/acceptance, the acceptance suite's module, in
 // step with the repository's root module. test/acceptance replaces
-// github.com/divbast/ci with the checkout just setup makes, which
+// github.com/pisati-platform/ci with the checkout just setup makes, which
 // Renovate's clone lacks, so Renovate leaves the module alone: after each
 // Go update of the root module it runs cmd/modsync instead, which runs
 // this package.
@@ -18,7 +18,7 @@
 //
 // A module either go.mod replaces with a directory, at the version that
 // go.mod requires or at every version, is left alone, as
-// github.com/divbast/ci is. So is a module test/acceptance alone requires
+// github.com/pisati-platform/ci is. So is a module test/acceptance alone requires
 // indirectly: those come through ci, and move with ci's pin. These are
 // errors: a module test/acceptance alone requires directly, which has no
 // version to follow; one either go.mod replaces with another module; one
