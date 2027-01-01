@@ -202,6 +202,9 @@ func (o Origin) line(m site.Mode, menu Menu, here string, e Entry) (gopher.Attri
 
 // display returns a line's display string: the date, when there is one,
 // and text, cut to fit within gopher.MaxDisplay characters and columns.
+// The line is measured whole, for a text may begin with a character that
+// joins the one before it, as variation selector 16 widens the gap's last
+// space: the date's width and the text's are then less than the line's.
 func display(date time.Time, text string) string {
 	head := ""
 	if !date.IsZero() {
@@ -210,7 +213,7 @@ func display(date time.Time, text string) string {
 	if text == "" {
 		return strings.TrimRight(head, " ")
 	}
-	return head + plaintext.Clip(text, gopher.MaxDisplay-len(head))
+	return plaintext.Clip(head+text, gopher.MaxDisplay)
 }
 
 // oneLine returns s as one line of plain text: text that is not UTF-8
