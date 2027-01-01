@@ -34,7 +34,7 @@ concurrency:
 jobs:
   check:
     name: check
-    uses: pisati-platform/ci/.github/workflows/app-check.yml@09eb20876628c6992f7bf1e9782ff2376133b045 # v1.0.0
+    uses: pisati-platform/ci/.github/workflows/app-check.yml@fb8c5b2969d8a8d7134a1f5d716cbf9c214bb898 # v1.1.0
     with:
       # The DHI login, without which dhi.io answers nothing: the lint and
       # the build log in with it to read a Containerfile's Docker Hardened
@@ -81,7 +81,7 @@ jobs:
     name: merge-queue
     needs: [required]
     if: always() && github.event_name == 'merge_group' && needs.required.result == 'failure'
-    uses: pisati-platform/ci/.github/workflows/merge-queue.yml@09eb20876628c6992f7bf1e9782ff2376133b045 # v1.0.0
+    uses: pisati-platform/ci/.github/workflows/merge-queue.yml@fb8c5b2969d8a8d7134a1f5d716cbf9c214bb898 # v1.1.0
     permissions:
       statuses: write # set the failing status on the pull request's head commit
       pull-requests: read # read that commit from the pull request number
