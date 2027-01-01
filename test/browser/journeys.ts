@@ -11,6 +11,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { saveCodes, setUpApp, signIn } from "./enrolment.ts";
 import { settleViolations } from "./cspwatch.ts";
 import { expect } from "./fixtures.ts";
+import { clickAndLoad } from "./navigation.ts";
 import type { Pisati } from "./pisati.ts";
 
 /** The password the specs set and sign in with. */
@@ -73,9 +74,16 @@ export async function enrolNew(page: Page): Promise<Enrolled> {
   return appAndCodes(page, "");
 }
 
-/** Signs page's session out with the header's button, as a person does. */
+/**
+ * Signs page's session out with the header's button, as a person does, and
+ * waits for the page that follows: a visit begun before it can stop the
+ * browser from sending the form, and the session then lives on.
+ */
 export async function signOut(page: Page): Promise<void> {
-  await page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }).click();
+  await clickAndLoad(
+    page,
+    page.getByRole("banner").getByRole("button", { name: "Sign out", exact: true }),
+  );
 }
 
 /**
