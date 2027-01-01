@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -172,11 +173,15 @@ func newEmptySite(t *testing.T) *site {
 	return s
 }
 
+// The ports freePorts draws from: below those Linux and macOS give to a
+// listener on port 0 and to each outgoing connection, by default, so that
+// no other process is given one between freePorts and serve.
+const firstPort, endPort = 20000, 32768
+
 // freePorts returns n loopback ports, each a different one, that were
 // free a moment ago. The configuration takes no port 0, so a test picks
-// its own. Every listener stays open until all n ports are read: a port
-// closed before the next is drawn can be drawn again, and serve refuses
-// one port for both its listeners.
+// its own, at random, so that two runs at once seldom try the same. Every
+// listener stays open until all n ports are read, so none is drawn twice.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
 	var lc net.ListenConfig
@@ -189,13 +194,20 @@ func freePorts(t *testing.T, n int) []int {
 		}
 	}()
 	ports := make([]int, 0, n)
-	for range n {
-		ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	for tries := 0; len(ports) < n; tries++ {
+		nth, err := rand.Int(rand.Reader, big.NewInt(endPort-firstPort))
 		if err != nil {
 			t.Fatal(err)
 		}
-		held = append(held, ln)
-		ports = append(ports, portOf(t, ln))
+		port := firstPort + int(nth.Int64())
+		ln, err := lc.Listen(t.Context(), "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		switch {
+		case err == nil:
+			held = append(held, ln)
+			ports = append(ports, port)
+		case !errors.Is(err, syscall.EADDRINUSE) || tries == 100:
+			t.Fatal(err)
+		}
 	}
 	return ports
 }
@@ -208,8 +220,8 @@ func TestFreePorts(t *testing.T) {
 		}
 		seen := map[int]bool{}
 		for _, port := range ports {
-			if port <= 0 || seen[port] {
-				t.Fatalf("freePorts(3) = %v, want three different ports", ports)
+			if port < firstPort || port >= endPort || seen[port] {
+				t.Fatalf("freePorts(3) = %v, want three different ports from %d up to %d", ports, firstPort, endPort)
 			}
 			seen[port] = true
 		}
