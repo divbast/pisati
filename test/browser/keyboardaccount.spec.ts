@@ -12,7 +12,7 @@ import type { Locator, Page } from "@playwright/test";
 import { signIn } from "./enrolment.ts";
 import { expect, test } from "./fixtures.ts";
 import { expectFocusOrder, header, nextKey } from "./focus.ts";
-import { enrolled, phrase } from "./journeys.ts";
+import { enrolled, phrase, signOut } from "./journeys.ts";
 import { newcomer, user } from "./users.ts";
 
 /**
@@ -112,7 +112,7 @@ test.describe("with a new account and uma, who signs in with a password", () => 
 
   test("focus moves through the second step", async ({ page, browserName }) => {
     await enrolled(page, "uma");
-    await signOutButton(page).click();
+    await signOut(page);
     await signIn(page, "uma", phrase);
     await expect(page).toHaveURL("/login/code");
     await expectOrder(page, browserName, [page.locator("#code"), button(page, "Sign in")]);
