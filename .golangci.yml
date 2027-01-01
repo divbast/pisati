@@ -892,7 +892,12 @@ linters:
             - go.uber.org/goleak
     gosec:
       excludes:
-        - G101 # secrets: betterleaks
+        # Hard-coded credentials are just secrets' to find, by betterleaks,
+        # which passes a made-up password whose name says no more than
+        # password. G101 does not close that: it goes by a name alone,
+        # and here reports settings' names, messages and queries, and no
+        # credential.
+        - G101
         - G104 # unchecked errors: errcheck
         - G107 # http.Get with a variable URL: noctx bans the call
         - G109 # Atoi narrowing: G115
