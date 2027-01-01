@@ -7,8 +7,8 @@ Pisati is a secure, minimalist, federated blogging platform written in Go,
 derived from WriteFreely by Musing Studio. It ships as a container image
 that runs at zero Linux capabilities, with no new privileges, on a
 read-only root filesystem as a non-root user. Nothing is published to
-ghcr.io yet. The divbast organisation's settings, rulesets and Renovate
-wiring live in `divbast/infra`.
+ghcr.io yet. Pisati lives in the GitHub organisation `pisati-platform`,
+whose settings, rulesets and Renovate wiring live in `pisati-platform/infra`.
 
 - Run `just fast` and `just static` before every commit. Run `just ci` and
   `just slow` before every push.
@@ -47,7 +47,7 @@ examples such as `Assisted-by: <Claude:claude-4.6-opus>` for Claude Opus 4.6
 and `<Claude:claude-5-fable>` for Claude 5 Fable.
 
 - Sign every commit (`git commit -S`); main accepts only verified
-  signatures. Renovate's merges are squashes, which GitHub signs
+  signatures. The merge queue's merge commits are signed by GitHub
 - Write commit messages as if a human wrote them, and say why, not what
 
 ## CRITICAL: No AI Attribution in Pull Requests
@@ -101,10 +101,10 @@ breaking change.
 | Processes | **one**, the app as PID 1: `pisati serve` |
 | Healthy | the shipped probe, `pisati health`: `GET /healthz` on 8081 answers **200** within 4 s, as it does while Pisati can read its database |
 | Engine healthcheck | Docker runs it automatically. **Podman does not** — pass `--health-cmd` yourself |
-| Lockfile label | `io.github.divbast.scan.lockfiles` is `/usr/share/doc/pisati/pnpm-lock.yaml`, the lockfile the image holds, whose packages divbast/ci's scan reads from its v4.25.0 |
+| Lockfile label | `io.github.pisati-platform.scan.lockfiles` is `/usr/share/doc/pisati/pnpm-lock.yaml`, the lockfile the image holds, whose packages pisati-platform/ci's scan reads |
 
 - **Podman never sees this image's `HEALTHCHECK`.** Its `libimage` reads a
-  healthcheck only from a Docker-media-type manifest; divbast images publish
+  healthcheck only from a Docker-media-type manifest; ci publishes an image
   as an OCI index, so Podman's OCI inspection branch never reaches the
   config's healthcheck field — no version of Podman does. Give Podman users
   `--health-cmd '["/usr/local/bin/pisati","health"]'`
@@ -141,6 +141,7 @@ breaking change.
   for Gopher, when the operator sets the gopher section. The contract
   suite reads the kernel's socket tables and fails on any other TCP port
   a process in the container listens on, and on any UDP socket one holds
+  that is not connected to a single peer, since anyone can send to it
 - **One process, always, and it stops when told.** The app is the
   ENTRYPOINT, so it is PID 1. Nothing runs before it: Pisati reads its
   settings and checks its state directory itself as it starts, and exits
@@ -168,25 +169,34 @@ breaking change.
   an unchanged Containerfile does not pick them up. **Renovate is the
   update path**: it runs every morning, after every merge to main and
   whenever CI finishes on one of its branches, from
-  `.github/workflows/renovate.yml`, which calls divbast/ci's
-  `renovate.yml`, as the org's `divbast-renovate` App, managed from
-  `divbast/infra`. After a merge it rebases every open PR left behind
-  main, since GitHub re-runs no checks when a base moves and a green check
-  on a stale base proves nothing. **It merges its own PRs** once every
-  check passes, with a squash, while the repository variable
-  `PISATI_AUTOMERGE` is `enabled`; any other value stops
-  merging from the next run. A new major of divbast/ci, a raise of
-  `go.mod`'s `go` line wait for approval on the Dependency Dashboard
-  first. **Nothing is published:** `build.yml` has no publish job.
-  `.github/workflows/stall.yml`, through divbast/ci's `stall.yml`, fails
-  each day that updates have stopped flowing: a Renovate PR stuck, or
-  Renovate silent
+  `.github/workflows/renovate.yml`, which calls pisati-platform/ci's
+  `renovate.yml`, as the org's `pisati-platform-renovate` App, managed from
+  `pisati-platform/infra`. After a merge it rebases every open PR that
+  conflicts with the new main. **It adds its own PRs to the merge queue**
+  once every check passes, while the repository variable
+  `PISATI_AUTOMERGE` is `enabled`; any other value stops that from the
+  next run. A new major of pisati-platform/ci and a raise of `go.mod`'s
+  `go` line wait for approval on the Dependency Dashboard first, and so do
+  Playwright and axe-core, which a person then merges by hand.
+  **Nothing is published:** `build.yml` has no publish job.
+  `.github/workflows/stall.yml`, through pisati-platform/ci's `stall.yml`,
+  fails each day that updates have stopped flowing: a Renovate PR open for
+  more than 3 days, or red or pending for more than a day, an update that
+  cannot be looked up, or Renovate silent
+- **Every PR reaches main through the merge queue,** Renovate's and a
+  person's alike: `main` refuses a push. The queue runs `build.yml` on the
+  PR merged with main and with every PR ahead of it, so what it tests is
+  what main becomes, and it merges with a merge commit, which keeps the
+  branch's signed commits. A merge to main therefore builds nothing again.
+  A PR that fails there leaves the queue, and `build.yml`'s `merge-queue`
+  job sets the failing status `merge-queue` on its head commit, which
+  stays red until the next push to the branch
 - **Every image the Containerfile builds from is verified first.** Before
-  `app-check.yml` builds anything, `divbast-verify-images` refuses any image
+  `app-check.yml` builds anything, `pisati-verify-images` refuses any image
   not pinned as `<name>:<tag>@sha256:<digest>`, and verifies Docker's
   signature on each Docker Hardened Image: the Go builder, the Node stage
   and the `static` runtime. A local `just build` does not
-  verify; `just ci-tools && .ci/bin/divbast-verify-images` does, with
+  verify; `just ci-tools && .ci/bin/pisati-verify-images` does, with
   cosign from `mise.toml`
 - **The binary must never carry a file capability.** A binary with a file
   capability cannot be exec'd at all under `--cap-drop ALL` — it dies with
@@ -207,31 +217,32 @@ breaking change.
   `node_modules` ships. The `pnpm-lock.yaml` they were built from is at
   `/usr/share/doc/pisati/pnpm-lock.yaml`, and `TestImageCarriesLockfile`
   fails unless that is this repository's own. The image's label
-  `io.github.divbast.scan.lockfiles` names it, and
+  `io.github.pisati-platform.scan.lockfiles` names it, and
   `TestImageNamesItsLockfile` fails unless the label is exactly that path
 
 ## Where the shared parts live
 
-- **divbast/ci.** `just setup` checks it out into `.ci/`, which git and
+- **pisati-platform/ci.** `just setup` checks it out into `.ci/`, which git and
   the build context both ignore, at the one commit every workflow calls it
   at: a release's full SHA, with its tag as the comment. Its README is the
   reference for all of it:
   - the reusable workflows: `app-check.yml` (lint; the image built for
     amd64 and arm64 once every image it builds from verifies; the acceptance
     suite on each under Docker and rootless Podman; the scan),
-    `renovate.yml` and `stall.yml`. `build.yml`, `renovate.yml` and
-    `stall.yml` here call them, and keep their own triggers and the
-    `required` job;
+    `merge-queue.yml`, `renovate.yml`, `stall.yml` and `codeql.yml`.
+    `build.yml`, `renovate.yml`, `stall.yml` and `codeql.yml` here call
+    them, and keep their own triggers and the `required` job;
   - the recipes the justfile imports, `.ci/just/common.just` and
     `.ci/just/app.just`. Recipes here call them from a recipe's body, never
     as a dependency, so the justfile still parses before `.ci` exists;
   - the Go tools, which `just ci-tools` builds into `.ci/bin/`, run from
-    this repository's root: `divbast-pin`, `divbast-verify-images`,
-    `divbast-scan`, `divbast-testcount`, `divbast-published-revision`,
-    `divbast-stall` and the rest;
+    this repository's root: `pisati-pin`, `pisati-verify-images`,
+    `pisati-scan`, `pisati-testcount`, `pisati-published-revision`,
+    `pisati-stall` and the rest. They carry Pisati's name as the
+    organisation does, and are ci's, not this repository's;
   - the acceptance `harness` and the `contract` suite, which
-    `test/acceptance/go.mod` requires through
-    `replace github.com/divbast/ci => ../../.ci`: the suite is a Go module of
+    `test/acceptance/go.mod` requires through `replace
+    github.com/pisati-platform/ci => ../../.ci`: the suite is a Go module of
     its own, so the root module imports nothing from ci;
   - `.github/actionlint.yaml` and `.shellcheckrc`. `shell-lint` refuses a
     `.shellcheckrc` at this repository's root, so there is none.
@@ -240,52 +251,55 @@ breaking change.
 
   A change to ci reaches this repository only through the Renovate PR that
   moves every pin of it at once. `just setup`, and the pin check
-  (`divbast-pin`) in each ci workflow that runs this repository's code,
+  (`pisati-pin`) in each ci workflow that runs this repository's code,
   refuse workflows that call ci at more than one commit
-- **divbast/renovate-config** holds the presets `renovate.json` extends,
-  among them the organisation's hold: an outside release waits 3 days,
-  npm's among them. pnpm refuses a release younger than its own
-  `minimumReleaseAge` (`pnpm-workspace.yaml`), so a PR Renovate opened
-  sooner would fail its lockfile update: pnpm's `minimumReleaseAge` (4320
-  minutes) and the organisation's Renovate hold (3 days) must stay equal.
-  Security updates are not held, so an npm security fix younger than 3
-  days can open a PR that stays red until pnpm accepts the version, and
-  `stall.yml`'s `stuck` check reports it once it has been red for 24
-  hours. `renovate.json` adds rules of its own: templ's runtime and its
-  generator move in one PR; pnpm moves in `mise.toml` and
-  `package.json`'s `packageManager` together; and Renovate leaves
-  `test/acceptance` alone, since its replace of divbast/ci points at a
-  checkout Renovate's clone lacks. The module follows the root module
-  instead: after each Go update of the root module, Renovate runs
-  `go run ./cmd/modsync`, which gives `test/acceptance` the root's
-  version and `go.sum` lines of each module both require.
-  `test/acceptance` may not require directly a module the root module
-  does not require: modsync then has no version to copy, and fails,
-  naming it. When a Renovate PR goes red on
-  `go -C test/acceptance mod tidy -diff`, the root's update has left
-  `test/acceptance` behind in a way modsync does not follow: a `go.sum`
-  line it gets only transitively is stale, or its `go.mod` needs a new
-  indirect requirement or a higher `go` line. The same fix covers each:
-  run `go -C test/acceptance mod tidy` in a checkout that has `.ci`, and
-  push the result to the Renovate branch
-- **divbast/infra** holds the org's settings, this repository's rulesets,
-  the `divbast-renovate` App, the `renovate`
-  environment and `PISATI_AUTOMERGE`
+- **The Renovate preset** `renovate.json` extends is ci's too,
+  `renovate/default.json`, read from ci's main. It holds the organisation's
+  rule that an outside release waits 3 days, npm's among them. pnpm refuses
+  a release younger than its own `minimumReleaseAge`
+  (`pnpm-workspace.yaml`), so a PR Renovate opened sooner would fail its
+  lockfile update: pnpm's `minimumReleaseAge` (4320 minutes) and the
+  organisation's Renovate hold (3 days) must stay equal. Security updates
+  are not held, so an npm security fix younger than 3 days can open a PR
+  that stays red until pnpm accepts the version, and `stall.yml`'s `stuck`
+  check reports it once it has been red for 24 hours. `renovate.json` adds
+  rules of its own: templ's runtime and its generator move in one PR; pnpm
+  moves in `mise.toml` and `package.json`'s `packageManager` together; and
+  Renovate leaves `test/acceptance` alone, since its replace of
+  pisati-platform/ci points at a checkout Renovate's clone lacks. The module
+  follows the root module instead: after each Go update of the root module,
+  Renovate runs `go run ./cmd/modsync`, which gives `test/acceptance` the
+  root's version and `go.sum` lines of each module both require.
+  `test/acceptance` may not require directly a module the root module does
+  not require: modsync then has no version to copy, and fails, naming it.
+  When a Renovate PR goes red on `go -C test/acceptance mod tidy -diff`, the
+  root's update has left `test/acceptance` behind in a way modsync does not
+  follow: a `go.sum` line it gets only transitively is stale, or its
+  `go.mod` needs a new indirect requirement or a higher `go` line. The same
+  fix covers each: run `go -C test/acceptance mod tidy` in a checkout that
+  has `.ci`, and push the result to the Renovate branch
+- **pisati-platform/infra** holds the org's settings, this repository's
+  rulesets and merge queue, the `renovate` environment with the key of the
+  `pisati-platform-renovate` App, `PISATI_AUTOMERGE` and the DHI login
+- **Code scanning.** `codeql.yml` runs CodeQL over the Go, the TypeScript
+  and the workflows, and `scorecard.yml` runs OpenSSF Scorecard, each after
+  every merge to main and once a week. Neither is part of `required`: a
+  finding is an alert in the repository's Security tab
 
 ## Key commands
 
-- `just setup` — fetch divbast/ci into `.ci/` at the commit the workflows
-  pin, then install the pinned toolchain and, with `pnpm install
-  --frozen-lockfile`, the front end's packages. One command on a
-  fresh clone, and again whenever the pin moves; `just lint` fails, naming
-  it, when `.ci` is not at the pinned commit (`ci-fresh`)
+- `just setup` — fetch pisati-platform/ci into `.ci/` at the commit the
+  workflows pin, then install the pinned toolchain and, with `pnpm install
+  --frozen-lockfile`, the front end's packages. One command on a fresh
+  clone, and again whenever the pin moves; `just lint` fails, naming it,
+  when `.ci` is not at the pinned commit (`ci-fresh`)
 - `just build` — build the image locally. It does not verify the images it
-  builds from; `just ci-tools && .ci/bin/divbast-verify-images` does, with
+  builds from; `just ci-tools && .ci/bin/pisati-verify-images` does, with
   cosign from `mise.toml`
 - `just acceptance` — `go test` inside `test/acceptance`, its own module,
   against the image
   `just build` wrote, under `ENGINE` (docker unless it says podman),
-  through `divbast-testcount`, which fails the run unless a test passed and
+  through `pisati-testcount`, which fails the run unless a test passed and
   none failed or skipped. `just IMAGE=… acceptance` tests another image.
   `ENGINE=docker IMAGE=localhost/pisati:dev mise exec -- go
   -C test/acceptance test -run TestServes ./...` runs one test
@@ -307,7 +321,7 @@ breaking change.
   `generate-check`, the Go
   gates (`go-gates`, `go-unit`, `vuln` and `secrets`), `fe-check`,
   `reuse lint`, hadolint, `docker build --check` and
-  `divbast-generated-check`, which fails on a file a Renovate
+  `pisati-generated-check`, which fails on a file a Renovate
   post-upgrade command should have written and did not. `go-gates` runs the
   compiler, `go fix -diff`, `go mod tidy -diff`, `go mod verify` and `golangci-lint
   run`, which reports formatting too, in the root module and the
@@ -323,8 +337,9 @@ breaking change.
   can miss; `just slow` runs it with every test. `coverage` runs every
   test, without the race detector, as the module's floor needs them.
   `vuln` runs govulncheck over both modules. `secrets` runs betterleaks over the
-  history of every ref the clone holds: all of it locally, and in CI
-  once the lint job checks out the full history
+  history of every ref the clone holds, in CI as well, under
+  `build/betterleaks.toml`: betterleaks' own rules and one for Pisati's API
+  tokens
 - `just fe-check` — `fe-static`, `vp test` and `pnpm audit --prod`. `fe-static`
   is the front end's checks: no suppression comment at
   all, of Oxlint, ESLint, Stylelint, TypeScript or Oxfmt, and no ignore
@@ -370,7 +385,7 @@ breaking change.
   which reloads the browser. It sets nothing for you: Pisati reads its
   own settings, `dev.vite_url` among them
 - `just archive`, `just scan` — write the image as an OCI archive, then run
-  `divbast-scan` over it and the published `:latest`. Needs network access
+  `pisati-scan` over it and the published `:latest`. Needs network access
   to ghcr.io
 - `just actions-pin`, `just actions-update` — move the workflows' action pins
 - `just ci` — every gate, locally. Run this before pushing
@@ -388,7 +403,7 @@ breaking change.
   exec`, so a recipe resolves those binaries and not a same-named one on
   PATH. The recipes that call GitHub,
   pinact's and zizmor's, take a fine-grained token from `GITHUB_TOKEN` and
-  nothing else, as divbast/ci's README says; CI passes its own
+  nothing else, as pisati-platform/ci's README says; CI passes its own
 - **Go builds with the toolchain mise installs and nothing else.**
   `GOTOOLCHAIN=local` keeps `go.mod`'s line from downloading another. And
   `GOFLAGS=-mod=readonly`, which is the default outside vendor mode, and
@@ -416,7 +431,7 @@ breaking change.
   can't stay under 15 joins `.golangci.yml`'s named gocyclo exception only
   with the maintainer's approval; never turn it into a table
 - **The scan blocks only what a change would add, and is advisory while
-  nothing is published.** `divbast-scan` scans the candidate and the
+  nothing is published.** `pisati-scan` scans the candidate and the
   published `:latest` for the same arch from one Trivy database, and fails
   only on a HIGH or CRITICAL finding, the same vulnerability in the same
   package, that the published image lacks. No release can make an
@@ -436,7 +451,7 @@ breaking change.
   The image's licences label names only that; bundled third-party files
   keep their own licence, and REUSE and the files' SPDX headers say which
   file carries which
-- **The acceptance suite is Go, on divbast/ci's harness.** Every
+- **The acceptance suite is Go, on pisati-platform/ci's harness.** Every
   container it starts runs under `harness.Contract("16m")`, the *exact*
   confinement the contract claims, `--security-opt no-new-privileges` and
   `--tmpfs /tmp:size=16m,noexec,nosuid,nodev` included, so a
@@ -447,8 +462,8 @@ breaking change.
   started apart from its first request), which publishes on the host's
   loopback at ports the engine picks, so no two tests, or two suites on one
   host, ask for the same one. The assertions (`StatusIs`, `Answers`,
-  `Refuses` and the rest) are the harness's too, shared with every divbast
-  image. An app gives each thing it serves a test, one topic per file
+  `Refuses` and the rest) are the harness's too, shared with every
+  image ci tests. An app gives each thing it serves a test, one topic per file
 - **Go is modern and idiomatic, and linted strictly**, under
   `.golangci.yml`, which sets the Go Development Principles below. Bash
   is for what is short and will stay so: the justfile's recipes. A check
