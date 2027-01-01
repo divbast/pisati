@@ -759,6 +759,37 @@ func TestInTxConcurrentReadThenWrite(t *testing.T) {
 	}
 }
 
+// TestQueuedWriteLetsAFakeClockMove: a write that queues behind another
+// does not stop the clock of a synctest bubble, although the Store was
+// opened outside it. The one in front may be asleep on that clock, in
+// SQLite's busy handler, and neither would ever go on.
+func TestQueuedWriteLetsAFakeClockMove(t *testing.T) {
+	t.Parallel()
+	s := migratedStore(t, dbPath(t))
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		// As the job queue does, this takes SQLite's lock without queueing.
+		tx, err := s.DB().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const writes = 2
+		errs := make(chan error, writes)
+		for range writes {
+			go func() { errs <- s.InTx(ctx, func(*storedb.Queries) error { return nil }) }()
+		}
+		synctest.Wait()
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		for range writes {
+			if err := <-errs; err != nil {
+				t.Error(err)
+			}
+		}
+	})
+}
+
 // TestTouchSessionOnlyWhenDue checks a touch writes only a session last
 // seen at touch_before or earlier: one decided on a row that another
 // touch has moved on since writes nothing, so last_seen_at never goes

@@ -708,6 +708,7 @@ linters:
             - github.com/riverqueue/river/rivertype$ # the job row and the interfaces its hooks implement
             - github.com/alecthomas/kong$ # the command line's parser, which the design names
             - golang.org/x/sync/errgroup # serve's goroutines, which stop together
+            - golang.org/x/sync/semaphore$ # the queue of the store's write transactions
             - golang.org/x/time/rate$ # the token buckets of the per-IP limiter
             - github.com/boombuler/barcode/qr$ # the QR code of an authenticator app's key, which the TOTP set-up page draws as an SVG
             # The Unicode CLDR's plural rules, which pick the form of a message

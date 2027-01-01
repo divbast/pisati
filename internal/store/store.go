@@ -29,6 +29,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/pisati-platform/pisati/internal/config"
 	"github.com/pisati-platform/pisati/internal/explain"
@@ -86,11 +87,12 @@ type Store struct {
 	dir     *os.Root
 	dirPath string
 	name    string
-	// writer holds a token while one of this process's write transactions
-	// runs. The others queue for it in the order they came, where
-	// SQLite's busy handler, which polls, would let a newer one take the
-	// lock first, and an unlucky one wait out the busy timeout.
-	writer chan struct{}
+	// writer is held while one of this process's write transactions runs.
+	// The others queue for it in the order they came, where SQLite's busy
+	// handler, which polls, would let a newer one take the lock first, and
+	// an unlucky one wait out the busy timeout. Not a channel: a wait on
+	// one made outside a synctest bubble stops the bubble's clock.
+	writer *semaphore.Weighted
 }
 
 // Option changes how a Store that Open returns behaves.
@@ -207,7 +209,7 @@ func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 		dir:        dir,
 		dirPath:    filepath.Clean(dirPath),
 		name:       name,
-		writer:     make(chan struct{}, 1),
+		writer:     semaphore.NewWeighted(1),
 	}, nil
 }
 
@@ -453,22 +455,19 @@ func (s *Store) InSQLTx(ctx context.Context, fn func(tx *sql.Tx, q *storedb.Quer
 	return nil
 }
 
-// takeWriter waits for the writer token, for up to the busy timeout, as
-// a connection waits for SQLite's lock, and returns the func that gives it
-// back.
+// takeWriter waits for writer, for up to the busy timeout, as a connection
+// waits for SQLite's lock, and returns the func that gives it back.
 func (s *Store) takeWriter(ctx context.Context) (func(), error) {
 	wait, cancel := context.WithTimeout(ctx, busyTimeoutMillis*time.Millisecond)
 	defer cancel()
-	select {
-	case s.writer <- struct{}{}:
-		return func() { <-s.writer }, nil
-	case <-wait.Done():
+	if s.writer.Acquire(wait, 1) != nil {
 		err := ctx.Err()
 		if err == nil {
 			err = sqlite3.BUSY
 		}
 		return nil, cannotChange(ctx, err, "Pisati cannot start a change to the database %s", s.path)
 	}
+	return func() { s.writer.Release(1) }, nil
 }
 
 // rollback rolls tx back. A transaction whose context has ended is one
