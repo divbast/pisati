@@ -73,7 +73,9 @@ test("the reader's theme beats the blog's own scheme", async ({ page, context })
   const area = page.locator(".blog-area");
   await expect(area, "with no theme chosen").toHaveAttribute("data-scheme", "dark");
   await expect(area).toHaveCSS("color-scheme", "dark");
-  await context.addCookies([{ name: themeCookie, value: "light", url: page.url() }]);
+  await context.addCookies([
+    { name: themeCookie, value: "light", url: new URL("/", page.url()).href },
+  ]);
   await page.reload();
   await loaded(page);
   await expect(area, "with the light theme chosen").not.toHaveAttribute("data-scheme");

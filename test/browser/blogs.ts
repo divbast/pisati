@@ -235,6 +235,8 @@ export async function expectAutoLook(page: Page, name: string): Promise<void> {
   await autoLook(page, `${name}-auto.png`, desktop);
   await autoLook(page, `${name}-auto-phone.png`, phone);
   await page.setViewportSize(desktop);
-  await page.context().addCookies([{ name: themeCookie, value: "light", url: page.url() }]);
+  await page
+    .context()
+    .addCookies([{ name: themeCookie, value: "light", url: new URL("/", page.url()).href }]);
   await page.reload();
 }
