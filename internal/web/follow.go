@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // followPath is where the Follow form posts, whatever the blog.

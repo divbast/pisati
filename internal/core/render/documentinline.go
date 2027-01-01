@@ -6,7 +6,7 @@ package render
 import (
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
 	"github.com/yuin/goldmark/v2/ast"
 	east "github.com/yuin/goldmark/v2/extension/ast"
 )

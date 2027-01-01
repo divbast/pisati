@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // Path returns the one path of a in mode m, each segment escaped as

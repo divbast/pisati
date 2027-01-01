@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // parsedEdit is an Edit with each field parsed: the copy, the slug the

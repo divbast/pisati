@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // recoverRequest logs a handler's panic, with what httpx.DescribePanic says

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/test/interop"
+	"github.com/pisati-platform/pisati/test/interop"
 )
 
 // downWithin is how long the removal of what a lab made may take.

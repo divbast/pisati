@@ -11,14 +11,14 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopher/gopherserver"
-	"github.com/divbast/pisati/internal/gopherview"
-	"github.com/divbast/pisati/internal/telemetry"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher/gopherserver"
+	"github.com/pisati-platform/pisati/internal/gopherview"
+	"github.com/pisati-platform/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The Gopher server's limits. Each connection uses at most one of the

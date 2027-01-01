@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // listed writes n posts of bw's blog in state, straight into the

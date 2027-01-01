@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/admin"
 )
 
 // MaxFollowers is the most followers one blog keeps: a follow past it is

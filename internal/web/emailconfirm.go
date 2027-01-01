@@ -6,7 +6,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // emailConfirmPage serves the page of the link that confirms an account's

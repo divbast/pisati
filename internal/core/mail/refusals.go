@@ -6,7 +6,7 @@ package mail
 import (
 	"time"
 
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // Day is a calendar day in UTC, counted from 1970-01-01, day 0.

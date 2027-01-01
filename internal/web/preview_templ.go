@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // previewBar says the page is a preview and whose: for the writer, with
 // the link back to the pad and how many maths expressions could not be

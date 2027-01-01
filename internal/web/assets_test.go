@@ -19,8 +19,8 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 // The files of a build as vp build writes them, with the manifest it

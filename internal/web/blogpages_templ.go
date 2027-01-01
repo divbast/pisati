@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // blogHome is a page of a blog's home, in its frame: its posts, or the
 // line that says it has published nothing, then the links to the newer

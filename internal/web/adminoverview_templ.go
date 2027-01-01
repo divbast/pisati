@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // overviewContent is the panel's overview: what waits for the admins,
 // the sign-ups linked to their page; the servers whose deliveries fail;

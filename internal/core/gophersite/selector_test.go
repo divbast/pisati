@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // TestSelectorRoundTrip writes each place's selector, in both modes, and

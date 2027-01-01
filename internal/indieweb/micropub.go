@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/micropub"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/micropub"
 )
 
 type mpCall struct {

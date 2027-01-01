@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/admin"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/admin"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // Changer is who makes a change that the admin panel and the command line

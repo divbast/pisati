@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/access"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/access"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // gopherSwitches are the writer's Gopher switch, by the table's words.

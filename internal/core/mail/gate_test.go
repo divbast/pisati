@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 var (

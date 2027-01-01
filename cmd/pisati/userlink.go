@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 // userCreateCmd is pisati user create.

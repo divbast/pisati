@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	sitecfg "github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	sitecfg "github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // savePage saves text as the page which, a page that does not exist yet,

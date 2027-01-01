@@ -14,8 +14,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 func TestParsePasswordBounds(t *testing.T) {

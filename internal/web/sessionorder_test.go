@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // sessionIDsShown returns the public IDs of the sessions the security

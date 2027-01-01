@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/indieweb"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/indieweb"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 func appPost(path string) apiCall {

@@ -7,8 +7,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/relay"
 )
 
 // Relay is the operator's mail relay, as the senders of mail use it:

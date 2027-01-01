@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // hstsMaxAge has a browser keep to https for two years.

@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // sealedKeySize is how many bytes each key the database keeps sealed

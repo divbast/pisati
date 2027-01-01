@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // adminInvitesContent is a page of every invite: each, the newest first,
 // with who made it, when it stops working or that it no longer works,

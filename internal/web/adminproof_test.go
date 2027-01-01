@@ -18,17 +18,17 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/admin"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/core/post"
-	sitecfg "github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopherview"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/admin"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	sitecfg "github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopherview"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // actWords are the acts as testdata/may.txt spells them.

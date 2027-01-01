@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/feed"
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/feed"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // update rewrites the golden files from what Atom and RSS give now:

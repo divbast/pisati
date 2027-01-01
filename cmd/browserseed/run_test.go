@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // migrated returns a state directory holding a database that pisati

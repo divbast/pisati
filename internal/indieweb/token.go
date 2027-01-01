@@ -6,7 +6,7 @@ package indieweb
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func (s *server) token(w http.ResponseWriter, r *http.Request, req indieauth.CodeRequest) {

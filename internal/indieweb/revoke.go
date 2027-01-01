@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/divbast/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func (s *server) revoke(w http.ResponseWriter, r *http.Request, form url.Values) {

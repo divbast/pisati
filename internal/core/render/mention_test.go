@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // links returns the MentionLinks of m, and fails the test on an error.

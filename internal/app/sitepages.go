@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/admin"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/admin"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // SitePage is one of the site's two pages, About and Privacy. The zero

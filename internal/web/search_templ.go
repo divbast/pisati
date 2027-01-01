@@ -14,8 +14,8 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
-	"github.com/divbast/pisati/internal/core/search"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/search"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // searchForm is a plain GET form to action: its box, id, named label for

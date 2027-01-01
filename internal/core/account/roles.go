@@ -26,7 +26,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // ErrInvalid is a value that one of this package's rules refuses, other

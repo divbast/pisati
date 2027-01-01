@@ -7,14 +7,14 @@ import (
 	"errors"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/access"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/access"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // The sizes of a blog's lists, and how long a reader's request waits for

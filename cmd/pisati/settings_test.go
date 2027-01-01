@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // settingSet returns the record pisati settings set logs, at level, of

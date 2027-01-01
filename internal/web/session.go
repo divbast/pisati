@@ -18,9 +18,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // sessionKey keys the request's session in its context.

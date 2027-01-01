@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
 )
 
 // signParts builds a draft-cavage Signature field for r by hand, from the

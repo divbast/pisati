@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 func TestAccentHue(t *testing.T) {

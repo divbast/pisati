@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // BadCookieWindow is how often, at most, the operator's log warns of one

@@ -11,13 +11,13 @@ import (
 	"net/http"
 	"strings"
 
-	apidoc "github.com/divbast/pisati/api"
-	"github.com/divbast/pisati/internal/api/apigen"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/telemetry"
+	apidoc "github.com/pisati-platform/pisati/api"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 // Prefix is the path every address of the API is under.

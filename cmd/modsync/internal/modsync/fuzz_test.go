@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/cmd/modsync/internal/modsync"
+	"github.com/pisati-platform/pisati/cmd/modsync/internal/modsync"
 )
 
 // FuzzParseMod checks that any input, as go mod edit -json might print

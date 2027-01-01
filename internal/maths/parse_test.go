@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/maths"
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/parser"
 	"github.com/yuin/goldmark/v2/renderer"

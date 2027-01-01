@@ -3,7 +3,7 @@
 
 package admin
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Kind is what an entry in the panel's history records. The zero Kind is
 // unspecified: String spells it "", and ParseKind never returns it.

@@ -21,7 +21,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // update rewrites the golden files from what Render gives now:

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
 )
 
 // documentRoute is the route of the API's own document, which needs no

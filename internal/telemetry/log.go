@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // NewLogger returns a logger that writes each record at c.Level or above

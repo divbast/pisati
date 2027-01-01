@@ -13,14 +13,14 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/mailkit"
-	"github.com/divbast/pisati/internal/relay"
-	"github.com/divbast/pisati/internal/telemetry"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // mailCmd is pisati mail.

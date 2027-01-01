@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/relay/relaytest"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestServeLogsRelay: pisati serve says once as it starts that mail goes

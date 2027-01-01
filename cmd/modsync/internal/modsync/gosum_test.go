@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/cmd/modsync/internal/modsync"
+	"github.com/pisati-platform/pisati/cmd/modsync/internal/modsync"
 )
 
 // TestParseSumLine checks that each line the go command writes parses and

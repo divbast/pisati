@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // Seal the headers when the response starts, including on outer refusals.

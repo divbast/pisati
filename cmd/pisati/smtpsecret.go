@@ -14,9 +14,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/secretfile"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/secretfile"
 )
 
 const (

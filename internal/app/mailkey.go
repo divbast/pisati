@@ -12,11 +12,11 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/mailkit"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // mailKeyRow is the row of mail_key that holds the key, which

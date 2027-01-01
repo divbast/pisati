@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/plaintext"
+	"github.com/pisati-platform/pisati/internal/core/plaintext"
 )
 
 // The characters the width tests are built from.

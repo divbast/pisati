@@ -6,7 +6,7 @@ package app
 import (
 	"context"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // SetOnDraw has each draw r makes of a stale render run f once the render

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // Look is how a blog's pages look, built on Pisati's tokens. A reader's

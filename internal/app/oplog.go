@@ -7,8 +7,8 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // opLog is what one write transaction tells the operator's log: records

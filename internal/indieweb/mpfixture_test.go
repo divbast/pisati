@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/indieweb"
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/indieweb"
+	"github.com/pisati-platform/pisati/internal/maths"
 	"github.com/riverqueue/river"
 )
 

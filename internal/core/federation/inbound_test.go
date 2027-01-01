@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/federation"
 )
 
 func iri(t *testing.T, s string) activitypub.IRI {

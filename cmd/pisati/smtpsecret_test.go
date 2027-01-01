@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // smtpPasswordSeed is the relay password the tests write: text, with a

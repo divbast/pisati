@@ -7,7 +7,7 @@ import (
 	"runtime/debug"
 	"testing"
 
-	coresite "github.com/divbast/pisati/internal/core/site"
+	coresite "github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // buildWith returns build information whose dependencies are every

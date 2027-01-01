@@ -19,16 +19,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/nodeinfo"
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub/nodeinfo"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // fedDocsKey is the one key every actor of these tests has: made once,

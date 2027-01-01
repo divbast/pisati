@@ -7,7 +7,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 // The lightness (0 to 1) and chroma of web/css/theme.css's colour tokens,

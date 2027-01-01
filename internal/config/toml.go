@@ -12,7 +12,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // inOtherCase reports whether doc, a file decoded into a map, which keeps

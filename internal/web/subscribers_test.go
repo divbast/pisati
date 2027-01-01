@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // subscribersPath is the address of the subscribers page of bw's blog,

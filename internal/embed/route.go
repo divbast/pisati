@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 // OEmbedPath serves the oEmbed representation of a published entry.

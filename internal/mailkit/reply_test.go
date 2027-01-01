@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // TestReplyClassTable checks the class of each kind of reply a relay

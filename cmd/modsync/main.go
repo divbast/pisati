@@ -28,7 +28,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/divbast/pisati/cmd/modsync/internal/modsync"
+	"github.com/pisati-platform/pisati/cmd/modsync/internal/modsync"
 )
 
 // goTimeout bounds each go command modsync runs. go mod edit reads and

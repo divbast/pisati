@@ -11,7 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/app"
 )
 
 // newPacer returns NewPacer(perMinute, time.Now), failing the test on an

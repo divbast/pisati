@@ -6,7 +6,7 @@ package app
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // cookieStem is a cookie's name without its prefix: __Host- over https,

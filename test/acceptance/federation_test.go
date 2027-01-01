@@ -22,7 +22,7 @@ import (
 
 	"github.com/divbast/ci/harness"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
 )
 
 // The address a federating site has here: https, a name and no port, as

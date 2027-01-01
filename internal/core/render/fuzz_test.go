@@ -14,9 +14,9 @@ import (
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/richdoc"
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 // seeds are the texts every render fuzz target starts from: the switches

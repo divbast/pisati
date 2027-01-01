@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // RecoveredFactorWait is how long after a recovery a factor it set up, a

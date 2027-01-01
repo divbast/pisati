@@ -10,7 +10,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3/driver"
 
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // The rows of the table openDocs makes, by their rowid.

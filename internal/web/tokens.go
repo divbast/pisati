@@ -10,12 +10,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The token pages: the list of the account's tokens, which the form that

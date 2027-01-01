@@ -16,7 +16,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/divbast/pisati/cmd/genicons/internal/icongen"
+	"github.com/pisati-platform/pisati/cmd/genicons/internal/icongen"
 )
 
 // The REUSE tags the generated file carries, each spelt in two, so that

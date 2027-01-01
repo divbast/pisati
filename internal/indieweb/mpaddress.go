@@ -9,11 +9,11 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/post"
 )
 
 func (c mpCall) draftPrefix() string {

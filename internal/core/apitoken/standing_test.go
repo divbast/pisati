@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // TestStandingAt: a token is live until its end's own second, and the

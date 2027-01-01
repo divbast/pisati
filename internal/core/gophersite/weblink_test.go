@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
 )
 
 // text is the visitor text of the URL: page.

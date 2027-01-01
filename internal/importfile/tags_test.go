@@ -6,7 +6,7 @@ package importfile_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/importfile"
+	"github.com/pisati-platform/pisati/internal/importfile"
 )
 
 func TestTagsBecomeHashtags(t *testing.T) {

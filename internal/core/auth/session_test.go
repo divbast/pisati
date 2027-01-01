@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // The approved values, written out so that a change to a constant fails

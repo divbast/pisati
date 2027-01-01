@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/apdoc"
-	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/apdoc"
+	"github.com/pisati-platform/pisati/internal/core/federation"
 )
 
 // postInput is a titled post with a summary, a hashtag and a mention.

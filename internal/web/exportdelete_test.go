@@ -23,12 +23,12 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/logtest"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/logtest"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The export's and the deletion's pages.

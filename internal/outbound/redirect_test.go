@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/divbast/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/outbound"
 )
 
 // hits records the host and path of each request a server receives,

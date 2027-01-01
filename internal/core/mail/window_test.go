@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // windowList is the plan's list of mail windows, in its order, each with

@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // Auth is how visitors may sign in.

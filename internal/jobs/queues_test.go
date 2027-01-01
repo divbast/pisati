@@ -13,8 +13,8 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // TestDeliveryWorkersDefault: Pisati runs 8 deliveries at once by

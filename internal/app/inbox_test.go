@@ -18,16 +18,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/fedtest"
-	"github.com/divbast/pisati/internal/outbound"
-	"github.com/divbast/pisati/internal/store/storedb"
-	"github.com/divbast/pisati/internal/storetest"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/fedtest"
+	"github.com/pisati-platform/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/storetest"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // inboxWorld is a delivWorld whose site receives activities through its

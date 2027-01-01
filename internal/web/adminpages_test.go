@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	sitecfg "github.com/divbast/pisati/internal/core/site"
+	sitecfg "github.com/pisati-platform/pisati/internal/core/site"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // TestPageConflictShowsBoth: a site page saves from the version the form

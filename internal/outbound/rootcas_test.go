@@ -12,7 +12,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/divbast/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/outbound"
 )
 
 // TestClientTrustsRootCAs: a client given RootCAs reaches an https server

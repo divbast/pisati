@@ -66,8 +66,8 @@ COPY --from=web /src/pnpm-lock.yaml /usr/share/doc/pisati/pnpm-lock.yaml
 # every builder: buildah sets none on a directory it makes to copy into.
 COPY --from=build --chown=65532:65532 --chmod=0700 /out/lib/ /var/lib/
 
-LABEL org.opencontainers.image.source="https://github.com/divbast/pisati" \
-    org.opencontainers.image.url="https://github.com/divbast/pisati" \
+LABEL org.opencontainers.image.source="https://github.com/pisati-platform/pisati" \
+    org.opencontainers.image.url="https://github.com/pisati-platform/pisati" \
     org.opencontainers.image.title="pisati" \
     org.opencontainers.image.version="${PISATI_VERSION}" \
     org.opencontainers.image.licenses="AGPL-3.0-only"

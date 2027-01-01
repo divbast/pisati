@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopher/gophertest"
-	"github.com/divbast/pisati/internal/gopherview"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopherview"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestFaultSaysNothing: a search the store fails gives the reader the

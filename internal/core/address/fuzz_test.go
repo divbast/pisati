@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // FuzzParse holds Parse's promises for any path in either mode: it never

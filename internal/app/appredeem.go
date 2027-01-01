@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // ClientRef identifies the app as it was approved. Its zero value is a personal token.

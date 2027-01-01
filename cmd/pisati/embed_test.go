@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 func TestEmbedNeverSeesTheSession(t *testing.T) {

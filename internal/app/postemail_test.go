@@ -12,13 +12,13 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/mailview"
-	"github.com/divbast/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/mailview"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 )
 
 // emailWorld is a mailPostWorld with the post email page's use case.

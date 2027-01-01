@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestCompareWallTime: two texts of 256 KiB with no line in common, in

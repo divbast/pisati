@@ -30,10 +30,10 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/store/storedb"
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // databaseFile is the name of Pisati's database in its state directory.

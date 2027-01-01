@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The addresses of a blog's subscribers page, of each subscriber's

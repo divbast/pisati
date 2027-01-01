@@ -21,8 +21,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // Template is a database at Pisati's schema that a test package copies

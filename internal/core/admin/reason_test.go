@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/pisati-platform/pisati/internal/core/admin"
 )
 
 // TestNewReason: a reason is at most MaxReason characters, counted as

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 func TestChainOrder(t *testing.T) {

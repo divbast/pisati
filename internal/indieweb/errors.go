@@ -7,10 +7,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/micropub"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/micropub"
 )
 
 // failed logs err, with the request's ID, and answers the server's error.

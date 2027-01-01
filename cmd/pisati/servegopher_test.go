@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopher/gopherserver"
-	"github.com/divbast/pisati/internal/gopher/gophertest"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher/gopherserver"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // gopherContact is the contact every Gopher test site gives.

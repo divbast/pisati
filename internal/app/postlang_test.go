@@ -6,9 +6,9 @@ package app_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestEmptyLangIsTheBlogs: a post created or saved with no language is

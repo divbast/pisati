@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 func TestDrawMathsOneExpression(t *testing.T) {

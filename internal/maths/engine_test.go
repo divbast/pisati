@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 // updateGolden rewrites the golden files from what the engine draws now:

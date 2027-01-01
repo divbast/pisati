@@ -22,9 +22,9 @@ import (
 	"github.com/tink-crypto/tink-go/v2/tink"
 	"golang.org/x/crypto/chacha20poly1305"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/secretfile"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/secretfile"
 )
 
 const (

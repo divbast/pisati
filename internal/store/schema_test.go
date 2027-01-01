@@ -18,9 +18,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // exec runs query on s, failing the test on an error.

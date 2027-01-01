@@ -6,7 +6,7 @@ package web
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // accountExportPath is the export page, whose form downloads the export.

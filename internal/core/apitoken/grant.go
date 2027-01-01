@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // Scope is one thing a token may do. The zero Scope is unspecified, and

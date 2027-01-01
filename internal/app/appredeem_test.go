@@ -13,14 +13,14 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/mailview"
-	"github.com/divbast/pisati/internal/testtier"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/mailview"
+	"github.com/pisati-platform/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 func (w *appWorld) grant(t *testing.T, ask string, allow ...string) indieauth.CodeRequest {

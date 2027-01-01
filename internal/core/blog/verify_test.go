@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 func TestParseVerification(t *testing.T) {

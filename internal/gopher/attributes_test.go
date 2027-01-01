@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher"
 )
 
 // admin is a valid +ADMIN block's contents, changed at 10:15 UTC.

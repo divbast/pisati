@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/divbast/pisati/internal/embed"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/embed"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 type website struct{}

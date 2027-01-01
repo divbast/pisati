@@ -6,7 +6,7 @@ package account_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 func TestParseEditor(t *testing.T) {

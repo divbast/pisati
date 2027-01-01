@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // displayForm is how Reveal writes a recovery code: 24 characters of RFC

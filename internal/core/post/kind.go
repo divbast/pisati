@@ -15,9 +15,9 @@
 package post
 
 import (
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // ID names a post or a page in the database. IDs are positive; the zero

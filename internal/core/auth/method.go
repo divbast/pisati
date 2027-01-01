@@ -3,7 +3,7 @@
 
 package auth
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Method is how a session was signed in, as the session and the security
 // log record it. The zero Method is no method; String spells each other

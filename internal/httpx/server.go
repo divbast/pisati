@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // Timeouts bound how long a server waits on a client, and how large a

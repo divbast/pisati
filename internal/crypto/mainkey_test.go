@@ -24,9 +24,9 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // wantSameMainKey fails the test unless got is the main key want is: a

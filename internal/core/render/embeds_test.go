@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // approvedStarterHosts is the starter list of embed hosts exactly as it

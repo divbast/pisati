@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // TestNewName: a name is trimmed, then holds 1 to MaxNameChars

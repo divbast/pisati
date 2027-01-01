@@ -6,7 +6,7 @@ package blog
 import (
 	"errors"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // The ways the rules on blogs refuse.

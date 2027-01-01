@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // errSentinel stands for a package's sentinel, which callers branch on.

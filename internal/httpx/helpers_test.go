@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // refuser answers a refusal as the site does, with the status of why,

@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/app"
 )
 
 // stepUp has the site answer a request of method to target, with the

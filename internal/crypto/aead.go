@@ -8,7 +8,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // The sealed format: a header of the version and the data key's ID, the

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/logtest"
+	"github.com/pisati-platform/pisati/internal/logtest"
 )
 
 // A record as the operator's log writes them, which names an account by

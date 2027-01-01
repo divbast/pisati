@@ -15,14 +15,14 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/passkeytest"
-	"github.com/divbast/pisati/internal/store/storedb"
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/passkeytest"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // GivePasskey makes a passkey for the account user with a, and stores it

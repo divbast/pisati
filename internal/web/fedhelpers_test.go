@@ -10,13 +10,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/outbound"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // actorKey is the one private key every actor of the tests' sites signs

@@ -6,7 +6,7 @@ package httpx
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // CrossOrigin refuses a browser's request from another origin by any

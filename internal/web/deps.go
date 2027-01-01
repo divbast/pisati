@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 // Deps is what NewSite builds the site from, made once, in main, and

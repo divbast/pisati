@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // Prefix starts every token's spelling, so that a token is known for

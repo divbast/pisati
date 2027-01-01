@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 // spelt is a value of a closed set, as its String spells it.

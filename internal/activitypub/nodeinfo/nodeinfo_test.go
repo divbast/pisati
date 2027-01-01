@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub/nodeinfo"
+	"github.com/pisati-platform/pisati/internal/activitypub/nodeinfo"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what the writers give now")
@@ -52,7 +52,7 @@ func full() nodeinfo.Document {
 		Software: nodeinfo.Software{
 			Name:       "pisati",
 			Version:    "1.2.3",
-			Repository: "https://github.com/divbast/pisati",
+			Repository: "https://github.com/pisati-platform/pisati",
 			Homepage:   "https://pisati.example/",
 		},
 		Protocols:         []string{"activitypub"},

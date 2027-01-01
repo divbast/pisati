@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	ia "github.com/divbast/pisati/internal/indieauth"
+	ia "github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 //go:embed testdata/clients/app.json

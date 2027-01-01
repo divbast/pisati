@@ -6,8 +6,8 @@ package indieweb
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 // Refusals answers app requests in their protocol and delegates the rest.

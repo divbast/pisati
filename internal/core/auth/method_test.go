@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // The database spellings are written out, so that a change to one fails

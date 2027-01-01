@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // The paths of the routes whose last segment is a token, a secret that a

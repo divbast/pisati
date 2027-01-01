@@ -15,11 +15,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/api"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/api"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // problemCase is a call and the problem it is answered with.

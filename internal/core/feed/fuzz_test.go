@@ -6,7 +6,7 @@ package feed_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/feed"
+	"github.com/pisati-platform/pisati/internal/core/feed"
 )
 
 // FuzzFeedWellFormed holds that for any text in any of a feed's strings,

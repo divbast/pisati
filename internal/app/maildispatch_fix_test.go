@@ -15,13 +15,13 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/mailview"
-	"github.com/divbast/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/mailview"
+	"github.com/pisati-platform/pisati/internal/relay"
 )
 
 // dispatchJobs returns a jobs Client on w's store that runs the

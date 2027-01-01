@@ -13,8 +13,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // TestAPISchema: the API's migration keeps every row of the two tables it

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/outbound"
 )
 
 // exempt returns the ExemptHost of raw, failing the test if NewExemptHost

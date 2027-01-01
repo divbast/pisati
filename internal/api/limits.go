@@ -3,7 +3,7 @@
 
 package api
 
-import "github.com/divbast/pisati/internal/app"
+import "github.com/pisati-platform/pisati/internal/app"
 
 // badToken spends from the budget of c's address for calls with no token
 // that works, and returns the error to answer c with: too many calls when

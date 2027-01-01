@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/post"
 )
 
 func FuzzParseSlug(f *testing.F) {

@@ -3,7 +3,7 @@
 
 package mail
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Kind is what a message is for. The zero Kind is unspecified: String
 // spells it "", and ParseKind never returns it.

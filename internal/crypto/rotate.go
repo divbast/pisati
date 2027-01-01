@@ -14,10 +14,10 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/tink-crypto/tink-go/v2/keyset"
 
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 const (

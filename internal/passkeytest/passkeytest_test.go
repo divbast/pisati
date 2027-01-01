@@ -12,7 +12,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 
-	"github.com/divbast/pisati/internal/passkeytest"
+	"github.com/pisati-platform/pisati/internal/passkeytest"
 )
 
 // origin is the page the relying party and the authenticator run on.

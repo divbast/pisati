@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/jobs"
 )
 
 // The schedule DefaultOptions approves: 30 s, doubling to 6 h, ±20%.

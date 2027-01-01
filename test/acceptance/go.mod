@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-module github.com/divbast/pisati/test/acceptance
+module github.com/pisati-platform/pisati/test/acceptance
 
 go 1.27.4
 
 require (
 	github.com/divbast/ci v0.0.0-00010101000000-000000000000
-	github.com/divbast/pisati v0.0.0-00010101000000-000000000000
 	github.com/ncruces/go-sqlite3 v0.38.2
+	github.com/pisati-platform/pisati v0.0.0-00010101000000-000000000000
 	go.uber.org/goleak v1.3.0
 )
 
@@ -25,4 +25,4 @@ require (
 // just setup makes at the commit the workflows pin
 replace github.com/divbast/ci => ../../.ci
 
-replace github.com/divbast/pisati => ../..
+replace github.com/pisati-platform/pisati => ../..

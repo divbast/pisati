@@ -13,7 +13,7 @@ package mailview
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // page is what the layout of an HTML message shows.
 type page struct {

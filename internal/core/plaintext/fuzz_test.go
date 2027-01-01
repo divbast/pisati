@@ -16,8 +16,8 @@ import (
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/divbast/pisati/internal/core/plaintext"
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/plaintext"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // width is the text's width in columns.

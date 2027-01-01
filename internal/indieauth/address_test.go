@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"testing"
 
-	ia "github.com/divbast/pisati/internal/indieauth"
+	ia "github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func TestClientIDRules(t *testing.T) {

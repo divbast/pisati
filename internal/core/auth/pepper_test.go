@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // katPepperSeed is the known answers' pepper: text, so that a leak of it

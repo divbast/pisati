@@ -14,7 +14,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 // rsaPEM is the PEM of an RSA public key of exactly bits bits. Its modulus

@@ -11,9 +11,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // federationCmd is pisati federation.

@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // secretSeed is the bytes the tests make a secret from: text, so that a

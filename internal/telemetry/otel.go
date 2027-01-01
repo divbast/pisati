@@ -43,8 +43,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // ErrInvalid is an argument NewProviders refuses.
@@ -57,7 +57,7 @@ const (
 	// serviceName is the resource's service.name.
 	serviceName = "pisati"
 	// scope names the meter and the tracer, for this package.
-	scope = "github.com/divbast/pisati/internal/telemetry"
+	scope = "github.com/pisati-platform/pisati/internal/telemetry"
 
 	// otlpTimeout bounds each exchange with the collector.
 	otlpTimeout = 10 * time.Second

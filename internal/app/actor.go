@@ -6,7 +6,7 @@ package app
 import (
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // Actor is who made a change that an account's security log records:

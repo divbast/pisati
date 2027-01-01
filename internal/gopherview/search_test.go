@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/gopher/gophertest"
-	"github.com/divbast/pisati/internal/gopherview"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopherview"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // shown returns what each line of the plain menu b shows, its type before

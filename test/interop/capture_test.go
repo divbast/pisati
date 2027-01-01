@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/test/interop"
+	"github.com/pisati-platform/pisati/test/interop"
 )
 
 // captureHandle is the handle of capture's account.

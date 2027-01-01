@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/test/interop"
+	"github.com/pisati-platform/pisati/test/interop"
 )
 
 // reader is the account the lab made on the target's server, acting

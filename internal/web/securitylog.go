@@ -6,8 +6,8 @@ package web
 import (
 	"fmt"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // logLine is one entry of the security log as the page lists it, each

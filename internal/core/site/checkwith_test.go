@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // TestMembersOnlyRefusedWhileFederating: members-only reading and

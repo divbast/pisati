@@ -6,8 +6,8 @@ package web
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // deviceCookie returns what r's device cookie holds, parsed with

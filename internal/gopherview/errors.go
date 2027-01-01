@@ -7,9 +7,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The conditions of gopherview's own that answer a request with an

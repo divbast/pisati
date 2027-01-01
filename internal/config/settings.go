@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // layer is what one source gives, still as text: each file decodes

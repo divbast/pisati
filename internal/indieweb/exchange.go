@@ -6,8 +6,8 @@ package indieweb
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func profile(p *app.BlogProfile) *indieauth.Profile {

@@ -15,13 +15,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/outbound"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 const (

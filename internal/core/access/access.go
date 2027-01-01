@@ -8,8 +8,8 @@
 package access
 
 import (
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 // Asker is who asks to read: a Stranger or a Member.

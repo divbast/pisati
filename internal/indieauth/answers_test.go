@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	ia "github.com/divbast/pisati/internal/indieauth"
+	ia "github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func approved(t *testing.T, raw string) ia.ApprovedRedirect {

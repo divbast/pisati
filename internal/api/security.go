@@ -8,8 +8,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/divbast/pisati/internal/api/apigen"
-	"github.com/divbast/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/app"
 )
 
 // errNoCall is a context that did not come through front, which is a

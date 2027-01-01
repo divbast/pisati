@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 func TestAppsSchema(t *testing.T) {

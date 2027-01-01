@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/search"
+	"github.com/pisati-platform/pisati/internal/core/search"
 )
 
 func plain(s string) search.Segment   { return search.Segment{Text: s} }

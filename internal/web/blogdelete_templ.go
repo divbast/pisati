@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // blogDeleteContent is a blog's delete page: what a deletion does, and
 // that it cannot be undone; the link to the export, offered first; then,

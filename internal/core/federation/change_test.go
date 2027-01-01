@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/federation"
 )
 
 func TestPostChangeTable(t *testing.T) {

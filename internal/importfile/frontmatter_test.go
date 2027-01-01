@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/importfile"
+	"github.com/pisati-platform/pisati/internal/importfile"
 )
 
 func TestNotFrontMatter(t *testing.T) {

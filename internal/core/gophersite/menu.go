@@ -11,9 +11,9 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/core/plaintext"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/core/plaintext"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/gopher"
 )
 
 // The parts of a menu line.

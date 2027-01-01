@@ -9,7 +9,7 @@ import (
 	"time"
 	_ "time/tzdata" // the zones these tests read, whatever the host has
 
-	"github.com/divbast/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/post"
 )
 
 // zone loads the zone named name, or fails t.

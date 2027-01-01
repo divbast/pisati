@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/divbast/pisati/cmd/genchroma/internal/chromagen"
+	"github.com/pisati-platform/pisati/cmd/genchroma/internal/chromagen"
 )
 
 // The files genchroma writes, from the repository's root.

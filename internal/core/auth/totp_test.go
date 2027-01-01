@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // rfcKey returns the key of RFC 4226 Appendix D and of RFC 6238 Appendix

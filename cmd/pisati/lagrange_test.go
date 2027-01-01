@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // lagrangeLimit is how long one page may take to be dumped.

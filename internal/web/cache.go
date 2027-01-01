@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // The Cache-Control values the cache policy sends.

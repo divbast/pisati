@@ -13,7 +13,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/boombuler/barcode/qr"
 
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // qrQuietZone is the light border, in modules, around a QR code, which a

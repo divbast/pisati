@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // failedAt is when the last failure of each policy case happened.

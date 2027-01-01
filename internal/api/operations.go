@@ -4,8 +4,8 @@
 package api
 
 import (
-	"github.com/divbast/pisati/internal/api/apigen"
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // actionsOf lists the actions an operation can ask for, or none for

@@ -11,8 +11,8 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // UnsubscribePlaceholderPrefix starts the placeholder a newsletter's

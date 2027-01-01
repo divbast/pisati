@@ -6,8 +6,8 @@ package app
 import (
 	"context"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // QueueMail queues msg through m in a write transaction of s, as a use

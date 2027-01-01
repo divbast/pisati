@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // TestScopeStrings checks the spelling used by token pages and the database.

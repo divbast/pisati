@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // The conditions Load's errors report. Each error Load returns names the

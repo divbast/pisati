@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // applicant makes the pending account name, which applied at at with

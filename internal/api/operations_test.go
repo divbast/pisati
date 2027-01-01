@@ -8,10 +8,10 @@ import (
 	"slices"
 	"testing"
 
-	apidoc "github.com/divbast/pisati/api"
-	"github.com/divbast/pisati/internal/api"
-	"github.com/divbast/pisati/internal/api/apigen"
-	"github.com/divbast/pisati/internal/core/apitoken"
+	apidoc "github.com/pisati-platform/pisati/api"
+	"github.com/pisati-platform/pisati/internal/api"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // neededScopes returns the scopes that each suffice for at least one

@@ -15,8 +15,8 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
 
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // Backup writes a consistent copy of the database to dest, a new file it

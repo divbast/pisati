@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // post is a post with something of each kind Text reads or leaves out.

@@ -7,11 +7,11 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/micropub"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/micropub"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 func invalid(line string) error {

@@ -16,9 +16,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopher/gopherserver"
-	"github.com/divbast/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher/gopherserver"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
 )
 
 const (

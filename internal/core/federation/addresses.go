@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // The routes the web registers for ActivityPub. {blog} is a blog's public

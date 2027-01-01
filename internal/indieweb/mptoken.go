@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 func (s *server) mpToken(r *http.Request, token string) (app.TokenCaller, error) {

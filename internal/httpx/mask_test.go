@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // secret is what the tests' paths hold where a token goes, made of a

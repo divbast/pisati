@@ -6,7 +6,7 @@ package embed
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // Refuser keeps the public endpoints outside website error pages.

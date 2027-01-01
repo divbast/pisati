@@ -7,7 +7,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // FuzzParseTOTPKey: a key is taken from exactly 20 bytes, not all zero,

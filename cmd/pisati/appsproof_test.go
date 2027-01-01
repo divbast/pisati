@@ -27,14 +27,14 @@ import (
 
 	"golang.org/x/oauth2"
 
-	"github.com/divbast/pisati/internal/api"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/embed"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/indieweb"
-	"github.com/divbast/pisati/internal/outbound"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/api"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/embed"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/indieweb"
+	"github.com/pisati-platform/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 const consentPage = "/_/indieauth/consent"

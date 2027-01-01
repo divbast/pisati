@@ -3,7 +3,7 @@
 
 package account
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Editor is the editor an account chooses for writing. Its zero value is the pad.
 type Editor uint8

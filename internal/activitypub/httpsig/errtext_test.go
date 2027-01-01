@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
 )
 
 // planted is text put into fields to see whether an error repeats it.

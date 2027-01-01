@@ -14,7 +14,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
-	"github.com/divbast/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/jobs"
 )
 
 // kept is a handler that keeps the messages of the records it is given.

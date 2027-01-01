@@ -3,7 +3,7 @@
 
 package app
 
-import "github.com/divbast/pisati/internal/crypto"
+import "github.com/pisati-platform/pisati/internal/crypto"
 
 // TOTPField is where each account's TOTP key is kept: users.totp_secret,
 // sealed with the keyring for the account's row, so that a key opens only

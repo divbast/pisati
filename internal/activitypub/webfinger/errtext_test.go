@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
 )
 
 // planted is text put into inputs to see whether an error repeats it.

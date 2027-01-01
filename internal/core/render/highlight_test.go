@@ -14,8 +14,8 @@ import (
 
 	"github.com/alecthomas/chroma/v3"
 
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 func TestHighlightUsesClassesOnly(t *testing.T) {

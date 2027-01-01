@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/web"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // oneClickBody is the body of an RFC 8058 POST.

@@ -6,7 +6,7 @@ package render_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 func TestLimits(t *testing.T) {

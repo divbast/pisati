@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 // TestInvalidsOf: every refusal an error from app holds is found, joined

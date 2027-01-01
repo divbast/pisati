@@ -6,8 +6,8 @@ package importfile
 import (
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // nameSlug returns the slug the file named name is given when its front

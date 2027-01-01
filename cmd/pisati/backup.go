@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // backupCmd is pisati backup.

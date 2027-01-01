@@ -3,7 +3,7 @@
 
 package blog
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Standing is what the site's admins decided of a blog: normal, hidden
 // or suspended. Only an admin changes it, apart from the writer's

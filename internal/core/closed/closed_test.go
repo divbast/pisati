@@ -6,7 +6,7 @@ package closed_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // colour is a closed set of three, counted from red.

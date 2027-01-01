@@ -12,9 +12,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // FuzzOpen holds Open to its contract on any input: it never panics, and

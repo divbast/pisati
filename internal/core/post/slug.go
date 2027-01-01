@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // The ways a slug is refused. Each is returned as it is, so its message

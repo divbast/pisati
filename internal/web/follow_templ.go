@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // fediverseBox is what a blog's home and post pages show of a blog on the
 // fediverse, and nothing for any other: its handle as plain text, and the

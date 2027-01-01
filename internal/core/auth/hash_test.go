@@ -17,8 +17,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // The known answers come from OpenSSL's HMAC-SHA-256 and Argon2's

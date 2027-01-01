@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 // pemOf reads a sample's publicKey.publicKeyPem, below the members named

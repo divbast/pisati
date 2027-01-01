@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/secretfile"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/secretfile"
 )
 
 // secretModes is what to do about a secret's file that others may change,

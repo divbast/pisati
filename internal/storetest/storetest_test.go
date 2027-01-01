@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/storetest"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/storetest"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // freshStore returns a store in a new state directory that Migrate has

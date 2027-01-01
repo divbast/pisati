@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	ia "github.com/divbast/pisati/internal/indieauth"
+	ia "github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func request() url.Values {

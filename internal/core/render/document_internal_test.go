@@ -6,7 +6,7 @@ package render
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
 )
 
 // These kinds occur only after parsing. Neither belongs in the editor.

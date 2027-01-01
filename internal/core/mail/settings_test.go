@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // TestParseHoldAndPostal: a hold of 0 to 1,440 minutes is kept and any

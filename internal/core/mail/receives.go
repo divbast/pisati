@@ -3,7 +3,7 @@
 
 package mail
 
-import "github.com/divbast/pisati/internal/core/account"
+import "github.com/pisati-platform/pisati/internal/core/account"
 
 // Confirmation is whether an address is confirmed: its holder opened the
 // link sent to it. The zero Confirmation is Unconfirmed.

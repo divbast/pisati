@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/passkeytest"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/passkeytest"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // TestCodeOrPasskeyOnSecurityPage: the security page of an account with

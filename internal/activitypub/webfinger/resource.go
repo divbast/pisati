@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 // ErrResource is returned by ParseResource for a resource that is neither

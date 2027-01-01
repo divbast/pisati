@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
 	east "github.com/yuin/goldmark/v2/extension/ast"

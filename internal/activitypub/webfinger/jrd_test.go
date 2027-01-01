@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what Encode gives now")

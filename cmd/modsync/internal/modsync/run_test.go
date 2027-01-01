@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/cmd/modsync/internal/modsync"
+	"github.com/pisati-platform/pisati/cmd/modsync/internal/modsync"
 )
 
 // The four files modsync reads, from the repository's root. It writes

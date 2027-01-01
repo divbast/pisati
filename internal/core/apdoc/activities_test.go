@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/core/apdoc"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/core/apdoc"
 )
 
 // followOf is the follow follower sent to the test blog's actor.

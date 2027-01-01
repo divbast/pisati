@@ -10,10 +10,10 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/mailkit"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // multipartForm is the media type of a form posted as multipart, which

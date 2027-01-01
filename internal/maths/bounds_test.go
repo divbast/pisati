@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 // TestBounds runs in real time: testing/synctest cannot advance its

@@ -11,9 +11,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // rowBatch bounds how many rows one statement deletes or reads: a sweep

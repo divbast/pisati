@@ -26,7 +26,7 @@ import (
 	"time"
 
 	"github.com/divbast/ci/harness"
-	"github.com/divbast/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 )
 
 // The browser suite's mail relay is the one pin of Mailpit in this

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 // pprofPaths are the paths net/http/pprof serves that answer at once.

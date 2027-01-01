@@ -15,10 +15,10 @@ import (
 	"github.com/ogen-go/ogen/ogenerrors"
 	"github.com/ogen-go/ogen/validate"
 
-	"github.com/divbast/pisati/internal/api/apigen"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // lang is the language the API's problems are written in.

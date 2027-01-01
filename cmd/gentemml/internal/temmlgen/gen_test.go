@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/divbast/pisati/cmd/gentemml/internal/temmlgen"
+	"github.com/pisati-platform/pisati/cmd/gentemml/internal/temmlgen"
 )
 
 // maskURL is the \cancelto arrow as Temml's stylesheets inline it.

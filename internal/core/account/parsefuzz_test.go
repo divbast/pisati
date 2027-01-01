@@ -6,7 +6,7 @@ package account_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // spelt is a value of a closed set, as its String spells it.

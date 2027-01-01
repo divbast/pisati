@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // newTable returns a Table of size, failing the test on an error.

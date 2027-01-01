@@ -7,8 +7,8 @@ import (
 	"container/list"
 	"sync"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // agentChangesKept is how many sessions agentChanges remembers a change

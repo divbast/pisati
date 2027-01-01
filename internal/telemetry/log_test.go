@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 func TestLoggerJSONAndRedaction(t *testing.T) {

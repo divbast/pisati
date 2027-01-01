@@ -6,8 +6,8 @@ package mail_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 func address(t *testing.T, s string) mailkit.Address {
