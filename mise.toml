@@ -9,7 +9,7 @@
 "core:node" = "26.14.0"
 pnpm = "12.27.0"
 # For the secrets recipe, which scans the whole history
-"aqua:betterleaks/betterleaks" = "1.10.1"
+"aqua:betterleaks/betterleaks" = "2.0.3"
 
 "aqua:hadolint/hadolint" = "2.15.1"
 "aqua:koalaman/shellcheck" = "0.12.0"
