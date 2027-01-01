@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // CardWidth and CardHeight bound the frame's size in CSS pixels.

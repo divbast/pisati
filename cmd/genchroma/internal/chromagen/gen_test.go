@@ -15,7 +15,7 @@ import (
 	"github.com/alecthomas/chroma/v3"
 	"github.com/alecthomas/chroma/v3/styles"
 
-	"github.com/divbast/pisati/cmd/genchroma/internal/chromagen"
+	"github.com/pisati-platform/pisati/cmd/genchroma/internal/chromagen"
 )
 
 // style returns chroma's style name.

@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // liveSession stores a session in the database at state that expires in

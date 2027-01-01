@@ -7,9 +7,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // Sweep deletes every token that ended, or whose end came,

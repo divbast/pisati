@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/divbast/pisati/internal/core/apdoc"
+	"github.com/pisati-platform/pisati/internal/core/apdoc"
 )
 
 // FuzzContent checks that Content never panics, that it refuses only

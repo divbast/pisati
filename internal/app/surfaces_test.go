@@ -11,14 +11,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/access"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/access"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // ruleLine is one line of the read rule's hand-written table,

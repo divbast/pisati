@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/logtest"
-	"github.com/divbast/pisati/internal/testtier"
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/logtest"
+	"github.com/pisati-platform/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // accountDeleted is the operator's record of an account deleted.

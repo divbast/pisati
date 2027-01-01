@@ -6,7 +6,7 @@ package blog_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 // TestStandingRoundTrip: each standing reads back from its spelling, and

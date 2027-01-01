@@ -14,15 +14,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/access"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/access"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // blogDeleted is the operator's record of a blog deleted, naming the blog

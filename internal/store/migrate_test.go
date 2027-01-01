@@ -21,12 +21,12 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // newestVersion is the version of Pisati's newest migration.

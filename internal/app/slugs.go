@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // slugChoice is what a post's slug is chosen from: the post's ID and

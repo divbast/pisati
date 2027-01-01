@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // setupForm is the setup page: its heading, the sentence under it, and a
 // plain form posting the setup token and the owner's username to /setup.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // approvedReserved is the list of reserved usernames exactly as it was

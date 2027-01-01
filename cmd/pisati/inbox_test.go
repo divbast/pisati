@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // inboxSend is a post to an inbox of a served site, as another server

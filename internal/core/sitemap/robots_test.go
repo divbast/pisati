@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/sitemap"
+	"github.com/pisati-platform/pisati/internal/core/sitemap"
 )
 
 // plan is the list the plan approves, spelt as it is there.

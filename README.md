@@ -11,8 +11,8 @@ read-only root filesystem as a non-root user.
 The project is at its first stage: the repository holds the image, its
 pipeline and a placeholder server that serves one page and a health
 endpoint, which the next stages replace with the app. Nothing is published
-to ghcr.io yet. The divbast organisation's settings, rulesets and Renovate
-wiring live in `divbast/infra`.
+to ghcr.io yet. The settings, rulesets and Renovate wiring of its GitHub
+organisation, `pisati-platform`, live in `pisati-platform/infra`.
 
 ## Base
 
@@ -93,18 +93,25 @@ string can never pass.
 
 ## The pipeline
 
-Three workflows, each a short caller of divbast/ci's reusable workflow of
-the same purpose, at one pinned release of it:
+Each workflow is a short caller of pisati-platform/ci's reusable workflow
+of the same purpose, at one pinned release of it, but `scorecard.yml`, and
+those started by hand:
 
-- `build.yml` calls `app-check.yml` on every push, pull request and daily
-  run: lint, the image built for amd64 and arm64 once every image the
-  Containerfile builds from is verified, the acceptance suite against each
-  under Docker and rootless Podman, and the scan. Its `required` job is the
-  one check `main`'s ruleset requires. It publishes nothing.
+- `build.yml` calls `app-check.yml` on every pull request, in the merge
+  queue and once a day: lint, the image built for amd64 and arm64 once every
+  image the Containerfile builds from is verified, the acceptance suite
+  against each under Docker and rootless Podman, and the scan. Its
+  `required` job is the one check `main`'s ruleset requires. It publishes
+  nothing.
 - `renovate.yml` runs Renovate, as below.
-- `stall.yml` fails when a Renovate pull request has been open more than 14
+- `stall.yml` fails when a Renovate pull request has been open more than 3
   days or red or pending for more than a day, or when Renovate has not
-  succeeded in a day.
+  succeeded in two days.
+- `codeql.yml` and `scorecard.yml` run CodeQL and OpenSSF Scorecard after
+  every merge to `main` and once a week.
+
+`main` takes changes only from its merge queue, which tests each pull
+request on top of `main` and of the ones ahead of it.
 
 ## Dependency updates
 
@@ -112,33 +119,33 @@ Every input the Containerfile names is pinned by digest. A pin only moves
 through a pull request, and [Renovate](https://docs.renovatebot.com/) opens
 those: every morning, after every merge to `main`, whenever CI finishes on
 one of its branches and when the Dependency Dashboard issue is edited, from
-`.github/workflows/renovate.yml`, as the divbast org's `divbast-renovate`
+`.github/workflows/renovate.yml`, as the `pisati-platform-renovate`
 GitHub App. dhi.io answers nothing without a login, so `renovate.yml`
-passes Renovate the DHI login divbast/infra keeps here.
+passes Renovate the DHI login pisati-platform/infra keeps here.
 
-Renovate merges its own pull requests once every check on one has passed,
-while the repository variable `PISATI_AUTOMERGE` is `enabled`. A new major
-version of divbast/ci and a raise of `go.mod`'s `go` line first wait for
-approval on the Dependency Dashboard. Any other value of the variable, or
-none, stops merging from the next run:
+Renovate adds its own pull requests to the merge queue once every check on
+one has passed, while the repository variable `PISATI_AUTOMERGE` is
+`enabled`. A new major version of pisati-platform/ci and a raise of
+`go.mod`'s `go` line first wait for approval on the Dependency Dashboard.
+Any other value of the variable, or none, stops that from the next run:
 
     gh variable set PISATI_AUTOMERGE --body disabled
 
-It merges with a squash, which GitHub signs, because `main` accepts only
-signed commits. The App, the `renovate` environment holding its key,
-`PISATI_AUTOMERGE` and this repository's rulesets are managed from
-[divbast/infra](https://github.com/divbast/infra).
+The queue merges with a merge commit, which GitHub signs, because `main`
+accepts only signed commits. The App, the `renovate` environment holding its
+key, `PISATI_AUTOMERGE` and this repository's rulesets are managed from
+[pisati-platform/infra](https://github.com/pisati-platform/infra).
 
 ## Development
 
-- `just setup` fetches divbast/ci into `.ci/` at the commit the workflows
-  pin, then installs the pinned toolchain from `mise.toml` and the front
-  end's packages from `pnpm-lock.yaml`.
+- `just setup` fetches pisati-platform/ci into `.ci/` at the commit the
+  workflows pin, then installs the pinned toolchain from `mise.toml` and the
+  front end's packages from `pnpm-lock.yaml`.
 - `just scan` reads the published image with
   [skopeo](https://github.com/containers/skopeo), which must be on `PATH`;
   so must it for `just ci`.
 - `just build` builds the image locally, without verifying the images it
-  builds from; `just ci-tools && .ci/bin/divbast-verify-images` does.
+  builds from; `just ci-tools && .ci/bin/pisati-verify-images` does.
 - `just test` builds, then runs the acceptance suite against the image,
   under `ENGINE`, docker unless it says podman.
 - `just lint` runs every lint gate, and needs a running Docker daemon
@@ -154,8 +161,8 @@ signed commits. The App, the `renovate` environment holding its key,
 - `just ci` runs every gate, the scan included. Run it before committing.
 
 The recipes that call GitHub, pinact's and zizmor's, read a fine-grained
-personal access token from `GITHUB_TOKEN`: divbast/ci's README says which,
-and how to pass it.
+personal access token from `GITHUB_TOKEN`: pisati-platform/ci's README says
+which, and how to pass it.
 
 ## AI/LLM Disclosure
 

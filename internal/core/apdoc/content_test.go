@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/apdoc"
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/apdoc"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // contentCases are the inputs TestContentTable checks, and the seeds of

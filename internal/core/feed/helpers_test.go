@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/feed"
+	"github.com/pisati-platform/pisati/internal/core/feed"
 )
 
 // tehran is a zone away from UTC, so a test sees whether times are

@@ -12,7 +12,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riversqlite"
 	"github.com/riverqueue/river/rivermigrate"
 
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // ErrSchemaOlder is a database whose schema is older than this Pisati's:

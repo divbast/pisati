@@ -8,8 +8,8 @@ import (
 
 	"go.uber.org/goleak"
 
-	"github.com/divbast/pisati/internal/fedtest"
-	"github.com/divbast/pisati/internal/storetest"
+	"github.com/pisati-platform/pisati/internal/fedtest"
+	"github.com/pisati-platform/pisati/internal/storetest"
 )
 
 // templateDB is the database at Pisati's schema that the package's tests

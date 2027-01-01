@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // emailPath is the address of the email page of the post id, with rest

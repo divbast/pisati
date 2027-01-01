@@ -8,8 +8,8 @@ import (
 	"encoding/hex"
 	"runtime/debug"
 
-	"github.com/divbast/pisati/internal/core/render"
-	coresite "github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	coresite "github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // renderModules returns the modules whose code decides what a render

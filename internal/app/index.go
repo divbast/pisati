@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/search"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/search"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // audience is whose search reads a search document, as search_docs spells

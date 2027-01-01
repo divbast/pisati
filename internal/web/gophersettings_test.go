@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/gophersite"
-	sitecfg "github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	sitecfg "github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // gopherOrigin is where the Gopher tests' sites serve Gopher.

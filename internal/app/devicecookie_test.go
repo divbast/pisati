@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/app"
 )
 
 // FuzzParseDeviceCookie: a value ParseDeviceCookie takes is 1 to 20

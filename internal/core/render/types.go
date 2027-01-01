@@ -16,8 +16,8 @@ import (
 	"errors"
 	"regexp"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // Trust is which set of HTML a writer's posts may hold. The zero Trust

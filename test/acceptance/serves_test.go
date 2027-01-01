@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // htmlType is the Content-Type of every page the site renders.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // TestAnswerPageShowsWhatItNames: the page a provider's callback sends

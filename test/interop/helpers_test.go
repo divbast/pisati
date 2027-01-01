@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/test/interop"
+	"github.com/pisati-platform/pisati/test/interop"
 )
 
 // pollEvery is how often a wait asks again whether what it waits for has

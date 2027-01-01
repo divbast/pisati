@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/cmd/modsync/internal/modsync"
+	"github.com/pisati-platform/pisati/cmd/modsync/internal/modsync"
 )
 
 // FuzzParseMod checks that any input, as go mod edit -json might print
@@ -18,7 +18,7 @@ import (
 func FuzzParseMod(f *testing.F) {
 	for _, seed := range []string{
 		`{"Module": {"Path": "example.com/root"}, "Go": "1.27.0", "Require": [{"Path": "go.uber.org/goleak", "Version": "v1.3.0"}, {"Path": "golang.org/x/sys", "Version": "v0.50.0", "Indirect": true}]}`,
-		`{"Replace": [{"Old": {"Path": "github.com/divbast/ci"}, "New": {"Path": "../../.ci"}}, {"Old": {"Path": "a.example/m", "Version": "v1.0.0"}, "New": {"Path": "b.example/m", "Version": "v1.1.0"}}]}`,
+		`{"Replace": [{"Old": {"Path": "github.com/pisati-platform/ci"}, "New": {"Path": "../../.ci"}}, {"Old": {"Path": "a.example/m", "Version": "v1.0.0"}, "New": {"Path": "b.example/m", "Version": "v1.1.0"}}]}`,
 		`{"Exclude": [{"Path": "go.uber.org/goleak", "Version": "v1.3.1"}]}`,
 		`{"Require": [{"Path": "a.example/m", "Version": "v1.0"}]}`,
 		`{} {}`,

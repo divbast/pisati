@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // What the search tests ask for: a Latin word and one Han character of

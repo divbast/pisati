@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/sitemap"
+	"github.com/pisati-platform/pisati/internal/core/sitemap"
 )
 
 // update rewrites the golden files from what the package writes now:

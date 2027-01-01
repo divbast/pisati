@@ -20,9 +20,9 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // River's own intervals, which Pisati leaves as they are: its scheduler

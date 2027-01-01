@@ -11,7 +11,7 @@ import (
 
 	xhtml "golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 func TestMathSwap(t *testing.T) {

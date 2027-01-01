@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# CodeQL over this repository, through pisati-platform/ci's codeql.yml: each
+# merge to main, and every week, since CodeQL's queries change while the
+# code does not.
+name: codeql
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '53 3 * * 1'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  codeql:
+    name: codeql
+    uses: pisati-platform/ci/.github/workflows/codeql.yml@fb8c5b2969d8a8d7134a1f5d716cbf9c214bb898 # v1.1.0
+    with:
+      languages: '["go","javascript-typescript","actions"]'
+    permissions:
+      contents: read
+      security-events: write # upload the findings

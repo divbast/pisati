@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // healthWithin bounds pisati health's one request: an engine's health

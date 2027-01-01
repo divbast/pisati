@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/outbound"
 )
 
 // ClientDetails describes an app for consent and redirect checks.

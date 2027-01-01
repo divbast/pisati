@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
 )
 
 func docJSON(t *testing.T, r *render.Renderer, text string, sw render.MathsSwitch) string {

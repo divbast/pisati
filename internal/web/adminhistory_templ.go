@@ -16,7 +16,7 @@ import templruntime "github.com/a-h/templ/runtime"
 import (
 	"time"
 
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // adminHistoryContent is a page of the history: each entry, the newest

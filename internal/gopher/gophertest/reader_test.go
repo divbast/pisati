@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
 )
 
 // plus frames data as a Gopher+ answer of its exact length.

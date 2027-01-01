@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // signatureWindow is how far a signature's date may be from Pisati's

@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // manageWorld is a sign-in world with the enrolment, the step-up and the

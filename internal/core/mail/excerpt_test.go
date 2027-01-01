@@ -10,7 +10,7 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // para returns a paragraph of n words.

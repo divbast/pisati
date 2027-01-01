@@ -3,7 +3,7 @@
 
 package mail
 
-import "github.com/divbast/pisati/internal/mailkit"
+import "github.com/pisati-platform/pisati/internal/mailkit"
 
 // Owner is which account holds a proposed address already, as the
 // address's keyed hash finds it. The zero Owner is unspecified.

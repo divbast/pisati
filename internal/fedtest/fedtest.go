@@ -42,8 +42,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
-	"github.com/divbast/pisati/internal/outbound"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/outbound"
 )
 
 // window is how far a signature's date may be from the fediverse's clock,

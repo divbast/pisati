@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/indieauth"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // AccountValues are the values an account message names. Each kind

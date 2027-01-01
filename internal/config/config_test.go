@@ -27,8 +27,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 const baseURL = "https://blog.example.org"

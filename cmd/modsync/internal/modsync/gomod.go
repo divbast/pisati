@@ -75,7 +75,7 @@ type replacement int
 
 const (
 	// byDirectory is a directory, as test/acceptance replaces
-	// github.com/divbast/ci with the checkout just setup makes.
+	// github.com/pisati-platform/ci with the checkout just setup makes.
 	byDirectory replacement = iota + 1
 	// byModule is another module, at a version.
 	byModule

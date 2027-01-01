@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/search"
+	"github.com/pisati-platform/pisati/internal/core/search"
 )
 
 // FuzzParseQuery holds ParseQuery's promises for any text: it never

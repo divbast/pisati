@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 func TestRefusalStatus(t *testing.T) {

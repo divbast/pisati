@@ -35,8 +35,8 @@ import (
 	"github.com/riverqueue/river/riverdriver/riversqlite"
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // ErrInvalid is something New or InsertTx refuses: a missing dependency,

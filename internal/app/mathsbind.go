@@ -7,9 +7,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 // mathsOutcome says how a render's maths ended: every span drawn, or

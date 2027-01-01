@@ -6,8 +6,8 @@ package web
 import (
 	"net/http"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // flowToken returns the token that r's flow cookie holds, parsed with

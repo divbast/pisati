@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // LongestLife is the longest a token may last from when it is made: an

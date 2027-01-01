@@ -10,12 +10,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/core/plaintext"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/core/plaintext"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
 )
 
 // origin is the server every menu test builds for.

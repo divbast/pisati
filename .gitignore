@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-# divbast/ci, checked out by `just setup` at the commit the workflows pin
+# pisati-platform/ci, checked out by `just setup` at the commit the workflows pin
 .ci/
 .agents/
 .superpowers/

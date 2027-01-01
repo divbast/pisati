@@ -3,7 +3,7 @@
 
 package blog
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Visibility is who may read a blog. The zero Visibility is unspecified:
 // String spells it "", and ParseVisibility never returns it.

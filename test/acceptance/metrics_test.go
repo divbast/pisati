@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // promType starts each metric's TYPE line in Prometheus' text format.

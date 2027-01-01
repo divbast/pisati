@@ -6,8 +6,8 @@ package mail_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // kindList is the plan's list of message kinds, in its order, with each

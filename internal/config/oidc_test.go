@@ -12,7 +12,7 @@ import (
 	"testing/fstest"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // providerEnv is the environment of a site with an OIDC provider, every

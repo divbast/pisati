@@ -16,14 +16,14 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/mailkit"
-	"github.com/divbast/pisati/internal/relay"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // ChunkDeps is what NewChunkWorker builds a ChunkWorker from: the store

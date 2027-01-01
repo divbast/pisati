@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
 )
 
 var fuzzTypes = []gopher.Type{

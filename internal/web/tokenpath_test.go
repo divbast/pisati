@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 // aToken is a value of a token's form: 43 characters of base64url, as a

@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/app"
 )
 
 // diskOf returns the bytes of the database file of w's store and of its

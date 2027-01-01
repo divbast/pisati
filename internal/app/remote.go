@@ -12,10 +12,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // RemoteActor is an account on another server, as Pisati holds it: its row,

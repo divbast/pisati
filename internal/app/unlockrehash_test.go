@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/access"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/logtest"
-	"github.com/divbast/pisati/internal/testtier"
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/access"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/logtest"
+	"github.com/pisati-platform/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // todaysHash is how a hash made with auth.DefaultParams, under the test

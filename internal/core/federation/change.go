@@ -3,7 +3,7 @@
 
 package federation
 
-import "github.com/divbast/pisati/internal/core/account"
+import "github.com/pisati-platform/pisati/internal/core/account"
 
 // PostState is what federation needs to know of a post at one moment, on
 // either side of a change. Its zero value is a post that is not public:

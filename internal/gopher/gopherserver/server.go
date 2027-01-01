@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/divbast/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher"
 )
 
 // Handler answers one request. The context ends at the exchange's

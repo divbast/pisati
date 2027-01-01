@@ -28,9 +28,9 @@ import (
 	"go.uber.org/goleak"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/telemetry"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/telemetry"
 )
 
 func TestNoOTLPWhenUnset(t *testing.T) {

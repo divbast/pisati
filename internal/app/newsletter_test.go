@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 )
 
 // newsWorld is a blog world whose site sends mail, with the blogs'

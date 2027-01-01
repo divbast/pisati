@@ -50,13 +50,13 @@ jobs:
 
       # dhi.io answers nothing without a login, and the build reads the
       # Docker Hardened Images the Containerfile builds from. The same
-      # username and token build.yml gives divbast/ci's app-check.yml.
+      # username and token build.yml gives pisati-platform/ci's app-check.yml.
       - name: Log in to dhi.io
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: dhi.io
           username: ${{ vars.DHI_USERNAME }}
-          password: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] the repository's DHI_TOKEN, as build.yml passes it to divbast/ci; this workflow is dispatched by hand
+          password: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] the repository's DHI_TOKEN, as build.yml passes it to pisati-platform/ci; this workflow is dispatched by hand
 
       - run: just build
 

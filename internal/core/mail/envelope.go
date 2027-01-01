@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // The longest a sender's name and a subject are, in characters.

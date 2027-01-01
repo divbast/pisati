@@ -16,15 +16,15 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
-	"github.com/divbast/pisati/internal/mailview"
-	"github.com/divbast/pisati/internal/relay"
-	"github.com/divbast/pisati/internal/relay/relaytest"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailview"
+	"github.com/pisati-platform/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // stopAfter is a relay that passes each message on to its inner relay,

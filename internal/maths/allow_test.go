@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 func TestAllowListRefusesForeignMarkup(t *testing.T) {

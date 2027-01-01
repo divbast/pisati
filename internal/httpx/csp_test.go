@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // richCSP is the strict policy over https, widened as a rich post's page

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
 )
 
 // serve answers one connection on a loopback listener: it reads the

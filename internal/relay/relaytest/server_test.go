@@ -6,7 +6,7 @@ package relaytest_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 )
 
 // TestCloseWithNoClient: a server started and closed with no connection

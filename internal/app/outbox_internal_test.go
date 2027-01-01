@@ -7,8 +7,8 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // QueueOutbox queues e through j in a write transaction of s, as a change

@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/maths"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // postJobsFor returns the rerender jobs w's posts queued for the post

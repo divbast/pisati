@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	sitecfg "github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/fedtest"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	sitecfg "github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/fedtest"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // activityIDs numbers the activities the tests send, so that no two

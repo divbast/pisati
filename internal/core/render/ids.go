@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // BasePath is where a blog's pages sit on the site: / for a blog served

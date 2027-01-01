@@ -6,7 +6,7 @@ package admin_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/admin"
+	"github.com/pisati-platform/pisati/internal/core/admin"
 )
 
 // TestKindRoundTrip: each kind of history entry is spelt as the history

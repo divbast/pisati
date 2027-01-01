@@ -7,10 +7,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/store/storedb"
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // FactorAsk is what a change that asks for the account's second factor

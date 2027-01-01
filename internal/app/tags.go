@@ -10,9 +10,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // recordTags replaces the tags the post id, in state, records, in the

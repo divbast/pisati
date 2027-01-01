@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // Priority is which messages a Pacer serves first. The zero Priority is

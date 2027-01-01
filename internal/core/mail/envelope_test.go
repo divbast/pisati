@@ -10,8 +10,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // accountKinds and blogKinds are the kinds each constructor takes.

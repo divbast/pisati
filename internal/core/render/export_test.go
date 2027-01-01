@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/alecthomas/chroma/v3"
-	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
 )
 
 // CleanForTest runs step (4) of the pipeline on h: the style filter, for

@@ -4,13 +4,12 @@
 package main
 
 import (
-	"net"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/relay/relaytest"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestServeLogsRelay: pisati serve says once as it starts that mail goes
@@ -57,21 +56,9 @@ func TestServeLogsRelay(t *testing.T) {
 // pisati serve's start nor /healthz, which serve waits on.
 func TestHealthzIgnoresRelay(t *testing.T) {
 	testtier.Slow(t)
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr, ok := l.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("a TCP listener is at %T", l.Addr())
-	}
-	port := addr.Port
-	if err := l.Close(); err != nil {
-		t.Fatal(err)
-	}
 	s := newSite(t)
 	s.env["PISATI_SMTP_HOST"] = "127.0.0.1"
-	s.env["PISATI_SMTP_PORT"] = strconv.Itoa(port)
+	s.env["PISATI_SMTP_PORT"] = strconv.Itoa(freePorts(t, 1)[0])
 	s.env["PISATI_SMTP_SECURITY"] = "tls"
 	s.env["PISATI_SMTP_USERNAME"] = mailTestUser
 	s.env["PISATI_SMTP_SENDER"] = "noreply@blog.example"

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
 )
 
 // rfc9530Body is the body of RFC 9530's examples, Appendix B.1: 19 bytes,

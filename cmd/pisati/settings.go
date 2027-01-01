@@ -12,12 +12,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/render"
-	coresite "github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	coresite "github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // settingsCmd is pisati settings.

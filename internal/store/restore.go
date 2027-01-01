@@ -16,8 +16,8 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // ErrCorrupt is a database that PRAGMA integrity_check finds fault with.

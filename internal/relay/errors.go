@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // The failures a Relay reports. Open's and Send's errors wrap them, in a

@@ -17,10 +17,10 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 func TestSealOpenRoundTrip(t *testing.T) {

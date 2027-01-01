@@ -3,23 +3,23 @@
 
 set shell := ["mise", "exec", "--", "bash", "-euo", "pipefail", "-c"]
 
-# The acceptance recipe below replaces the one divbast/ci's app.just defines
+# The acceptance recipe below replaces the one pisati-platform/ci's app.just defines
 set allow-duplicate-recipes := true
 
 # The image's name, without its registry: everything below is named from it
 APP := "pisati"
 
-# What divbast/ci's app recipes act on: the engine, the image the build
+# What pisati-platform/ci's app recipes act on: the engine, the image the build
 # writes and the acceptance suite runs, where archive writes it and scan
 # reads it, and the published image scan compares it with. IMAGE is a
 # plain value, so `just IMAGE=<image> acceptance` tests another image.
 ENGINE := env_var_or_default("ENGINE", "docker")
 IMAGE := "localhost/" + APP + ":dev"
 ARCHIVE := env_var_or_default("ARCHIVE", "/tmp/" + APP + "-image.tar")
-PUBLISHED := env_var_or_default("PUBLISHED", "ghcr.io/divbast/" + APP + ":latest")
+PUBLISHED := env_var_or_default("PUBLISHED", "ghcr.io/pisati-platform/" + APP + ":latest")
 
-# build, acceptance, test, archive, scan and app-lint come from divbast/ci's
-# app.just, and the other lint recipes but the Go ones below from its
+# build, acceptance, test, archive, scan and app-lint come from
+# pisati-platform/ci's app.just, and the other lint recipes but the Go ones below from its
 # common.just. Each is run from a recipe's body, never named as a
 # dependency, so `just setup` still runs before .ci exists.
 import? '.ci/just/common.just'
@@ -30,7 +30,7 @@ import? '.ci/just/app.just'
 default:
     @just --list
 
-# Fetch divbast/ci at the commit the workflows pin, then install the toolchain and packages
+# Fetch pisati-platform/ci at the commit the workflows pin, then install the toolchain and packages
 setup: ci-checkout
     #!/usr/bin/env bash
     # Not through the mise exec shell: this is what installs what it runs
@@ -39,16 +39,16 @@ setup: ci-checkout
     # Exactly the packages pnpm-lock.yaml records, or nothing at all
     mise exec -- pnpm install --frozen-lockfile
 
-# Fetch divbast/ci at the commit the workflows pin, into .ci, and nothing else
+# Fetch pisati-platform/ci at the commit the workflows pin, into .ci, and nothing else
 ci-checkout:
     #!/usr/bin/env bash
     # Not through the mise exec shell, which would first install what is missing
     set -euo pipefail
-    # The one commit the workflows call divbast/ci at, spelt in any case
-    uses="^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[\"']?divbast/ci/[^@[:space:]\"']+@[^[:space:]\"'#]+"
+    # The one commit the workflows call pisati-platform/ci at, spelt in any case
+    uses="^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*[\"']?pisati-platform/ci/[^@[:space:]\"']+@[^[:space:]\"'#]+"
     sha=$(grep -hoiE "${uses}" .github/workflows/*.y*ml | sed 's/.*@//' | sort -u | paste -sd ' ' - || true)
     if [[ ! "${sha}" =~ ^[0-9a-f]{40}$ ]]; then
-        echo "ci-checkout: the workflows must call divbast/ci at one full commit SHA, not at: ${sha:-none}" >&2
+        echo "ci-checkout: the workflows must call pisati-platform/ci at one full commit SHA, not at: ${sha:-none}" >&2
         exit 1
     elif [[ "$(git -C .ci rev-parse HEAD 2>/dev/null || true)" == "${sha}" ]]; then
         echo "ci-checkout: .ci is already at ${sha}"
@@ -60,20 +60,20 @@ ci-checkout:
         exit 1
     fi
     git init -q .ci
-    git -C .ci fetch -q --depth 1 https://github.com/divbast/ci "${sha}"
+    git -C .ci fetch -q --depth 1 https://github.com/pisati-platform/ci "${sha}"
     git -C .ci checkout -q FETCH_HEAD && rm -rf .ci/bin
 
-# As divbast/ci's recipe of the same name, but from inside test/acceptance,
+# As pisati-platform/ci's recipe of the same name, but from inside test/acceptance,
 # which is a module of its own. ci-tools runs first every time, so the tool
 # is the one this checkout of ci builds. It runs from the body, and .ci is
 # named as a path rather than by ci's ci_dir, so that the justfile still
 # parses before .ci exists. pipefail keeps go test's exit status through
-# divbast-testcount.
+# pisati-testcount.
 
 # Run the acceptance suite against the image
 acceptance:
     {{ just_executable() }} ci-tools
-    set -o pipefail; ENGINE={{ ENGINE }} IMAGE={{ IMAGE }} go -C test/acceptance test -json -count=1 -timeout 90m ./... | .ci/bin/divbast-testcount
+    set -o pipefail; ENGINE={{ ENGINE }} IMAGE={{ IMAGE }} go -C test/acceptance test -json -count=1 -timeout 90m ./... | .ci/bin/pisati-testcount
 
 # The Go gates run under .golangci.yml, in place of ci's go-lint and
 # go-test. Each runs in the root module, the acceptance module and the
@@ -106,7 +106,7 @@ go-gates: _modules-in-step _one-suppression
     cd test/interop && golangci-lint run ./...
 
 # Renovate leaves test/acceptance alone, since its replace of
-# github.com/divbast/ci points at the checkout just setup makes, which
+# github.com/pisati-platform/ci points at the checkout just setup makes, which
 # Renovate's clone lacks. After each Go update of the root module,
 # Renovate runs cmd/modsync instead, which gives test/acceptance the
 # root's version, and the root go.sum's lines, of each module both
@@ -250,7 +250,7 @@ fast:
 
 # The checks that run no test: the compiler, Go lint and the front end's
 # checks, the document's lint, then reuse lint. reuse-lint comes from
-# divbast/ci, so it is called from the body, never as a dependency, and
+# pisati-platform/ci, so it is called from the body, never as a dependency, and
 # the justfile still parses before .ci exists.
 
 # Lint the OpenAPI document with vacuum's recommended rules, none turned off;
@@ -276,12 +276,12 @@ vuln:
 # each finding's rule, file, line and commit, and --redact keeps the value
 # itself out of the log. --ignore-gitleaks-allow reports a secret whatever
 # comment sits beside it, so no comment can wave one through. --config
-# takes divbast/ci's rules for Pisati: betterleaks' own, and one more for
-# an API token, which none of its own rules knows.
+# takes build/betterleaks.toml: betterleaks' own rules, and one more for an
+# API token, which none of its own rules knows.
 
 # Fail on a secret anywhere in the history of every ref
 secrets:
-    betterleaks git --config .ci/share/betterleaks/pisati.toml --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
+    betterleaks git --config build/betterleaks.toml --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
 
 # A front-end finding is fixed, or its rule switched off by name, with the
 # reason, in vite.config.ts or stylelint.config.mjs: neither a comment nor

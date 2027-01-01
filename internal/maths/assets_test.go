@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 // cssURL finds each url() value in a stylesheet, quoted or not. It

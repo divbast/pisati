@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // longest is an address of exactly MaxAddressBytes: a local part of

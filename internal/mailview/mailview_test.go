@@ -16,13 +16,13 @@ import (
 
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
-	"github.com/divbast/pisati/internal/mailview"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailview"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // update rewrites the golden files from what the package writes now:

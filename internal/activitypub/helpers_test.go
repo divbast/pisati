@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 // iri parses s, failing the test when ParseIRI refuses it.

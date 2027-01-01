@@ -6,10 +6,10 @@ module example.com/root/test/acceptance
 go 1.27.0
 
 require (
-	github.com/divbast/ci v0.0.0-00010101000000-000000000000
+	github.com/pisati-platform/ci v0.0.0-00010101000000-000000000000
 	example.com/extra v1.0.0
 	example.com/more v1.2.0
 	go.uber.org/goleak v1.3.0
 )
 
-replace github.com/divbast/ci => ../../.ci
+replace github.com/pisati-platform/ci => ../../.ci

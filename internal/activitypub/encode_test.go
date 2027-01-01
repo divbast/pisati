@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files from what Encode gives now")

@@ -21,7 +21,7 @@
 package blog
 
 import (
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // Name is a blog's name: exactly what a username may be, since usernames

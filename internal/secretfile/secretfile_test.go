@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/secretfile"
+	"github.com/pisati-platform/pisati/internal/secretfile"
 )
 
 // refusal is the error rules' Refuse gives: the Problem it was given.

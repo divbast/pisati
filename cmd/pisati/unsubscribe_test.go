@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestOneClickUnsubscribeMeetsThePageLimiter: pisati serve lets a mail

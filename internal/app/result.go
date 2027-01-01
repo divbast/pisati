@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // Result is what a step of a sign-in or of an enrolment comes to, when it

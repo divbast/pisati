@@ -11,7 +11,7 @@ import (
 	"net/http/pprof"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // Pprof mounts net/http/pprof's handlers on mux under /debug/pprof/ when s

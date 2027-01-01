@@ -11,9 +11,9 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/divbast/pisati/internal/embed"
-	"github.com/divbast/pisati/internal/testtier"
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/embed"
+	"github.com/pisati-platform/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 const helloCard = embed.CardPrefix + "/uma/hello"

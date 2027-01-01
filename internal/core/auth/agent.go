@@ -6,7 +6,7 @@ package auth
 import (
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // MaxAgentBytes is how much of a User-Agent ReadAgent reads: its first

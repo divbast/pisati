@@ -19,13 +19,13 @@ import (
 	"github.com/riverqueue/river"
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/post"
-	sitecfg "github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/logtest"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	sitecfg "github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/logtest"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // searchBlog makes uma's public blog, titled Uma's notes, with two

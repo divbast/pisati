@@ -8,7 +8,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/feed"
+	"github.com/pisati-platform/pisati/internal/core/feed"
 )
 
 // page is the post every TestAbsolute case sits on.

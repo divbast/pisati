@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // TestRolesListsEveryRole: Roles lists every role once, from the fewest

@@ -16,7 +16,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 // The errors the builders return. An error wrapping ErrAddress also

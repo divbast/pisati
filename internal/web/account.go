@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The forms of the sign-in and security page, each posting to its own

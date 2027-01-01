@@ -10,14 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/core/plaintext"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/gopher"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/core/plaintext"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // post answers ask for the post or page at a: its text, plain or as

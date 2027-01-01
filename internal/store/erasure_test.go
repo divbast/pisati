@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // The words of the document TestDeletedPostLeavesNoIndexBytes erases, each

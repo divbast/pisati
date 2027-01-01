@@ -11,8 +11,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // windowKept is how long after its last request a mail window is kept:

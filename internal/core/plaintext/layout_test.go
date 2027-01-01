@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/plaintext"
+	"github.com/pisati-platform/pisati/internal/core/plaintext"
 )
 
 // update rewrites the golden files from what Layout gives now:

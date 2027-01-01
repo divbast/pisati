@@ -18,13 +18,13 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/maths"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // queuedJobs is a Jobs that queues nothing and records each job it is

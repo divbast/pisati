@@ -11,7 +11,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/feed"
+	"github.com/pisati-platform/pisati/internal/core/feed"
 )
 
 // MaxURLs is how many addresses one sitemap file may hold, and how many

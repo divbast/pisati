@@ -16,8 +16,8 @@ import templruntime "github.com/a-h/templ/runtime"
 import (
 	"strconv"
 
-	"github.com/divbast/pisati/internal/web/icons"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/icons"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // layout is every page around its content: the head, with the front

@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // setupPath is the setup page, where a visitor with the setup token makes

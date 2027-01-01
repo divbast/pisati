@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // The limits on an account's tokens and their records.

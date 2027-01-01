@@ -6,7 +6,7 @@ package testtier_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // recorder is a testing.TB that records the skips it is asked for. The

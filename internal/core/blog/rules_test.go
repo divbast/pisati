@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/blog"
 )
 
 func mustPerAccount(t *testing.T, s string) blog.PerAccount {

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/federation"
 )
 
 // documentPatterns are the paths of the federation's GET routes, as

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/gopher"
 )
 
 // item builds an item the test knows is valid.

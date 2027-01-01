@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // DeviceTokensKept is how many accounts' tokens a browser's device cookie

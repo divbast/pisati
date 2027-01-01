@@ -16,12 +16,12 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // TestSealedFieldsListTheFederationKey: the key an actor signs with is a

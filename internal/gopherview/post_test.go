@@ -12,12 +12,12 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/gopher/gophertest"
-	"github.com/divbast/pisati/internal/gopherview"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/gopher/gophertest"
+	"github.com/pisati-platform/pisati/internal/gopherview"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // TestPostText: a post's text has its title, its date in the blog's

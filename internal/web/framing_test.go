@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/testtier"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // TestNoResponseMayBeFramed: every response Pisati sends but an embed's

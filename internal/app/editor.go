@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/core/richdoc"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // ErrEditorBusy reports that the editor can retry an interrupted drawing.

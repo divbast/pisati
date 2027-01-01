@@ -6,7 +6,7 @@ package modsync_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/cmd/modsync/internal/modsync"
+	"github.com/pisati-platform/pisati/cmd/modsync/internal/modsync"
 )
 
 // TestCompareVersions checks the order semantic versioning gives module

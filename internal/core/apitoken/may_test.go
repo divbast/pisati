@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // The blogs the table's grants reach when they reach only some: blog 1

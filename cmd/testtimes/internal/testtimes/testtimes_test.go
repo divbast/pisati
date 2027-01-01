@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/cmd/testtimes/internal/testtimes"
+	"github.com/pisati-platform/pisati/cmd/testtimes/internal/testtimes"
 )
 
 // header is the line that opens the list of slow tests.

@@ -12,7 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // own is a token at its own position; same, one at the position of the

@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // update rewrites the golden files from what EncodeFlowed gives now:

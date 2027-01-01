@@ -26,14 +26,14 @@ import (
 	"testing"
 	"time"
 
-	apidoc "github.com/divbast/pisati/api"
-	"github.com/divbast/pisati/internal/api"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/apitoken"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/testtier"
-	"github.com/divbast/pisati/internal/web/msg"
+	apidoc "github.com/pisati-platform/pisati/api"
+	"github.com/pisati-platform/pisati/internal/api"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // The proofs here run every operation of the API through the whole chain

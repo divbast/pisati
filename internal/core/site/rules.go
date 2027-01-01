@@ -6,7 +6,7 @@ package site
 import (
 	"errors"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // The rules a Mode puts on the site. Each is returned as it is, so its

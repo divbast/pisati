@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/post"
-	"github.com/divbast/pisati/internal/core/render"
-	"github.com/divbast/pisati/internal/importfile"
+	"github.com/pisati-platform/pisati/internal/core/post"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/importfile"
 )
 
 // tagsIn returns the hashtags a text in a font holds, as the import's

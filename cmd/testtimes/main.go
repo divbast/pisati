@@ -22,7 +22,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/divbast/pisati/cmd/testtimes/internal/testtimes"
+	"github.com/pisati-platform/pisati/cmd/testtimes/internal/testtimes"
 )
 
 func main() {

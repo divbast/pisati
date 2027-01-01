@@ -13,9 +13,9 @@ import (
 
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 func TestNewRefusesInvalid(t *testing.T) {

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // The conditions of the lock on a state directory.

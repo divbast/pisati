@@ -15,7 +15,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/divbast/pisati/cmd/genicons/internal/icongen"
+	"github.com/pisati-platform/pisati/cmd/genicons/internal/icongen"
 )
 
 const (

@@ -6,8 +6,8 @@ package app_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // TestStepUpSentTwice: a step-up's form sent twice, both submits of the

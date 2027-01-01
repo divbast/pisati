@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/federation"
 )
 
 // maxFollowTemplate is the longest follow template of a server that

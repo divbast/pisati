@@ -7,7 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 const (

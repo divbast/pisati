@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // fakeHealthz serves /healthz on 127.0.0.1 at a free port, answering with

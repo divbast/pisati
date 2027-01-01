@@ -18,8 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // clientSecretSeed is the client secret the tests write: text, so that a

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // TestCSVCellTable: a cell that a spreadsheet would read as a formula

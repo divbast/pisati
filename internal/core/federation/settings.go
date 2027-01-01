@@ -8,8 +8,8 @@ import (
 	"net/netip"
 	"net/url"
 
-	"github.com/divbast/pisati/internal/core/closed"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // Mode is whom the site federates with. The zero Mode is ModeOpen.

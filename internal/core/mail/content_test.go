@@ -15,8 +15,8 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
-	"github.com/divbast/pisati/internal/core/feed"
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/feed"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // update rewrites the golden files from what the package gives now:

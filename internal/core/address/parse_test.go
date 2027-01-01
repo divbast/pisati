@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/address"
-	"github.com/divbast/pisati/internal/core/blog"
-	"github.com/divbast/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/blog"
+	"github.com/pisati-platform/pisati/internal/core/site"
 )
 
 // parseRow is a path and what Parse makes of it in a mode, with ownName

@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // chainBroken is the operator's record of an account's security log whose

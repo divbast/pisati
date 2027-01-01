@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/divbast/pisati/internal/httpx"
-	"github.com/divbast/pisati/internal/indieauth"
+	"github.com/pisati-platform/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/indieauth"
 )
 
 func (s *server) post(w http.ResponseWriter, r *http.Request) {

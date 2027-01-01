@@ -15,7 +15,7 @@ import (
 	tdparse "github.com/tdewolff/parse/v2"
 	"github.com/tdewolff/parse/v2/css"
 
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 // cssDecl is a declaration of one of Pisati's stylesheets: its file, its

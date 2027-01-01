@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/testtier"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // The setup tokens the tests write: text, so that a leak of one is easy

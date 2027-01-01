@@ -9,8 +9,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // noSubscriber is the row ID a delete is tried with when a token names no

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 // gopherEnv is the four gopher variables, every one given.

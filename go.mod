@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-module github.com/divbast/pisati
+module github.com/pisati-platform/pisati
 
 go 1.27.0
 

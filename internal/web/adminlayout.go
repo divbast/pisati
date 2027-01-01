@@ -10,9 +10,9 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // adminNavItem is a link of the panel's nav: its text, where it goes, and

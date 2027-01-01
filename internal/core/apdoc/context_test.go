@@ -10,8 +10,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/core/apdoc"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/core/apdoc"
 )
 
 // coreTerms are the members the documents use that the ActivityStreams

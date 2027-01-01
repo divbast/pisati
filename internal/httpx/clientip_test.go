@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // proxies are the trusted proxies TestClientIP and FuzzForwardedFor use:

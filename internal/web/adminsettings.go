@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/render"
-	coresite "github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/render"
+	coresite "github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // hostField is the field the embed hosts' forms name a host in.

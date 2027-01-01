@@ -9,10 +9,10 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/divbast/pisati/internal/activitypub/nodeinfo"
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/activitypub/nodeinfo"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // nodeInfoCaching is the Cache-Control of the NodeInfo document: any

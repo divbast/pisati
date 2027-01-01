@@ -23,8 +23,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
 )
 
 // The conditions NewAssets's errors report, besides the context's own

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/richdoc"
+	"github.com/pisati-platform/pisati/internal/core/richdoc"
 )
 
 func TestJSONShape(t *testing.T) {

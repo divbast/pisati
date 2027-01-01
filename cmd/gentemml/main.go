@@ -16,7 +16,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/divbast/pisati/cmd/gentemml/internal/temmlgen"
+	"github.com/pisati-platform/pisati/cmd/gentemml/internal/temmlgen"
 )
 
 const (

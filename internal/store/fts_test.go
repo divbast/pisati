@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // addAuthor stores an active account with the ID user and a blog of it

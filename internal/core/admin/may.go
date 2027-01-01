@@ -6,7 +6,7 @@ package admin
 import (
 	"fmt"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // Act is something done in the admin panel. The first five are done On

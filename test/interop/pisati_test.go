@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/test/interop"
+	"github.com/pisati-platform/pisati/test/interop"
 )
 
 // pisatiBase is the address of the lab's Pisati, as its base URL says.

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // sealHeader gives h the headers every answer of the API carries, and

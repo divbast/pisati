@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/web/msg"
+import "github.com/pisati-platform/pisati/internal/web/msg"
 
 // blogPostsContent is the list of a blog's posts: the blog's title; what
 // the page answers, as a post deleted; the links to a new post's pad, to

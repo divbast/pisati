@@ -6,7 +6,7 @@ package fedtest
 import (
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
 )
 
 // Each method here switches on one way the account misbehaves, from then

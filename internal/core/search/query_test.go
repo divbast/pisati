@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/search"
+	"github.com/pisati-platform/pisati/internal/core/search"
 )
 
 // quoted is what Words always gives: one or more strings in double

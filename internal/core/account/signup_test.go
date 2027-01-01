@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 func TestEntryFor(t *testing.T) {

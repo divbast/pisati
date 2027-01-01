@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/divbast/pisati/internal/storetest"
+	"github.com/pisati-platform/pisati/internal/storetest"
 	"go.uber.org/goleak"
 )
 
@@ -29,7 +29,7 @@ var proxied atomic.Int64
 
 // ignoreProxy is the goroutine the proxy's stand-in runs in, for the
 // whole package, which no test's check of its goroutines counts.
-var ignoreProxy = goleak.IgnoreAnyFunction("github.com/divbast/pisati/cmd/pisati.standInProxy")
+var ignoreProxy = goleak.IgnoreAnyFunction("github.com/pisati-platform/pisati/cmd/pisati.standInProxy")
 
 // standInProxy counts each connection ln takes, and closes it, until ln
 // closes; then it closes done. A connection it cannot close marks

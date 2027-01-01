@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // beforeSetUp reports whether the route of pattern, a method and a path,

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
 )
 
 // TestParseHandleTable checks which text is a handle, and what a handle

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	mp "github.com/divbast/pisati/internal/micropub"
+	mp "github.com/pisati-platform/pisati/internal/micropub"
 )
 
 //go:embed testdata/w3c/*

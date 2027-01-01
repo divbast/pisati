@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/apitoken"
+	"github.com/pisati-platform/pisati/internal/core/apitoken"
 )
 
 // TestLife: each life offered is spelt as its days, reads back, ends

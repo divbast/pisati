@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/auth"
 )
 
 // Methods is what an account holds to sign in with: how many passkeys and

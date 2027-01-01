@@ -14,9 +14,9 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // newsletterContent is a blog's newsletter page: its heading; that the

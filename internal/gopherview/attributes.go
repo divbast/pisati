@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/gophersite"
-	"github.com/divbast/pisati/internal/gopher"
+	"github.com/pisati-platform/pisati/internal/core/gophersite"
+	"github.com/pisati-platform/pisati/internal/gopher"
 )
 
 // shown is a menu ready to answer any ask: its lines, and the line that

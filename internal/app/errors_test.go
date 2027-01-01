@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/app"
 )
 
 // statusOf maps err as a transport does: it finds the app.Error in err's

@@ -6,7 +6,7 @@ package maths_test
 import (
 	"testing"
 
-	"github.com/divbast/pisati/internal/maths"
+	"github.com/pisati-platform/pisati/internal/maths"
 )
 
 func TestRestyle(t *testing.T) {

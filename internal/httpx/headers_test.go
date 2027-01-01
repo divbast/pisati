@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // strictCSP is the policy every response has unless its handler widens it,

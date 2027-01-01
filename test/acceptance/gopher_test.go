@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // Where Gopher is, in the image, when it is on: the port Pisati listens on,

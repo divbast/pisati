@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // TestDayOf: a Day is a calendar day in UTC, whatever the time's zone.

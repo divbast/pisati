@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/activitypub"
 )
 
 // TestFedifyQuirks runs each document of Fedify's list of interoperability

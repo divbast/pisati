@@ -3,7 +3,7 @@
 
 package site
 
-import "github.com/divbast/pisati/internal/core/closed"
+import "github.com/pisati-platform/pisati/internal/core/closed"
 
 // Mode is how many accounts and blogs the site serves. The zero Mode is
 // ModeMulti, the default; String spells each as the setting site.mode

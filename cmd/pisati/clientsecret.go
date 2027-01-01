@@ -11,9 +11,9 @@ import (
 	"io/fs"
 	"log/slog"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/explain"
-	"github.com/divbast/pisati/internal/secretfile"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/explain"
+	"github.com/pisati-platform/pisati/internal/secretfile"
 )
 
 // clientSecretFileMax bounds what serve reads of the OIDC client secret's

@@ -7,7 +7,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/divbast/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
 )
 
 // ActionsOf lets the external tests read the table of operations.

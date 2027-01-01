@@ -13,7 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/divbast/pisati/internal/throttle"
+	"github.com/pisati-platform/pisati/internal/throttle"
 )
 
 // fakeCounters is the tests' storage: one subject's counter and, when

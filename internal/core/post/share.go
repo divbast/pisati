@@ -7,7 +7,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // ShareLifetime is how long a share link works after it is made.

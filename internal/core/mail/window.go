@@ -6,7 +6,7 @@ package mail
 import (
 	"time"
 
-	"github.com/divbast/pisati/internal/core/closed"
+	"github.com/pisati-platform/pisati/internal/core/closed"
 )
 
 // Window is a limit on how many messages of one purpose go to one

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // BlogValues are the values a blog's confirmation names.

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/account"
 )
 
 // TestExportHoldsFederationAndNoKey: a blog on the fediverse has, in its

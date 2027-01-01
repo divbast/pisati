@@ -17,10 +17,10 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/relay"
-	"github.com/divbast/pisati/internal/relay/relaytest"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 )
 
 // TestRelayTLSPolicy: a message goes only over TLS 1.2 or newer, to a

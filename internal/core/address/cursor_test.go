@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/internal/core/address"
+	"github.com/pisati-platform/pisati/internal/core/address"
 )
 
 // TestCursorRoundTrip: a cursor reads back from its own text as the list

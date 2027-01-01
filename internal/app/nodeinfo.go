@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/divbast/pisati/internal/activitypub/nodeinfo"
-	"github.com/divbast/pisati/internal/core/account"
-	"github.com/divbast/pisati/internal/core/federation"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/activitypub/nodeinfo"
+	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // NodeInfoPath is where NodeInfo's document is served.

@@ -16,8 +16,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/ci/contract"
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/contract"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // mathsText is the post the render tests write: inline maths, a display

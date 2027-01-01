@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // account is what a flow here set up for one account: its username and

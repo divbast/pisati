@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/store"
-	"github.com/divbast/pisati/internal/store/storedb"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
 // ReplyToView is what the page of a reply-to confirmation link shows: the

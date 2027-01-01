@@ -13,7 +13,7 @@ package web
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/divbast/pisati/internal/app"
+import "github.com/pisati-platform/pisati/internal/app"
 
 // sitePageContent is a page of the site, About or Privacy, as a post of
 // a user is: its title, and its body, the render of its text.

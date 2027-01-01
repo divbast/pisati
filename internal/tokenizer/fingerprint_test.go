@@ -9,7 +9,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/divbast/pisati/internal/tokenizer"
+	"github.com/pisati-platform/pisati/internal/tokenizer"
 )
 
 // TestFingerprintNamesTheUnicodeTables: the identity an index is made

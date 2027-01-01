@@ -7,7 +7,7 @@ import (
 	_ "embed"
 	"strings"
 
-	"github.com/divbast/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/core/mail"
 )
 
 // The colours of highlighted code in HTML mail, which cmd/genchroma

@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/divbast/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/config"
 )
 
 func TestPasswordSignInSetting(t *testing.T) {

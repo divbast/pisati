@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // The fields every form may have, beside its own: nextField, the page a

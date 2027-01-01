@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/divbast/pisati/internal/activitypub/webfinger"
+	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
 )
 
 // FuzzParseHandle checks that a handle that parses writes itself in forms

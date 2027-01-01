@@ -10,13 +10,13 @@ import (
 
 	"github.com/riverqueue/river"
 
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/config"
-	"github.com/divbast/pisati/internal/crypto"
-	"github.com/divbast/pisati/internal/jobs"
-	"github.com/divbast/pisati/internal/mailview"
-	"github.com/divbast/pisati/internal/relay"
-	"github.com/divbast/pisati/internal/store"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
+	"github.com/pisati-platform/pisati/internal/crypto"
+	"github.com/pisati-platform/pisati/internal/jobs"
+	"github.com/pisati-platform/pisati/internal/mailview"
+	"github.com/pisati-platform/pisati/internal/relay"
+	"github.com/pisati-platform/pisati/internal/store"
 )
 
 // What pisati serve's log says of mail as it starts.

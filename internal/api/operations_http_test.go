@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	apidoc "github.com/divbast/pisati/api"
-	"github.com/divbast/pisati/internal/api/apigen"
-	"github.com/divbast/pisati/internal/core/site"
-	"github.com/divbast/pisati/internal/testtier"
+	apidoc "github.com/pisati-platform/pisati/api"
+	"github.com/pisati-platform/pisati/internal/api/apigen"
+	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 // The documented examples of the two operations that take a body.

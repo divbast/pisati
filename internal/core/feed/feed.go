@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/divbast/pisati/internal/core/render"
+	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
 // The media types of the two documents.

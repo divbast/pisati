@@ -9,8 +9,8 @@ import (
 
 	"github.com/k3a/html2text"
 
-	"github.com/divbast/pisati/internal/core/mail"
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // Parts is one message's subject and parts, ready to send.

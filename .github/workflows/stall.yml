@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-# The daily stall check, through divbast/ci's stall.yml: a Renovate pull
-# request that never goes green or never finishes, or Renovate itself
+# The daily stall check, through pisati-platform/ci's stall.yml: a
+# Renovate pull request that never goes green or never finishes, or Renovate itself
 # silent. A scheduled run's failure goes to whoever last edited the cron
 # line below.
 
@@ -10,9 +10,9 @@ name: stall
 
 on:
   schedule:
-    # Midway between two daily slots, which GitHub starts hours after
-    # build.yml's 20:47 UTC. Six minutes after the Lidarr image's stall
-    # check, so the two never start together.
+    # Midway between two daily runs, which GitHub starts hours after
+    # build.yml's 20:47 UTC, and clear of the other repositories' stall
+    # checks.
     - cron: '11 13 * * *'
   workflow_dispatch:
 
@@ -26,17 +26,15 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: divbast/ci/.github/workflows/stall.yml@f6478d3c441ad36aabcfcee5133f5235a3da1b08 # v7.19.0
+    uses: pisati-platform/ci/.github/workflows/stall.yml@fb8c5b2969d8a8d7134a1f5d716cbf9c214bb898 # v1.1.0
     with:
-      # No slots: they count the slots that should have published, and this
-      # repository publishes nothing to ghcr.io.
-      checks: '["open","stuck","renovate","lookups","starved","flaky"]'
-    # Everything stall.yml's job asks for, slots or not: a called job that
-    # asks for more than its caller grants fails.
+      checks: '["open","stuck","renovate","lookups","flaky"]'
+    # Everything stall.yml's job asks for: a called job that asks for more
+    # than its caller grants fails.
     permissions:
       contents: read # read main, compare commits, the repository's age
       pull-requests: read # list Renovate's pull requests
-      actions: read # list the Renovate and slot runs
+      actions: read # list the Renovate runs
       checks: read # read each pull request's check runs
       statuses: read # and its commit statuses
       packages: read # tell a private image from an absent one

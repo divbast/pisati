@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/divbast/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/web"
 )
 
 // TestStoreNothing checks a route marked with web.StoreNothing is stored

@@ -16,9 +16,9 @@ import (
 	"github.com/boombuler/barcode/qr"
 	"golang.org/x/net/html"
 
-	"github.com/divbast/pisati/internal/core/auth"
-	"github.com/divbast/pisati/internal/web"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/web"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // updateGolden rewrites the golden files from what the code draws now:

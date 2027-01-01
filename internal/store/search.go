@@ -11,7 +11,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
-	"github.com/divbast/pisati/internal/core/search"
+	"github.com/pisati-platform/pisati/internal/core/search"
 )
 
 // The searches of the two full-text indexes, written here rather than in

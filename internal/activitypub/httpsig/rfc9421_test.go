@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub/httpsig"
+	"github.com/pisati-platform/pisati/internal/activitypub/httpsig"
 )
 
 // handBase builds an RFC 9421 signature base by hand, from the RFC's rules

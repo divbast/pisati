@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // The cookies the site sets over plain http on localhost, whose values

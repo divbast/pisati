@@ -8,8 +8,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/core/federation"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/core/federation"
 )
 
 // Create returns the Create of a post's object, made by its author and

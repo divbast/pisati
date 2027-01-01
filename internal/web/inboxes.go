@@ -8,9 +8,9 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/divbast/pisati/internal/activitypub"
-	"github.com/divbast/pisati/internal/app"
-	"github.com/divbast/pisati/internal/httpx"
+	"github.com/pisati-platform/pisati/internal/activitypub"
+	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/httpx"
 )
 
 // inboxBodyLimit is the body limit of a post to an inbox: the most an

@@ -8,7 +8,7 @@ import (
 	"crypto/tls"
 	"strings"
 
-	"github.com/divbast/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // Step is a point a Check got past. The zero Step is unspecified: Check

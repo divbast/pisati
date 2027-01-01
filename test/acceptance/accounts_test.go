@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/divbast/ci/harness"
+	"github.com/pisati-platform/ci/harness"
 )
 
 // createdLine is all pisati user create alice --role owner prints on

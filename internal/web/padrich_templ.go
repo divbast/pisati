@@ -14,8 +14,8 @@ import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
 import (
-	"github.com/divbast/pisati/internal/web/icons"
-	"github.com/divbast/pisati/internal/web/msg"
+	"github.com/pisati-platform/pisati/internal/web/icons"
+	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
 // Keep the textarea visible until the editor has checked and mounted the document.

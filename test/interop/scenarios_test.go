@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/divbast/pisati/test/interop"
+	"github.com/pisati-platform/pisati/test/interop"
 )
 
 // The texts the scenarios publish. A titled post's text is longer than a
