@@ -31,6 +31,23 @@ export async function addAddress(page: Page, address: string, code: string): Pro
 }
 
 /**
+ * The address of the first link in text that starts with prefix, once the
+ * link works. Pisati stores a link's token only when the relay has
+ * accepted its message, so for a moment the relay holds a mail whose link
+ * does not work yet. No person opens a mail that fast; a test does.
+ * Asking for the link's page changes nothing, as a mail client's preview
+ * of it must not.
+ */
+export async function mailedLink(mail: Mail, text: string, prefix: string): Promise<string> {
+  const link = mail.link(text, prefix);
+  await expect(async () => {
+    const page = await fetch(link, { signal: AbortSignal.timeout(5000) });
+    expect(await page.text()).not.toContain("This link no longer works");
+  }).toPass({ timeout: 10_000 });
+  return link;
+}
+
+/**
  * Adds address to the account of page's session with code, takes the link
  * the confirmation mail carries, and confirms it, as the account's owner
  * does from the mail. It returns the link's address.
@@ -43,7 +60,7 @@ export async function confirmAddress(
 ): Promise<string> {
   await addAddress(page, address, code);
   const confirm = await mail.arrives(address, "confirm your email address");
-  const link = mail.link(confirm.text, `${new URL(page.url()).origin}/_/email/`);
+  const link = await mailedLink(mail, confirm.text, `${new URL(page.url()).origin}/_/email/`);
   await page.goto(link);
   await clickAndLoad(page, page.getByRole("button", { name: "Confirm" }));
   await expect(page.getByRole("status")).toContainText(

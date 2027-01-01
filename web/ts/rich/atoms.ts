@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
-import { Mark, type Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { emphasis, letter, marking, ordered } from "./marking.ts";
 
 // Keep these boundaries and the rune count in sync with render's
@@ -112,12 +112,38 @@ export function readable(parent: PMNode, index: number): boolean {
   const node = parent.child(index);
   const after = parent.maybeChild(index + 1);
   if (after !== null && opensAfter(node, after)) return false;
+  // What follows can need the marking of the whole line. Neither kind
+  // of token starts after this, so do not ask.
+  const before = boundary(parent, index, true);
+  if (!opens(before)) return false;
   const accepts = node.type.name === "hashtag" ? isTagHere : isMentionHere;
-  return accepts(
-    boundary(parent, index, true),
-    String(node.attrs["text"]),
-    boundary(parent, index, false),
-  );
+  return accepts(before, String(node.attrs["text"]), boundary(parent, index, false));
+}
+
+/** Say, for each token among nodes and in their order, whether the
+ * renderer would read it in a line of parent's kind that holds nodes. One
+ * it would not read counts as its text for the tokens after it. */
+export function readTokens(parent: PMNode, nodes: readonly PMNode[]): boolean[] {
+  const visible = [...nodes];
+  const keep: boolean[] = [];
+  // A fragment joins texts that share their marks, so a token's place
+  // in the line is not i. Walk the line beside the nodes: index is the
+  // child that holds the offset where the node starts. The line is made
+  // again only when a token becomes text, which can join its neighbours.
+  let line = parent.copy(Fragment.fromArray(visible));
+  let [start, index, before] = [0, 0, 0];
+  for (const [i, node] of visible.entries()) {
+    while (before + line.child(index).nodeSize <= start) before += line.child(index++).nodeSize;
+    const ok = !token(node) || readable(line, index);
+    if (token(node)) keep.push(ok);
+    if (!ok) {
+      visible[i] = plainToken(node);
+      line = parent.copy(Fragment.fromArray(visible));
+      [index, before] = [0, 0];
+    }
+    start += (visible[i] ?? node).nodeSize;
+  }
+  return keep;
 }
 
 export function plainToken(node: PMNode): PMNode {

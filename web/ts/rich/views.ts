@@ -7,7 +7,6 @@ import type { NodeView } from "@tiptap/pm/view";
 import type { Drawer, Drawn } from "./draw.ts";
 import { refusal } from "./mathsrule.ts";
 import { after, exitKey, onCommittedInput } from "./keys.ts";
-import { recolour } from "./runs.ts";
 
 /** Only the document and drawing endpoints supply checked MathML. Check
  * that their fragment has one math root before changing the live page. */
@@ -25,7 +24,7 @@ export interface View {
   readonly dispatch: (tr: Transaction) => void;
   readonly focus: () => void;
 }
-interface Box {
+export interface Box {
   readonly view: View;
   readonly data: Readonly<DOMStringMap>;
   readonly pos: () => number | undefined;
@@ -35,7 +34,7 @@ interface Box {
   readonly saved: Pick<WeakMap<PMNode["attrs"], Accepted>, "get" | "set">;
 }
 
-function label(text: string | undefined, field: HTMLElement) {
+export function label(text: string | undefined, field: HTMLElement) {
   const el = document.createElement("label");
   el.contentEditable = "false";
   el.className = "rich-field";
@@ -43,7 +42,7 @@ function label(text: string | undefined, field: HTMLElement) {
   return el;
 }
 
-function message() {
+export function message() {
   const el = document.createElement("span");
   el.className = "rich-note";
   el.setAttribute("role", "status");
@@ -101,6 +100,7 @@ function selection(
   };
 }
 
+const visible = /\P{White_Space}/u;
 const reasons = { pipe: "richInTable", line: "richOneLine", "not-one": "richNotOne" } as const;
 
 function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expression) => void) {
@@ -130,12 +130,21 @@ function controls(inline: boolean, { data, view, pos }: Box, write: (value: Expr
     const source = inline && !own.checked ? tex.value.trimStart() : tex.value;
     const why = refusal(source, inline ? (own.checked ? "display" : "inline") : "block", cell);
     mark(why === "" || why === "unfinished" ? "" : data[reasons[why]]);
-    if (why === "") write({ tex: source, display: own.checked });
+    // An empty box means no formula: the text at rest then holds none.
+    if (!visible.test(source)) write({ tex: "", display: own.checked });
+    else if (why === "") write({ tex: source, display: own.checked });
   };
   onCommittedInput(tex, edit);
   own.addEventListener("change", edit);
   exitKey(box, after(view, pos));
   return { ...selection(dom, box, tex), drawing, note, fields, mark };
+}
+
+function asText(source: string) {
+  const fallback = document.createElement("code");
+  fallback.className = "math-failed";
+  fallback.textContent = source;
+  return fallback;
 }
 
 function paint(
@@ -152,16 +161,21 @@ function paint(
   saved.set(node.attrs, accepted);
   let previous = "";
   const plain = (source: string) => {
-    const fallback = document.createElement("code");
-    fallback.className = "math-failed";
-    fallback.textContent = source;
-    drawing.replaceChildren(fallback);
+    drawing.replaceChildren(asText(source));
     previous = source ? (data["richPlain"] ?? "") : "";
     note.textContent = previous;
   };
   if (!setMathML(drawing, accepted.drawing)) plain(accepted.tex);
   return (next: PMNode) => {
     const { tex: source, display } = expression(next);
+    if (!visible.test(source)) {
+      // Nothing to draw, and no answer may bring an earlier formula back.
+      drawer.cancel(key);
+      drawing.replaceChildren();
+      note.textContent = previous = "";
+      saved.set(next.attrs, (accepted = { tex: source, display, drawing: "" }));
+      return;
+    }
     saved.set(next.attrs, accepted);
     if (!accepted.tex) drawing.textContent = source;
     note.textContent = data["richStale"] ?? "";
@@ -175,11 +189,8 @@ function paint(
         return;
       }
       if (result.state === "plain") plain(source);
-      else {
-        if (!setMathML(drawing, result.html)) return;
-        previous = "";
-        note.textContent = "";
-      }
+      else if (setMathML(drawing, result.html)) note.textContent = previous = "";
+      else return;
       accepted = { tex: source, display, drawing: result.state === "drawn" ? result.html : "" };
       saved.set(next.attrs, accepted);
     });
@@ -224,70 +235,6 @@ export function formula(node: PMNode, options: Box): NodeView {
           mark("");
           draw(next);
         }
-      }
-      return true;
-    },
-    destroy() {
-      drawer.cancel(key);
-    },
-  };
-}
-
-function languageField(info: string, view: View, pos: Box["pos"]) {
-  const language = document.createElement("input");
-  language.value = info;
-  // A language is a whole word. Taken letter by letter, "mathematica"
-  // would turn the code into a formula at its fourth letter.
-  language.addEventListener("change", () => {
-    const at = pos();
-    if (at !== undefined && view.state.doc.nodeAt(at)?.attrs["info"] !== language.value)
-      view.dispatch(view.state.tr.setNodeAttribute(at, "info", language.value));
-  });
-  exitKey(language, view);
-  return language;
-}
-
-export function code(node: PMNode, { view, pos, data, drawer, key, opened }: Box): NodeView {
-  const dom = document.createElement("div");
-  const pre = document.createElement("pre");
-  pre.classList.toggle("chroma", opened && node.attrs["html"] !== "");
-  const contentDOM = document.createElement("code");
-  pre.append(contentDOM);
-  let source = node.textContent;
-  let info = String(node.attrs["info"]);
-  const language = languageField(info, view, pos);
-  const title = label(data["richLanguage"], language);
-  const note = message();
-  note.contentEditable = "false";
-  dom.append(title, note, pre);
-  const draw = () => {
-    note.textContent = (info || pre.className ? data["richCodeStale"] : "") ?? "";
-    drawer.ask(key, { kind: "code", info, source }, (answer: Drawn) => {
-      const at = pos();
-      if (at === undefined) return;
-      const tr = recolour(view.state, at + 1, source, answer);
-      if (tr) {
-        pre.classList.toggle("chroma", answer.state === "drawn");
-        note.textContent = "";
-        view.dispatch(tr);
-      }
-    });
-  };
-  if (!opened && info && source) draw();
-  return {
-    dom,
-    contentDOM,
-    stopEvent: (event: { readonly target: unknown }) => event.target === language,
-    ignoreMutation: (mutation: { readonly target: unknown; readonly type: string }) =>
-      mutation.type !== "selection" &&
-      mutation.target instanceof Node &&
-      !contentDOM.contains(mutation.target),
-    update(next) {
-      if (source !== next.textContent || info !== next.attrs["info"]) {
-        source = next.textContent;
-        info = String(next.attrs["info"]);
-        if (language.value !== info) language.value = info;
-        draw();
       }
       return true;
     },

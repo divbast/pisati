@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { Fragment, type Mark, type Node as PMNode } from "@tiptap/pm/model";
-import { token, readable, plainToken } from "./atoms.ts";
+import { token, readTokens, plainToken } from "./atoms.ts";
 import { emphasis, marking, ordered } from "./marking.ts";
 import { opensHTML, unbroken } from "./htmlline.ts";
 import { headed } from "./nodes/checks.ts";
@@ -106,18 +106,8 @@ function tokens(parent: PMNode, rest: boolean): readonly PMNode[] {
   const nodes = parent.content.content.filter(
     (node) => node.type.name !== "mention" || node.attrs["text"] !== "",
   );
-  const visible = rest ? [...nodes] : edges(parent.copy(Fragment.fromArray(nodes)));
-  const keep: boolean[] = [];
-  for (const [i, node] of visible.entries()) {
-    if (!token(node)) continue;
-    // A fragment joins texts that share their marks, so the token's
-    // place in the line is found by where it starts, not by i.
-    const line = parent.copy(Fragment.fromArray(visible));
-    const start = visible.slice(0, i).reduce((size, before) => size + before.nodeSize, 0);
-    const ok = readable(line, line.resolve(start).index());
-    keep.push(ok);
-    if (!ok) visible[i] = plainToken(node);
-  }
+  const visible = rest ? nodes : edges(parent.copy(Fragment.fromArray(nodes)));
+  const keep = readTokens(parent, visible);
   let i = 0;
   return nodes.map((node) => (token(node) && keep[i++] === false ? plainToken(node) : node));
 }
