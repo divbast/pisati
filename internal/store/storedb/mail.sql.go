@@ -588,10 +588,12 @@ func (q *Queries) SweepMailOutbox(ctx context.Context, arg SweepMailOutboxParams
 const sweepMailWindows = `-- name: SweepMailWindows :execrows
 DELETE FROM mail_windows
 WHERE (lookup, purpose) IN (
-    SELECT old.lookup, old.purpose FROM mail_windows AS old
-    WHERE old.last_at < ?1
-    ORDER BY old.last_at
-    LIMIT ?2
+    SELECT page.lookup, page.purpose FROM (
+        SELECT old.lookup, old.purpose FROM mail_windows AS old
+        WHERE old.last_at < ?1
+        ORDER BY old.last_at
+        LIMIT ?2
+    ) AS page
 )
 `
 
@@ -602,7 +604,11 @@ type SweepMailWindowsParams struct {
 
 // SweepMailWindows deletes at most batch of the windows whose last
 // request was before before, the oldest first, and returns how many it
-// deleted.
+// deleted. The windows to delete are a list of their own, page, read
+// from inside the IN, and each is then found by its key. With page's
+// SELECT written straight inside the IN, SQLite 3.55 reads the whole table
+// to find them, as it does for any key of more than one column:
+// TestNoQueryScans fails on that.
 func (q *Queries) SweepMailWindows(ctx context.Context, arg SweepMailWindowsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, sweepMailWindows, arg.Before, arg.Batch)
 	if err != nil {

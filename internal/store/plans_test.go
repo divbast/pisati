@@ -156,13 +156,13 @@ var scansAllowed = map[string][]string{
 	// every account and blog: a count reads the whole of the smallest
 	// index, once.
 	"PanelCounts": {
-		"SCAN a USING INDEX users_applications", "SCAN users USING COVERING INDEX users_by_invite",
+		"SCAN a USING COVERING INDEX users_applications", "SCAN users USING COVERING INDEX users_by_invite",
 		"SCAN blogs USING COVERING INDEX blogs_by_renderer",
 	},
 	// The daily email to the admins counts the waiting applications, and
 	// those that arrived since the last one, from the partial index that
 	// holds only the applications: at most once a day for each admin.
-	"DigestWaiting": {"SCAN a USING INDEX users_applications", "SCAN n USING INDEX users_applications"},
+	"DigestWaiting": {"SCAN a USING COVERING INDEX users_applications", "SCAN n USING INDEX users_applications"},
 	// An admin's search by part of a username or of a blog's name or title
 	// reads each name once, in the order of its index: an admin's search,
 	// rare, bounded by its limit.
