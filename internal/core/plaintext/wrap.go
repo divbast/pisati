@@ -37,7 +37,9 @@ const (
 // joiner or another invisible format character, and one for each other
 // character. An emoji sequence joined by zero-width joiners, and a flag,
 // count as the first character of it, and a character asked for as an
-// emoji, with variation selector 16, as two.
+// emoji, with variation selector 16, as two. A space stays one: it is
+// what lines are joined with, and the width of two texts joined by one
+// is then the sum of theirs, whatever the second begins with.
 func Columns(s string) int {
 	cols := 0
 	for i := 0; i < len(s); {
@@ -86,7 +88,7 @@ func cluster(s string) (n, cols int) {
 		switch {
 		case extends(next):
 			joined = next == zwj
-			if next == emojiStyle && cols > 0 {
+			if next == emojiStyle && cols > 0 && r != ' ' {
 				cols = 2
 			}
 		case joined:
