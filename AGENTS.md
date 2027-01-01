@@ -337,9 +337,10 @@ breaking change.
   can miss; `just slow` runs it with every test. `coverage` runs every
   test, without the race detector, as the module's floor needs them.
   `vuln` runs govulncheck over both modules. `secrets` runs betterleaks over the
-  history of every ref the clone holds, in CI as well, under
-  `build/betterleaks.toml`: betterleaks' own rules and one for Pisati's API
-  tokens
+  history of every ref the clone holds, merge commits included, in CI as
+  well, under `build/betterleaks.toml`: betterleaks' own rules and one for
+  Pisati's API tokens. It reports findings betterleaks grades medium or
+  high, and never asks a provider about a credential
 - `just fe-check` — `fe-static`, `vp test` and `pnpm audit --prod`. `fe-static`
   is the front end's checks: no suppression comment at
   all, of Oxlint, ESLint, Stylelint, TypeScript or Oxfmt, and no ignore
