@@ -262,3 +262,22 @@ it("joins the lines of plain text pasted into a cell", () => {
   expect(doc.firstChild?.firstChild?.childCount).toBe(1);
   expect(doc.textContent).toBe("one two three");
 });
+
+it("pastes a spreadsheet's cells when a picture of them comes along", () => {
+  const { dom, editor, form } = editing();
+  form.dataset["richFiles"] = "files";
+  const data = new DataTransfer();
+  data.setData("text/plain", "Name\tAge\r\nAnn\t30\r\n");
+  data.setData(
+    "text/html",
+    "<html><body><table><tr><td>Name</td><td>Age</td></tr><tr><td>Ann</td><td>30</td></tr></table></body></html>",
+  );
+  data.items.add(new File(["image"], "image.png", { type: "image/png" }));
+  const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+    clipboardData: data,
+  });
+  dom.dispatchEvent(event);
+  expect(editor.state.doc.firstChild?.type.name).toBe("table");
+  expect(editor.state.doc.textContent).toBe("NameAgeAnn30");
+  expect(form.querySelector("[data-rich-note]")?.textContent).toBe("");
+});

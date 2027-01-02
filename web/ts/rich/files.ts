@@ -23,7 +23,12 @@ export function fileEvents(form: HTMLFormElement) {
     ) {
       const data = event.clipboardData;
       try {
-        if (reject(data, event)) return true;
+        // A spreadsheet puts a picture of the cells beside their text, and
+        // the editor never reads the files. A copied file has no HTML, and
+        // a copied picture no plain text.
+        const cells =
+          data !== null && data.getData("text/plain") !== "" && data.getData("text/html") !== "";
+        if (!cells && reject(data, event)) return true;
         if (data && usablePaste(view, data)) return false;
       } catch {
         // The clipboard can be unavailable even when a transfer was supplied.
