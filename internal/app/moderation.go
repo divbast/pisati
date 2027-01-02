@@ -147,7 +147,7 @@ func (m *Moderation) SetStanding(ctx context.Context, by Changer, b blog.Name, t
 			return err
 		}
 		return a.history.record(ctx, q, ops, who, Entry{
-			Kind: admin.KindBlogStanding, Old: was.String(), New: to.String(), Reason: why,
+			Kind: admin.KindBlogStanding, Old: was.String(), New: to.String(), Reason: why.String(),
 			Target: EntryTarget{Kind: TargetBlog, Name: row.Name, PublicID: row.PublicID, Exists: true, blog: row.ID},
 		})
 	})

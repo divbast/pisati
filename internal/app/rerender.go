@@ -510,7 +510,7 @@ func (r *Renderer) drawBatch(ctx context.Context, read batch, embeds render.Embe
 // undrawn for a reason that passes.
 func anyTransient(revs []renderedRevision) bool {
 	for _, r := range revs {
-		if r.maths == mathsTransient {
+		if r.maths != mathsSettled {
 			return true
 		}
 	}
@@ -522,7 +522,7 @@ func anyTransient(revs []renderedRevision) bool {
 func transientPosts(revs []renderedRevision) []int64 {
 	var out []int64
 	for _, r := range revs {
-		if r.maths == mathsTransient && !slices.Contains(out, r.in.PostID) {
+		if r.maths != mathsSettled && !slices.Contains(out, r.in.PostID) {
 			out = append(out, r.in.PostID)
 		}
 	}
@@ -1063,8 +1063,8 @@ func columnsOf(out render.Output, role account.Role, stamp Stamp) (renderColumns
 // setRevisionRender stores c as the render of the revision id, through q,
 // drawn again at at: the pages that show it record that it changed then.
 // A post's public revision drawn again may show another display title
-// or tags, so its public search document is written again, its text
-// taken with r, in the same transaction.
+// or tags, so its tags are recorded again, and its public search document
+// is written again, its text taken with r, in the same transaction.
 func setRevisionRender(ctx context.Context, q *storedb.Queries, r *Renderer, id int64, c renderColumns,
 	at time.Time,
 ) error {
@@ -1082,6 +1082,13 @@ func setRevisionRender(ctx context.Context, q *storedb.Queries, r *Renderer, id 
 	}
 	if row.Role != post.RolePublic.String() {
 		return nil
+	}
+	blog, err := q.BlogIDOfPost(ctx, row.PostID)
+	if err != nil {
+		return fmt.Errorf("the blog of a post drawn again cannot be read from the database: %w", err)
+	}
+	if err := storeTags(ctx, q, row.PostID, blog, c.tags); err != nil {
+		return err
 	}
 	return indexPublic(ctx, q, r, row.PostID)
 }

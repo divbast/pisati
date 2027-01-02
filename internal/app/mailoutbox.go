@@ -96,8 +96,13 @@ type MailOptions struct {
 //     change deletes the message;
 //   - an admin digest names the admin it goes to (User), with Detail the
 //     two counts it tells of, as AdminDigest spells them;
-//   - a subscription's confirmation names the subscriber (Subscriber);
-//   - a reply-to confirmation names the blog (Blog);
+//   - a subscription's confirmation names the subscriber (Subscriber):
+//     one whose blog no longer offers subscriptions by address when it is
+//     sent is not sent;
+//   - a reply-to confirmation names the blog (Blog), with Detail the
+//     address it asks to confirm, as MailKeys.AddressLookup gives it, in
+//     hex: one the writer has changed when it is sent is not sent, as the
+//     new address has a message of its own;
 //   - a blog's standing changed names its writer (User) and the blog
 //     (Blog), with Detail the standing it was given, as blog.Standing
 //     spells it: one the blog no longer has when it is sent is not sent,
@@ -418,7 +423,8 @@ func changeRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (
 
 // subscriberRecipient returns the address of the subscriber
 // refs.subscriber, while it waits for its confirmation, with the state of
-// its blog's owner; or false while its blog is suspended.
+// its blog's owner; or false when its blog does not offer subscriptions by
+// address now, as one suspended, private, or with its newsletter off.
 func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRefs) (recipient, bool, error) {
 	if refs.subscriber == 0 {
 		return recipient{}, false, unbuildablef("a message of kind %q names no subscriber, %s", refs.kind, bug)
@@ -436,6 +442,17 @@ func subscriberRecipient(ctx context.Context, q *storedb.Queries, refs outboxRef
 	r, ok, err := reachingBlogOwner(ctx, q, sub.BlogID)
 	if err != nil || !ok {
 		return recipient{}, false, err
+	}
+	set, err := siteSettingsIn(ctx, q)
+	if err != nil {
+		return recipient{}, false, err
+	}
+	g, err := subscribeGate(true, set, r.blog, r.account.State)
+	if err != nil {
+		return recipient{}, false, unbuildable{err: err}
+	}
+	if mail.Offers(g) != mail.OfferByAddress {
+		return recipient{}, false, nil
 	}
 	r.confirmation, r.sealed, r.assoc = mail.Unconfirmed, sub.Address, SubscriberAddressField().Assoc(sub.ID)
 	r.who, r.subscriber = []any{"subscriber", sub.PublicID}, sub.ID

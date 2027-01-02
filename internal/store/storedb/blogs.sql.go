@@ -490,7 +490,7 @@ func (q *Queries) SetBlogCSS(ctx context.Context, arg SetBlogCSSParams) error {
 }
 
 const setBlogChangedAt = `-- name: SetBlogChangedAt :exec
-UPDATE blogs SET changed_at = ?1 WHERE id = ?2
+UPDATE blogs SET changed_at = max(changed_at, CAST(?1 AS INTEGER)) WHERE id = ?2
 `
 
 type SetBlogChangedAtParams struct {
@@ -499,7 +499,7 @@ type SetBlogChangedAtParams struct {
 }
 
 // SetBlogChangedAt records that what readers see of the blog id itself
-// changed at changed_at, as its CSS does.
+// changed at changed_at, as its CSS does, never moving that back.
 func (q *Queries) SetBlogChangedAt(ctx context.Context, arg SetBlogChangedAtParams) error {
 	_, err := q.db.ExecContext(ctx, setBlogChangedAt, arg.ChangedAt, arg.ID)
 	return err
@@ -513,7 +513,7 @@ SET description_html = ?1, signature_html = ?2,
     signature_frame_origins = ?5,
     signature_media_origins = ?6, renderer_version = ?7, renderer_fingerprint = ?8,
     rendered_role = ?9,
-    render_stamp = ?10, changed_at = ?11
+    render_stamp = ?10, changed_at = max(changed_at, CAST(?11 AS INTEGER))
 WHERE id = ?12
 `
 
@@ -533,8 +533,9 @@ type SetBlogRenderParams struct {
 }
 
 // SetBlogRender replaces the rendered description and signature of the
-// blog id, and what they were rendered by and for, and returns how many rows it changed: 1, or 0 when there is no
-// such blog.
+// blog id, what they were rendered by and for, and when they changed,
+// never moving that back, and returns how many rows it changed: 1, or 0
+// when there is no such blog.
 func (q *Queries) SetBlogRender(ctx context.Context, arg SetBlogRenderParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setBlogRender,
 		arg.DescriptionHTML,
@@ -615,7 +616,8 @@ SET title = ?1, description = ?2, description_html = ?3,
     width = ?18, scheme = ?19, verification_url = ?20,
     renderer_version = ?21, renderer_fingerprint = ?22,
     rendered_role = ?23,
-    render_stamp = ?24, feed_content = ?25, changed_at = ?26,
+    render_stamp = ?24, feed_content = ?25,
+    changed_at = max(changed_at, CAST(?26 AS INTEGER)),
     gopher_on = ?27
 WHERE id = ?28
 `
@@ -652,8 +654,9 @@ type UpdateBlogSettingsParams struct {
 }
 
 // UpdateBlogSettings replaces the settings of the blog id, with its
-// description and signature rendered, and when they changed, and returns
-// how many rows it changed: 1, or 0 when there is no such blog.
+// description and signature rendered, and when they changed, never moving
+// that back, and returns how many rows it changed: 1, or 0 when there is
+// no such blog.
 func (q *Queries) UpdateBlogSettings(ctx context.Context, arg UpdateBlogSettingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateBlogSettings,
 		arg.Title,

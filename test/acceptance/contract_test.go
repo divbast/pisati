@@ -35,11 +35,12 @@ var serverArgv = []string{binary, "serve"}
 // it and a Podman user passes it with --health-cmd.
 var healthCmd = []string{binary, "health"}
 
-// TestContract runs pisati-platform/ci's confinement contract against the image, on a
-// network with no route out: no capability, no new privileges, a seccomp
-// filter, a read-only root and no writable mount that can execute but the
-// state volume, uid 65532, the server as PID 1, no shell and no package
-// manager, two listeners, no egress, the HEALTHCHECK and the health port.
+// TestContract runs pisati-platform/ci's confinement contract against the
+// image, on a network with no route out: no capability, no new privileges,
+// a seccomp filter, a read-only root and no writable mount that can
+// execute, but on Docker the state volume, uid 65532, the server as PID 1,
+// no shell and no package manager, two listeners, no egress, the
+// HEALTHCHECK and the health port.
 func TestContract(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)

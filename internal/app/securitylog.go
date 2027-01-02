@@ -136,6 +136,14 @@ const (
 	EventAppSignedIn
 	// EventTokenCodeReused records an app token ended by code reuse.
 	EventTokenCodeReused
+	// EventLogAcknowledged is the operator's word that the log was changed
+	// outside Pisati: the chain begins again at it, and the entries before
+	// it are not proven. Only acknowledge adds it.
+	EventLogAcknowledged
+	// EventProviderReplaced is the account's link to an OIDC provider the
+	// site no longer uses deleted, as the operator gave the site another,
+	// which its Detail names.
+	EventProviderReplaced
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -214,6 +222,10 @@ func (k EventKind) String() string {
 		return "token-code-reused"
 	case EventTokenRefused:
 		return "token-refused"
+	case EventLogAcknowledged:
+		return "log-acknowledged"
+	case EventProviderReplaced:
+		return "provider-replaced"
 	}
 	return ""
 }
@@ -236,7 +248,8 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
 		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed,
 		EventTokenMade, EventTokenRevoked, EventTokensEnded, EventTokenRefused,
-		EventAppApproved, EventAppSignedIn, EventTokenCodeReused:
+		EventAppApproved, EventAppSignedIn, EventTokenCodeReused, EventLogAcknowledged,
+		EventProviderReplaced:
 	}
 	return 0, false
 }
@@ -397,11 +410,13 @@ func (e Event) ofToken() bool {
 }
 
 // ofProvider reports whether e is an event of the provider, which names
-// it: a link, an unlink, or a sign-in with the provider.
+// it: a link, an unlink, a sign-in with the provider, or its taking the
+// place of another.
 func (e Event) ofProvider() bool {
 	viaProvider := e.Method == auth.MethodProvider || e.Method == auth.MethodProviderMFA ||
 		e.Method == auth.MethodProviderTOTP
-	return e.Kind == EventProviderLinked || e.Kind == EventProviderUnlinked || (e.Kind == EventSignedIn && viaProvider)
+	return e.Kind == EventProviderLinked || e.Kind == EventProviderUnlinked || e.Kind == EventProviderReplaced ||
+		(e.Kind == EventSignedIn && viaProvider)
 }
 
 // Event is one entry of an account's security log: when it happened,
@@ -409,6 +424,9 @@ func (e Event) ofProvider() bool {
 // method-added or method-removed, and the Detail its kind names, who did
 // it, and from which browser and system. The log records no IP address.
 // An operator's action has no browser: its Agent is the zero Agent.
+// Unproven, which only reading the log sets, says that the operator
+// acknowledged that the log was changed outside Pisati after e: e may not
+// be as Pisati wrote it.
 type Event struct {
 	At     time.Time
 	Kind   EventKind
@@ -417,6 +435,8 @@ type Event struct {
 	Detail EventDetail
 	Actor  Actor
 	Agent  auth.Agent
+
+	Unproven bool
 }
 
 // check returns an error unless e is an event that the log records, as
@@ -796,8 +816,8 @@ func nullable(s string) sql.NullString {
 // returns the events all the same, writing nothing: the operator hears of
 // a broken chain from CheckChains, once a day, however often the page is
 // viewed. But it leaves out those it cannot read at or after
-// the first entry the chain cannot vouch for, as someone may have changed
-// them. An event it cannot read that the chain vouches for, while it holds
+// the first entry the chain cannot vouch for, and those not proven, as
+// someone may have changed them. An event it cannot read that the chain vouches for, while it holds
 // or before its first bad entry, is an error, as Pisati wrote it, and
 // writes none such.
 // An account with no events, or no account, has an empty log.
@@ -830,13 +850,17 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 // readable returns the events rows hold, in their order, as a check of
 // their account's chain found it: while the chain is broken it leaves out
 // a row it cannot read at or after the first entry the chain cannot vouch
-// for, as someone may have changed it; any other row it cannot read is an
-// error, as Pisati wrote it, and writes none such.
+// for, as someone may have changed it, and it always leaves out one it
+// cannot read among those that are not proven, the others of which it
+// marks Unproven; any other row it cannot read is an error, as Pisati
+// wrote it, and writes none such.
 func readable(rows []storedb.AllSecurityEventsRow, found chainFound) ([]Event, error) {
 	events := make([]Event, 0, len(rows))
 	for _, r := range rows {
 		e, err := eventOf(r)
-		if err != nil && found.broken && auth.LogSeq(r.Seq) >= found.first {
+		seq := auth.LogSeq(r.Seq)
+		e.Unproven = seq <= found.unproven
+		if err != nil && (e.Unproven || found.broken && seq >= found.first) {
 			continue
 		}
 		if err != nil {
@@ -865,6 +889,11 @@ func (l *SecurityLog) allIn(ctx context.Context, q *storedb.Queries, user auth.U
 	events, err := readable(rows, found)
 	if err != nil {
 		return nil, chainFound{}, err
+	}
+	for _, r := range rows {
+		if !found.broken && found.unproven > 0 && auth.LogSeq(r.Seq) == found.unproven+1 {
+			found.provenFrom = time.UnixMilli(r.At).UTC()
+		}
 	}
 	return events, found, nil
 }

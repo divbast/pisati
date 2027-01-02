@@ -48,18 +48,21 @@ templ fediverseBox(l msg.Lang, f frameView) {
 }
 
 // followManual is the page for a reader whose server does not say where
-// to follow from: what to search for in their app, and the way back.
-templ followManual(l msg.Lang, v followManualView) {
-	<h1>{ msg.FollowManualTitle(l, v.blog) }</h1>
-	<p>{ msg.FollowManualBody(l, v.handle) }</p>
-	if v.home != "" {
-		<p><a href={ templ.SafeURL(v.home) }>{ msg.FollowManualBack(l) }</a></p>
+// to follow from, in the blog's frame f: what to search for in their app,
+// the blog's handle, and the way back.
+templ followManual(l msg.Lang, f frameView, handle string) {
+	@blogFrame(l, f) {
+		<h1>{ msg.FollowManualTitle(l, f.title) }</h1>
+		<p>{ msg.FollowManualBody(l, handle) }</p>
+		<p><a href={ templ.SafeURL(f.home) }>{ msg.FollowManualBack(l) }</a></p>
 	}
 }
 
 // followContinue is the page for a reader whose server says where to
-// follow from: the blog's name as its heading, and one plain link there.
-templ followContinue(l msg.Lang, blog, to string) {
-	<h1>{ blog }</h1>
-	<p><a href={ templ.SafeURL(to) }>{ msg.FollowContinue(l) }</a></p>
+// follow from: one plain link there, in the blog's frame f, whose title is
+// the page's heading.
+templ followContinue(l msg.Lang, f frameView, to string) {
+	@blogFrame(l, f) {
+		<p><a href={ templ.SafeURL(to) }>{ msg.FollowContinue(l) }</a></p>
+	}
 }

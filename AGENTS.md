@@ -177,7 +177,9 @@ breaking change.
   `PISATI_AUTOMERGE` is `enabled`; any other value stops that from the
   next run. A new major of pisati-platform/ci and a raise of `go.mod`'s
   `go` line wait for approval on the Dependency Dashboard first, and so do
-  Playwright and axe-core, which a person then merges by hand.
+  Playwright and axe-core, which a person then merges by hand. Updates of
+  Temml and of the editor's packages (Tiptap, ProseMirror) bring their
+  rewritten test files with them, and a person reads and merges those too.
   **Nothing is published:** `build.yml` has no publish job.
   `.github/workflows/stall.yml`, through pisati-platform/ci's `stall.yml`,
   fails each day that updates have stopped flowing: a Renovate PR open for
@@ -268,16 +270,14 @@ breaking change.
   Renovate leaves `test/acceptance` alone, since its replace of
   pisati-platform/ci points at a checkout Renovate's clone lacks. The module
   follows the root module instead: after each Go update of the root module,
-  Renovate runs `go run ./cmd/modsync`, which gives `test/acceptance` the
-  root's version and `go.sum` lines of each module both require.
-  `test/acceptance` may not require directly a module the root module does
-  not require: modsync then has no version to copy, and fails, naming it.
-  When a Renovate PR goes red on `go -C test/acceptance mod tidy -diff`, the
-  root's update has left `test/acceptance` behind in a way modsync does not
-  follow: a `go.sum` line it gets only transitively is stale, or its
-  `go.mod` needs a new indirect requirement or a higher `go` line. The same
-  fix covers each: run `go -C test/acceptance mod tidy` in a checkout that
-  has `.ci`, and push the result to the Renovate branch
+  Renovate runs `go run ./cmd/pisati-ci-checkout`, which makes that
+  checkout, and `go -C test/acceptance mod tidy`, so `test/acceptance`
+  takes the root's versions, its `go.sum` lines, a new indirect
+  requirement and a higher `go` line in the same pull request. The update
+  of pisati-platform/ci's own pin runs neither: when `go mod tidy -diff` is
+  red on it, run `go -C test/acceptance mod tidy` and commit what changed.
+  `test/acceptance` may not require directly a module the root `go.mod`
+  does not name: `just go-gates` fails, naming it
 - **pisati-platform/infra** holds the org's settings, this repository's
   rulesets and merge queue, the `renovate` environment with the key of the
   `pisati-platform-renovate` App, `PISATI_AUTOMERGE` and the DHI login
@@ -319,23 +319,25 @@ breaking change.
   tests fail to catch. Give a package: the whole module takes hours
 - `just lint` — pinact, zizmor, actionlint, ShellCheck and shfmt,
   `generate-check`, the Go
-  gates (`go-gates`, `go-unit`, `vuln` and `secrets`), `fe-check`,
-  `reuse lint`, hadolint, `docker build --check` and
+  gates (`go-gates`, `go-unit`, `coverage`, `vuln` and `secrets`),
+  `api-lint`, `fe-check`, `reuse lint`, hadolint, `docker build --check` and
   `pisati-generated-check`, which fails on a file a Renovate
   post-upgrade command should have written and did not. `go-gates` runs the
   compiler, `go fix -diff`, `go mod tidy -diff`, `go mod verify` and `golangci-lint
   run`, which reports formatting too, in the root module and the
-  acceptance module, and tidies and verifies `tools/`. It also fails,
-  through `go run ./cmd/modsync -check`, unless `test/acceptance` has the
-  root's version and `go.sum` lines of each module both require, and on
-  any suppression but `//nolint`: another linter's own suppression
+  acceptance module, and tidies and verifies `tools/`. It also fails
+  when `test/acceptance` requires directly a module the root `go.mod` does
+  not name, when `cmd/pisati-ci-checkout/main.go` is not ci's file byte for
+  byte, and on any suppression but `//nolint`: another linter's own suppression
   comment, betterleaks' allow comment, or a betterleaks ignore file.
   `go-unit` runs the root module's tests under the race detector, in
   random order; the acceptance module is not part of it. In `just lint`
   (and so in CI), `go-unit` runs with `-short`, skipping the tests marked
   `testtier.Slow`, whose time bounds a CI runner under the race detector
   can miss; `just slow` runs it with every test. `coverage` runs every
-  test, without the race detector, as the module's floor needs them.
+  test, without the race detector, and holds each `internal/core` package
+  to 95%, each library package to 85% and the module to 80%.
+  `api-lint` checks the OpenAPI document with vacuum.
   `vuln` runs govulncheck over both modules. `secrets` runs betterleaks over the
   history of every ref the clone holds, merge commits included, in CI as
   well, under `build/betterleaks.toml`: betterleaks' own rules and one for
@@ -456,7 +458,9 @@ breaking change.
   container it starts runs under `harness.Contract("16m")`, the *exact*
   confinement the contract claims, `--security-opt no-new-privileges` and
   `--tmpfs /tmp:size=16m,noexec,nosuid,nodev` included, so a
-  check can never pass under looser settings than we ship. What CI proves
+  check can never pass under looser settings than we ship. The state volume
+  is mounted `noexec`, `nosuid` and `nodev` on Podman. Docker refuses these
+  flags for a volume, so there it is mounted without them. What CI proves
   is what ships. `TestContract` runs ci's contract suite against the image;
   `TestServes` and `TestStopsPromptly` are the app's own. Each serves through
   the harness's `Serve` (or `StartServing`, for a container that must be

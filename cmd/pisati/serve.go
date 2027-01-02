@@ -116,9 +116,13 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	token, tokenErr := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
 	secret, secretErr := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
 	// The mail relay's password and the roots its certificate may chain to
-	// are read there too, the zero Secret with mail off.
+	// are read there too, the zero Secret and no roots with mail off.
 	relayPassword, passwordErr := loadSMTPPassword(ctx, cfg.SMTP.Password, creds, log)
-	roots, rootsErr := loadRelayRoots(ctx, cfg.SMTP.CAFile)
+	var roots *x509.CertPool
+	var rootsErr error
+	if cfg.SMTP.On() {
+		roots, rootsErr = loadRelayRoots(ctx, cfg.SMTP.CAFile)
+	}
 	if err := errors.Join(tokenErr, secretErr, passwordErr, rootsErr); err != nil {
 		return ignoreStop(ctx, err)
 	}
@@ -991,6 +995,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},
 		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
 		{What: "remote accounts unused for 30 days", Run: uc.fed.SweepUnusedAccounts},
+		{What: "activities not delivered within 30 days", Run: uc.fed.SweepOldOutbox},
 		{What: "keys of departed blogs with nothing left to send", Run: uc.fed.SweepDepartedKeys},
 		{What: "admin emails for waiting sign-ups and reports", Run: uc.adminDigest.Send},
 		{What: "closed reports past 90 days", Run: uc.reports.Sweep},
@@ -1307,7 +1312,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Writing: uc.writing, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Apps: uc.apps, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
-		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
+		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started, Clock: h.Clock,
 		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
 		AdminMail: uc.adminMail, AdminHistory: uc.adminHistory, AdminDigest: uc.adminDigest, Jobs: uc.jobs,
 		Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,
@@ -1544,7 +1549,7 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 			// An ended context: Shutdown cuts every exchange at once.
 			now, cancel := context.WithCancel(context.WithoutCancel(ctx))
 			cancel()
-			return withoutCanceled(r.gopher.Shutdown(now))
+			return without(r.gopher.Shutdown(now), context.Canceled)
 		})
 	}
 	l.opened(func() error {
@@ -1746,9 +1751,7 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	if err != nil {
 		return nil, err
 	}
-	announce, err := app.NewAnnounceWorker(app.AnnounceDeps{
-		Store: db, Jobs: jobs.Running{}, Mode: cfg.Site.Mode, Clock: h.Clock, Log: log,
-	})
+	announce, err := app.NewAnnounceWorker(app.AnnounceDeps{Store: db, Jobs: jobs.Running{}, Mode: cfg.Site.Mode, Log: log})
 	if err != nil {
 		return nil, err
 	}

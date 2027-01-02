@@ -25,9 +25,9 @@ it("follows the post parser at the expression's delimiters", () => {
     expect(oneExpression(source, "inline", false), source).toBe(false);
   for (const source of ["fail", "a\\$b", "x\\\\", "x\\ ", "x\u00A0"])
     expect(oneExpression(source, "inline", false), source).toBe(true);
-  for (const source of ["a$$b", "  ", "a$", "a\n\t\nb", "x\\"])
+  for (const source of ["a$$b", "  ", "a$", "$", "$$a", "a\n\t\nb", "x\\"])
     expect(oneExpression(source, "display", false), source).toBe(false);
-  for (const source of ["a$b", " x ", "$", "x\\$"])
+  for (const source of ["a$b", " x ", "$a", "x\\$"])
     expect(oneExpression(source, "display", false), source).toBe(true);
   for (const source of ["a\n\nb", "a\n~~~\nb", "$", "x\\"])
     expect(oneExpression(source, "block", false), source).toBe(true);

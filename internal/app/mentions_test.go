@@ -455,24 +455,45 @@ func TestNoLookupWhileFederationIsOff(t *testing.T) {
 	}
 }
 
-// TestBlockedMentionIsNotNotified: an account the blog blocks gets no
-// inbox and no tag, though its mention is linked; an account on a blocked
-// server, and one on a server the allow-list leaves out, are not looked
-// up and stay text.
+// TestNoLookupForAHiddenBlog: a lookup queued before the blog was hidden
+// asks no server and stores nothing.
+func TestNoLookupForAHiddenBlog(t *testing.T) {
+	t.Parallel()
+	w := newMentionWorld(t)
+	w.rig(t, "social.example")
+	w.verse.Account("social.example", "alice")
+	_, row := w.mentioning(t, "Hi @alice@social.example.")
+	w.settle(t, w.ann, func(f *app.SettingsForm) { f.Visibility = "unlisted" })
+	w.resolveNow(t, row)
+	if n := len(w.verse.Requests()); n != 0 {
+		t.Errorf("%d requests to other servers, want none", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM post_mentions WHERE post_id = ?`, row); n != 0 {
+		t.Errorf("%d mentions stored, want none", n)
+	}
+}
+
+// TestBlockedMentionIsNotNotified: an account the blog blocks is not
+// fetched, and its mention stays text, without an inbox or a tag; an
+// account on a blocked server, and one on a server the allow-list leaves
+// out, are not looked up and stay text.
 func TestBlockedMentionIsNotNotified(t *testing.T) {
 	t.Parallel()
 	w := newMentionWorld(t)
 	w.rig(t, "social.example", "shun.example", "blocked.example", "other.example")
 	ok := w.verse.Account("social.example", "ok")
 	shunned := w.verse.Account("shun.example", "shunned")
+	moved := w.verse.Account("shun.example", "moved")
 	w.verse.Account("blocked.example", "far")
 	w.verse.Account("other.example", "away")
-	exec(t, w.s, `INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES (?, ?, ?, ?, 1)`,
-		newPublicID(t).String(), int64(w.ann.blog.ID), shunned.ID(), shunned.Handle())
+	for iri, handle := range map[string]string{shunned.ID(): shunned.Handle(), moved.ID(): "old@shun.example"} {
+		exec(t, w.s, `INSERT INTO blog_blocks (public_id, blog_id, actor_iri, handle, created_at) VALUES (?, ?, ?, ?, 1)`,
+			newPublicID(t).String(), int64(w.ann.blog.ID), iri, handle)
+	}
 	if _, err := w.fed.Block(t.Context(), app.ByOperator{}, must[federation.Domain](t)(federation.ParseDomain("blocked.example"))); err != nil {
 		t.Fatal(err)
 	}
-	id, row := w.mentioning(t, "@ok@social.example @shunned@shun.example @far@blocked.example @away@other.example")
+	id, row := w.mentioning(t, "@ok@social.example @shunned@shun.example @moved@shun.example @far@blocked.example @away@other.example")
 	// The allow-list mode, listing social.example and shun.example, from
 	// now on.
 	for _, d := range []string{"social.example", "shun.example"} {
@@ -492,8 +513,16 @@ func TestBlockedMentionIsNotNotified(t *testing.T) {
 			t.Errorf("a server the lists refuse was asked %s %s", r.Method, r.URL)
 		}
 	}
+	if n := len(shunned.Requests()); n != 0 {
+		t.Errorf("the blocked account's server was asked %d times about it, want none", n)
+	}
+	for _, r := range w.verse.Requests() {
+		if r.URL == moved.ID() {
+			t.Error("an account blocked under another handle was fetched")
+		}
+	}
 	page := w.page(t, id)
-	for _, m := range []string{"@far@blocked.example", "@away@other.example"} {
+	for _, m := range []string{"@shunned@shun.example", "@moved@shun.example", "@far@blocked.example", "@away@other.example"} {
 		if !strings.Contains(page, spanOf(m)) {
 			t.Errorf("the page is %q, want %s as text", page, m)
 		}

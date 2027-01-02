@@ -246,7 +246,8 @@ func TestPisatiClassesStopAtWriterContent(t *testing.T) {
 // generic fonts alone, and each maths output paints only inside its box,
 // with room for a glyph's overhang: a clip-path a little larger than the
 // box, which, unlike overflow: clip, keeps an inline box's baseline in
-// WebKit.
+// WebKit. A display box, a scroll box, clips at its own edges, and takes
+// the focus, so it has no clip-path, which would cut its focus ring.
 func TestFrameRules(t *testing.T) {
 	t.Parallel()
 
@@ -254,6 +255,7 @@ func TestFrameRules(t *testing.T) {
 		".blog-frame":  {"position": "relative", "z-index": "0", "contain": "paint"},
 		".preview-bar": {"position": "relative", "z-index": "1", "font-family": "system-ui, sans-serif"},
 		".math-box":    {"clip-path": "inset(-0.25em)"},
+		`div.math-box, .math-box:has(> math[display="block"])`: {"clip-path": "none"},
 	}
 	got := map[string]map[string]string{}
 	for _, d := range pisatiDeclarations(t) {

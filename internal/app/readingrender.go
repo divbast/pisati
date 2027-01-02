@@ -403,7 +403,7 @@ func (r *Reading) drawRevision(ctx context.Context, id int64) (drawnRender, erro
 		r.onDraw(ctx)
 	}
 	d := drawnRender{cols: cols, at: millisUTC(r.renderer.clock().UnixMilli())}
-	if outcome == mathsTransient {
+	if outcome != mathsSettled {
 		return d, nil
 	}
 	fp := r.renderer.fingerprint()

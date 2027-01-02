@@ -89,8 +89,10 @@ DELETE FROM followers WHERE blog_id = ? AND actor_id = ? RETURNING follow_iri;
 -- name: DeleteFollowersOfDomain :execrows
 -- DeleteFollowersOfDomain deletes at most limit follows of the accounts of a
 -- domain and its subdomains, and returns how many it deleted: a blocked
--- domain loses its followers. key_from and key_to are as for
--- RemoteActorIDsOfDomain.
+-- domain loses its followers. key_from is the domain's host key, as
+-- Domain.Key makes it, and key_to the same with its last dot changed to a
+-- slash, so that the range holds the domain and every subdomain, and no
+-- other domain that ends in the same letters.
 DELETE FROM followers WHERE id IN (
     SELECT f.id FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id
     WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to) LIMIT sqlc.arg(max)
@@ -103,11 +105,6 @@ DELETE FROM followers WHERE id IN (
 DELETE FROM followers WHERE id IN (
     SELECT f.id FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id WHERE a.host = sqlc.arg(host) LIMIT sqlc.arg(max)
 );
-
--- name: CountFollowersOfHost :one
--- CountFollowersOfHost returns how many follows the accounts of the server
--- host hold, over all blogs.
-SELECT count(*) FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id WHERE a.host = ?;
 
 -- name: BlockOfBlog :one
 -- BlockOfBlog returns the block of the account whose address is actor_iri
@@ -146,12 +143,6 @@ DELETE FROM blog_blocks WHERE public_id = ? AND blog_id = ?;
 -- activity_iri, and returns 1, or 0 when it had.
 INSERT INTO reactions (post_id, number, kind, actor_id, activity_iri, created_at) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (post_id, number, kind, actor_id) DO NOTHING;
-
--- name: ReactionByActivity :one
--- ReactionByActivity returns the reaction of the account actor_id that the
--- activity activity_iri made, which an Undo names, and no row when there is
--- none.
-SELECT post_id, number, kind, actor_id, activity_iri, created_at FROM reactions WHERE activity_iri = ? AND actor_id = ?;
 
 -- name: DeleteReactionByActivity :one
 -- DeleteReactionByActivity deletes the reaction of the account actor_id that
@@ -198,7 +189,7 @@ WHERE blog_id = sqlc.arg(blog_id) AND id IN (
 -- the accounts of a domain and its subdomains liked or boosted changed at
 -- changed_at, never moving that back, as a block of the domain removes
 -- them, and returns how many posts it changed. key_from and key_to are as
--- for RemoteActorIDsOfDomain.
+-- for DeleteFollowersOfDomain.
 UPDATE posts SET counts_changed_at = max(counts_changed_at, CAST(sqlc.arg(changed_at) AS INTEGER))
 WHERE id IN (
     SELECT r.post_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
@@ -208,7 +199,7 @@ WHERE id IN (
 -- name: DeleteReactionsOfDomain :execrows
 -- DeleteReactionsOfDomain deletes at most limit likes and boosts of the
 -- accounts of a domain and its subdomains, and returns how many it deleted.
--- key_from and key_to are as for RemoteActorIDsOfDomain. The rows are a
+-- key_from and key_to are as for DeleteFollowersOfDomain. The rows are a
 -- list of their own, as SweepMailWindows's are and for its reason.
 DELETE FROM reactions WHERE (post_id, number, kind, actor_id) IN (
     SELECT page.post_id, page.number, page.kind, page.actor_id FROM (

@@ -240,15 +240,17 @@ templ passkeysSection(l msg.Lang, v accountView) {
 }
 
 // renamePasskeyFormOf is the plain form that renames k: its name field,
-// holding k's name, what was wrong with the name beside it, and the
-// button, which k's name line describes.
+// holding k's name, which its label and k's name line name together, what
+// was wrong with the name beside it, and the button, which k's name line
+// describes.
 templ renamePasskeyFormOf(l msg.Lang, k passkeyItem, problem string) {
 	<form method="post" action={ templ.SafeURL(passkeyPath(k.id, "rename")) }>
 		<div>
-			<label for={ renamePasskeyForm(k.id) }>{ msg.NameLabel(l) }</label>
+			<label id={ renamePasskeyForm(k.id) + "-label" } for={ renamePasskeyForm(k.id) }>{ msg.NameLabel(l) }</label>
 			@fieldProblem(renamePasskeyForm(k.id)+"-error", problem)
 			<input
 				id={ renamePasskeyForm(k.id) }
+				aria-labelledby={ renamePasskeyForm(k.id) + "-label passkey-" + k.id }
 				name="name"
 				type="text"
 				maxlength={ strconv.Itoa(account.MaxPasskeyNameChars) }

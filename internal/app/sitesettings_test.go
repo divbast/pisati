@@ -171,6 +171,10 @@ func TestChangeSiteStampsChangedAt(t *testing.T) {
 	if got := siteChangedAt(t.Context(), t, w); got != at.UnixMilli() {
 		t.Errorf("after a change at an earlier time changed_at = %d, want %d still", got, at.UnixMilli())
 	}
+	w.mode(t, account.SignupOpen, account.InvitesByAdmins)
+	if got := siteChangedAt(t.Context(), t, w); got != at.UnixMilli() {
+		t.Errorf("after a sign-up mode set at an earlier time changed_at = %d, want %d still", got, at.UnixMilli())
+	}
 }
 
 // TestSiteChangedSaysWhenTheSettingsChanged: SiteChanged returns the
@@ -268,7 +272,7 @@ func TestSingleModeMakesOneAccount(t *testing.T) {
 	w := newWorld(t)
 	d := app.AccountsDeps{
 		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
-		Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+		Logger: slog.New(slog.DiscardHandler), Core: newCore(t), Keyring: w.keys,
 	}
 	multi, err := app.NewAccounts(d)
 	if err != nil {

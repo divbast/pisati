@@ -452,6 +452,7 @@ func tidyTree(n *xhtml.Node, t Trust) bool {
 	}
 	n.Attr = withoutPisatiClasses(n.Attr)
 	if n.DataAtom == atom.A && t == TrustRich && slices.Contains(n.Attr, xhtml.Attribute{Key: "target", Val: "_blank"}) {
+		n.Attr = slices.DeleteFunc(n.Attr, func(a xhtml.Attribute) bool { return a.Key == "rel" })
 		n.Attr = append(n.Attr, xhtml.Attribute{Key: "rel", Val: "noopener"})
 		// x/net/html keeps a link's attributes sorted by name, so
 		// parsing the output again gives them in this order.
@@ -495,10 +496,24 @@ func cleanHTML(h string, t Trust, e EmbedHosts) (string, error) {
 	return cleanSet(h, t, e, setBody)
 }
 
-// cleanSet is cleanHTML for set s.
+// maxBalance is how many times cleanSet balances a post, most. Every post
+// the fuzzer has made settles within four.
+const maxBalance = 10
+
+// cleanSet is cleanHTML for set s. It balances until nothing changes: in a
+// raw table, a parser moves what may not stand there out in front of it,
+// and the HTML written from that tree may read as another tree.
 func cleanSet(h string, t Trust, e EmbedHosts, s set) (string, error) {
 	if t == TrustRich {
 		h = filterStyles(h)
 	}
-	return balance(newPolicy(t, e, s).Sanitize(h), t)
+	h = newPolicy(t, e, s).Sanitize(h)
+	for range maxBalance {
+		balanced, err := balance(h, t)
+		if err != nil || balanced == h {
+			return balanced, err
+		}
+		h = balanced
+	}
+	return h, nil
 }

@@ -56,7 +56,7 @@ const (
 // from and written to siteValues, which part it is saved with, how a
 // value it refuses is shown, and opening, its values from the one that
 // opens the site least to the one that opens it most: a change to a value
-// later in it is a warning.
+// later in it is a warning. multiOnly is SiteKey.MultiOnly.
 type siteSetting struct {
 	name    string
 	values  string
@@ -66,6 +66,8 @@ type siteSetting struct {
 	part    SettingPart
 	spell   func(string) string
 	opening []string
+
+	multiOnly bool
 }
 
 // opens reports whether a change of s from old to now opens the site
@@ -85,6 +87,8 @@ type SiteKey struct {
 	Help string
 	// Part is which part of the settings it is saved with.
 	Part SettingPart
+	// MultiOnly is whether only a site in multi mode uses it.
+	MultiOnly bool
 }
 
 // SiteKeys returns the site's settings, in the order pisati settings show
@@ -93,7 +97,7 @@ func SiteKeys() []SiteKey {
 	table := siteSettings()
 	keys := make([]SiteKey, len(table))
 	for i, s := range table {
-		keys[i] = SiteKey{Name: s.name, Values: s.values, Help: s.help, Part: s.part}
+		keys[i] = SiteKey{Name: s.name, Values: s.values, Help: s.help, Part: s.part, MultiOnly: s.multiOnly}
 	}
 	return keys
 }
@@ -114,7 +118,7 @@ func settingNamed(table []siteSetting, name string) (siteSetting, bool) {
 func siteSettings() []siteSetting {
 	return []siteSetting{
 		{
-			name: "signup-mode", values: "closed, approval or open", part: PartAccounts, spell: strconv.Quote,
+			name: "signup-mode", values: "closed, approval or open", part: PartAccounts, spell: strconv.Quote, multiOnly: true,
 			opening: []string{account.SignupClosed.String(), account.SignupApproval.String(), account.SignupOpen.String()},
 			get:     func(s siteValues) string { return s.accounts.Signup.String() },
 			set: func(s *siteValues, v string) (err error) {
@@ -123,7 +127,7 @@ func siteSettings() []siteSetting {
 			},
 		},
 		{
-			name: "invites", values: "admins or everyone", part: PartAccounts, spell: strconv.Quote,
+			name: "invites", values: "admins or everyone", part: PartAccounts, spell: strconv.Quote, multiOnly: true,
 			opening: []string{account.InvitesByAdmins.String(), account.InvitesByEveryone.String()},
 			get:     func(s siteValues) string { return s.accounts.Invites.String() },
 			set: func(s *siteValues, v string) (err error) {
@@ -133,7 +137,7 @@ func siteSettings() []siteSetting {
 		},
 		{
 			name: "blogs-per-account", values: "a whole number from 1 to " + strconv.Itoa(blog.MaxPerAccount),
-			part: PartBlogs, spell: AsGiven,
+			part: PartBlogs, spell: AsGiven, multiOnly: true,
 			get: func(s siteValues) string { return s.blogs.PerAccount.String() },
 			set: func(s *siteValues, v string) (err error) {
 				s.blogs.PerAccount, err = blog.ParsePerAccount(v)
@@ -172,9 +176,9 @@ func siteSettings() []siteSetting {
 				return err
 			},
 		},
-		switchSetting("reader", func(s *siteValues) *site.Switch { return &s.site.Reader }, site.Off, site.On),
-		withHelp(switchSetting("chorus", func(s *siteValues) *site.Switch { return &s.site.Chorus }, site.Off, site.On),
-			"Chorus needs the reader."),
+		onlyInMulti(switchSetting("reader", func(s *siteValues) *site.Switch { return &s.site.Reader }, site.Off, site.On)),
+		onlyInMulti(withHelp(switchSetting("chorus", func(s *siteValues) *site.Switch { return &s.site.Chorus }, site.Off, site.On),
+			"Chorus needs the reader.")),
 		// Members-only reading closes the site, so turning it off opens it.
 		switchSetting("members-only", func(s *siteValues) *site.Switch { return &s.site.MembersOnly }, site.On, site.Off),
 		// Turning federation on opens the site to other servers.
@@ -212,6 +216,12 @@ func siteSettings() []siteSetting {
 // withHelp returns s with the line help.
 func withHelp(s siteSetting, help string) siteSetting {
 	s.help = help
+	return s
+}
+
+// onlyInMulti returns s as a setting only a site in multi mode uses.
+func onlyInMulti(s siteSetting) siteSetting {
+	s.multiOnly = true
 	return s
 }
 

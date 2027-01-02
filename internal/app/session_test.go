@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pisati-platform/pisati/internal/app"
@@ -1159,16 +1160,15 @@ func holdWriteLock(t *testing.T, s *store.Store) *sql.Tx {
 	return tx
 }
 
-// TestLoadWithTheWriteLockHeld holds the write lock past the busy
-// timeout. A load with no touch due writes nothing, and under WAL a
-// reader never waits for a writer, so it is served at once: that is what
-// writing at most once a minute buys. A load with a touch due waits the
-// busy timeout out, then serves the session all the same and logs the
-// failed touch once: SQLITE_BUSY never reaches the user. It runs on real
-// goroutines, not in a synctest bubble: SQLite waits for its locks in
-// system calls a bubble cannot see.
+// TestLoadWithTheWriteLockHeld holds the write lock for good. A load with
+// no touch due writes nothing, and under WAL a reader never waits for a
+// writer, so it is served at once: that is what writing at most once a
+// minute buys. A load with a touch due waits SessionTouchLimit, then
+// serves the session all the same and logs the failed touch once:
+// SQLITE_BUSY never reaches the user. A synctest bubble sees the wait,
+// which the driver makes with time.Sleep.
 func TestLoadWithTheWriteLockHeld(t *testing.T) {
-	testtier.Slow(t)
+	t.Parallel()
 	s, _ := newStore(t)
 	addUsers(t, s, 6)
 	start := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC)
@@ -1178,25 +1178,31 @@ func TestLoadWithTheWriteLockHeld(t *testing.T) {
 	tok := token(t, c.Value)
 	holdWriteLock(t, s)
 
-	clock.set(start.Add(time.Minute - time.Millisecond))
-	began := time.Now()
-	if sess, ok, err := sessions.Load(t.Context(), tok); err != nil || !ok {
-		t.Errorf("Load with no touch due = %v, %t, %v; want the session", sess, ok, err)
-	}
-	if took := time.Since(began); took > time.Second {
-		t.Errorf("Load with no touch due took %s: it waited for the write lock", took)
-	}
-	wantLogged(t, logs, "session's last-seen time not saved", "WARN", 0, c.Value)
+	synctest.Test(t, func(t *testing.T) {
+		clock.set(start.Add(time.Minute - time.Millisecond))
+		began := time.Now()
+		if sess, ok, err := sessions.Load(t.Context(), tok); err != nil || !ok {
+			t.Errorf("Load with no touch due = %v, %t, %v; want the session", sess, ok, err)
+		}
+		if took := time.Since(began); took != 0 {
+			t.Errorf("Load with no touch due took %s: it waited for the write lock", took)
+		}
+		wantLogged(t, logs, "session's last-seen time not saved", "WARN", 0, c.Value)
 
-	clock.set(start.Add(time.Minute))
-	sess, ok, err := sessions.Load(t.Context(), tok)
-	if user, _ := sess.User(); err != nil || !ok || user != 6 {
-		t.Errorf("Load with a touch due, past the busy timeout = user %d, %t, %v; want user 6's session", user, ok, err)
-	}
-	wantLogged(t, logs, "session's last-seen time not saved", "WARN", 1, c.Value)
-	if !strings.Contains(logs.String(), "locked") {
-		t.Errorf("the failed touch's record does not say the database was locked:\n%s", logs)
-	}
+		clock.set(start.Add(time.Minute))
+		began = time.Now()
+		sess, ok, err := sessions.Load(t.Context(), tok)
+		if took := time.Since(began); took < app.SessionTouchLimit || took > app.SessionTouchLimit+50*time.Millisecond {
+			t.Errorf("Load with a touch due took %s, want %s", took, app.SessionTouchLimit)
+		}
+		if user, _ := sess.User(); err != nil || !ok || user != 6 {
+			t.Errorf("Load with a touch due, past its limit = user %d, %t, %v; want user 6's session", user, ok, err)
+		}
+		wantLogged(t, logs, "session's last-seen time not saved", "WARN", 1, c.Value)
+		if !strings.Contains(logs.String(), "locked") {
+			t.Errorf("the failed touch's record does not say the database was locked:\n%s", logs)
+		}
+	})
 }
 
 // TestTouchNeverMovesLastSeenBack checks a touch decided on a row that

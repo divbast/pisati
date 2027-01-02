@@ -4,6 +4,7 @@
 package web_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -69,6 +70,24 @@ func TestEmbedFaultIsLogged(t *testing.T) {
 		if w := embedGet(t, h, path); w.Code != http.StatusInternalServerError || !strings.Contains(logs.String(), "revisions") {
 			t.Errorf("%s = %d, logged %q", path, w.Code, logs.String())
 		}
+	}
+}
+
+// TestEmbedQuietWhenTheClientIsGone: a browser that leaves while an embed
+// loads is no fault of the server's, and is not logged as one.
+func TestEmbedQuietWhenTheClientIsGone(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	p, _, _ := publishedEmbed(t)
+	var logs strings.Builder
+	h := embedSiteLogging(t, p, slog.New(slog.NewTextHandler(&logs, nil)))
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, path := range []string{oembedURL(helloURL), helloCard} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(gone, http.MethodGet, path, nil))
+	}
+	if logs.Len() != 0 {
+		t.Errorf("logged for requests whose client had gone:\n%s", logs.String())
 	}
 }
 

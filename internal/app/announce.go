@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/riverqueue/river"
 
@@ -71,30 +70,29 @@ func announceDue(ctx context.Context, q *storedb.Queries, m site.Mode) (bool, er
 
 // AnnounceDeps is what NewAnnounceWorker builds an AnnounceWorker from,
 // each required: the store; Jobs, which queues the fan-outs (jobs.Running
-// in Pisati); Mode, the site's mode now; Clock, when each Update is made;
-// and Log, the operator's log.
+// in Pisati); Mode, the site's mode now; and Log, the operator's log.
 type AnnounceDeps struct {
 	Store *store.Store
 	Jobs  Jobs
 	Mode  site.Mode
-	Clock func() time.Time
 	Log   *slog.Logger
 }
 
 // AnnounceWorker runs announcements. Each, while federation is on and
 // the mode the actors were last announced under is not the site's,
 // queues the actor Update of every blog that is on the fediverse and has
-// a follower, announceBatch blogs to a transaction, made at the time it
-// runs, so that no receiver takes it for an Update it had; then it
-// records the site's mode. One cut off between batches runs again in
-// full, which sends the first batches' Updates twice, each harmless.
+// a follower, announceBatch blogs to a transaction, made at the time the
+// announcement was queued, so that a try that runs again sends each
+// Update under the ID it had; then it records the site's mode. One cut off
+// between batches runs again in full, which sends the first batches'
+// Updates twice, which a receiver drops by their ID or applies to no
+// effect.
 type AnnounceWorker struct {
 	river.WorkerDefaults[AnnounceArgs]
 
 	store *store.Store
 	jobs  Jobs
 	mode  site.Mode
-	clock func() time.Time
 	log   *slog.Logger
 }
 
@@ -111,21 +109,17 @@ func NewAnnounceWorker(d AnnounceDeps) (*AnnounceWorker, error) {
 	if d.Mode.String() == "" {
 		errs = append(errs, errors.New("app.NewAnnounceWorker was given a site mode that is none of the modes, "+bug))
 	}
-	if d.Clock == nil {
-		errs = append(errs, errors.New("app.NewAnnounceWorker was given no clock, "+bug))
-	}
 	if d.Log == nil {
 		errs = append(errs, errors.New("app.NewAnnounceWorker was given no logger, "+bug))
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &AnnounceWorker{store: d.Store, jobs: d.Jobs, mode: d.Mode, clock: d.Clock, log: d.Log}, nil
+	return &AnnounceWorker{store: d.Store, jobs: d.Jobs, mode: d.Mode, log: d.Log}, nil
 }
 
 // Work runs an announcement.
-func (w *AnnounceWorker) Work(ctx context.Context, _ *river.Job[AnnounceArgs]) error {
-	now := w.clock()
+func (w *AnnounceWorker) Work(ctx context.Context, j *river.Job[AnnounceArgs]) error {
 	var after int64
 	sent := 0
 	for {
@@ -141,7 +135,7 @@ func (w *AnnounceWorker) Work(ctx context.Context, _ *river.Job[AnnounceArgs]) e
 				return fmt.Errorf("the blogs to announce cannot be read from the database: %w", err)
 			}
 			for _, id := range ids {
-				if err := queueActorUpdate(ctx, tx, q, w.jobs, blog.ID(id), now); err != nil {
+				if err := queueActorUpdate(ctx, tx, q, w.jobs, blog.ID(id), j.CreatedAt); err != nil {
 					return err
 				}
 			}

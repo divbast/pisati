@@ -242,6 +242,9 @@ func TestBlogGolden(t *testing.T) {
 					t.Errorf("Blog(%s, %s) has an HTML part: %v", k, f, p.HTML != "")
 				}
 				goldenParts(t, "blog-"+k.String()+"-"+f.String(), p)
+				if strings.Contains(p.HTML, "chroma") {
+					t.Error("the confirmation carries the rules of highlighted code")
+				}
 				if p.HTML != "" {
 					checkInlined(t, p.HTML)
 					checkAccessible(t, p.HTML)

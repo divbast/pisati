@@ -30,10 +30,11 @@ const (
 	tokenIDValue              = "id"
 )
 
-// The fields of the form that makes a token: its name, what it may do,
+// The fields of the form that makes a token: its key, its name, what it may do,
 // whether it reaches all the account's blogs or only those ticked, the
 // blogs ticked, by their public IDs, and how long it lasts.
 const (
+	tokenKeyField    = app.Field("key")
 	tokenNameField   = app.FieldTokenName
 	tokenScopesField = app.FieldTokenScopes
 	tokenReachField  = app.Field("reach")
@@ -77,11 +78,13 @@ type tokenRow struct {
 	live                                     bool
 }
 
-// tokensView is what the list of tokens shows: whether the site's API and
+// tokensView is what the list of tokens shows: note, which it says above
+// them, "" for nothing; whether the site's API and
 // writing apps are both off, which it says in place of the link to the
 // form, and the account's tokens, the live ones first, then those that
 // ended.
 type tokensView struct {
+	note        string
 	tokensOff   bool
 	live, ended []tokenRow
 }
@@ -93,12 +96,13 @@ type tokenBlog struct {
 	ticked   bool
 }
 
-// tokenForm is the form that makes a token, as it is shown: what it holds,
+// tokenForm is the form that makes a token, as it is shown: its key, so
+// that it makes one token however often it is sent; what it holds,
 // as typed or as the page first ticks it; problem, what was wrong with the
 // form as a whole, "" for nothing; and refusal, what was wrong with the
 // field refused, said beside it, "" for nothing.
 type tokenForm struct {
-	name             string
+	key, name        string
 	scopes           []apitoken.Scope
 	all              bool
 	blogs            []tokenBlog
@@ -131,12 +135,13 @@ func (s *Site) tokensOff(r *http.Request) bool {
 
 // tokensPage serves the list of the signed-in account's tokens.
 func (s *Site) tokensPage(w http.ResponseWriter, r *http.Request) {
-	s.showTokens(w, r)
+	s.showTokens(w, r, "")
 }
 
 // showTokens answers 200 with the list of the account's tokens, as
-// app.Tokens.List gives them, saying so when no new one can be made.
-func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
+// app.Tokens.List gives them, saying so when no new one can be made, and
+// note above them, "" for nothing.
+func (s *Site) showTokens(w http.ResponseWriter, r *http.Request, note string) {
 	l := msg.English
 	sess, _ := SessionFrom(r.Context())
 	list, err := s.tokens.List(r.Context(), sess)
@@ -144,7 +149,7 @@ func (s *Site) showTokens(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
-	v := tokensView{tokensOff: s.tokensOff(r)}
+	v := tokensView{note: note, tokensOff: s.tokensOff(r)}
 	appsOff := s.siteSettings(r).Apps != site.On
 	for _, info := range list.Tokens {
 		row, err := tokenRowOf(l, info, list.At)
@@ -200,14 +205,15 @@ func tokenRowOf(l msg.Lang, info app.TokenInfo, now time.Time) (tokenRow, error)
 	return row, nil
 }
 
-// newTokenPage serves the form that makes a token: every scope unticked,
+// newTokenPage serves the form that makes a token, with a fresh key:
+// every scope unticked,
 // all the account's blogs chosen, and 90 days. A session that is not
 // fresh is sent to confirm it is its user first, and back here, as the
 // form's answer would be; with the site's API and apps off, the list of tokens
 // says so in its place.
 func (s *Site) newTokenPage(w http.ResponseWriter, r *http.Request) {
 	if s.tokensOff(r) {
-		s.showTokens(w, r)
+		s.showTokens(w, r, "")
 		return
 	}
 	sess, _ := SessionFrom(r.Context())
@@ -215,7 +221,7 @@ func (s *Site) newTokenPage(w http.ResponseWriter, r *http.Request) {
 		s.WriteError(w, r, err)
 		return
 	}
-	s.showTokenForm(w, r, tokenForm{all: true, life: apitoken.Life90Days}, nil)
+	s.showTokenForm(w, r, tokenForm{key: newDraftKey(), all: true, life: apitoken.Life90Days}, nil)
 }
 
 // showTokenForm answers 200 with the form that makes a token, as f holds
@@ -241,27 +247,34 @@ func (s *Site) showTokenForm(w http.ResponseWriter, r *http.Request, f tokenForm
 // app.Tokens.Make, by the signed-in account. The token made, the answer
 // is the page that shows it, this once, with status 200 and never a
 // redirect, so that the token is in no URL and no cookie, and no cache
-// keeps it; sent again, as a reload does, the form makes another. A
+// keeps it. Sent again, as a reload does, the form makes no other: the
+// list of tokens says so. A form with no key a page gave it is 400. A
 // field refused is the form again, as typed, saying why beside it; as
 // many tokens as an account may have, the form again, saying so; a life
 // the form does not offer, 400. A session that has not just stepped up
 // is sent to confirm it is its user, and back to the form, as WriteError
 // sends it. With the site's API and apps off, the list of tokens says so.
 func (s *Site) makeToken(w http.ResponseWriter, r *http.Request) {
-	form, ok := s.readForm(w, r, tokenNameField, tokenScopesField, tokenReachField, tokenBlogsField, tokenLifeField)
+	form, ok := s.readForm(w, r, tokenKeyField, tokenNameField, tokenScopesField, tokenReachField, tokenBlogsField,
+		tokenLifeField)
 	if !ok {
 		return
 	}
+	key, ok := parseDraftKey(form.Get(string(tokenKeyField)))
+	if !ok {
+		s.WriteError(w, r, &app.InvalidError{Field: tokenKeyField, Reason: app.Malformed})
+		return
+	}
 	if s.tokensOff(r) {
-		s.showTokens(w, r)
+		s.showTokens(w, r, "")
 		return
 	}
 	l := msg.English
 	req := app.TokenRequest{
-		Name: form.Get(string(tokenNameField)), Scopes: form[string(tokenScopesField)],
+		Key: key, Name: form.Get(string(tokenNameField)), Scopes: form[string(tokenScopesField)],
 		AllBlogs: form.Get(string(tokenReachField)) == reachAll, Life: form.Get(string(tokenLifeField)),
 	}
-	typed := tokenForm{name: req.Name, all: req.AllBlogs}
+	typed := tokenForm{key: form.Get(string(tokenKeyField)), name: req.Name, all: req.AllBlogs}
 	for _, sc := range tokenScopes() {
 		if slices.Contains(req.Scopes, sc.String()) {
 			typed.scopes = append(typed.scopes, sc)
@@ -294,8 +307,12 @@ func (s *Site) makeToken(w http.ResponseWriter, r *http.Request) {
 		s.showTokenForm(w, r, again, chosen)
 		return
 	}
+	if errors.Is(err, app.ErrTokenMade) {
+		s.showTokens(w, r, msg.TokenMadeAlready(l))
+		return
+	}
 	if errors.Is(err, app.ErrTokensOff) {
-		s.showTokens(w, r)
+		s.showTokens(w, r, "")
 		return
 	}
 	s.WriteError(w, r, err)

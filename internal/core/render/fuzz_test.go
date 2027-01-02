@@ -480,7 +480,7 @@ func FuzzKept(f *testing.F) {
 			for _, sw := range []render.MathsSwitch{render.MathsOff, render.MathsOn} {
 				in := input(t, text, trust)
 				in.Maths = sw
-				got, err := r.Kept(in, text, render.MathsFunc(fakeMaths))
+				got, err := r.Kept(in, text)
 				if err == nil && !got {
 					t.Fatalf("Kept(%q) false with trust %v, maths %v", text, trust, sw)
 				}

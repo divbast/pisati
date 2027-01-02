@@ -227,17 +227,29 @@ const (
 	// maxImports is how many imports the site serves at once.
 	maxImports = 4
 	// importsBusyWait is how long a client is asked to wait when the
-	// site is serving maxImports imports already.
+	// site is serving maxImports imports already, or one of its account.
 	importsBusyWait = 10 * time.Second
 )
 
-// importLimited serves next only while the site serves fewer than
-// maxImports imports, and the account of the request's session has
-// imports left in its bucket of the import limiter, and otherwise
-// answers 429 as every limiter does. An import the site has no place for
+// importSeconds is how many seconds the files of an import may take to
+// arrive: how long the server reads any request.
+func importSeconds() int { return int(httpx.DefaultTimeouts().Read.Seconds()) }
+
+// importLimited serves next only while the site serves no import of the
+// account of the request's session, and fewer than maxImports in all, and
+// the account has imports left in its bucket of the import limiter, and
+// otherwise answers 429 as every limiter does. So no account holds more
+// than one of the site's places. An import refused for the first two
 // takes nothing from its account's bucket.
 func (s *Site) importLimited(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sess, _ := SessionFrom(r.Context())
+		id := sess.Account().PublicID
+		if _, busy := s.importing.LoadOrStore(id, nil); busy {
+			httpx.RefuseTooMany(w, r, importsBusyWait, s)
+			return
+		}
+		defer s.importing.Delete(id)
 		select {
 		case s.importSlots <- struct{}{}:
 			defer func() { <-s.importSlots }()
@@ -245,8 +257,7 @@ func (s *Site) importLimited(next http.Handler) http.Handler {
 			httpx.RefuseTooMany(w, r, importsBusyWait, s)
 			return
 		}
-		sess, _ := SessionFrom(r.Context())
-		if wait, ok := s.importLimit.AdmitKey(sess.Account().PublicID.String()); !ok {
+		if wait, ok := s.importLimit.AdmitKey(id.String()); !ok {
 			httpx.RefuseTooMany(w, r, wait, s)
 			return
 		}

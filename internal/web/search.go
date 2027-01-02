@@ -185,12 +185,13 @@ func hitDate(h app.Hit) (string, string) {
 	return msg.DateTimeIn(msg.English, h.Date), h.Date.Format(time.RFC3339)
 }
 
-// hitTitle returns the title h is shown by: its own, Untitled for none.
-func hitTitle(h app.Hit) string {
-	if h.Title == "" {
+// shownTitle returns what a post whose title is title is shown by: its
+// title, Untitled for none.
+func shownTitle(title string) string {
+	if title == "" {
 		return msg.Untitled(msg.English)
 	}
-	return h.Title
+	return title
 }
 
 // searchLimited serves r through the search limiter, with next.
@@ -211,6 +212,10 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 		s.serverError(w, r, err)
 		return
 	}
+	if asked.badPage {
+		s.notFound(w, r)
+		return
+	}
 	res, err := s.search.InBlog(r.Context(), s.asking(r, a.Blog), a.Blog, asked.query, asked.page)
 	if errors.Is(err, app.ErrSearchSlow) {
 		// The blog's frame is not read yet: the page is Pisati's own.
@@ -222,10 +227,6 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 		s.readingFailed(w, r, err)
 		return
 	}
-	if asked.badPage {
-		s.notFound(w, r)
-		return
-	}
 	l := msg.English
 	f := res.Frame
 	// Results change with any post the index holds, which the frame's
@@ -235,7 +236,7 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 	v := searchViewOf(asked, res, action, func(h app.Hit) searchResultView {
 		date, datetime := hitDate(h)
 		return searchResultView{
-			title: hitTitle(h), href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: h.Slug}),
+			title: shownTitle(h.Title), href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: h.Slug}),
 			date: date, datetime: datetime, snippet: h.Snippet,
 		}
 	})
@@ -258,6 +259,10 @@ func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if asked.badPage {
+		s.notFound(w, r)
+		return
+	}
 	res, err := s.search.Site(r.Context(), s.asker(r), asked.query, asked.page)
 	status := http.StatusOK
 	switch {
@@ -266,16 +271,13 @@ func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.readingFailed(w, r, err)
 		return
-	case asked.badPage:
-		s.notFound(w, r)
-		return
 	}
 	l := msg.English
 	action := address.Path(s.mode, address.ReaderSearch{})
 	v := searchViewOf(asked, res, action, func(h app.Hit) searchResultView {
 		date, datetime := hitDate(h)
 		return searchResultView{
-			title: hitTitle(h), href: address.Path(s.mode, address.Post{Blog: h.Blog, Slug: h.Slug}),
+			title: shownTitle(h.Title), href: address.Path(s.mode, address.Post{Blog: h.Blog, Slug: h.Slug}),
 			blogTitle: msg.ReaderIn(l, h.BlogTitle), blogHref: address.Path(s.mode, address.BlogHome{Blog: h.Blog}),
 			date: date, datetime: datetime, snippet: h.Snippet,
 		}
@@ -300,6 +302,10 @@ func (s *Site) ownSearch(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if asked.badPage {
+		s.notFound(w, r)
+		return
+	}
 	res, err := s.search.Own(r.Context(), sess, asked.query, asked.page)
 	status := http.StatusOK
 	switch {
@@ -308,15 +314,12 @@ func (s *Site) ownSearch(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.WriteError(w, r, err)
 		return
-	case asked.badPage:
-		s.notFound(w, r)
-		return
 	}
 	l := msg.English
 	v := searchViewOf(asked, res, ownSearchPath, func(h app.Hit) searchResultView {
 		date, datetime := hitDate(h)
 		rv := searchResultView{
-			title: hitTitle(h), href: padPath(h.Post), blogTitle: h.BlogTitle, state: stateText(h.State),
+			title: shownTitle(h.Title), href: padPath(h.Post), blogTitle: h.BlogTitle, state: stateText(h.State),
 			date: date, datetime: datetime, snippet: h.Snippet,
 		}
 		if h.Kind == post.KindPage {

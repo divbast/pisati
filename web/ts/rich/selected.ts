@@ -2,7 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 import { GapCursor } from "@tiptap/pm/gapcursor";
-import { Selection, TextSelection, type EditorState } from "@tiptap/pm/state";
+import {
+  NodeSelection,
+  Selection,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "@tiptap/pm/state";
+import { refusal } from "./mathsrule.ts";
 import type { Editing } from "./panels.ts";
 
 export function item(state: EditorState) {
@@ -32,7 +39,7 @@ export function line(state: EditorState) {
 /** Move the selection to its own end, with nothing selected. The
  * buttons that add a footnote or a block add it there: a writer who
  * selects the words a footnote is about means to keep them. */
-export function atEnd(state: EditorState) {
+function atEnd(state: EditorState) {
   const { $to } = state.selection;
   const near = $to.parent.inlineContent
     ? TextSelection.create(state.doc, $to.pos)
@@ -41,6 +48,14 @@ export function atEnd(state: EditorState) {
   // the next block, which an added block would replace. A gap adds it
   // between the two.
   return state.tr.setSelection(near instanceof TextSelection ? near : new GapCursor($to));
+}
+
+/** The editor's commands, for one that adds something: after what is
+ * selected, which the command would replace. They are read after the move,
+ * as they are made for the state at that time. */
+export function adding(editor: Editing) {
+  if (!editor.state.selection.empty) editor.view.dispatch(atEnd(editor.state));
+  return editor.commands;
 }
 
 /** Give every selected item a task box, or take it from each: as the
@@ -64,4 +79,20 @@ export function task(editor: Editing) {
       tr.setNodeAttribute(pos, "task", value);
   });
   editor.view.dispatch(tr);
+}
+
+/** Make a formula of the selected text, or an empty one where nothing is
+ * selected. A selection no formula can be made of gives the name of the
+ * line that says why. */
+export function formula(state: EditorState): Transaction | "richMathsSelection" | "richInTable" {
+  const { selection, schema, tr } = state;
+  const { $from, $to, from, to } = selection;
+  const tex = $from.sameParent($to) ? state.doc.textBetween(from, to) : "";
+  if (!selection.empty) {
+    if (tex.length !== to - from) return "richMathsSelection";
+    const why = refusal(tex, "inline", $from.parent.type.name.startsWith("table"));
+    if (why !== "") return why === "pipe" ? "richInTable" : "richMathsSelection";
+  }
+  tr.replaceSelectionWith(schema.node("maths", { tex }), false);
+  return tr.setSelection(NodeSelection.create(tr.doc, from));
 }

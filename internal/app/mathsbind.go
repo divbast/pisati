@@ -14,35 +14,41 @@ import (
 
 // mathsOutcome says how a render's maths ended: every span drawn, or
 // left undrawn for its own TeX, which drawing again would not change; or
-// some span left undrawn for a reason that passes, so that drawing again
-// later may draw it.
+// some span left undrawn for a reason that passes, or may pass, so that
+// drawing again later may draw it. A greater one holds over a smaller.
 type mathsOutcome uint8
 
 const (
 	// mathsSettled is a render whose maths would draw the same again.
 	mathsSettled mathsOutcome = iota
+	// mathsSlow is a render with a span that ran past its own time. It
+	// may draw within it on a machine less loaded, or never, as its TeX
+	// alone is slow: a job's tries are bounded, and a writer who waits for
+	// the drawing is shown the TeX.
+	mathsSlow
 	// mathsTransient is a render with a span the engine did not draw
-	// because its time, or the span's own, ran out, its context ended or
-	// its runtime could not be replaced.
+	// because the time for all of them ran out, its context ended or its
+	// runtime could not be replaced.
 	mathsTransient
 )
 
-// transient reports whether err, a span's error, is one that passes:
-// maths.ErrBudget, maths.ErrTimeout, maths.ErrStopped or
-// maths.ErrRuntime. A span that ran past its own time under load may
-// draw within it later; one that is slow for its TeX alone soon spends
-// the call's budget, and the retries are bounded.
-func transient(err error) bool {
-	return errors.Is(err, maths.ErrBudget) || errors.Is(err, maths.ErrTimeout) || errors.Is(err, maths.ErrStopped) ||
-		errors.Is(err, maths.ErrRuntime)
+// mathsOutcomeOf returns the outcome of a span whose error is err.
+func mathsOutcomeOf(err error) mathsOutcome {
+	switch {
+	case errors.Is(err, maths.ErrBudget), errors.Is(err, maths.ErrStopped), errors.Is(err, maths.ErrRuntime):
+		return mathsTransient
+	case errors.Is(err, maths.ErrTimeout):
+		return mathsSlow
+	}
+	return mathsSettled
 }
 
 // mathsIn returns the core's Maths for one render of a post or blog: the
 // engine drawing each span under ctx, which a closure holds, as the core
 // takes no context. A span the engine gives no MathML is not drawn, and
 // the core shows its TeX; one whose MathML the allow-list refused is
-// logged at warn with key and id. A span not drawn for a reason that passes sets
-// *outcome to mathsTransient.
+// logged at warn with key and id. *outcome becomes the greatest of the
+// spans' outcomes.
 func (r *Renderer) mathsIn(ctx context.Context, key string, id account.PublicID, outcome *mathsOutcome) render.MathsFunc {
 	return func(spans []render.MathSpan) []render.MathResult {
 		in := make([]maths.Span, len(spans))
@@ -57,9 +63,7 @@ func (r *Renderer) mathsIn(ctx context.Context, key string, id account.PublicID,
 				break
 			}
 			if res.Err != nil {
-				if transient(res.Err) {
-					*outcome = mathsTransient
-				}
+				*outcome = max(*outcome, mathsOutcomeOf(res.Err))
 				if errors.Is(res.Err, maths.ErrRuntime) && !logged {
 					// A fault of the server, not of the text: the error
 					// holds why the runtime did not start, never the TeX.

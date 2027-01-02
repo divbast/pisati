@@ -12,6 +12,7 @@ import (
 	"encoding/json/v2"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -320,7 +321,7 @@ func TestHiddenBlogKeepsLeavingButNotJoining(t *testing.T) {
 
 // TestInboxAnswersAlikeForEveryBlog: the shared inbox and the inboxes of
 // a public, a hidden and a missing blog answer the same, whichever blog
-// the activity names.
+// the activity names, and only the public blog's follow is stored.
 func TestInboxAnswersAlikeForEveryBlog(t *testing.T) {
 	t.Parallel()
 
@@ -337,6 +338,43 @@ func TestInboxAnswersAlikeForEveryBlog(t *testing.T) {
 			got := w.sendTo(t, path, alice, w.act(alice, "Follow", w.addrs.Actor(target)))
 			wantAnswer(t, "a follow posted to "+path, got, app.InboxAccepted{})
 		}
+	}
+	if all, anns := w.count(t, `SELECT count(*) FROM followers`),
+		w.count(t, `SELECT count(*) FROM followers WHERE blog_id = ?`, int64(w.ann.blog.ID)); all != 1 || anns != 1 {
+		t.Errorf("%d followers stored, %d of them ann's, want ann's one alone", all, anns)
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox WHERE kind <> 'accept' OR actor_id NOT IN
+		(SELECT id FROM local_actors WHERE blog_id = ?)`, int64(w.ann.blog.ID)); n != 0 {
+		t.Errorf("%d activities queued that are not ann's Accepts, want none", n)
+	}
+}
+
+// TestVanishedAccountIsAskedToSendAgain: an account deleted between its
+// signature's check and its activity is asked to send again, and nothing
+// is queued for it; the next try gets its Reject.
+func TestVanishedAccountIsAskedToSendAgain(t *testing.T) {
+	t.Parallel()
+
+	w := newInboxWorld(t, "social.example")
+	alice := w.verse.Account("social.example", "alice")
+	follow := w.act(alice, "Follow", w.addrs.SiteActor())
+	b := body(t, follow)
+	got, err := w.inbox.Receive(t.Context(), inboxRequest(t, "/inbox", b, alice), b, func(string) (time.Duration, bool) {
+		exec(t, w.s, `DELETE FROM remote_actors WHERE iri = ?`, alice.ID())
+		return 0, true
+	})
+	if err != nil {
+		t.Fatalf("Receive: %v", err)
+	}
+	if _, ok := got.(app.InboxUnavailable); !ok {
+		t.Errorf("answered %#v, want InboxUnavailable", got)
+	}
+	w.nothingStored(t, "a follow by an account that vanished")
+
+	wantAnswer(t, "the follow sent again", w.send(t, alice, follow), app.InboxAccepted{})
+	id, _, _, _ := w.outboxOf(t, app.OutboxReject)
+	if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ?`, id); n != 1 {
+		t.Errorf("the Reject reaches %d inboxes, want alice's", n)
 	}
 }
 
@@ -832,9 +870,10 @@ func TestReportLogNamesNoComment(t *testing.T) {
 			t.Errorf("a log line names the report's comment or account: %s", line)
 		}
 		m := fedDoc(t, []byte(line))
-		if fedMember(m, "msg") == "a server reported a blog" {
+		if fedMember(m, "msg") == "a server reported one or more blogs" {
 			found = true
-			if fedMember(m, "host") != "social.example" || fedMember(m, "blog") != w.ann.blog.PublicID.String() {
+			blogs, ok := m["blogs"].([]any)
+			if !ok || fedMember(m, "host") != "social.example" || !slices.Equal(blogs, []any{w.ann.blog.PublicID.String()}) {
 				t.Errorf("the report's record is %s, want the host and ann's blog", line)
 			}
 		}

@@ -14,8 +14,8 @@ import "github.com/pisati-platform/pisati/internal/web/msg"
 // that offers nothing. Each is a plain form, which holds no script.
 templ subscribeForm(l msg.Lang, v subscribeView) {
 	if v.form != subscribeNone {
-		<section class="subscribe" aria-labelledby={ v.id + "-heading" }>
-			<h2 id={ v.id + "-heading" }>{ msg.SubscribeHeading(l) }</h2>
+		<section class="subscribe">
+			<h2>{ msg.SubscribeHeading(l) }</h2>
 			@subscribeFields(l, v)
 		</section>
 	}

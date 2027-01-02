@@ -27,7 +27,9 @@ import (
 // does not hold.
 const chainBroken = "security log no longer matches what Pisati wrote, at or after the entry named here: this " +
 	"happens when the database file is changed outside Pisati. If no one changed it by hand, compare the database " +
-	"with a backup, and restore one with pisati restore if needed"
+	"with a backup, and restore one with pisati restore if needed. If you know why it changed and want to keep the " +
+	"database, run pisati user acknowledge-log: the warning then stops. pisati user list shows which account has the " +
+	"ID named here"
 
 // logDeps returns what w's security log is built from, its logger
 // discarding what it logs.
@@ -395,6 +397,145 @@ func TestCheckChainsReadsEveryAccount(t *testing.T) {
 	w.wantChainHolds(t, last)
 	exec(t, w.store, `DELETE FROM security_events WHERE user_id = ? AND seq = 1100`, last.ID)
 	w.wantChainBroken(t, last, 1100)
+}
+
+// logRows returns each entry of the log of a as the database holds it: its
+// number, kind, actor and both MACs.
+func (w *world) logRows(t *testing.T, a account.Account) []string {
+	t.Helper()
+	var rows string
+	if err := w.store.DB().QueryRowContext(t.Context(), `SELECT group_concat(seq || ' ' || kind || ' ' || actor || ' ' ||
+		hex(prev_mac) || ' ' || hex(mac), char(10) ORDER BY seq) FROM security_events WHERE user_id = ?`, a.ID).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(rows, "\n")
+}
+
+// acknowledge acknowledges the log of a, and returns whether it changed
+// it.
+func (w *world) acknowledge(t *testing.T, a account.Account) bool {
+	t.Helper()
+	did, err := w.accounts.AcknowledgeLog(t.Context(), app.ActorOperatorCLI, a.Username)
+	if err != nil {
+		t.Fatalf("AcknowledgeLog: %v", err)
+	}
+	return did
+}
+
+// TestAcknowledgeLog: a log changed outside Pisati holds again from a new
+// entry on once the operator acknowledges it; the old entries stay as they
+// are, signed by no one, and a later change is found as any is. A log that
+// holds is left as it is.
+func TestAcknowledgeLog(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.fiveEvents(t)
+	if w.acknowledge(t, a) {
+		t.Error("a log that holds was acknowledged")
+	}
+	exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = 3`, a.ID)
+	w.wantChainBroken(t, a, 3)
+	before := w.logRows(t, a)
+	if !w.acknowledge(t, a) {
+		t.Error("the changed log was not acknowledged")
+	}
+	w.wantChainHolds(t, a)
+	after := w.logRows(t, a)
+	if len(after) != 6 || !slices.Equal(after[:5], before) ||
+		!strings.HasPrefix(after[5], "6 log-acknowledged operator-cli "+strings.Repeat("00", 32)+" ") {
+		t.Errorf("the log after:\n%q\nwant the five entries before, and the acknowledgement:\n%q", after, before)
+	}
+	if w.acknowledge(t, a) {
+		t.Error("a log that holds was acknowledged")
+	}
+	if got := w.logRows(t, a); !slices.Equal(got, after) {
+		t.Errorf("a second acknowledgement changed the log:\n%q\nwant\n%q", got, after)
+	}
+	exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = 6`, a.ID)
+	w.wantChainBroken(t, a, 6)
+	if _, err := w.accounts.AcknowledgeLog(t.Context(), app.ActorAccount, a.Username); err == nil {
+		t.Error("an account acknowledged its own log")
+	}
+}
+
+// TestAcknowledgeLogWithAnAddedEvent: an entry someone added past the head
+// does not stand in the acknowledgement's way.
+func TestAcknowledgeLogWithAnAddedEvent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.fiveEvents(t)
+	exec(t, w.store, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+		SELECT user_id, 9, prev_mac, mac, kind, actor, at FROM security_events WHERE user_id = ? AND seq = 5`, a.ID)
+	w.wantChainBroken(t, a, 6)
+	if !w.acknowledge(t, a) {
+		t.Error("the changed log was not acknowledged")
+	}
+	w.wantChainHolds(t, a)
+	if got := w.logRows(t, a); !strings.HasPrefix(got[len(got)-1], "10 log-acknowledged ") {
+		t.Errorf("the newest entry is %q, want the acknowledgement, numbered 10", got[len(got)-1])
+	}
+}
+
+// TestSweepAfterAnAcknowledgement: the retention's sweep removes the
+// entries that are not proven as any others, and the chain holds while
+// some are left and once all are gone, when the head's mark goes too.
+func TestSweepAfterAnAcknowledgement(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.fiveEvents(t)
+	exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id = ? AND seq = 3`, a.ID)
+	w.clock.set(w.clock.now().Add(24 * time.Hour))
+	acknowledged := w.clock.now()
+	if !w.acknowledge(t, a) {
+		t.Error("the changed log was not acknowledged")
+	}
+	w.clock.set(acknowledged.Add(24 * time.Hour))
+	if err := w.log.Record(t.Context(), a.ID, app.Event{Kind: app.EventExported, Actor: app.ActorAccount}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		now          time.Time
+		left, marked int
+	}{
+		{acknowledged.Add(app.SecurityLogRetention - time.Hour), 2, 1},
+		{acknowledged.Add(app.SecurityLogRetention + 48*time.Hour), 0, 0},
+	} {
+		w.clock.set(step.now)
+		if _, err := w.log.Sweep(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		w.wantChainHolds(t, a)
+		left := count(t, w.store, `SELECT count(*) FROM security_events WHERE user_id = ?`, a.ID)
+		marked := count(t, w.store, `SELECT log_acknowledged FROM users WHERE id = ?`, a.ID)
+		if left != step.left || marked != step.marked {
+			t.Errorf("after the sweep %d entries are left, the mark %d; want %d, %d", left, marked, step.left, step.marked)
+		}
+	}
+}
+
+// TestAcknowledgeLogs: every log that does not hold is acknowledged, each
+// named once, and the others are left as they are.
+func TestAcknowledgeLogs(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ivy := w.fiveEvents(t)
+	sound := w.create(t, "alma", account.RoleUser, app.OriginCLI)
+	zoe := w.create(t, "zoe", account.RoleUser, app.OriginCLI)
+	exec(t, w.store, `UPDATE security_events SET at = at + 1 WHERE user_id IN (?, ?)`, ivy.ID, zoe.ID)
+	before := w.logRows(t, sound)
+	for _, want := range [][]account.Username{{ivy.Username, zoe.Username}, nil} {
+		var named []account.Username
+		n, err := w.accounts.AcknowledgeLogs(t.Context(), app.ActorOperatorCLI, func(u account.Username) error {
+			named = append(named, u)
+			return nil
+		})
+		if err != nil || n != len(want) || !slices.Equal(named, want) {
+			t.Errorf("AcknowledgeLogs = %d, %v, naming %v; want %v", n, err, named, want)
+		}
+	}
+	if got := w.logRows(t, sound); !slices.Equal(got, before) {
+		t.Errorf("the log that holds changed:\n%q\nwant\n%q", got, before)
+	}
 }
 
 // TestUnenrolledSweepTakesTheChain: the sweep of an account never set up

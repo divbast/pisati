@@ -31,21 +31,24 @@ const exportReadme = "This export holds two files."
 // exportedDoc is account.json as the tests read it, strictly: a field it
 // does not name fails the decoding.
 type exportedDoc struct {
-	Username          string             `json:"username"`
-	PublicID          string             `json:"public_id"`
-	Role              string             `json:"role"`
-	State             string             `json:"state"`
-	Editor            string             `json:"editor"`
-	Created           time.Time          `json:"created"`
-	ApplicationNote   string             `json:"application_note"`
-	Passkeys          []exportedPasskey  `json:"passkeys"`
-	Provider          *exportedProvider  `json:"provider"`
-	Invites           []exportedInvite   `json:"invites"`
-	Sessions          []exportedSession  `json:"sessions"`
-	Tokens            []exportedToken    `json:"tokens"`
-	SecurityLog       []exportedLogEntry `json:"security_log"`
-	Email             *exportedEmail     `json:"email"`
-	SecurityLogIntact bool               `json:"security_log_intact"`
+	Username          string                 `json:"username"`
+	PublicID          string                 `json:"public_id"`
+	Role              string                 `json:"role"`
+	State             string                 `json:"state"`
+	Editor            string                 `json:"editor"`
+	Created           time.Time              `json:"created"`
+	ApplicationNote   string                 `json:"application_note"`
+	Passkeys          []exportedPasskey      `json:"passkeys"`
+	Provider          *exportedProvider      `json:"provider"`
+	Invites           []exportedInvite       `json:"invites"`
+	Sessions          []exportedSession      `json:"sessions"`
+	Tokens            []exportedToken        `json:"tokens"`
+	Subscriptions     []exportedSubscription `json:"subscriptions"`
+	DeletedBlogs      []string               `json:"deleted_blogs"`
+	SecurityLog       []exportedLogEntry     `json:"security_log"`
+	Email             *exportedEmail         `json:"email"`
+	SecurityLogIntact bool                   `json:"security_log_intact"`
+	LogProvenFrom     time.Time              `json:"security_log_proven_from"`
 }
 
 // exportedPasskey is one passkey of exportedDoc; LastUsed is nil when the
@@ -54,6 +57,13 @@ type exportedPasskey struct {
 	Name     string     `json:"name"`
 	Created  time.Time  `json:"created"`
 	LastUsed *time.Time `json:"last_used"`
+}
+
+// exportedSubscription is one blog the account subscribes to by email.
+type exportedSubscription struct {
+	Blog       string    `json:"blog"`
+	Title      string    `json:"title"`
+	Subscribed time.Time `json:"subscribed"`
 }
 
 // exportedProvider is the link to the site's provider of exportedDoc.
@@ -97,14 +107,15 @@ type exportedToken struct {
 
 // exportedLogEntry is one event of exportedDoc's security log.
 type exportedLogEntry struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Method  string    `json:"method"`
-	Factor  string    `json:"factor"`
-	Detail  string    `json:"detail"`
-	Actor   string    `json:"actor"`
-	Browser string    `json:"browser"`
-	System  string    `json:"system"`
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind"`
+	Method   string    `json:"method"`
+	Factor   string    `json:"factor"`
+	Detail   string    `json:"detail"`
+	Actor    string    `json:"actor"`
+	Browser  string    `json:"browser"`
+	System   string    `json:"system"`
+	Unproven bool      `json:"unproven"`
 }
 
 // unzipped is an export as its zip holds it: the zip's own bytes, and
@@ -520,6 +531,35 @@ func TestExportLeavesOutAnEventItCannotRead(t *testing.T) {
 	}
 }
 
+// TestExportOfAnAcknowledgedLog: once the operator acknowledged a changed
+// log, the export marks each entry from before as not proven, leaves out
+// one it cannot read, and says from when the log is proven again.
+func TestExportOfAnAcknowledgedLog(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.fiveEvents(t)
+	exec(t, w.store, `UPDATE security_events SET kind = 'role-changed' WHERE user_id = ? AND seq = 3`, a.ID)
+	w.clock.set(w.clock.now().Add(time.Hour))
+	acknowledged := w.clock.now()
+	if !w.acknowledge(t, a) {
+		t.Fatal("the changed log was not acknowledged")
+	}
+	doc := w.export(t, renew(t, w.sessions, a.ID).Value).document(t)
+	if doc.SecurityLogIntact {
+		t.Error("security_log_intact is true while entries are not proven")
+	}
+	if !doc.LogProvenFrom.Equal(acknowledged) {
+		t.Errorf("security_log_proven_from = %v, want the acknowledgement's time, %v", doc.LogProvenFrom, acknowledged)
+	}
+	var unproven []bool
+	for _, e := range doc.SecurityLog {
+		unproven = append(unproven, e.Unproven)
+	}
+	if want := []bool{true, true, true, true, false, false}; !slices.Equal(unproven, want) {
+		t.Errorf("unproven = %v, want %v: the four old entries it can read, the acknowledgement and the export", unproven, want)
+	}
+}
+
 // TestExportRefusesAnUnreadableEventTheChainVouchesFor: an event the
 // chain vouches for, which Pisati signed but cannot read, is an error, as
 // Pisati never writes one: no export, and no exported event recorded.
@@ -663,5 +703,35 @@ func TestWriteZipFailsInEachPart(t *testing.T) {
 	}
 	if err := e.WriteZip(t.Context(), &shortWriter{left: whole.Len()}, readme); err != nil {
 		t.Errorf("WriteZip to a writer that takes the whole zip: %v", err)
+	}
+}
+
+// TestExportListsDeletedBlogs: an account's export names each blog the
+// account deleted, whose name Pisati keeps with it, and an account that
+// deleted none has an empty list.
+func TestExportListsDeletedBlogs(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	w.perAccount(t, "2")
+	alice, bob := w.writer(t, "alice", account.RoleUser), w.writer(t, "bob", account.RoleUser)
+	notes, err := w.blogs.Make(t.Context(), w.sess(t, alice), "notes")
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if err := w.blogs.Delete(t.Context(), w.sess(t, alice), notes.PublicID, "notes"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	deleted := func(value string) []string {
+		e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, value, "the exporting session"))
+		if err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+		return unzip(t, e).document(t).DeletedBlogs
+	}
+	if got := deleted(alice.value); !slices.Equal(got, []string{"notes"}) {
+		t.Errorf("alice's deleted_blogs = %q, want notes", got)
+	}
+	if got := deleted(bob.value); got == nil || len(got) != 0 {
+		t.Errorf("bob's deleted_blogs = %#v, want an empty list", got)
 	}
 }

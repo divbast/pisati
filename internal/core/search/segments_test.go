@@ -45,7 +45,7 @@ func TestSegments(t *testing.T) {
 	}
 }
 
-// snippetPage writes segments as Task 21's page will: each part's text
+// snippetPage writes segments as the search page does: each part's text
 // escaped, the matched ones in <mark>.
 var snippetPage = template.Must(template.New("snippet").Parse(
 	`<p>{{range .}}{{if .Marked}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</p>`))

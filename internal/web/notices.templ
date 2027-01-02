@@ -24,7 +24,8 @@ templ noticesBlock(l msg.Lang, notices []noticeItem) {
 // logSection is the security log the sign-in and security page shows:
 // each entry, the newest first, with what happened, when, the browser and
 // system it was done from, for one that has them, and who did it, for
-// one that names who, each in a paragraph of its own.
+// one that names who, and that it is not proven, for one that is not,
+// each in a paragraph of its own.
 templ logSection(l msg.Lang, lines []logLine) {
 	<section aria-labelledby="log-heading">
 		<h2 id="log-heading">{ msg.LogHeading(l) }</h2>
@@ -39,6 +40,9 @@ templ logSection(l msg.Lang, lines []logLine) {
 						}
 						if e.by != "" {
 							<p>{ e.by }</p>
+						}
+						if e.unproven {
+							<p>{ msg.EventUnproven(l) }</p>
 						}
 					</li>
 				}

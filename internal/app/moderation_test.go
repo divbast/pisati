@@ -253,8 +253,8 @@ func TestSetStanding(t *testing.T) {
 }
 
 // TestSuspendedWriterMay: the writer of a suspended blog may read it,
-// preview and export it, delete its posts and remove a subscriber
-// (TestNewBlogBlocked deletes a suspended blog); every other change is refused with ErrBlogSuspended,
+// preview and export it, withdraw a share link, delete its posts and
+// remove a subscriber (TestNewBlogBlocked deletes a suspended blog); every other change is refused with ErrBlogSuspended,
 // a post moved in or out of it among them.
 func TestSuspendedWriterMay(t *testing.T) {
 	t.Parallel()
@@ -337,7 +337,6 @@ func TestSuspendedWriterMay(t *testing.T) {
 		}, true},
 		{"Posts.Restore", func() error { return third(w.posts.Restore(ctx, s, pub, rev, 1)) }, true},
 		{"Shares.Make", func() error { return second(shares.Make(ctx, s, draft)) }, true},
-		{"Shares.Withdraw", func() error { return shares.Withdraw(ctx, s, shared) }, true},
 		{"Blogs.SaveSettings", func() error { return w.blogs.SaveSettings(ctx, s, id, validForm()) }, true},
 		{"Blogs.SaveCSS", func() error { return w.blogs.SaveCSS(ctx, s, id, "p { color: red }") }, true},
 		{"Newsletter.Save", func() error { return news.Save(ctx, s, id, offered()) }, true},
@@ -349,6 +348,7 @@ func TestSuspendedWriterMay(t *testing.T) {
 		{"Posts.Preview", func() error { return second(w.posts.Preview(ctx, s, draft)) }, false},
 		{"Posts.History", func() error { return second(w.posts.History(ctx, s, pub)) }, false},
 		{"Shares.Status", func() error { return second(shares.Status(ctx, s, shared)) }, false},
+		{"Shares.Withdraw", func() error { return shares.Withdraw(ctx, s, shared) }, false},
 		{"Blogs.Get", func() error { return second(w.blogs.Get(ctx, s, id)) }, false},
 		{"Blogs.List", func() error { return second(w.blogs.List(ctx, s)) }, false},
 		{"Newsletter.Show", func() error { return second(news.Show(ctx, s, id)) }, false},

@@ -9,6 +9,35 @@ import (
 	"context"
 )
 
+const blogTombstonesOf = `-- name: BlogTombstonesOf :many
+SELECT name FROM blog_tombstones WHERE user_id = ? ORDER BY name
+`
+
+// BlogTombstonesOf returns the name of each blog the account user_id
+// deleted, in order.
+func (q *Queries) BlogTombstonesOf(ctx context.Context, userID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, blogTombstonesOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertBlogNameTombstones = `-- name: InsertBlogNameTombstones :exec
 INSERT INTO username_tombstones (username)
 SELECT name FROM blogs WHERE user_id = ?

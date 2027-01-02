@@ -51,8 +51,8 @@ var ErrNotOnFediverse = errors.New("the blog is not on the fediverse")
 // required: the store its transactions run in; the Keyring that seals
 // the actors' private keys; Clock and Rand, which must be safe for
 // concurrent use, as crypto/rand's Reader is; Log, the operator's log;
-// Base, the site's address, which every address of an actor is made from;
-// and Mode, the site's mode.
+// and Base, the site's address, which every address of an actor is made
+// from.
 type FederationDeps struct {
 	Store   *store.Store
 	Keyring *crypto.Keyring
@@ -60,7 +60,6 @@ type FederationDeps struct {
 	Rand    io.Reader
 	Log     *slog.Logger
 	Base    config.BaseURL
-	Mode    site.Mode
 	// NewKey makes the private key of a new actor key. Nil makes one of
 	// federationKeyBits bits with Rand; a test gives a faster one, or one
 	// that watches when it is asked.
@@ -83,7 +82,6 @@ type Federation struct {
 	history *AdminHistory
 	origin  string
 	host    string
-	mode    site.Mode
 	// addrs are the addresses of the site's actors; addrsErr says why
 	// there are none: a site that is not at an https name cannot turn
 	// federation on, so it never needs one.
@@ -114,9 +112,6 @@ func NewFederation(deps FederationDeps) (*Federation, error) {
 	if deps.Base.String() == "" {
 		errs = append(errs, errors.New("app.NewFederation was given no base URL, "+bug))
 	}
-	if deps.Mode.String() == "" {
-		errs = append(errs, errors.New("app.NewFederation was given a site mode that is none of the modes, "+bug))
-	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
@@ -129,7 +124,7 @@ func NewFederation(deps FederationDeps) (*Federation, error) {
 	return &Federation{
 		newKey: newKey, store: deps.Store, keys: deps.Keyring, clock: deps.Clock, rnd: deps.Rand, log: deps.Log, origin: origin,
 		history: newAdminHistory(deps.Store, deps.Clock, deps.Log),
-		host:    deps.Base.Hostname(), mode: deps.Mode, addrs: addrs, addrsErr: addrsErr,
+		host:    deps.Base.Hostname(), addrs: addrs, addrsErr: addrsErr,
 	}, nil
 }
 
@@ -665,6 +660,12 @@ func federatesIn(ctx context.Context, q *storedb.Queries, vis, state, standing s
 	if err != nil {
 		return false, err
 	}
+	return federatesBy(set, own, vis, state, standing)
+}
+
+// federatesBy applies federation's rule, by the settings set and own, to
+// the blog federatesIn describes. It reads nothing.
+func federatesBy(set federation.Settings, own site.Settings, vis, state, standing string) (bool, error) {
 	v, ok := blog.ParseVisibility(vis)
 	if !ok {
 		return false, errors.New("a blog's visibility in the database is not one this Pisati writes")

@@ -4,6 +4,7 @@
 package auth_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -150,6 +151,7 @@ func TestLogSignVerify(t *testing.T) {
 	for name, c := range map[string]auth.LogHead{
 		"user": {User: 8, Seq: 3, Last: m, Swept: 1}, "number": {User: 7, Seq: 4, Last: m, Swept: 1},
 		"last MAC": {User: 7, Seq: 3, Last: auth.LogMAC{9}, Swept: 1}, "swept": {User: 7, Seq: 3, Last: m, Swept: 0},
+		"acknowledged": {User: 7, Seq: 3, Last: m, Swept: 1, Acknowledged: true},
 	} {
 		if k.Verify(c, hm) {
 			t.Errorf("a change of the head's %s keeps its MAC", name)
@@ -184,11 +186,11 @@ type chain struct {
 	headMAC auth.LogMAC
 }
 
-// newChain returns the chain of the entries numbered first to last, after
-// prev, and its head, which says the entries before first were swept.
-func newChain(t *testing.T, k auth.LogKey, first, last auth.LogSeq, prev auth.LogMAC) chain {
+// newChain returns the chain of the entries numbered first to last, the
+// first after none, and its head, which says the entries before first were swept.
+func newChain(t *testing.T, k auth.LogKey, first, last auth.LogSeq) chain {
 	t.Helper()
-	c := chain{}
+	c, prev := chain{}, auth.LogMAC{}
 	for seq := first; seq <= last; seq++ {
 		e := entry(seq, prev, auth.LogText(fmt.Sprintf("event-%d", seq)), auth.LogText("account"), auth.LogField{})
 		m, err := k.Sign(e)
@@ -273,8 +275,43 @@ func TestChainCheck(t *testing.T) {
 		}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := newChain(t, k, 1, 5, auth.LogMAC{})
+			c := newChain(t, k, 1, 5)
 			tc.change(t, &c)
+			bad, broken := c.check(k)
+			if broken != (tc.bad != 0) || bad != tc.bad {
+				t.Errorf("End() = %d, %v; want %d, %v", bad, broken, tc.bad, tc.bad != 0)
+			}
+		})
+	}
+}
+
+// TestChainCheckAcknowledged: with the mark, signed, on its head, a chain
+// is proven from the entry after the swept number on, whatever became of
+// the entries before it; and the mark cannot be set without the key.
+func TestChainCheckAcknowledged(t *testing.T) {
+	k := newLogKey(t, logKeySeed)
+	for _, tc := range []struct {
+		name   string
+		change func(c *chain)
+		// bad is the first entry the check names, 0 for none.
+		bad auth.LogSeq
+	}{
+		{"an old entry changed", func(c *chain) { c.entries[2].Fields[0] = auth.LogText("exported") }, 0},
+		{"an old entry removed", func(c *chain) { c.drop(2) }, 0},
+		{"every old entry removed", func(c *chain) { c.entries, c.macs = c.entries[5:], c.macs[5:] }, 0},
+		{"a new entry changed", func(c *chain) { c.entries[6].Fields[0] = auth.LogText("exported") }, 7},
+		{"the mark set on a head signed without it", func(c *chain) {
+			c.head.Acknowledged = false
+			c.sign(t, k)
+			c.head.Acknowledged = true
+		}, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old, c := newChain(t, k, 1, 5), newChain(t, k, 6, 8)
+			c.entries, c.macs = append(old.entries, c.entries...), append(old.macs, c.macs...)
+			c.head.Acknowledged = true
+			c.sign(t, k)
+			tc.change(&c)
 			bad, broken := c.check(k)
 			if broken != (tc.bad != 0) || bad != tc.bad {
 				t.Errorf("End() = %d, %v; want %d, %v", bad, broken, tc.bad, tc.bad != 0)
@@ -285,7 +322,7 @@ func TestChainCheck(t *testing.T) {
 
 func TestChainCheckAfterSweep(t *testing.T) {
 	k := newLogKey(t, logKeySeed)
-	whole := newChain(t, k, 1, 5, auth.LogMAC{})
+	whole := newChain(t, k, 1, 5)
 	// The sweep removed the first two and signed the head that says so.
 	swept := chain{entries: whole.entries[2:], macs: whole.macs[2:], head: whole.head}
 	swept.head.Swept = 2
@@ -315,7 +352,7 @@ func TestChainCheckAfterSweep(t *testing.T) {
 
 func TestChainCheckSoFar(t *testing.T) {
 	k := newLogKey(t, logKeySeed)
-	c := newChain(t, k, 1, 5, auth.LogMAC{})
+	c := newChain(t, k, 1, 5)
 	ch := auth.NewChainCheck(k, c.head, c.headMAC)
 	for i := range 3 {
 		ch.Next(c.entries[i], c.macs[i])
@@ -340,6 +377,8 @@ type decoded struct {
 	prev   []byte
 	at     int64
 	fields []auth.LogField
+	// acknowledged is a head's mark.
+	acknowledged bool
 }
 
 // reader reads an encoding, part by part, as the encodings' doc comments
@@ -425,11 +464,17 @@ func decodeEntry(b []byte) (decoded, error) {
 	return d, r.end()
 }
 
-// decodeHead reads an encoded head back, as decodeEntry reads an entry.
+// decodeHead reads an encoded head back, as decodeEntry reads an entry,
+// its mark from which of the two tags it starts with.
 func decodeHead(b []byte) (decoded, error) {
 	r := &reader{b: b}
-	r.tag("pisati security log head 1")
 	var d decoded
+	tag := "pisati security log head 1"
+	// Its length, one byte, comes first.
+	if len(b) > 0 && bytes.HasPrefix(b[1:], []byte("pisati security log head 2")) {
+		d.acknowledged, tag = true, "pisati security log head 2"
+	}
+	r.tag(tag)
 	d.user, d.seq = r.varint("user"), r.varint("number")
 	d.prev = r.take(32, "last MAC")
 	d.at = r.varint("swept number")
@@ -477,18 +522,18 @@ func FuzzLogEntryEncode(f *testing.F) {
 }
 
 func FuzzLogHeadEncode(f *testing.F) {
-	f.Add(int64(7), int64(5), []byte{1}, int64(2))
-	f.Add(int64(-1), int64(-1<<63), make([]byte, 40), int64(1<<62))
-	f.Fuzz(func(t *testing.T, user, seq int64, last []byte, swept int64) {
+	f.Add(int64(7), int64(5), []byte{1}, int64(2), false)
+	f.Add(int64(-1), int64(-1<<63), make([]byte, 40), int64(1<<62), true)
+	f.Fuzz(func(t *testing.T, user, seq int64, last []byte, swept int64, acknowledged bool) {
 		var m auth.LogMAC
 		copy(m[:], last)
-		h := auth.LogHead{User: auth.UserID(user), Seq: auth.LogSeq(seq), Last: m, Swept: auth.LogSeq(swept)}
+		h := auth.LogHead{User: auth.UserID(user), Seq: auth.LogSeq(seq), Last: m, Swept: auth.LogSeq(swept), Acknowledged: acknowledged}
 		b := h.Encode()
 		d, err := decodeHead(b)
 		if err != nil {
 			t.Fatalf("the head %+v encodes as bytes that do not read back: %v", h, err)
 		}
-		if d.user != user || d.seq != seq || !slices.Equal(d.prev, m[:]) || d.at != swept {
+		if d.user != user || d.seq != seq || !slices.Equal(d.prev, m[:]) || d.at != swept || d.acknowledged != acknowledged {
 			t.Errorf("the head %+v encodes as %+v", h, d)
 		}
 		if _, err := decodeEntry(b); err == nil {

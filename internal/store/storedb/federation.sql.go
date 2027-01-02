@@ -1033,63 +1033,6 @@ func (q *Queries) RemoteActorByKeyID(ctx context.Context, keyID string) (RemoteA
 	return i, err
 }
 
-const remoteActorIDsOfDomain = `-- name: RemoteActorIDsOfDomain :many
-SELECT id, host_key FROM remote_actors
-WHERE host_key >= ?1 AND host_key < ?2
-    AND (host_key, id) > (CAST(?3 AS TEXT), CAST(?4 AS INTEGER))
-ORDER BY host_key, id LIMIT ?5
-`
-
-type RemoteActorIDsOfDomainParams struct {
-	KeyFrom  string
-	KeyTo    string
-	AfterKey string
-	AfterID  int64
-	Max      int64
-}
-
-type RemoteActorIDsOfDomainRow struct {
-	ID      int64
-	HostKey string
-}
-
-// RemoteActorIDsOfDomain returns a page of the accounts of a domain and its
-// subdomains, in the order of their host keys and then their IDs, after the
-// account whose key is after_key and ID after_id (an empty key and 0 for the
-// first page), at most limit of them, each with its host key. key_from is
-// the domain's host key, as Domain.Key makes it, and key_to the same with
-// its last dot changed to a slash, so that the range holds the domain and
-// every subdomain, and no other domain that ends in the same letters. The
-// order is the index's, so no page sorts the domain.
-func (q *Queries) RemoteActorIDsOfDomain(ctx context.Context, arg RemoteActorIDsOfDomainParams) ([]RemoteActorIDsOfDomainRow, error) {
-	rows, err := q.db.QueryContext(ctx, remoteActorIDsOfDomain,
-		arg.KeyFrom,
-		arg.KeyTo,
-		arg.AfterKey,
-		arg.AfterID,
-		arg.Max,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []RemoteActorIDsOfDomainRow
-	for rows.Next() {
-		var i RemoteActorIDsOfDomainRow
-		if err := rows.Scan(&i.ID, &i.HostKey); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const remoteHost = `-- name: RemoteHost :one
 SELECT host, failing_since, failing_days, last_failed_day, delivered_at FROM remote_hosts WHERE host = ?
 `
@@ -1186,25 +1129,6 @@ type SetLocalActorKeyParams struct {
 // has not departed, and returns 1, or 0 when another request was first.
 func (q *Queries) SetLocalActorKey(ctx context.Context, arg SetLocalActorKeyParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setLocalActorKey, arg.PublicKey, arg.PrivateKey, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const touchRemoteActor = `-- name: TouchRemoteActor :execrows
-UPDATE remote_actors SET used_at = max(used_at, CAST(?1 AS INTEGER)) WHERE id = ?2
-`
-
-type TouchRemoteActorParams struct {
-	UsedAt int64
-	ID     int64
-}
-
-// TouchRemoteActor records that a row named the account id at used_at,
-// never moving that back, and returns 1, or 0 when it is gone.
-func (q *Queries) TouchRemoteActor(ctx context.Context, arg TouchRemoteActorParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, touchRemoteActor, arg.UsedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}

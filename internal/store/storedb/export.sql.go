@@ -298,3 +298,43 @@ func (q *Queries) ProviderLinkedAt(ctx context.Context, arg ProviderLinkedAtPara
 	err := row.Scan(&created_at)
 	return created_at, err
 }
+
+const subscriptionsOf = `-- name: SubscriptionsOf :many
+SELECT b.name, b.title, s.confirmed_at
+FROM subscribers AS s
+JOIN blogs AS b ON b.id = s.blog_id
+WHERE s.user_id = ?1 AND s.confirmed_at IS NOT NULL
+ORDER BY s.confirmed_at, s.id
+`
+
+type SubscriptionsOfRow struct {
+	Name        string
+	Title       string
+	ConfirmedAt sql.NullInt64
+}
+
+// SubscriptionsOf returns the blogs the account user_id gets by email, as
+// a member who subscribed, the earliest first: each one's name and title,
+// and when the subscription was confirmed. subscribers_by_user serves it.
+func (q *Queries) SubscriptionsOf(ctx context.Context, userID sql.NullInt64) ([]SubscriptionsOfRow, error) {
+	rows, err := q.db.QueryContext(ctx, subscriptionsOf, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubscriptionsOfRow
+	for rows.Next() {
+		var i SubscriptionsOfRow
+		if err := rows.Scan(&i.Name, &i.Title, &i.ConfirmedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"github.com/pisati-platform/pisati/internal/activitypub"
 	"github.com/pisati-platform/pisati/internal/activitypub/webfinger"
 	"github.com/pisati-platform/pisati/internal/config"
 	"github.com/pisati-platform/pisati/internal/core/address"
@@ -143,7 +144,7 @@ func (w *ResolveMentionsWorker) Work(ctx context.Context, j *river.Job[ResolveMe
 	if id <= 0 {
 		return river.JobCancel(fmt.Errorf("a lookup of mentions names the post %d, which is none, %s", id, bug))
 	}
-	mentions, rev, ok, err := w.mentionsOf(ctx, id)
+	mentions, blocked, rev, ok, err := w.mentionsOf(ctx, id)
 	if err != nil || !ok {
 		return err
 	}
@@ -161,7 +162,7 @@ func (w *ResolveMentionsWorker) Work(ctx context.Context, j *river.Job[ResolveMe
 		}
 		unknown = append(unknown, m)
 	}
-	return w.keep(ctx, id, rev, append(found, w.lookUp(ctx, unknown)...))
+	return w.keep(ctx, id, rev, append(found, w.lookUp(ctx, unknown, blocked)...))
 }
 
 // foundBefore returns the mentions of the post id that were found before
@@ -186,12 +187,33 @@ func (w *ResolveMentionsWorker) foundBefore(ctx context.Context, id post.ID) (ma
 	return known, err
 }
 
+// blockedAccounts are the accounts a blog blocked: by handle, as
+// exportHandle folds it, and by actor address.
+type blockedAccounts struct{ handles, actors map[string]bool }
+
+// blockedBy returns, through q, the accounts the blog blogID blocked.
+func blockedBy(ctx context.Context, q *storedb.Queries, blogID int64) (blockedAccounts, error) {
+	out := blockedAccounts{handles: map[string]bool{}, actors: map[string]bool{}}
+	// One page holds them all: a blog cannot block more than MaxBlocks.
+	blocks, err := q.BlocksOfBlog(ctx, storedb.BlocksOfBlogParams{BlogID: blogID, Max: MaxBlocks})
+	if err != nil {
+		return out, fmt.Errorf("a blog's blocks cannot be read from the database: %w", err)
+	}
+	for _, b := range blocks {
+		out.handles[exportHandle(b.Handle)] = true
+		out.actors[b.ActorIri] = true
+	}
+	return out, nil
+}
+
 // mentionsOf returns the mentions to look up of the post id, the first
-// maxMentionLookups of its public revision, and that revision; and false
-// when there is nothing to look up: federation is off, or the post is
-// not public.
-func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]render.Mention, int64, bool, error) {
+// maxMentionLookups of its public revision, the accounts its blog blocked,
+// which are not looked up, and that revision; and false when there is
+// nothing to look up: federation is off, the post is not public, or the
+// blog is not on the fediverse.
+func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]render.Mention, blockedAccounts, int64, bool, error) {
 	var mentions []render.Mention
+	var blocked blockedAccounts
 	var rev int64
 	ok := false
 	err := w.store.InReadTx(ctx, func(q *storedb.Queries) error {
@@ -209,7 +231,13 @@ func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]r
 		if row.Kind != post.KindPost.String() || row.State != post.StateName(post.Published{}) || row.PublicRevision == 0 {
 			return nil
 		}
+		if on, err := federatesIn(ctx, q, row.Visibility, row.WriterState, row.Standing); err != nil || !on {
+			return err
+		}
 		if mentions, err = publicMentions(ctx, q, w.renderer.core, row.PublicRevision); err != nil {
+			return err
+		}
+		if blocked, err = blockedBy(ctx, q, row.BlogID); err != nil {
 			return err
 		}
 		rev, ok = row.PublicRevision, true
@@ -218,7 +246,7 @@ func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]r
 	if len(mentions) > maxMentionLookups {
 		mentions = mentions[:maxMentionLookups]
 	}
-	return mentions, rev, ok, err
+	return mentions, blocked, rev, ok, err
 }
 
 // publicMentions returns, through q, the mentions core finds in the
@@ -294,8 +322,8 @@ type foundMention struct {
 
 // lookUp looks up each of mentions, mentionLookupsAtOnce at once, each
 // within mentionLookupTimeout, and returns those found, in the order
-// written.
-func (w *ResolveMentionsWorker) lookUp(ctx context.Context, mentions []render.Mention) []foundMention {
+// written. One that names an account of blocked is not found.
+func (w *ResolveMentionsWorker) lookUp(ctx context.Context, mentions []render.Mention, blocked blockedAccounts) []foundMention {
 	results := make([]foundMention, len(mentions))
 	found := make([]bool, len(mentions))
 	slots := make(chan struct{}, mentionLookupsAtOnce)
@@ -306,7 +334,7 @@ func (w *ResolveMentionsWorker) lookUp(ctx context.Context, mentions []render.Me
 			defer func() { <-slots }()
 			limit, cancel := context.WithTimeout(ctx, mentionLookupTimeout)
 			defer cancel()
-			results[i], found[i] = w.find(limit, m.String())
+			results[i], found[i] = w.find(limit, m.String(), blocked)
 		})
 	}
 	wg.Wait()
@@ -322,13 +350,15 @@ func (w *ResolveMentionsWorker) lookUp(ctx context.Context, mentions []render.Me
 // find looks up the mention written, and returns it found, or false: a
 // blog of this site that is on the fediverse, linked to its page, or the
 // account of another server, linked to its actor. Any failure is a
-// mention not found.
-func (w *ResolveMentionsWorker) find(ctx context.Context, written string) (foundMention, bool) {
+// mention not found. An account of blocked is not fetched, and is not
+// found: one named by the handle blocked is not looked up at all, and one
+// named by another is known by its actor's address.
+func (w *ResolveMentionsWorker) find(ctx context.Context, written string, blocked blockedAccounts) (foundMention, bool) {
 	if len(written) > maxMentionBytes {
 		return foundMention{}, false
 	}
 	h, err := webfinger.ParseHandle(written)
-	if err != nil {
+	if err != nil || blocked.handles[h.String()] {
 		return foundMention{}, false
 	}
 	var f foundMention
@@ -340,7 +370,7 @@ func (w *ResolveMentionsWorker) find(ctx context.Context, written string) (found
 	} else {
 		// A lookup that fails is a mention not found, whatever the
 		// reason: the account, or its server, is left as text.
-		a, err := w.fetcher.Resolve(ctx, h)
+		a, err := w.fetcher.Resolve(ctx, h, func(actor activitypub.IRI) bool { return blocked.actors[actor.String()] })
 		if err != nil {
 			return foundMention{}, false
 		}

@@ -210,6 +210,10 @@ func (english) recoverySavedRequired() string { return "Tick the box to say you'
 
 func (english) proveIntro() string { return "Enter the code from your authenticator app to finish." }
 
+func (english) proveThenPasskeyIntro() string {
+	return "Enter the code from your authenticator app. Then you add a passkey."
+}
+
 func (english) recoverIntro() string {
 	return "You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do " +
 		"anything else."
@@ -224,7 +228,7 @@ func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2
 
 func (english) writingHeading() string  { return "Writing" }
 func (english) editorLegend() string    { return "Editor" }
-func (english) editorPadLabel() string  { return "Plain pad: you write Markdown as text" }
+func (english) editorPadLabel() string  { return "Plain editor: you write Markdown as text" }
 func (english) editorRichLabel() string { return "Rich editor: you see the formatting while you write" }
 
 func (english) editorHelp() string {
@@ -232,13 +236,13 @@ func (english) editorHelp() string {
 		"You can open any post in the other editor from the writing page."
 }
 func (english) openRich() string { return "Open in the rich editor" }
-func (english) openPad() string  { return "Open in the plain pad" }
+func (english) openPad() string  { return "Open in the plain editor" }
 func (english) richCodeFont() string {
 	return "Posts in the Code font are always written in the plain editor."
 }
 
 func (english) richSaveRefused() string {
-	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."
+	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is still on this page. To save it, choose \"Open in the plain editor\"."
 }
 
 func (english) richDifferent() string {
@@ -258,7 +262,7 @@ func (english) richFiles() string {
 }
 
 func (english) richReadBack() string {
-	return "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."
+	return "Some formatting here can't be saved exactly as shown. Open the post in the plain editor to see the saved text."
 }
 
 func (english) richSwitchRefused() string {
@@ -344,6 +348,10 @@ func (english) richNotOne() string {
 
 func (english) richInTable() string {
 	return "In a table, a formula can't hold \"|\". Write \\vert in its place."
+}
+
+func (english) richMathsSelection() string {
+	return "The Maths button can't use this selection. Select only text, in one paragraph, with no $ and no space at its start or end."
 }
 func (english) richMathsOff() string        { return "Maths is turned off for this blog." }
 func (english) richLanguage() string        { return "Language" }
@@ -556,6 +564,11 @@ func (english) withdrawButton() string      { return "Withdraw" }
 
 func (english) inviteExpires(date string) string { return "Expires " + date }
 
+func (english) invitesFull(n int) string {
+	return "You have " + strconv.Itoa(n) + " invites that still work, which is the most you can have. Withdraw one, or " +
+		"wait until one expires."
+}
+
 func (english) inviteMade(n int, f plural.Form) string {
 	return strconv.Itoa(n) + " " + accountsWord(f) + " made"
 }
@@ -706,9 +719,13 @@ func (english) exportReadme() string {
 	return "This export holds account.json, this README and a folder, blogs. account.json has your account's " +
 		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
-		"still open, your sessions and your security log, with the sign-in method each change was about. " +
-		"editor: the editor you chose for writing, pad or rich. " +
-		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
+		"still open, your sessions, the blogs you subscribe to by email, and your security log, with the sign-in " +
+		"method each change was about. " +
+		"editor: the editor you chose for writing, pad for the plain editor or rich for the rich editor. " +
+		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
+		"security_log_intact says whether your security log is still as Pisati wrote it. If the log was changed " +
+		"outside Pisati and the site's operator has confirmed this, security_log_proven_from says from when the log " +
+		"is proven again. Each entry before that time has unproven: true. It holds no passwords, " +
 		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
 		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
@@ -910,7 +927,7 @@ func (english) deleteBlogTitle(name string) string { return "Delete the blog " +
 func (english) deleteBlogIntro(n int, f plural.Form) string {
 	words := "posts and pages"
 	if f == plural.One {
-		words = "post and page"
+		words = "post or page"
 	}
 	return "This deletes the blog and its " + strconv.Itoa(n) + " " + words + ", at once. It can't be undone. " +
 		"Its name stays reserved, and no one can use it again."
@@ -982,7 +999,7 @@ func (english) pagesLimit(n int, f plural.Form) string {
 func (english) postsLimit(n int, f plural.Form) string {
 	words := "posts and pages"
 	if f == plural.One {
-		words = "post and page"
+		words = "post or page"
 	}
 	return "A blog can have at most " + grouped(n) + " " + words + "."
 }
@@ -1059,7 +1076,7 @@ func (english) tooDeep() string {
 func (english) saving() string { return "Saving…" }
 
 func (english) keptOffline() string {
-	return "You're offline. Your text is kept in this browser, and is sent when you're back online."
+	return "You're offline. Your text is kept in this browser until you sign out, and is sent when you're back online."
 }
 
 func (english) otherTab() string {
@@ -1085,7 +1102,7 @@ func (english) wordCount(number string, f plural.Form) string {
 func (english) number(n int) string { return grouped(n) }
 
 func (english) notSavedYet() string {
-	return "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."
+	return "Your text couldn't be saved just now. It's kept in this browser until you sign out, and saving will be tried again."
 }
 
 func (english) newPostKept() string { return "This browser kept a new post you hadn't saved." }
@@ -1110,8 +1127,12 @@ func (english) compareLink() string               { return "Compare with now" }
 func (english) compareTitle(d string) string      { return "Changes since " + d }
 func (english) diffRemoved() string               { return "Removed" }
 func (english) diffAdded() string                 { return "Added" }
-func (english) noChanges() string                 { return "This version is the same as the current text." }
-func (english) restoreButton() string             { return "Restore this version" }
+func (english) onlySpacingChanged() string {
+	return "Only blank lines or line endings are different. The words are the same."
+}
+
+func (english) noChanges() string     { return "This version is the same as the current text." }
+func (english) restoreButton() string { return "Restore this version" }
 
 func (english) restoreHint() string {
 	return "Restoring puts this text in the editor. Nothing changes for readers until you publish."
@@ -1712,6 +1733,16 @@ func (english) eventAddressReported() string { return "Email change reported as 
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
 func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" }
 
+func (english) eventUnproven() string { return "Not proven" }
+
+func (english) eventProviderReplaced(name string) string {
+	return "Link to the site's old sign-in provider removed, because the site now uses " + name
+}
+
+func (english) eventLogAcknowledged() string {
+	return "This log was changed outside Pisati. Entries before this one are not proven"
+}
+
 func (english) eventAppApproved(name string) string { return `Approved the app "` + name + `"` }
 
 func (english) eventAppSignedIn(name string) string {
@@ -1734,7 +1765,7 @@ func (english) eventTokenRefused(name string) string {
 
 func (english) tokensTitle() string { return "Tokens" }
 func (english) tokensIntro() string {
-	return "A token lets a program read your blogs and write your posts through the API. It can't change your " +
+	return "A token lets a program or a writing app read your blogs and write your posts. It can't change your " +
 		"account, and it never signs anyone in."
 }
 func (english) tokensNone() string              { return "You have no tokens." }
@@ -1792,6 +1823,11 @@ func (english) tokenBadName(most int) string {
 
 func (english) tokenTooMany(n int) string {
 	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before making another."
+}
+
+func (english) tokenMadeAlready() string {
+	return "This form already made a token, so it didn't make another. That token can't be shown again. " +
+		"If you didn't copy it, revoke it below and make a new one."
 }
 
 func (english) tokensOff() string {
@@ -2360,8 +2396,11 @@ func (english) adminHideText() string {
 func (english) adminSuspendText() string {
 	return "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."
 }
-func (english) adminLift() string                      { return "Make normal again" }
-func (english) adminReasonLabel() string               { return "Reason for the writer (optional)" }
+func (english) adminLift() string        { return "Make normal again" }
+func (english) adminReasonLabel() string { return "Reason for the writer (optional)" }
+func (english) adminReasonTooLong(most int) string {
+	return "The reason can be at most " + grouped(most) + " characters."
+}
 func (english) adminHideButton() string                { return "Hide the blog" }
 func (english) adminSuspendButton() string             { return "Suspend the blog" }
 func (english) adminReportSays(host string) string     { return host + " says:" }
@@ -2638,8 +2677,8 @@ func (english) adminHistoryWho(e app.Entry) string {
 	return "the account " + shortID(e.By.PublicID.String())
 }
 
-// adminHistoryPhrases returns what each kind of change says its admin did,
-// before what it did it to.
+// adminHistoryPhrase returns what a change of the kind k says its admin
+// did, before what it did it to.
 func adminHistoryPhrase(k admin.Kind) string {
 	// An array indexed by kind, which holds no allocation to build.
 	phrases := [...]string{
@@ -2718,8 +2757,8 @@ func (english) adminHistoryDetail(e app.Entry) string {
 			detail = ` to "` + e.New + `"`
 		}
 	}
-	if why := e.Reason.String(); why != "" {
-		detail += `: "` + why + `"`
+	if e.Reason != "" {
+		detail += `: "` + e.Reason + `"`
 	}
 	return detail
 }
@@ -2807,14 +2846,19 @@ func (english) importFilesLink() string        { return "Import files" }
 func (english) importTitle(blog string) string { return "Import into \"" + blog + "\"" }
 func (english) importFilesLabel() string       { return "Files" }
 func (english) importDraftsOnly() string       { return "Each file becomes a draft. Nothing is published." }
-func (english) importButton() string           { return "Import" }
-func (english) importMade() string             { return "made" }
-func (english) importRefused() string          { return "refused" }
-func (english) importEditDraft() string        { return "Edit draft" }
-func (english) importEditPage() string         { return "Edit draft (a page)" }
-func (english) importNotText() string          { return "This file is not text." }
-func (english) importTooLarge() string         { return "This file is too large." }
-func (english) importPostsLimit() string       { return "This blog has as many posts as it may have." }
+
+func (english) importTimeLimit(seconds int, f plural.Form) string {
+	return "Sending the files can take at most " + strconv.Itoa(seconds) + " " + secondsWord(f) + ". If it takes longer, " +
+		"nothing is imported. On a slow connection, send fewer files at a time."
+}
+func (english) importButton() string     { return "Import" }
+func (english) importMade() string       { return "made" }
+func (english) importRefused() string    { return "refused" }
+func (english) importEditDraft() string  { return "Edit draft" }
+func (english) importEditPage() string   { return "Edit draft (a page)" }
+func (english) importNotText() string    { return "This file is not text." }
+func (english) importTooLarge() string   { return "This file is too large." }
+func (english) importPostsLimit() string { return "This blog has as many posts as it may have." }
 
 func (english) importPagesLimit() string                   { return "This blog has as many pages as it may have." }
 func (english) importNoFile() string                       { return "Choose at least one file." }

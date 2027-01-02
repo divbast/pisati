@@ -612,6 +612,10 @@ func (s *Sessions) ended(ops *opLog, acct, session account.PublicID, why endReas
 	})
 }
 
+// SessionTouchLimit is how long Load waits to write a session's last use.
+// A page must not wait longer for it: the next load tries again.
+const SessionTouchLimit = 500 * time.Millisecond
+
 // Load returns the live session that t names, or false when it names
 // none: the zero Token, which it refuses without reading the database, an
 // ID with no session, or a session that has expired, which it deletes. It
@@ -624,8 +628,8 @@ func (s *Sessions) ended(ops *opLog, acct, session account.PublicID, why endReas
 // and its errors never hold the ID.
 //
 // The touch and the delete are bookkeeping, and never fail the load: a
-// touch that fails, as when another writer holds the database past the
-// busy timeout, leaves the session's last use as it was, and the session
+// touch that fails, as when another writer holds the database past
+// SessionTouchLimit, leaves the session's last use as it was, and the session
 // is served; an expired session whose delete fails is still no session,
 // and Sweep deletes it later. Each such failure is logged once, as a
 // warning, without the ID, unless ctx has ended, the request gone, which
@@ -660,13 +664,17 @@ func (s *Sessions) Load(ctx context.Context, t auth.Token) (Session, bool, error
 			// load made first, since this one read the row, win: the
 			// session is written once however many requests find a
 			// touch due.
-			// A touch cut off with its request is no failure.
-			if _, err := q.TouchSession(ctx, storedb.TouchSessionParams{
+			touchCtx, cancel := context.WithTimeout(ctx, SessionTouchLimit)
+			_, err := q.TouchSession(touchCtx, storedb.TouchSessionParams{
 				LastSeenAt:  now.UnixMilli(),
 				ExpiresAt:   expiresAt(row.CreatedAt, now.UnixMilli()),
 				IDHash:      digest[:],
 				TouchBefore: now.Add(-auth.TouchInterval).UnixMilli(),
-			}); err != nil && ctx.Err() == nil {
+			})
+			cancel()
+			// A touch cut off with its request is no failure; one cut
+			// off by its own limit is.
+			if err != nil && ctx.Err() == nil {
 				s.log.WarnContext(ctx, "session's last-seen time not saved", "error", err)
 			}
 		}

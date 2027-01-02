@@ -12,8 +12,8 @@ import (
 // import, each file with whether it made a draft, the link to the draft,
 // described by the file's name, and the lines under it; otherwise what
 // was wrong, if anything, and the form, a plain one that works without
-// script: the files, with which ones it takes, what becomes of them, and
-// the button.
+// script: the files, with which ones it takes, what becomes of them, how
+// long sending them may take, and the button.
 templ importContent(l msg.Lang, v importView) {
 	<h1>{ v.heading }</h1>
 	if v.results != nil {
@@ -53,6 +53,7 @@ templ importContent(l msg.Lang, v importView) {
 				<p id="import-files-hint">{ msg.ImportFilesHint(l, app.MaxImportFiles) }</p>
 			</div>
 			<p>{ msg.ImportDraftsOnly(l) }</p>
+			<p>{ msg.ImportTimeLimit(l, importSeconds()) }</p>
 			<button type="submit">{ msg.ImportButton(l) }</button>
 		</form>
 	}

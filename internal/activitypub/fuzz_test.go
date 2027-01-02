@@ -72,7 +72,7 @@ func FuzzParseIRI(f *testing.F) {
 	for _, s := range []string{
 		"https://a.example/u", "https://H.Example:443/x?q=1#k", "http://a.example/",
 		"https://[2001:db8::1]/x", "https://u@h/", "//h/x", "https://a.example/%41",
-		"https://a.example" + strings.Repeat("/x", 1100),
+		"https://a.example" + strings.Repeat("/x", 1100), "https://%C3%A9.example/", "https://a.example./",
 	} {
 		f.Add(s)
 	}

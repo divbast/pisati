@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -237,10 +238,9 @@ func checkFailure(err error, s config.SMTP) error {
 		return fmt.Errorf("the relay does not offer STARTTLS, which Pisati requires on port %d. Use smtp.security = "+
 			`"tls" if it takes implicit TLS`, s.Port)
 	case errors.Is(err, relay.ErrTLS) && isFailure:
-		return fmt.Errorf("the relay's certificate was not accepted: %s. If your relay uses a private CA, set smtp.ca_file",
-			innermost(failure.Cause))
+		return tlsFailure(failure.Cause)
 	case errors.Is(err, relay.ErrAuth) && isRefusal:
-		return fmt.Errorf("the relay refused the username or password (%d)", refusal.Reply.Code)
+		return signInRefused(refusal.Reply)
 	case errors.Is(err, relay.ErrNoMechanism):
 		return errors.New("the relay offers neither PLAIN nor LOGIN, the only ways Pisati signs in, so it did not sign in")
 	case isRefusal && refusal.Stage == mail.StageConnect:
@@ -256,6 +256,28 @@ func checkFailure(err error, s config.SMTP) error {
 		return fmt.Errorf("could not connect to %s: %s", addr, innermost(failure.Cause))
 	}
 	return err
+}
+
+// tlsFailure returns the line of a TLS handshake that cause ended: the
+// relay's certificate refused, or TLS that could not start at all, as with
+// a relay that is too old, or a port that wants the other smtp.security.
+func tlsFailure(cause error) error {
+	if _, refused := errors.AsType[*tls.CertificateVerificationError](cause); refused {
+		return fmt.Errorf("the relay's certificate was not accepted: %s. If your relay uses a private CA, set smtp.ca_file",
+			innermost(cause))
+	}
+	return explain.New(cause, "Pisati and the relay could not start TLS: %s. Pisati needs TLS 1.2 or newer. Check also that "+
+		`smtp.port and smtp.security match: port 465 needs "tls", and port 587 needs "starttls"`, innermost(cause))
+}
+
+// signInRefused returns the line of a sign-in the relay answered with r: a
+// temporary answer says nothing of the username or password.
+func signInRefused(r mailkit.Reply) error {
+	if r.Class() == mailkit.ClassTemporary {
+		return fmt.Errorf("the relay could not sign Pisati in now (%d). The relay says this is temporary, so the "+
+			"username and password may be right. Try again later", r.Code)
+	}
+	return fmt.Errorf("the relay refused the username or password (%d)", r.Code)
 }
 
 // innermost returns what the innermost error err wraps says, as reason

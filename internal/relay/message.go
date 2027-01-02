@@ -17,6 +17,7 @@ import (
 	gomail "github.com/wneessen/go-mail"
 
 	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // Message is one message to send: who it goes from and to, with the
@@ -147,6 +148,9 @@ func path(addr string) string {
 	return (&netmail.Address{Address: addr}).String()
 }
 
+// encodedStart is how an RFC 2047 encoded word starts.
+const encodedStart = "=?"
+
 // build returns m as go-mail's message, or ErrMessage when it cannot be
 // written.
 func (m Message) build() (*gomail.Msg, error) {
@@ -161,18 +165,27 @@ func (m Message) build() (*gomail.Msg, error) {
 	case strings.ContainsAny(e.From.Name, "\r\n\x00") || strings.ContainsAny(m.Subject, "\r\n\x00"):
 		return nil, fmt.Errorf("%w: the sender's name or the subject holds a line break or a NUL", ErrMessage)
 	}
-	for _, h := range e.Headers {
-		if !fieldName(h.Name) || strings.ContainsAny(h.Value, "\r\n\x00") {
-			return nil, fmt.Errorf("%w: a header field has a name that is not one, or a line break in its value", ErrMessage)
-		}
+	if err := checkFields(e.Headers); err != nil {
+		return nil, err
 	}
 	msg := gomail.NewMsg(gomail.WithNoDefaultUserAgent(), gomail.WithCharset(charset))
-	msg.FromMailAddress(&netmail.Address{Name: e.From.Name, Address: e.From.Address.String()})
+	// go-mail writes a text that looks encoded as it is, and a mail client
+	// would decode it.
+	if strings.Contains(e.From.Name, encodedStart) {
+		from := mailkit.EncodeWords(e.From.Name) + " " + path(e.From.Address.String())
+		msg.SetGenHeaderPreformatted(gomail.Header(gomail.HeaderFrom), fold("From", from))
+	} else {
+		msg.FromMailAddress(&netmail.Address{Name: e.From.Name, Address: e.From.Address.String()})
+	}
 	msg.ToMailAddress(&netmail.Address{Address: e.To.String()})
 	if !e.ReplyTo.IsZero() {
 		msg.ReplyToMailAddress(&netmail.Address{Address: e.ReplyTo.String()})
 	}
-	msg.Subject(m.Subject)
+	if strings.Contains(m.Subject, encodedStart) {
+		msg.SetGenHeaderPreformatted(gomail.HeaderSubject, fold("Subject", mailkit.EncodeWords(m.Subject)))
+	} else {
+		msg.Subject(m.Subject)
+	}
 	msg.SetDateWithValue(m.Date.UTC())
 	msg.SetMessageIDWithValue(strings.TrimSuffix(strings.TrimPrefix(m.MessageID, "<"), ">"))
 	for _, h := range e.Headers {
@@ -183,6 +196,20 @@ func (m Message) build() (*gomail.Msg, error) {
 		msg.AddAlternativeString(gomail.TypeTextHTML, m.HTML, gomail.WithPartEncoding(gomail.EncodingQP))
 	}
 	return msg, nil
+}
+
+// checkFields returns ErrMessage for a header field that cannot be written,
+// or that is one of the message's own.
+func checkFields(headers []mail.Header) error {
+	for _, h := range headers {
+		if !fieldName(h.Name) || strings.ContainsAny(h.Value, "\r\n\x00") {
+			return fmt.Errorf("%w: a header field has a name that is not one, or a line break in its value", ErrMessage)
+		}
+		if ownField(h.Name) {
+			return fmt.Errorf("%w: a header field is one the message writes itself", ErrMessage)
+		}
+	}
+	return nil
 }
 
 // messageID reports whether id is a Message-ID in angle brackets, with no
@@ -212,9 +239,21 @@ func fieldName(name string) bool {
 	return true
 }
 
+// ownField reports whether name is a header field that build writes, or
+// that a message must not have beside its own.
+func ownField(name string) bool {
+	name = strings.ToLower(name)
+	switch name {
+	case "from", "sender", "to", "cc", "bcc", "reply-to", "subject", "date", "message-id", "mime-version":
+		return true
+	}
+	return strings.HasPrefix(name, "content-")
+}
+
 // fold returns value folded for the field name: a CRLF and a space take the
 // place of a space wherever the line would pass maxLine, so that an
-// encoded word, or a quoted name, is never split; the first word goes to
+// encoded word is never split; a quoted name may be folded at a space in
+// it, which RFC 5322 allows; the first word goes to
 // a line of its own when it does not fit after the name. A word longer
 // than a line stays whole.
 func fold(name, value string) string {

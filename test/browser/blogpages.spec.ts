@@ -13,7 +13,7 @@
 // deletion, the blog named after the account refused, and a blog
 // deleted. The previews have their looks in preview.spec.ts.
 
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   allowBlogs,
@@ -45,20 +45,6 @@ function padLook(page: Page): LookOptions {
   };
 }
 
-/**
- * What a page that answers a refused form does after its reload, which
- * sends the form again: it fails unless the answer is refused again, as
- * shown says. Such a page is given each theme by a reload, not in place:
- * in Playwright's Firefox, a theme changed in place on a page with a
- * section named by its heading, as the list of blogs and a blog's
- * settings have, crashes it once axe-core and a screenshot have run.
- */
-function answeredAgain(shown: Locator): (page: Page) => Promise<void> {
-  return async () => {
-    await expect(shown).toBeVisible();
-  };
-}
-
 startLight();
 test.describe.configure({ timeout: 180_000 });
 
@@ -74,7 +60,7 @@ test("the list of blogs, with one blog, and at the limit", async ({ page }) => {
   await page.getByRole("button", { name: "Make the blog" }).click();
   const limit = page.getByText("You have 1 blog, as many as this site allows.");
   await expect(limit).toBeVisible();
-  await expectEveryLook(page, "blogs-limit", { retheme: { again: answeredAgain(limit) } });
+  await expectEveryLook(page, "blogs-limit");
 });
 
 test("a blog's settings, with the safe hint, and a CSS that can't be read", async ({ page }) => {
@@ -88,9 +74,7 @@ test("a blog's settings, with the safe hint, and a CSS that can't be read", asyn
   await typeCSS(page, blog, "p {\n  font-style: italic;\n");
   const unreadable = page.locator("#css-error");
   await expect(unreadable).toHaveText("The CSS can't be read at line 3. Fix it and save again.");
-  await expectEveryLook(page, "settings-css-error", {
-    retheme: { again: answeredAgain(unreadable) },
-  });
+  await expectEveryLook(page, "settings-css-error");
 });
 
 test("a trusted writer's blog settings, with the rich hint", async ({ page, pisati }) => {

@@ -50,10 +50,8 @@ func newHistoryWorld(t *testing.T) *historyWorld {
 	if h.settings, err = app.NewSettings(w.store, w.clock.now, log, site.ModeMulti, baseURL(t, httpsBase)); err != nil {
 		t.Fatal(err)
 	}
-	keys, _ := newKeyring(t, w.store)
 	if h.fed, err = app.NewFederation(app.FederationDeps{
-		Store: w.store, Keyring: keys, Clock: w.clock.now, Rand: rand.Reader, Log: log, Base: baseURL(t, httpsBase),
-		Mode: site.ModeMulti,
+		Store: w.store, Keyring: w.keys, Clock: w.clock.now, Rand: rand.Reader, Log: log, Base: baseURL(t, httpsBase),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -537,6 +535,24 @@ func TestDeletedTargetShowsPublicID(t *testing.T) {
 	want := app.EntryBy{PublicID: ada.PublicID}
 	if len(disabled) != 1 || disabled[0].By != want {
 		t.Errorf("the entries of uma turned off are %+v, want one by ada's public ID alone", disabled)
+	}
+}
+
+// TestHistoryShowsAnyStoredReason: a reason stored before its rule was
+// made stricter is shown as it was written, and refuses no page.
+func TestHistoryShowsAnyStoredReason(t *testing.T) {
+	t.Parallel()
+	w := newHistoryWorld(t)
+	olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, uma.Username); err != nil {
+		t.Fatal(err)
+	}
+	const old = "Spam\u202elinks" // admin.NewReason refuses it
+	exec(t, w.store, `UPDATE admin_history SET reason = ?`, old)
+	page, err := w.history.Page(t.Context(), w.adminOf(t, olga, auth.MethodPasskey).Session, 0)
+	if err != nil || len(page.Entries) == 0 || page.Entries[0].Reason != old {
+		t.Errorf("Page = %+v, %v; want its first entry with the reason %q", page.Entries, err, old)
 	}
 }
 

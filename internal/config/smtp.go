@@ -117,9 +117,15 @@ const smtpHostHidden = "an address pasted as a URL may hold a password"
 
 // ParseSMTPHost returns s as an SMTPHost: an empty s gives one that holds
 // nothing. It returns an error wrapping ErrInvalid when s is neither a host
-// name nor an IP address.
+// name nor an IP address, and for 0.0.0.0 and ::, which name no relay.
 func ParseSMTPHost(s string) (SMTPHost, error) {
 	name, err := parseHost(s, smtpHostHidden, smtpHostFix, "a relay's address", "smtp://")
+	if addr, notIP := netip.ParseAddr(name); notIP == nil && addr.Unmap().IsUnspecified() {
+		return SMTPHost{}, &badValueError{
+			value: s, hidden: smtpHostHidden,
+			why: "is an address that stands for every address of this machine, not for a relay", fix: smtpHostFix,
+		}
+	}
 	return SMTPHost{name: name}, err
 }
 
@@ -161,15 +167,22 @@ func parseSMTPPort(s string) (int, error) {
 }
 
 // parseSMTPUsername returns s as the relay's user name: 1 to
-// MaxSMTPUsernameBytes bytes of printable ASCII, the space among them.
+// MaxSMTPUsernameBytes bytes of printable ASCII, the space among them,
+// but not at either end, where it is a mistake made in copying.
 func parseSMTPUsername(s string) (string, error) {
-	const fix = "Set it to the user name the relay asks for: 1 to 256 characters, none of them outside printable ASCII"
+	const (
+		hidden = "a user name may be a secret"
+		fix    = "Set it to the user name the relay asks for: 1 to 256 characters, none of them outside printable ASCII"
+	)
 	if !asciiText(s) || len(s) > MaxSMTPUsernameBytes {
 		why := "is empty, or holds a character that a user name does not hold, such as a tab or a letter with an accent"
 		if len(s) > MaxSMTPUsernameBytes {
 			why = "is longer than 256 characters"
 		}
-		return "", &badValueError{hidden: "a user name may be a secret", why: why, fix: fix}
+		return "", &badValueError{hidden: hidden, why: why, fix: fix}
+	}
+	if strings.TrimSpace(s) != s {
+		return "", &badValueError{hidden: hidden, why: "starts or ends with a space", fix: fix}
 	}
 	return s, nil
 }

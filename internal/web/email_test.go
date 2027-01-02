@@ -20,6 +20,7 @@ import (
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
 	"github.com/pisati-platform/pisati/internal/mailkit"
+	"github.com/pisati-platform/pisati/internal/passkeytest"
 	"github.com/pisati-platform/pisati/internal/web/msg"
 
 	"golang.org/x/net/html"
@@ -391,5 +392,25 @@ func TestAddressFormsLeaveTheCheckToTheServer(t *testing.T) {
 	}
 	if w := p.subscribe(ana, "élodie@example.org"); w.Code != http.StatusSeeOther {
 		t.Errorf("élodie@example.org = %d, want 303", w.Code)
+	}
+}
+
+// TestEmailPageWrongPasskey: the email page says that a passkey that
+// proves nothing did not work, and speaks of no code.
+func TestEmailPageWrongPasskey(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{mail: true})
+	cora := p.enrolPasskey("cora")
+	full := p.signIn(cora, auth.MethodPasskey, firefoxOnMac)
+	opts, flow := p.options("/account/confirm/passkey/options", full)
+	unverified, err := p.authn.Get(opts, nil, passkeytest.Answer{Unverified: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := p.ceremony("/account/email", unverified, url.Values{"email": {"cora@example.org"}}, full, flow)
+	got := text(parse(t, w))
+	if w.Code != http.StatusOK || !strings.Contains(got, msg.PasskeyFailed(l)) || strings.Contains(got, msg.EmailWrongCode(l)) {
+		t.Errorf("a passkey that proves nothing = %d, and the page says %q; want 200 and %q", w.Code, got, msg.PasskeyFailed(l))
 	}
 }

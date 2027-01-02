@@ -178,7 +178,7 @@ func newsletterHTML(l msg.Lang, v NewsletterValues, title, subject, postal strin
 		ft.postal = strings.Split(postal, "\n")
 	}
 	return render(page{
-		lang: l.Code(), dir: l.Dir(), title: subject, style: stylesheet(v.Palette),
+		lang: l.Code(), dir: l.Dir(), title: subject, style: stylesheet(v.Palette, codeLight, codeDark),
 		mainAttrs: attrs, footer: newsletterFooter(ft),
 	}, newsletterMain(n))
 }

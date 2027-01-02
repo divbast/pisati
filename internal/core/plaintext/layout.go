@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -348,6 +349,15 @@ type inline struct {
 	words []word
 	cur   strings.Builder
 	joint joint
+	// notes are the numbers of the links that ended in the current word.
+	notes []note
+}
+
+// note is a link's number, and the byte of the current word where its
+// link ended.
+type note struct {
+	at   int
+	text string
 }
 
 // text adds s: a space ends a word, and a control character is left
@@ -364,21 +374,75 @@ func (in *inline) text(s string) {
 	}
 }
 
-// end ends the current word, if there is one.
+// end ends the current word, if there is one, with each link's number
+// after the word it belongs to, which only here is known whole.
 func (in *inline) end() {
 	if in.cur.Len() == 0 {
 		return
 	}
-	in.words = append(in.words, word{text: in.cur.String(), joint: in.joint})
+	rest, number, from := in.cur.String(), "", 0
+	for _, n := range in.notes {
+		// Two numbers in one word both follow it, in order. A link that
+		// ends before the last number's place has its word's end already:
+		// to look for it again for every link of a long word would take
+		// the square of its length.
+		to := from
+		if n.at > from {
+			to += wordEnd(rest[from:], n.at-from)
+		}
+		in.words = append(in.words, word{text: number + rest[from:to], joint: in.joint})
+		number, from, in.joint = n.text, to, jointKept
+	}
+	in.words = append(in.words, word{text: number + rest[from:], joint: in.joint})
 	in.cur.Reset()
+	in.notes = nil
 	in.joint = jointSpace
 }
 
-// kept starts a word s after a kept space.
+// kept adds the link's number s after a kept space: after the current
+// word, once it has ended, or after the last one when none has begun.
 func (in *inline) kept(s string) {
-	in.end()
+	if in.cur.Len() > 0 {
+		in.notes = append(in.notes, note{at: in.cur.Len(), text: s})
+		return
+	}
 	in.cur.WriteString(s)
 	in.joint = jointKept
+}
+
+// wordEnd returns where the word that s[:at] ends in ends in s: past the
+// letters and digits that follow, and an apostrophe between two of them.
+// It returns at when no word ends there, as in a script written without
+// spaces.
+func wordEnd(s string, at int) int {
+	// A mark at the end is the script's of the letter it is on.
+	if r, _ := utf8.DecodeLastRuneInString(strings.TrimRightFunc(s[:at], extends)); !inWord(r) {
+		return at
+	}
+	for at < len(s) {
+		r, size := utf8.DecodeRuneInString(s[at:])
+		if r == '\'' || r == '’' {
+			next, n := utf8.DecodeRuneInString(s[at+size:])
+			r, size = next, size+n
+		}
+		if !inWord(r) {
+			break
+		}
+		at += size
+	}
+	return at
+}
+
+// inWord reports whether r goes on the word before it: a digit, a mark of
+// the character before it, or a letter, but one of a script written
+// without spaces, where the end of a word cannot be seen. The long vowel
+// marks ー and ｰ are Japanese, though Unicode gives them no script.
+func inWord(r rune) bool {
+	if unicode.IsLetter(r) {
+		return r != 'ー' && r != 'ｰ' && !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer,
+			unicode.Myanmar)
+	}
+	return unicode.IsDigit(r) || extends(r)
 }
 
 // lineBreak ends the current line.

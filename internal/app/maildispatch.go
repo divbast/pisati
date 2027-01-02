@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -33,9 +34,10 @@ import (
 // at most, over one connection: as a newsletter's chunk.
 const dispatchBatch = 50
 
-// dispatchBudget is how long one run of the dispatcher sends before it
-// stops and queues itself again, so that at a low rate a run never meets
-// the jobs' time limit, as sendMargin says: as a newsletter's chunk.
+// dispatchBudget is how long after its start one run of the dispatcher may
+// begin a message: then it stops and queues itself again, so that at a low
+// rate a run never meets the jobs' time limit, as sendMargin says: as a
+// newsletter's chunk.
 const dispatchBudget = 150 * time.Second
 
 // The paths of the links account and blog messages carry, each followed
@@ -141,15 +143,15 @@ type MailText interface {
 	Admin(site, subject, text string) (MailParts, error)
 }
 
-// DispatchDeps is what NewDispatchWorker builds a DispatchWorker from,
-// each required: the store whose outbox it sends; Keys, which open the
+// DispatchDeps is what NewDispatchWorker builds a DispatchWorker from, each
+// required: the store whose outbox it sends; Keys, which open the
 // addresses; MailKeys, under which the unsubscribe link of a test of a
-// newsletter is made; Relay; Pacer, the site's one budget of messages;
-// Text, which writes each message; Mail, how the site sends mail; Mode,
-// the site's mode, which says where a post's address is; Jobs, which
-// queues the worker's next run (jobs.Running in Pisati); Clock; Rand, the
-// source of tokens, Message-IDs and the backoff's jitter (crypto/rand's
-// Reader in Pisati); and Log, the operator's log.
+// newsletter is made, and a reply-to address is known again; Relay; Pacer,
+// the site's one budget of messages; Text, which writes each message; Mail,
+// how the site sends mail; Mode, the site's mode, which says where a post's
+// address is; Jobs, which queues the worker's next run (jobs.Running in
+// Pisati); Clock; Rand, the source of tokens, Message-IDs and the backoff's
+// jitter (crypto/rand's Reader in Pisati); and Log, the operator's log.
 type DispatchDeps struct {
 	Store    *store.Store
 	Keys     *crypto.Keyring
@@ -239,10 +241,14 @@ func NewDispatchWorker(d DispatchDeps) (*DispatchWorker, error) {
 type run struct {
 	w    *DispatchWorker
 	conn RelayConn
+	// sendBy is when the run's budget ends: it begins no message then.
+	sendBy time.Time
 	// fault is set when the relay failed, with faulted the message in
-	// hand then.
+	// hand then, and most how many faults the others' wait grows with:
+	// connectFaultsMost or sendFaultsMost.
 	fault   bool
 	faulted storedb.MailOutbox
+	most    int
 	errs    []error
 }
 
@@ -256,14 +262,19 @@ func (w *DispatchWorker) Work(ctx context.Context, _ *river.Job[DispatchArgs]) e
 	if err != nil {
 		return fmt.Errorf("the messages due cannot be read from the database's outbox: %w", err)
 	}
-	r := &run{w: w}
+	r := &run{w: w, sendBy: start.Add(dispatchBudget)}
 	more := len(rows) == dispatchBatch
 	for _, row := range rows {
-		if w.d.Clock().Sub(start) >= dispatchBudget {
+		if !w.d.Clock().Before(r.sendBy) {
 			more = true
 			break
 		}
-		if err := r.one(ctx, row); err != nil {
+		err := r.one(ctx, row)
+		if errors.Is(err, errBudgetSpent) {
+			more = true
+			break
+		}
+		if err != nil {
 			r.close()
 			return err
 		}
@@ -275,7 +286,7 @@ func (w *DispatchWorker) Work(ctx context.Context, _ *river.Job[DispatchArgs]) e
 	var again error
 	switch {
 	case r.fault:
-		again = w.backOff(ctx, r.faulted)
+		again = w.backOff(ctx, r.faulted, r.most)
 	case more:
 		again = w.queueAt(ctx, w.d.Clock())
 	default:
@@ -298,14 +309,15 @@ func (w *DispatchWorker) nextDue(ctx context.Context) (time.Time, bool, error) {
 }
 
 // backOff deals with a relay that failed with row in hand: it counts one
-// more try of row, and makes it and every other message due now due again
-// after jobs.Backoff of row's tries, or at its cut-off when that is
-// sooner; then it returns the error that has River run this job again
-// then. So a relay that is down is tried once each time, however many
-// messages wait.
-func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox) error {
+// more try of row, and makes it due again after jobs.Backoff of its tries,
+// and every other message due now after the same, counted to most, each at
+// its cut-off when that is sooner; then it returns the error that has River
+// run this job again when the others are due. So a relay that is down is
+// tried once each time, however many messages wait.
+func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox, most int) error {
 	now := w.d.Clock()
 	wait := jobs.Backoff(int(row.Tries)+1, w.jitter)
+	others := min(wait, jobs.Backoff(most, w.jitter))
 	next := now.Add(wait).UnixMilli()
 	err := w.d.Store.InTx(ctx, func(q *storedb.Queries) error {
 		if _, err := q.RetryMailOutbox(ctx, storedb.RetryMailOutboxParams{
@@ -313,13 +325,15 @@ func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox) er
 		}); err != nil {
 			return err
 		}
-		_, err := q.DeferMailOutbox(ctx, storedb.DeferMailOutboxParams{NextAt: next, Now: now.UnixMilli()})
+		_, err := q.DeferMailOutbox(ctx, storedb.DeferMailOutboxParams{
+			NextAt: now.Add(others).UnixMilli(), Now: now.UnixMilli(),
+		})
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("the next try of the messages due cannot be stored in the database's outbox: %w", err)
 	}
-	return river.JobSnooze(wait)
+	return river.JobSnooze(others)
 }
 
 // queueNext queues the next run for when the earliest message left is
@@ -360,7 +374,7 @@ type prepared struct {
 
 // one sends the message row, or drops it, and records what came of it.
 // It returns an error only for what ends the run: the database failing,
-// or ctx ending.
+// ctx ending, or errBudgetSpent, with row left unsent.
 func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 	w := r.w
 	q := w.d.Store.Queries()
@@ -385,27 +399,33 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		return w.delete(ctx, row)
 	}
 	if r.conn == nil {
-		c, err := w.d.Relay.Open(ctx)
+		c, err := openRelay(ctx, w.d.Relay)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
-			r.fault, r.faulted = true, row
+			r.fault, r.faulted, r.most = true, row, connectFaultsMost
 			w.relayFailed(ctx, err)
 			return nil
 		}
 		r.conn = c
 	}
-	if err := w.d.Pacer.Take(ctx, PriorityAccount); err != nil {
+	if err := takeTurn(ctx, w.d.Pacer, PriorityAccount, w.d.Clock, r.sendBy); err != nil {
 		return err
 	}
 	sendErr := r.conn.Send(ctx, p.msg)
+	if errors.Is(sendErr, relay.ErrConnect) {
+		// The connection is dead, whatever the relay answered first: the
+		// next message opens a new one.
+		r.close()
+	}
+	if sendErr == nil {
+		// The relay has the message: that is recorded even when Pisati
+		// stops now, or its recipient would get it twice.
+		return errors.Join(r.settleSend(context.WithoutCancel(ctx), kind, row, p, nil), ctx.Err())
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
-	}
-	if errors.Is(sendErr, relay.ErrMessage) {
-		r.errs = append(r.errs, fmt.Errorf("a message of kind %s could not be written, %s: %w", kind, bug, sendErr))
-		return w.retry(ctx, row)
 	}
 	return r.settleSend(ctx, kind, row, p, sendErr)
 }
@@ -432,6 +452,10 @@ func (r *run) dropPastCutoff(ctx context.Context, q *storedb.Queries, kind mail.
 // kind, which the relay answered with sendErr.
 func (r *run) settleSend(ctx context.Context, kind mail.Kind, row storedb.MailOutbox, p prepared, sendErr error) error {
 	w := r.w
+	if errors.Is(sendErr, relay.ErrMessage) {
+		r.errs = append(r.errs, fmt.Errorf("a message of kind %s could not be written, %s: %w", kind, bug, sendErr))
+		return w.retry(ctx, row)
+	}
 	switch outcomeOf(sendErr).(type) {
 	case mail.Accepted:
 		return w.sent(ctx, row, p)
@@ -452,7 +476,7 @@ func (r *run) settleSend(ctx context.Context, kind mail.Kind, row storedb.MailOu
 	case mail.TryLater:
 		return w.retry(ctx, row)
 	case mail.RelayFault:
-		r.fault, r.faulted = true, row
+		r.fault, r.faulted, r.most = true, row, sendFaultsMost
 		w.relayFailed(ctx, sendErr)
 		r.close()
 		return nil
@@ -534,6 +558,11 @@ func (w *DispatchWorker) build(ctx context.Context, q *storedb.Queries, k mail.K
 	clear(plain)
 	if err != nil {
 		return prepared{}, false, unbuildablef("an address in the database is not one, %s: %w", bug, err)
+	}
+	if k == mail.KindReplyToConfirm && row.Detail != hex.EncodeToString(w.d.MailKeys.AddressLookup(addr)) {
+		// The writer has changed the address since: the new one has a
+		// message of its own.
+		return prepared{}, false, nil
 	}
 	var b builder
 	switch k.Group() {

@@ -4,6 +4,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -33,6 +34,9 @@ const (
 // paragraph, in the order a reader meets them.
 type Comparison struct {
 	Paragraphs []ParagraphDiff
+
+	// same is whether the two texts are the same, byte for byte.
+	same bool
 }
 
 // ParagraphDiff is a paragraph of a Comparison: DiffSame, DiffAdded or
@@ -52,15 +56,13 @@ type DiffPart struct {
 	Text string
 }
 
-// Same reports whether c found no difference: every paragraph is
-// DiffSame, as it is for two empty texts.
-func (c Comparison) Same() bool {
-	for _, p := range c.Paragraphs {
-		if p.Kind != DiffSame {
-			return false
-		}
-	}
-	return true
+// Same reports whether the two texts are the same.
+func (c Comparison) Same() bool { return c.same }
+
+// SpacingOnly reports whether c found the texts to differ in nothing but
+// what splits their paragraphs: blank lines, and how lines end.
+func (c Comparison) SpacingOnly() bool {
+	return !c.same && !slices.ContainsFunc(c.Paragraphs, func(p ParagraphDiff) bool { return p.Kind != DiffSame })
 }
 
 // CompareBudget is how long a comparison may take, all of it: go-diff's
@@ -86,6 +88,7 @@ const CompareBudget = time.Second
 // the new text's its parts but the removed ones.
 func Compare(old, now string, clock func() time.Time) Comparison {
 	c := comparer{clock: clock, deadline: clock().Add(CompareBudget), dmp: diffmatchpatch.New()}
+	c.out.same = old == now
 	olds, nows := paragraphs(old), paragraphs(now)
 	// The paragraphs are compared first, with the time left to the
 	// deadline once they are split: none left, and every one is whole.

@@ -110,6 +110,15 @@ it("leaves composition alone", () => {
   expect(first()?.childCount).toBe(1);
   expect(first()?.textContent).toBe("# **a** $x$ #tag https://example.org ");
 });
+it.each(["blur", "submit"])("leaves a word being composed alone on %s", (end: string) => {
+  const { type, dom, form, first } = editing();
+  dom.dispatchEvent(new CompositionEvent("compositionstart"));
+  type("#tag");
+  if (end === "blur") dom.dispatchEvent(new FocusEvent("blur"));
+  else form.dispatchEvent(new Event("submit"));
+  expect(first()?.childCount).toBe(1);
+  expect(first()?.firstChild?.text).toBe("#tag");
+});
 it("immediately settles bold over a hashtag", () => {
   const { editor, type, first } = editing();
   type("#tag a");
@@ -146,6 +155,13 @@ it("does not finish a mention while the next host label is being typed", () => {
   const { type, first } = editing();
   type("@a@e.example.com ");
   expect(first()?.firstChild?.attrs["text"]).toBe("@a@e.example.com");
+});
+it("does not finish a tag while a Persian word goes on", () => {
+  const { type, first } = editing();
+  type("#می\u200C");
+  expect(first()?.textContent).toBe("#می\u200C");
+  type("خواهم ");
+  expect(first()?.firstChild?.attrs["text"]).toBe("می\u200Cخواهم");
 });
 it("does not autolink a just typed mention when a real domain ends it", () => {
   const { type, first } = editing();

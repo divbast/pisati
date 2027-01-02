@@ -72,8 +72,8 @@ import (
 //     at a host name, whose inboxes then answer as a route that is not
 //     there.
 //
-// OIDC and Inbox are the ones that may be left empty. Started and Version
-// are required as well.
+// OIDC and Inbox are the ones that may be left empty. Started, Clock and
+// Version are required as well.
 type Deps struct {
 	Assets      *Assets
 	Base        config.BaseURL
@@ -166,6 +166,8 @@ type Deps struct {
 	// Started is when this Pisati started, from main's clock: the oldest
 	// a page's Last-Modified may be, for the pages no use case gives one.
 	Started time.Time
+	// Clock tells the time, from main's clock.
+	Clock func() time.Time
 	// Gopher is where the site serves Gopher, which a blog's settings page
 	// gives its address at: the zero Origin while Gopher is off.
 	Gopher gophersite.Origin

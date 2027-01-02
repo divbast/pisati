@@ -6,6 +6,7 @@ package app_test
 import (
 	"errors"
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -78,32 +79,46 @@ func TestEditorForAnotherBlog(t *testing.T) {
 	}
 }
 
-func TestEditorBusy(t *testing.T) {
+// TestEditorWithoutTimeForMaths: a formula the engine has no time for
+// never keeps a post out of the rich editor: the post opens with its TeX,
+// and a rewrite is compared without a drawing. The editor asks again only
+// when a later try may end otherwise.
+func TestEditorWithoutTimeForMaths(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	w := newPostWorld(t)
-	w.renderer, _ = newRendererOf(t, w.s, testFingerprint(), noTimeEngineOptions())
-	w.posts = w.newPosts(t, w.postJobs)
 	alice := w.writer(t, "alice", account.RoleUser)
 	s, id := w.sess(t, alice), alice.blog.PublicID
 	exec(t, w.s, `UPDATE blogs SET maths = 1 WHERE public_id = ?`, id.String())
-	_, err := w.posts.EditorDocument(t.Context(), s, id, "$x$", render.FontSerif)
-	if !errors.Is(err, app.ErrEditorBusy) {
-		t.Errorf("document with maths = %v, want busy", err)
+	with := func(o maths.Options) *app.Posts {
+		w.renderer, _ = newRendererOf(t, w.s, testFingerprint(), o)
+		return w.newPosts(t, w.postJobs)
 	}
-	for _, texts := range [][2]string{{"$x$", "$x$"}, {"$x$", "x"}, {"x", "$x$"}} {
-		_, err := w.posts.EditorKept(t.Context(), s, id, texts[0], texts[1], render.FontSerif)
-		if !errors.Is(err, app.ErrEditorBusy) {
-			t.Errorf("kept %q = %v, want busy", texts, err)
+
+	posts := with(noTimeEngineOptions())
+	d, err := posts.EditorDocument(t.Context(), s, id, "$x$", render.FontSerif)
+	want := richdoc.Doc{Blocks: []richdoc.Block{richdoc.Paragraph{Inlines: []richdoc.Inline{richdoc.Maths{TeX: "x"}}}}}
+	if err != nil || !reflect.DeepEqual(d.Doc, want) {
+		t.Errorf("document with maths = %+v, %v, want %+v", d.Doc, err, want)
+	}
+	for _, c := range []struct {
+		text, written string
+		want          bool
+	}{{"$x$", "$x$", true}, {"$x$", "x", false}, {"x", "$x$", false}} {
+		kept, err := posts.EditorKept(t.Context(), s, id, c.text, c.written, render.FontSerif)
+		if err != nil || kept != c.want {
+			t.Errorf("kept %q as %q = %t, %v, want %t", c.text, c.written, kept, err, c.want)
 		}
 	}
-	_, err = w.posts.EditorDraw(t.Context(), s, id, app.EditorDraw{Kind: app.DrawMaths, Source: "x"})
-	if !errors.Is(err, app.ErrEditorBusy) {
-		t.Errorf("drawing maths = %v, want busy", err)
+	if _, err := posts.EditorDraw(t.Context(), s, id, app.EditorDraw{Kind: app.DrawMaths, Source: "x"}); !errors.Is(err, app.ErrEditorBusy) {
+		t.Errorf("drawing with no time for any formula = %v, want busy", err)
 	}
-	kept, err := w.posts.EditorKept(t.Context(), s, id, "text", "text", render.FontSerif)
-	if err != nil || !kept {
-		t.Errorf("kept without maths = %t, %v, want true", kept, err)
+
+	posts = with(noCallTimeEngineOptions())
+	tex := strings.Trim(strings.TrimPrefix(longSpan, "Maths: "), "$")
+	got, err := posts.EditorDraw(t.Context(), s, id, app.EditorDraw{Kind: app.DrawMaths, Source: tex})
+	if err != nil || got.State != render.StatePlain {
+		t.Errorf("drawing with no time for this formula = state %d, %v, want its TeX", got.State, err)
 	}
 }
 
@@ -128,7 +143,7 @@ func TestEditorKeptSeesTheBlogsLineBreaks(t *testing.T) {
 	}
 }
 
-// The page takes a refusal to mean "open in the plain pad" and any other
+// The page takes a refusal to mean "open in the plain editor" and any other
 // failure to mean "try again", which would never help here.
 func TestEditorRefusesTextNestedTooDeep(t *testing.T) {
 	t.Parallel()

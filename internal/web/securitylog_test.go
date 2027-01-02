@@ -25,7 +25,9 @@ import (
 // whose chain does not hold.
 const chainBroken = "security log no longer matches what Pisati wrote, at or after the entry named here: this " +
 	"happens when the database file is changed outside Pisati. If no one changed it by hand, compare the database " +
-	"with a backup, and restore one with pisati restore if needed"
+	"with a backup, and restore one with pisati restore if needed. If you know why it changed and want to keep the " +
+	"database, run pisati user acknowledge-log: the warning then stops. pisati user list shows which account has the " +
+	"ID named here"
 
 // logLines returns each entry of the security log the page doc shows, in
 // order, as the texts of its paragraphs joined by " | ".
@@ -226,6 +228,8 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		{"app-approved", "", "", "Pen", by, "", "", `Approved the app "Pen"`},
 		you("app-signed-in", "", "", "Pen", `Let the app "Pen" know that you own a blog`),
 		{"token-code-reused", "", "", "Pen", by, "", "", `The token of the app "Pen" was ended, because its sign-in code was used twice`},
+		{kind: "provider-replaced", detail: "Example ID", actor: cli, line: "Link to the site's old sign-in provider removed, because the site now uses Example ID"},
+		operator("log-acknowledged", "", "This log was changed outside Pisati. Entries before this one are not proven"),
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)
@@ -258,8 +262,35 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 	if records := p.chainRecords(); len(records) != 0 {
 		t.Errorf("the broken chain was recorded %v as the page read it, want nothing", records)
 	}
-	if strings.Contains(strings.ToLower(text(doc)), "changed outside") {
+	// The one it says it of is the log-acknowledged above.
+	if strings.Count(strings.ToLower(text(doc)), "changed outside") != 1 {
 		t.Error("the page tells the visitor of the broken chain, which it has no text for")
+	}
+}
+
+// TestLogPageMarksUnprovenEntries: once the operator acknowledged a changed
+// log, the page says of each entry from before that it is not proven.
+func TestLogPageMarksUnprovenEntries(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	clock := newTestClock(at)
+	p := newPisati(t, options{clock: clock.now})
+	vic := p.account("vic", account.RoleUser)
+	p.storeEvents(vic, at.Add(time.Minute), []loggedEvent{{kind: "exported", actor: "operator-cli"}})
+	clock.set(at.Add(time.Hour))
+	if did, err := p.accounts.AcknowledgeLog(t.Context(), app.ActorOperatorCLI, vic.Username); err != nil || !did {
+		t.Fatalf("AcknowledgeLog = %v, %v", did, err)
+	}
+	_, doc := p.page("/account", http.StatusOK, p.signIn(vic, auth.MethodPasskey, firefoxOnMac))
+	lines := logLines(t, doc)
+	if len(lines) != 3 {
+		t.Fatalf("the log has the lines %q, want 3", lines)
+	}
+	for i, line := range lines {
+		if got := strings.HasSuffix(line, " | Not proven"); got != (i > 0) {
+			t.Errorf("line %d is %q; only those before the acknowledgement are not proven", i, line)
+		}
 	}
 }
 

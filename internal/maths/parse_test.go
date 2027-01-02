@@ -99,6 +99,8 @@ func TestDollarRules(t *testing.T) {
 		{"unclosed", "$x", "<p>$x</p>\n"},
 		{"two dollars alone", "$$", "<p>$$</p>\n"},
 		{"four dollars", "$$$$", "<p>$$$$</p>\n"},
+		{"five dollars", "$$$$$", "<p>$$$$$</p>\n"},
+		{"four dollars, then display", "$$$$x$$", "<p>$[D:$x]</p>\n"},
 		{"unclosed display, then inline", "$$x$ y", "<p>$[I:x] y</p>\n"},
 		{"three dollars, then inline", "$$$x$", "<p>$$[I:x]</p>\n"},
 		{"escaped dollar inside", `$\$$`, "<p>[I:\\$]</p>\n"},

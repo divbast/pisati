@@ -132,7 +132,7 @@ func TestEncodeFollowsSchema(t *testing.T) {
 	}
 }
 
-// TestEncodeRefusals checks each Document the schema would refuse.
+// TestEncodeRefusals checks each Document that Encode says it refuses.
 func TestEncodeRefusals(t *testing.T) {
 	mut := func(f func(*nodeinfo.Document)) nodeinfo.Document {
 		d := full()

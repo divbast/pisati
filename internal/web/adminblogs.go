@@ -199,11 +199,11 @@ func (s *Site) adminStanding(w http.ResponseWriter, r *http.Request) {
 	typed := strings.TrimSpace(form.Get(string(reasonField)))
 	why, err := admin.NewReason(typed)
 	if err != nil {
-		reason := app.NotAllowed
+		problem := msg.InvalidReason(msg.English, app.NotAllowed)
 		if errors.Is(err, admin.ErrReasonLong) {
-			reason = app.TooLong
+			problem = msg.AdminReasonTooLong(msg.English, admin.MaxReason)
 		}
-		s.showBlog(w, r, n, 0, adminBlogView{typed: typed, problem: msg.InvalidReason(msg.English, reason), report: report})
+		s.showBlog(w, r, n, 0, adminBlogView{typed: typed, problem: problem, report: report})
 		return
 	}
 	sess, _ := SessionFrom(r.Context())

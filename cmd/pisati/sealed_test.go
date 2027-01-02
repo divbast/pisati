@@ -21,7 +21,6 @@ import (
 	"github.com/pisati-platform/pisati/internal/config"
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
-	coresite "github.com/pisati-platform/pisati/internal/core/site"
 	"github.com/pisati-platform/pisati/internal/crypto"
 	"github.com/pisati-platform/pisati/internal/store"
 	"github.com/pisati-platform/pisati/internal/testtier"
@@ -212,7 +211,7 @@ func siteKeyOf(t *testing.T, s *site, keyFile string) (app.ActorKey, []byte) {
 		}
 		fed, err := app.NewFederation(app.FederationDeps{
 			Store: db, Keyring: k, Clock: time.Now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler), Base: base,
-			Mode: coresite.ModeMulti, NewKey: func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) },
+			NewKey: func() (*rsa.PrivateKey, error) { return rsa.GenerateKey(rand.Reader, 2048) },
 		})
 		if err != nil {
 			t.Fatal(err)

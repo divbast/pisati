@@ -4,10 +4,12 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -90,7 +92,20 @@ func TestUserCreatePrintsLink(t *testing.T) {
 	if all, hashed := storedLinks(t, s.state, tok); all != 1 || hashed != 1 {
 		t.Errorf("the database holds %d links, %d of them the token's SHA-256; want the one, by its hash", all, hashed)
 	}
-	if n := query(t, s.state, `SELECT count(*) FROM one_time_links WHERE instr(token_hash, ?) > 0`, tok); n != 0 {
+	raw, err := base64.RawURLEncoding.DecodeString(tok)
+	if err != nil {
+		t.Fatalf("the token is not base64url: %v", err)
+	}
+	digest := sha256.Sum256(raw)
+	db := store.DatabasePath(stateDir(t, s.state))
+	disk := readFile(t, db)
+	if _, err := os.Stat(db + "-wal"); err == nil {
+		disk = append(disk, readFile(t, db+"-wal")...)
+	}
+	if !bytes.Contains(disk, digest[:]) {
+		t.Fatal("the search does not find the link's hash, so it proves nothing")
+	}
+	if bytes.Contains(disk, []byte(tok)) || bytes.Contains(disk, raw) {
 		t.Error("the database holds the token itself")
 	}
 
@@ -298,6 +313,7 @@ func TestUserResetRefused(t *testing.T) {
 	execIn(t, s.state, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
 		VALUES ('p1', ?, x'01', x'00', 'Passkey', 1)`, erik.ID)
 	makeAccount(t, s, "fay", account.RoleUser, account.StateDisabled)
+	makeAccount(t, s, "gus", account.RoleUser, account.StateActive)
 	for _, tc := range []struct {
 		args []string
 		line string
@@ -307,6 +323,8 @@ func TestUserResetRefused(t *testing.T) {
 			"signs in."},
 		{[]string{"erik"}, "pisati: the password of erik cannot be reset alone, because erik has no password. Run " +
 			"pisati user reset erik --methods instead, which resets every way erik signs in."},
+		{[]string{"gus"}, "pisati: the account gus is not set up yet, so it has no password to reset. Run pisati user " +
+			"reset gus --methods instead, which makes a new link to set it up."},
 		{[]string{"fay", "--methods"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
 			"on first, with pisati user enable fay, then run this command again."},
 		{[]string{"fay", "--now"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +

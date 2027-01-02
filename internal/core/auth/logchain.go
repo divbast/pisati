@@ -136,10 +136,12 @@ var (
 )
 
 // The tags each encoding starts with, which keep an entry's encoding from
-// ever being a head's.
+// ever being a head's, and a head's from being that of one with the other
+// mark.
 const (
-	entryTag = "pisati security log entry 1"
-	headTag  = "pisati security log head 1"
+	entryTag            = "pisati security log entry 1"
+	headTag             = "pisati security log head 1"
+	acknowledgedHeadTag = "pisati security log head 2"
 )
 
 // LogEntry is one entry of an account's security log, as its MAC covers
@@ -184,21 +186,32 @@ func (e LogEntry) Encode() []byte {
 // it: the account's ID, the number of its newest entry and that entry's
 // MAC, and the highest number the retention's sweep removed. The zero
 // numbers and MAC are those of a log with no entry yet.
+//
+// Acknowledged says that the chain begins again at the entry after
+// Swept, which has no previous MAC: an operator acknowledged that the
+// entries up to Swept no longer match what Pisati wrote. Those may still
+// be there, and are not proven.
 type LogHead struct {
-	User  UserID
-	Seq   LogSeq
-	Last  LogMAC
-	Swept LogSeq
+	User         UserID
+	Seq          LogSeq
+	Last         LogMAC
+	Swept        LogSeq
+	Acknowledged bool
 }
 
 func (LogHead) logRecord() {}
 
 // Encode returns the bytes the head's MAC is over: the tag
-// "pisati security log head 1", its length first as a uvarint, then the
-// user and the number, each as a varint, the last MAC's 32 bytes and the
-// swept number, as a varint.
+// "pisati security log head 1", or "pisati security log head 2" for an
+// Acknowledged one, its length first as a uvarint, then the user and the
+// number, each as a varint, the last MAC's 32 bytes and the swept number,
+// as a varint.
 func (h LogHead) Encode() []byte {
-	b := appendText(nil, headTag)
+	tag := headTag
+	if h.Acknowledged {
+		tag = acknowledgedHeadTag
+	}
+	b := appendText(nil, tag)
 	b = binary.AppendVarint(b, int64(h.User))
 	b = binary.AppendVarint(b, int64(h.Seq))
 	b = append(b, h.Last[:]...)
@@ -247,6 +260,9 @@ func (k LogKey) Verify(r LogRecord, m LogMAC) bool {
 //     removed the oldest outside the retention's sweep;
 //   - an entry past the head's number: someone added one.
 //
+// Of a chain whose head is Acknowledged, it reads past the entries up to
+// the swept number, which are not proven, and checks those after it.
+//
 // It cannot find a chain and head that are both an older copy of their
 // own: the key signed those too. A ChainCheck from NewChainCheck is for
 // one chain.
@@ -277,9 +293,10 @@ func NewChainCheck(k LogKey, h LogHead, m LogMAC) *ChainCheck {
 }
 
 // Next checks e, the next entry of the chain, whose MAC is m. Once the
-// check has found the chain broken, Next changes nothing.
+// check has found the chain broken, Next changes nothing, and neither does
+// it for an entry an Acknowledged head says is not proven.
 func (c *ChainCheck) Next(e LogEntry, m LogMAC) {
-	if c.bad != 0 {
+	if c.bad != 0 || c.head.Acknowledged && e.Seq <= c.head.Swept {
 		return
 	}
 	switch {

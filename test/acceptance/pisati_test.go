@@ -183,14 +183,14 @@ func lists(listing, name, role string) bool {
 }
 
 // stateMount makes a volume, which tb removes when it ends, and returns
-// its mount at stateDir.
+// its mount at stateDir, confined where the engine can.
 func stateMount(tb testing.TB, e harness.Engine) harness.Mount {
 	tb.Helper()
 	vol, err := e.Volume(tb.Context(), tb, "")
 	if err != nil {
 		tb.Fatal(err)
 	}
-	return harness.Mount{Source: vol, Target: stateDir, Volume: true}
+	return harness.Mount{Source: vol, Target: stateDir, Volume: true, Confined: true}
 }
 
 // serving returns the spec of a container that serves image under the

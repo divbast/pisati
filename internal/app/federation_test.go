@@ -57,7 +57,7 @@ func newFedWorldWith(t *testing.T, base string, newKey func() (*rsa.PrivateKey, 
 	clock := func() time.Time { return time.UnixMilli(1_800_000_000_000) }
 	var err error
 	w.f, err = app.NewFederation(app.FederationDeps{
-		Store: s, Keyring: keys, Clock: clock, Rand: rand.Reader, Log: log, Base: baseURL(t, base), Mode: site.ModeMulti,
+		Store: s, Keyring: keys, Clock: clock, Rand: rand.Reader, Log: log, Base: baseURL(t, base),
 		NewKey: newKey,
 	})
 	if err != nil {

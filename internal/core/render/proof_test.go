@@ -29,7 +29,6 @@ type example struct {
 type editorText struct {
 	name string
 	in   render.Input
-	draw render.MathsFunc
 }
 
 func fixtureBytes(t testing.TB, path string) []byte {
@@ -62,11 +61,11 @@ func editorTexts(t *testing.T) []editorText {
 		if name == "code-font" {
 			continue
 		}
-		in, m := goldenInput(t, name, string(fixtureBytes(t, path)))
-		texts = append(texts, editorText{"golden/" + name, in, m})
+		in, _ := goldenInput(t, name, string(fixtureBytes(t, path)))
+		texts = append(texts, editorText{"golden/" + name, in})
 	}
 	for _, ex := range decodeFixture[[]example](t, fixtureBytes(t, editorDir+"commonmark.json")) {
-		texts = append(texts, editorText{"commonmark/" + strconv.Itoa(ex.Number), input(t, ex.Markdown, render.TrustRich), nil})
+		texts = append(texts, editorText{"commonmark/" + strconv.Itoa(ex.Number), input(t, ex.Markdown, render.TrustRich)})
 	}
 	return texts
 }
@@ -128,7 +127,7 @@ func TestRewriteNeverChangesAPage(t *testing.T) {
 			t.Fatalf("missing %s", tc.name)
 		}
 		delete(written, tc.name)
-		kept, err := r.Kept(tc.in, md, tc.draw)
+		kept, err := r.Kept(tc.in, md)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}

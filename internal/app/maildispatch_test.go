@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -448,6 +449,69 @@ func TestDispatchSnoozesOnRelayFault(t *testing.T) {
 	}
 }
 
+// TestDispatchSettlesWhatWasAccepted: a message the relay accepted just as
+// Pisati stops leaves the outbox, so that it does not go twice.
+func TestDispatchSettlesWhatWasAccepted(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailWorldAt(t)
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: anaOf(t, w)})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wk := w.worker(t, &stoppingRelay{stop: cancel}, "relay.example", 465)
+	if err := wk.Work(ctx, &river.Job[app.DispatchArgs]{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("the stopped run = %v, want context.Canceled", err)
+	}
+	if n := w.outbox(t); n != 0 {
+		t.Errorf("%d messages wait, want none: the relay has the one", n)
+	}
+}
+
+// TestDispatchGoesOnAfterADeadConnection: as in a chunk, a connection that
+// dies as the relay refuses a recipient holds up no other message.
+func TestDispatchGoesOnAfterADeadConnection(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailWorldAt(t)
+	bob := w.user(t, "bob", account.RoleUser, account.StateActive, "bob@example.org")
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: anaOf(t, w)})
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: bob})
+	r := &dyingRelay{}
+	if err := dispatch(t, w.worker(t, r, "relay.example", 465)); err != nil {
+		t.Errorf("Work = %v, want both messages dealt with in one run", err)
+	}
+	if got := r.sentTo(); !slices.Equal(got, []string{"method-changed bob@example.org"}) || r.opens != 2 {
+		t.Errorf("the relay took %v over %d connections, want bob's message over the second", got, r.opens)
+	}
+	if strings.Contains(w.logs.String(), "the relay failed") {
+		t.Errorf("the relay is logged as failing:\n%s", w.logs)
+	}
+}
+
+// TestDispatchHoldsBackOnlyTheBadAddress: a message the relay drops the
+// connection for waits for its own tries, and the others due with it a few
+// minutes at most, well inside a reset link's life.
+func TestDispatchHoldsBackOnlyTheBadAddress(t *testing.T) {
+	t.Parallel()
+	w, clock := newMailWorldAt(t)
+	bob := w.user(t, "bob", account.RoleUser, account.StateActive, "bob@example.org")
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: bob})
+	w.exec(t, `UPDATE mail_outbox SET tries = 8`)
+	w.put(t, app.OutboxMessage{Kind: mail.KindReset, User: anaOf(t, w)})
+	f := &addressRelay{}
+	f.answer("bob@example.org", errRelayDown)
+	wk := w.worker(t, f, "relay.example", 465)
+	d, ok := snoozed(dispatch(t, wk))
+	if !ok || d > 5*time.Minute {
+		t.Errorf("the dispatcher waits %v, %v, want 5 minutes at most", d, ok)
+	}
+	clock.set(clock.now().Add(5 * time.Minute))
+	if err := dispatch(t, wk); err != nil {
+		t.Errorf("Work after the wait = %v, want the reset sent and no fault", err)
+	}
+	if got := f.sentTo(); len(got) != 2 || !strings.HasPrefix(got[1], "reset ") {
+		t.Errorf("the relay was given %v, want bob's message once, then the reset", got)
+	}
+}
+
 // TestDispatchRechecksReceiver: an account disabled between the queueing
 // and the send gets no reset link, but still gets its new-browser alert.
 func TestDispatchRechecksReceiver(t *testing.T) {
@@ -792,7 +856,13 @@ var everyKind = []kindCase{
 	{kind: mail.KindReplyToConfirm, token: `SELECT token FROM blog_reply_to`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		blog := w.blog(t, anaOf(t, w), mail.FormatText)
 		w.pendingReplyTo(t, blog, "ana@example.org")
-		return app.OutboxMessage{Kind: mail.KindReplyToConfirm, Blog: blog}
+		addr, err := mailkit.ParseAddress("ana@example.org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.OutboxMessage{
+			Kind: mail.KindReplyToConfirm, Blog: blog, Detail: hex.EncodeToString(w.mailKeys(t).AddressLookup(addr)),
+		}
 	}},
 }
 
@@ -1090,6 +1160,41 @@ func TestDispatchDropsSuspendedBlogs(t *testing.T) {
 			w, _ := newMailWorldAt(t)
 			w.put(t, everyKind[slices.IndexFunc(everyKind, func(c kindCase) bool { return c.kind == kind })].setUp(t, w))
 			w.exec(t, `UPDATE blogs SET standing = 'suspended'`)
+			f := &fakeRelay{}
+			if err := dispatch(t, w.worker(t, f, "relay.example", 465)); err != nil {
+				t.Fatalf("Work: %v", err)
+			}
+			if len(f.sent) != 0 {
+				t.Errorf("sent %d messages, want none", len(f.sent))
+			}
+			if n := w.outbox(t); n != 0 {
+				t.Errorf("%d messages wait, want none", n)
+			}
+		})
+	}
+}
+
+// TestDispatchDropsClosedSubscriptions: the confirmation of a subscription
+// that waits while its blog stops offering subscriptions by address is
+// deleted unsent.
+func TestDispatchDropsClosedSubscriptions(t *testing.T) {
+	t.Parallel()
+	for _, closed := range []string{
+		`UPDATE blogs SET mail_on = 0`,
+		`UPDATE blogs SET visibility = 'private'`,
+		`UPDATE site_settings SET subscriptions = 0`,
+		`UPDATE site_settings SET members_only = 1`,
+	} {
+		t.Run(closed, func(t *testing.T) {
+			t.Parallel()
+			w, _ := newMailWorldAt(t)
+			w.put(t, everyKind[slices.IndexFunc(everyKind, func(c kindCase) bool {
+				return c.kind == mail.KindSubscribeConfirm
+			})].setUp(t, w))
+			if n := w.outbox(t); n != 1 {
+				t.Fatalf("%d messages wait before the change, want the confirmation", n)
+			}
+			w.exec(t, closed)
 			f := &fakeRelay{}
 			if err := dispatch(t, w.worker(t, f, "relay.example", 465)); err != nil {
 				t.Fatalf("Work: %v", err)

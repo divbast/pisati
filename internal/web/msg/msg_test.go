@@ -121,6 +121,7 @@ var messages = map[string]func(msg.Lang) string{
 	"RichPlain":              msg.RichPlain,
 	"RichNotOne":             msg.RichNotOne,
 	"RichInTable":            msg.RichInTable,
+	"RichMathsSelection":     msg.RichMathsSelection,
 	"RichMathsOff":           msg.RichMathsOff,
 	"RichLanguage":           msg.RichLanguage,
 	"RichHTML":               msg.RichHTML,
@@ -170,6 +171,7 @@ var messages = map[string]func(msg.Lang) string{
 	"RecoverySavedRequired":  msg.RecoverySavedRequired,
 	"FinishButton":           msg.FinishButton,
 	"ProveIntro":             msg.ProveIntro,
+	"ProveThenPasskeyIntro":  msg.ProveThenPasskeyIntro,
 	"RecoverTitle":           msg.RecoverTitle,
 	"RecoverIntro":           msg.RecoverIntro,
 	"WaitingTitle":           msg.WaitingTitle,
@@ -234,6 +236,7 @@ var messages = map[string]func(msg.Lang) string{
 	"DiffRemoved":            msg.DiffRemoved,
 	"DiffAdded":              msg.DiffAdded,
 	"NoChanges":              msg.NoChanges,
+	"OnlySpacingChanged":     msg.OnlySpacingChanged,
 	"RestoreButton":          msg.RestoreButton,
 	"RestoreHint":            msg.RestoreHint,
 	"LandingSignIn":          msg.LandingSignIn,
@@ -730,7 +733,10 @@ func TestEnrolTextsApproved(t *testing.T) {
 		"RecoverySavedRequired": {msg.RecoverySavedRequired(en), "Tick the box to say you've saved the codes."},
 		"FinishButton":          {msg.FinishButton(en), "Finish"},
 		"ProveIntro":            {msg.ProveIntro(en), "Enter the code from your authenticator app to finish."},
-		"RecoverTitle":          {msg.RecoverTitle(en), "Set up a new second step"},
+		"ProveThenPasskeyIntro": {
+			msg.ProveThenPasskeyIntro(en), "Enter the code from your authenticator app. Then you add a passkey.",
+		},
+		"RecoverTitle": {msg.RecoverTitle(en), "Set up a new second step"},
 		"RecoverIntro": {
 			msg.RecoverIntro(en),
 			"You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do anything else.",
@@ -831,13 +837,17 @@ func TestSignupTextsApproved(t *testing.T) {
 		"Expiry30Days":        {msg.Expiry30Days(en), "30 days"},
 		"UsesLabel":           {msg.UsesLabel(en), "How many accounts it can make"},
 		"InviteLinkShownOnce": {msg.InviteLinkShownOnce(en), "Copy this link now. It won't be shown again."},
-		"InviteMade(0)":       {msg.InviteMade(en, 0), "0 accounts made"},
-		"InviteMade(1)":       {msg.InviteMade(en, 1), "1 account made"},
-		"InviteMade(2)":       {msg.InviteMade(en, 2), "2 accounts made"},
-		"InviteMade(100)":     {msg.InviteMade(en, 100), "100 accounts made"},
-		"InviteExpires":       {msg.InviteExpires(en, at), "Expires 5 December 2026, 14:05 UTC"},
-		"InviteEnded":         {msg.InviteEnded(en), "No longer works"},
-		"WithdrawButton":      {msg.WithdrawButton(en), "Withdraw"},
+		"InvitesFull": {
+			msg.InvitesFull(en, 20),
+			"You have 20 invites that still work, which is the most you can have. Withdraw one, or wait until one expires.",
+		},
+		"InviteMade(0)":   {msg.InviteMade(en, 0), "0 accounts made"},
+		"InviteMade(1)":   {msg.InviteMade(en, 1), "1 account made"},
+		"InviteMade(2)":   {msg.InviteMade(en, 2), "2 accounts made"},
+		"InviteMade(100)": {msg.InviteMade(en, 100), "100 accounts made"},
+		"InviteExpires":   {msg.InviteExpires(en, at), "Expires 5 December 2026, 14:05 UTC"},
+		"InviteEnded":     {msg.InviteEnded(en), "No longer works"},
+		"WithdrawButton":  {msg.WithdrawButton(en), "Withdraw"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
@@ -928,7 +938,7 @@ func TestRichTextsApproved(t *testing.T) {
 		"RichOneLine":         {msg.RichOneLine(en), "A formula inside the text must be on one line. Use a maths block for a formula with several lines."},
 		"RichTyped":           {msg.RichTyped(en), "The plain editor stays open because you started writing. Load the page again to use the rich editor."},
 		"RichSwitchRefused":   {msg.RichSwitchRefused(en), "Save the post first. Switching editors now would lose your changes to the address, date, kind, menu place or blog."},
-		"RichReadBack":        {msg.RichReadBack(en), "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."},
+		"RichReadBack":        {msg.RichReadBack(en), "Some formatting here can't be saved exactly as shown. Open the post in the plain editor to see the saved text."},
 		"RichFormatting":      {msg.RichFormatting(en), "Formatting"},
 		"RichBold":            {msg.RichBold(en), "Bold"},
 		"RichItalic":          {msg.RichItalic(en), "Italic"},
@@ -982,6 +992,7 @@ func TestRichTextsApproved(t *testing.T) {
 		"RichStale":           {msg.RichStale(en), "This drawing is out of date."},
 		"RichPlain":           {msg.RichPlain(en), "This TeX can't be drawn."},
 		"RichNotOne":          {msg.RichNotOne(en), "This must be one expression. Remove the lone $ or the blank line."},
+		"RichMathsSelection":  {msg.RichMathsSelection(en), "The Maths button can't use this selection. Select only text, in one paragraph, with no $ and no space at its start or end."},
 		"RichInTable":         {msg.RichInTable(en), "In a table, a formula can't hold \"|\". Write \\vert in its place."},
 		"RichMathsOff":        {msg.RichMathsOff(en), "Maths is turned off for this blog."},
 		"RichLanguage":        {msg.RichLanguage(en), "Language"},
@@ -996,9 +1007,9 @@ func TestRichTextsApproved(t *testing.T) {
 		"RichHeadingFour":     {msg.RichHeadingFour(en), "Heading 4"},
 		"RichHeadingFive":     {msg.RichHeadingFive(en), "Heading 5"},
 		"OpenRich":            {msg.OpenRich(en), "Open in the rich editor"},
-		"OpenPad":             {msg.OpenPad(en), "Open in the plain pad"},
+		"OpenPad":             {msg.OpenPad(en), "Open in the plain editor"},
 		"RichCodeFont":        {msg.RichCodeFont(en), "Posts in the Code font are always written in the plain editor."},
-		"RichSaveRefused":     {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."},
+		"RichSaveRefused":     {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is still on this page. To save it, choose \"Open in the plain editor\"."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
@@ -1013,7 +1024,7 @@ func TestEditorPreferenceTextsApproved(t *testing.T) {
 	for name, c := range map[string]struct{ got, want string }{
 		"WritingHeading":  {msg.WritingHeading(en), "Writing"},
 		"EditorLegend":    {msg.EditorLegend(en), "Editor"},
-		"EditorPadLabel":  {msg.EditorPadLabel(en), "Plain pad: you write Markdown as text"},
+		"EditorPadLabel":  {msg.EditorPadLabel(en), "Plain editor: you write Markdown as text"},
 		"EditorRichLabel": {msg.EditorRichLabel(en), "Rich editor: you see the formatting while you write"},
 		"EditorHelp":      {msg.EditorHelp(en), "Posts are stored as Markdown with either editor. You can open any post in the other editor from the writing page."},
 		"EditorSaved":     {msg.EditorSaved(en), "Your editor choice is saved."},
@@ -1160,9 +1171,13 @@ func TestExportReadme(t *testing.T) {
 	const readme = "This export holds account.json, this README and a folder, blogs. account.json has your account's " +
 		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
-		"still open, your sessions and your security log, with the sign-in method each change was about. " +
-		"editor: the editor you chose for writing, pad or rich. " +
-		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
+		"still open, your sessions, the blogs you subscribe to by email, and your security log, with the sign-in " +
+		"method each change was about. " +
+		"editor: the editor you chose for writing, pad for the plain editor or rich for the rich editor. " +
+		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
+		"security_log_intact says whether your security log is still as Pisati wrote it. If the log was changed " +
+		"outside Pisati and the site's operator has confirmed this, security_log_proven_from says from when the log " +
+		"is proven again. Each entry before that time has unproven: true. It holds no passwords, " +
 		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
 		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
@@ -1173,6 +1188,11 @@ func TestExportReadme(t *testing.T) {
 		"subscribers: you are responsible for them under your country's law. Times are in UTC."
 	if got := msg.ExportReadme(en); got != readme {
 		t.Errorf("ExportReadme = %q, want %q", got, readme)
+	}
+	for _, member := range []string{"deleted_blogs", "security_log_proven_from", "unproven", "subscribe to by email"} {
+		if !strings.Contains(msg.ExportReadme(en), member) {
+			t.Errorf("the export's README does not name %s", member)
+		}
 	}
 }
 
@@ -1327,7 +1347,7 @@ func TestBlogPageTextsApproved(t *testing.T) {
 		"SaveCSSButton":          {msg.SaveCSSButton(en), "Save CSS"},
 		"DeleteBlogLink":         {msg.DeleteBlogLink(en), "Delete this blog"},
 		"DeleteBlogTitle":        {msg.DeleteBlogTitle(en, "notes"), "Delete the blog notes"},
-		"DeleteBlogIntro(1)":     {msg.DeleteBlogIntro(en, 1), "This deletes the blog and its 1 post and page, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
+		"DeleteBlogIntro(1)":     {msg.DeleteBlogIntro(en, 1), "This deletes the blog and its 1 post or page, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
 		"DeleteBlogIntro(4)":     {msg.DeleteBlogIntro(en, 4), "This deletes the blog and its 4 posts and pages, at once. It can't be undone. Its name stays reserved, and no one can use it again."},
 		"DeleteBlogConfirmLabel": {msg.DeleteBlogConfirmLabel(en), "Type the blog's name to confirm"},
 		"DeleteBlogButton":       {msg.DeleteBlogButton(en), "Delete this blog"},
@@ -1398,7 +1418,7 @@ func TestPadTextsApproved(t *testing.T) {
 		"PagesLimit(50)":      {msg.PagesLimit(en, 50), "A blog can have at most 50 pages."},
 		"PagesLimit(1)":       {msg.PagesLimit(en, 1), "A blog can have at most 1 page."},
 		"PostsLimit(10000)":   {msg.PostsLimit(en, 10_000), "A blog can have at most 10,000 posts and pages."},
-		"PostsLimit(1)":       {msg.PostsLimit(en, 1), "A blog can have at most 1 post and page."},
+		"PostsLimit(1)":       {msg.PostsLimit(en, 1), "A blog can have at most 1 post or page."},
 		"SaveButton":          {msg.SaveButton(en), "Save"},
 		"PreviewButton":       {msg.PreviewButton(en), "Preview"},
 		"PublishButton":       {msg.PublishButton(en), "Publish"},
@@ -1417,10 +1437,10 @@ func TestPadTextsApproved(t *testing.T) {
 		"KeepMineButton":      {msg.KeepMineButton(en), "Keep mine"},
 		"KeepTheirsButton":    {msg.KeepTheirsButton(en), "Keep the other one"},
 		"Saving":              {msg.Saving(en), "Saving…"},
-		"KeptOffline":         {msg.KeptOffline(en), "You're offline. Your text is kept in this browser, and is sent when you're back online."},
+		"KeptOffline":         {msg.KeptOffline(en), "You're offline. Your text is kept in this browser until you sign out, and is sent when you're back online."},
 		"OtherTab":            {msg.OtherTab(en), "This post is open in another tab too. Saving in both can lead to two versions."},
 		"NewerElsewhere":      {msg.NewerElsewhere(en), "A newer version was saved in another tab or on another device."},
-		"NotSavedYet":         {msg.NotSavedYet(en), "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."},
+		"NotSavedYet":         {msg.NotSavedYet(en), "Your text couldn't be saved just now. It's kept in this browser until you sign out, and saving will be tried again."},
 		"NewPostKept":         {msg.NewPostKept(en), "This browser kept a new post you hadn't saved."},
 		"UseItButton":         {msg.UseItButton(en), "Use it"},
 		"DiscardItButton":     {msg.DiscardItButton(en), "Discard it"},
@@ -1496,9 +1516,12 @@ func TestHistoryTextsApproved(t *testing.T) {
 		"CompareTitle":      {msg.CompareTitle(en, "D"), "Changes since D"},
 		"DiffRemoved":       {msg.DiffRemoved(en), "Removed"},
 		"DiffAdded":         {msg.DiffAdded(en), "Added"},
-		"NoChanges":         {msg.NoChanges(en), "This version is the same as the current text."},
-		"RestoreButton":     {msg.RestoreButton(en), "Restore this version"},
-		"RestoreHint":       {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
+		"OnlySpacingChanged": {
+			msg.OnlySpacingChanged(en), "Only blank lines or line endings are different. The words are the same.",
+		},
+		"NoChanges":     {msg.NoChanges(en), "This version is the same as the current text."},
+		"RestoreButton": {msg.RestoreButton(en), "Restore this version"},
+		"RestoreHint":   {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
@@ -1910,13 +1933,16 @@ func TestAddressEventTextsApproved(t *testing.T) {
 	en := msg.English
 	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
 	for name, c := range map[string]struct{ got, want string }{
-		"NoticeAddressChanged": {msg.NoticeAddressChanged(en, at), "Your email address changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere else, then contact the site's admin."},
-		"EventAddressAdded":    {msg.EventAddressAdded(en), "Email address added"},
-		"EventAddressChanged":  {msg.EventAddressChanged(en), "Email address changed"},
-		"EventAddressRemoved":  {msg.EventAddressRemoved(en), "Email address removed"},
-		"EventAddressReported": {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
-		"EventPasswordReset":   {msg.EventPasswordReset(en), "Password reset with an emailed link"},
-		"EventNewBlogsAllowed": {msg.EventNewBlogsAllowed(en), "New blogs allowed again"},
+		"NoticeAddressChanged":  {msg.NoticeAddressChanged(en, at), "Your email address changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere else, then contact the site's admin."},
+		"EventAddressAdded":     {msg.EventAddressAdded(en), "Email address added"},
+		"EventAddressChanged":   {msg.EventAddressChanged(en), "Email address changed"},
+		"EventAddressRemoved":   {msg.EventAddressRemoved(en), "Email address removed"},
+		"EventAddressReported":  {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
+		"EventPasswordReset":    {msg.EventPasswordReset(en), "Password reset with an emailed link"},
+		"EventNewBlogsAllowed":  {msg.EventNewBlogsAllowed(en), "New blogs allowed again"},
+		"EventProviderReplaced": {msg.EventProviderReplaced(en, "Example ID"), "Link to the site's old sign-in provider removed, because the site now uses Example ID"},
+		"EventUnproven":         {msg.EventUnproven(en), "Not proven"},
+		"EventLogAcknowledged":  {msg.EventLogAcknowledged(en), "This log was changed outside Pisati. Entries before this one are not proven"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
@@ -2211,6 +2237,7 @@ func TestAdminTextsApproved(t *testing.T) {
 		"AdminSuspendText":             {msg.AdminSuspendText(en), "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."},
 		"AdminLift":                    {msg.AdminLift(en), "Make normal again"},
 		"AdminReasonLabel":             {msg.AdminReasonLabel(en), "Reason for the writer (optional)"},
+		"AdminReasonTooLong":           {msg.AdminReasonTooLong(en, admin.MaxReason), "The reason can be at most 500 characters."},
 		"AdminHideButton":              {msg.AdminHideButton(en), "Hide the blog"},
 		"AdminSuspendButton":           {msg.AdminSuspendButton(en), "Suspend the blog"},
 		"AdminReportSays":              {msg.AdminReportSays(en, "example.social"), "example.social says:"},
@@ -2366,8 +2393,8 @@ func TestTokenTextsApproved(t *testing.T) {
 	const tail = "\n\nIf this wasn't you, revoke it and change your password:\nhttps://blog.example/account/tokens"
 	for name, c := range map[string]struct{ got, want string }{
 		"TokensTitle": {msg.TokensTitle(en), "Tokens"},
-		"TokensIntro": {msg.TokensIntro(en), "A token lets a program read your blogs and write your posts through " +
-			"the API. It can't change your account, and it never signs anyone in."},
+		"TokensIntro": {msg.TokensIntro(en), "A token lets a program or a writing app read your blogs and write your " +
+			"posts. It can't change your account, and it never signs anyone in."},
 		"TokensNone":             {msg.TokensNone(en), "You have no tokens."},
 		"TokenScopes":            {msg.TokenScopes(en, readCreate), "read, create"},
 		"TokenAllBlogs":          {msg.TokenAllBlogs(en), "all blogs"},
@@ -2416,6 +2443,8 @@ func TestTokenTextsApproved(t *testing.T) {
 		"TokenNoBlog":            {msg.TokenNoBlog(en), "Choose at least one blog, or all blogs."},
 		"TokenBadName":           {msg.TokenBadName(en, apitoken.MaxNameChars), "Give the token a name of up to 60 characters."},
 		"TokenTooMany":           {msg.TokenTooMany(en, apitoken.MaxLive), "You have 25 tokens. Revoke one before making another."},
+		"TokenMadeAlready": {msg.TokenMadeAlready(en), "This form already made a token, so it didn't make another. " +
+			"That token can't be shown again. If you didn't copy it, revoke it below and make a new one."},
 		"TokensOff": {msg.TokensOff(en), "The API and writing apps are turned off on this site, so new tokens can't be made. " +
 			"You can still revoke the ones below."},
 		"MailTokenMadeSubject": {msg.MailTokenMadeSubject(en, "Notes"), "A new token was made on Notes"},
@@ -2465,11 +2494,19 @@ func TestImportTextsApproved(t *testing.T) {
 
 	en := msg.English
 	for name, c := range map[string]struct{ got, want string }{
-		"ImportFilesLink":   {msg.ImportFilesLink(en), "Import files"},
-		"ImportTitle":       {msg.ImportTitle(en, "notes"), `Import into "notes"`},
-		"ImportFilesLabel":  {msg.ImportFilesLabel(en), "Files"},
-		"ImportFilesHint":   {msg.ImportFilesHint(en, 100), ".md, .markdown or .txt. Up to 100 files."},
-		"ImportDraftsOnly":  {msg.ImportDraftsOnly(en), "Each file becomes a draft. Nothing is published."},
+		"ImportFilesLink":  {msg.ImportFilesLink(en), "Import files"},
+		"ImportTitle":      {msg.ImportTitle(en, "notes"), `Import into "notes"`},
+		"ImportFilesLabel": {msg.ImportFilesLabel(en), "Files"},
+		"ImportFilesHint":  {msg.ImportFilesHint(en, 100), ".md, .markdown or .txt. Up to 100 files."},
+		"ImportDraftsOnly": {msg.ImportDraftsOnly(en), "Each file becomes a draft. Nothing is published."},
+		"ImportTimeLimit(30)": {
+			msg.ImportTimeLimit(en, 30),
+			"Sending the files can take at most 30 seconds. If it takes longer, nothing is imported. On a slow connection, send fewer files at a time.",
+		},
+		"ImportTimeLimit(1)": {
+			msg.ImportTimeLimit(en, 1),
+			"Sending the files can take at most 1 second. If it takes longer, nothing is imported. On a slow connection, send fewer files at a time.",
+		},
 		"ImportButton":      {msg.ImportButton(en), "Import"},
 		"ImportResultTitle": {msg.ImportResultTitle(en, "notes", 3, 1), `Import into "notes": 3 made, 1 refused`},
 		"ImportMade":        {msg.ImportMade(en), "made"},

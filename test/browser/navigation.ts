@@ -22,10 +22,10 @@ export async function clickAndLoad(page: Page, target: Locator): Promise<void> {
 
 /**
  * How long a navigation may take in WebKit on Linux before it is taken
- * for the hang microsoft/playwright#44440 reports: under load, WebKit
- * there sometimes never finishes a navigation to a page that sends
- * Cross-Origin-Opener-Policy, as every page of Pisati's does, though the
- * whole answer has arrived. A second navigation to the same address
+ * for the hang of https://bugs.webkit.org/show_bug.cgi?id=325840: under
+ * load, WebKit there sometimes never finishes a navigation to a page that
+ * sends Cross-Origin-Opener-Policy, as every page of Pisati's does, though
+ * the whole answer has arrived. A second navigation to the same address
  * finishes at once. A navigation here takes well under a second.
  */
 const hangAfter = 20_000;
@@ -41,8 +41,8 @@ type GotoOptions = Readonly<NonNullable<Parameters<Page["goto"]>[1]>>;
  * without it a test that needs more than the rest fails for the hang
  * alone. A second hang of the same navigation fails the test as any
  * navigation that never finishes does. A goto that
- * names a timeout of its own is left as it is. Remove this once a
- * Playwright release fixes microsoft/playwright#44440.
+ * names a timeout of its own is left as it is. Remove this once the
+ * WebKit that Playwright ships has the fix for WebKit bug 325840.
  */
 export function retryHungNavigation(page: Page, browserName: string, testInfo: TestInfo): void {
   if (browserName !== "webkit" || process.platform !== "linux") {
@@ -59,9 +59,9 @@ export function retryHungNavigation(page: Page, browserName: string, testInfo: T
       if (!(error instanceof errors.TimeoutError)) {
         throw error;
       }
-      const said = `page.goto(${url}) did not finish in ${hangAfter / 1000} s: WebKit on Linux, microsoft/playwright#44440; going once more`;
+      const said = `page.goto(${url}) did not finish in ${hangAfter / 1000} s: WebKit on Linux, WebKit bug 325840; going once more`;
       console.warn(said);
-      testInfo.annotations.push({ type: "playwright#44440", description: said });
+      testInfo.annotations.push({ type: "webkit#325840", description: said });
       testInfo.setTimeout(testInfo.timeout + hangAfter);
       return goto(url, options);
     }

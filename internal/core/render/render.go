@@ -22,7 +22,7 @@ type Version uint32
 
 // CurrentVersion is this renderer's version. It goes up whenever the same
 // input would render differently.
-const CurrentVersion Version = 2
+const CurrentVersion Version = 3
 
 // Fingerprint names the builds of the libraries a render depends on
 // beyond this package's own code: the Markdown parser, the cleaner, the
@@ -202,19 +202,12 @@ func (r *Renderer) Render(in Input, m Maths) (Output, error) {
 
 // render is Render, also returning the body as step (4) left it.
 func (r *Renderer) render(in Input, m Maths) (string, Output, error) {
-	return r.renderPage(in, m, publishPage)
+	return r.renderPage(in, m, newBudget(r.clock))
 }
 
-// Publishing falls back to plain code when time runs out. A comparison
-// needs to know that the highlighting could differ on a later render.
-type renderMode uint8
-
-const (
-	publishPage renderMode = iota
-	comparePage
-)
-
-func (r *Renderer) renderPage(in Input, m Maths, mode renderMode) (string, Output, error) {
+// renderPage is render, its code highlighted within b, and not at all
+// with none.
+func (r *Renderer) renderPage(in Input, m Maths, b *budget) (string, Output, error) {
 	if len(in.Text) > MaxTextBytes {
 		return "", Output{}, ErrTextTooLong
 	}
@@ -226,8 +219,6 @@ func (r *Renderer) renderPage(in Input, m Maths, mode renderMode) (string, Outpu
 		p = r.maths
 	}
 	nonce := mathNonce(in.Text)
-	b := newBudget(r.clock)
-	b.mode = mode
 	body, err := r.renderPart(p, in, in.Text, nonce, b)
 	if err != nil {
 		return "", Output{}, err
@@ -251,10 +242,6 @@ func (r *Renderer) renderPage(in Input, m Maths, mode renderMode) (string, Outpu
 	failed += body.undrawn
 	excerptHTML, excerptDrawn, _ := swap(excerpt.html, excerptSpans, excerptResults)
 	bodyHTML, excerptHTML = placeSubscribe(bodyHTML, nonce), placeSubscribe(excerptHTML, nonce)
-
-	if mode == comparePage && b.interrupted {
-		return "", Output{}, ErrHighlightBudget
-	}
 
 	needs := body.needs.union(excerpt.needs)
 	needs.Maths = bodyDrawn || excerptDrawn

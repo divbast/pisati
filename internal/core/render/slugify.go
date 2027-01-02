@@ -99,11 +99,13 @@ func cut(t string, maxRunes int) string {
 
 // TagKey returns the key two spellings of a tag share when they are the
 // same tag: s without a leading #, in NFKC form, then case-folded, so
-// that #Straße, Strasse and STRASSE share one. Cherokee letters fold to
+// that #Straße, Strasse and STRASSE share one; and without its zero width
+// non-joiners, which some write and some leave out. Cherokee letters fold to
 // their capitals, as Unicode's CaseFolding.txt gives them, so the key of
 // a key is that key.
 func TagKey(s string) string {
-	return strings.Map(cherokeeCapital, cases.Fold().String(norm.NFKC.String(strings.TrimPrefix(s, "#"))))
+	s = strings.ReplaceAll(strings.TrimPrefix(s, "#"), string(nonJoiner), "")
+	return strings.Map(cherokeeCapital, cases.Fold().String(norm.NFKC.String(s)))
 }
 
 // cherokeeCapital returns r's Cherokee capital when r is a small Cherokee

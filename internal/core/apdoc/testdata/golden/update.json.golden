@@ -52,7 +52,7 @@
     },
     "url": "https://blog.example/notes/tea-and-toast",
     "published": "2026-12-05T09:30:12Z",
-    "updated": "2026-12-06T10:00:00Z",
+    "updated": "2026-12-06T10:00:00.25Z",
     "to": [
       "https://www.w3.org/ns/activitystreams#Public"
     ],

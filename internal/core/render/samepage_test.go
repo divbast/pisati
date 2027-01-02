@@ -7,7 +7,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/pisati-platform/pisati/internal/core/render"
 )
@@ -55,10 +54,10 @@ func TestKeptComparesTheSpacesABlogShows(t *testing.T) {
 	in := input(t, "Roses\nViolets", render.TrustSafe)
 	for sp, want := range map[render.Spaces]bool{render.SpacesFolded: true, render.SpacesShown: false} {
 		in.Spaces = sp
-		if kept, err := r.Kept(in, "Roses Violets", nil); kept != want || err != nil {
+		if kept, err := r.Kept(in, "Roses Violets"); kept != want || err != nil {
 			t.Errorf("spaces %d: kept %t, %v, want %t", sp, kept, err, want)
 		}
-		if kept, err := r.Kept(in, in.Text, nil); !kept || err != nil {
+		if kept, err := r.Kept(in, in.Text); !kept || err != nil {
 			t.Errorf("spaces %d: the same text: kept %t, %v", sp, kept, err)
 		}
 	}
@@ -133,7 +132,6 @@ func TestSamePageFields(t *testing.T) {
 
 func TestKept(t *testing.T) {
 	r := rendererWith(t, clockAfter(0))
-	m := render.MathsFunc(fakeMaths)
 	for _, tc := range []struct {
 		original, written string
 		want              bool
@@ -154,7 +152,7 @@ func TestKept(t *testing.T) {
 	} {
 		in := input(t, tc.original, render.TrustSafe)
 		in.Maths = render.MathsOn
-		if got, err := r.Kept(in, tc.written, m); err != nil || got != tc.want {
+		if got, err := r.Kept(in, tc.written); err != nil || got != tc.want {
 			t.Errorf("Kept(%q, %q) = %t, %v, want %t", tc.original, tc.written, got, err, tc.want)
 		}
 	}
@@ -164,63 +162,11 @@ func TestKept(t *testing.T) {
 		want    error
 	}{
 		{render.Input{Font: render.FontCode}, "", render.ErrNoDocument},
-		{render.Input{Maths: render.MathsOn}, "", render.ErrNoMaths},
 		{render.Input{}, strings.Repeat("x", render.MaxTextBytes+1), render.ErrTextTooLong},
 		{render.Input{Text: strings.Repeat("<div>", 513)}, "", render.ErrTooDeep},
 	} {
-		if got, err := r.Kept(tc.in, tc.written, nil); got || !errors.Is(err, tc.want) {
+		if got, err := r.Kept(tc.in, tc.written); got || !errors.Is(err, tc.want) {
 			t.Errorf("Kept = %t, %v, want %v", got, err, tc.want)
-		}
-	}
-}
-
-func TestKeptDrawsBoth(t *testing.T) {
-	r := newRenderer(t)
-	for _, text := range []string{"$x$", "$fail$"} {
-		calls := 0
-		m := render.MathsFunc(func(spans []render.MathSpan) []render.MathResult {
-			calls++
-			return fakeMaths(spans)
-		})
-		in := render.Input{Text: text, Maths: render.MathsOn}
-		if got, err := r.Kept(in, text, m); err != nil || !got || calls != 2 {
-			t.Errorf("Kept(%q) = %t, %v with %d calls", text, got, err, calls)
-		}
-	}
-}
-
-func TestKeptWhenColouringRanOut(t *testing.T) {
-	code := blocks(1)
-	withExcerpt := code + "<!--more-->\n\nRest."
-	// Check the clock step still lets the body finish before the
-	// excerpt runs out of time, even if the lexer changes.
-	const step = 60 * time.Millisecond
-	out := renderText(t, rendererWith(t, clockFrom(step)), withExcerpt, render.TrustSafe)
-	if !strings.Contains(out.Body.String(), "chroma") || strings.Contains(out.Excerpt.String(), "chroma") || out.Excerpt.IsZero() {
-		t.Fatalf("expected only the body highlighted, got %q and %q", out.Body, out.Excerpt)
-	}
-	for _, tc := range []struct {
-		original, written string
-		clock             render.Clock
-	}{
-		{code, code, clockAfter(render.HighlightBudget)},
-		{code, code, clockFrom(render.HighlightBudget / 2)},
-		{code, code, clockFrom(render.HighlightBudget / 3)},
-		{"plain", code, clockFrom(render.HighlightBudget)},
-		{withExcerpt, code, clockFrom(step)},
-	} {
-		r := rendererWith(t, tc.clock)
-		if got, err := r.Kept(render.Input{Text: tc.original}, tc.written, nil); got || !errors.Is(err, render.ErrHighlightBudget) {
-			t.Errorf("Kept(%q, %q) = %t, %v, want ErrHighlightBudget", tc.original, tc.written, got, err)
-		}
-	}
-}
-
-func TestKeptPlainCodeAfterBudget(t *testing.T) {
-	for _, text := range []string{"    x\n", "```no-such-language\nx\n```", "```math\nx\n```"} {
-		r := rendererWith(t, clockAfter(render.HighlightBudget))
-		if got, err := r.Kept(render.Input{Text: text}, text, nil); !got || err != nil {
-			t.Errorf("Kept(%q) = %t, %v, want true", text, got, err)
 		}
 	}
 }

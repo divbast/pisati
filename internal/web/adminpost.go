@@ -53,7 +53,7 @@ func (s *Site) adminPostPage(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	pg := s.page(r, p.Title)
+	pg := s.page(r, shownTitle(p.Title))
 	if p.Render.Maths {
 		pg.styles = append(pg.styles, s.maths.stylesheet())
 	}

@@ -23,7 +23,12 @@ export function fileEvents(form: HTMLFormElement) {
     ) {
       const data = event.clipboardData;
       try {
-        if (reject(data, event)) return true;
+        // A spreadsheet puts a picture of the cells beside their text, and
+        // the editor never reads the files. A copied file has no HTML, and
+        // a copied picture no plain text.
+        const cells =
+          data !== null && data.getData("text/plain") !== "" && data.getData("text/html") !== "";
+        if (!cells && reject(data, event)) return true;
         if (data && usablePaste(view, data)) return false;
       } catch {
         // The clipboard can be unavailable even when a transfer was supplied.
@@ -32,10 +37,12 @@ export function fileEvents(form: HTMLFormElement) {
       return true;
     },
     drop(
-      _view: unknown,
+      view: { readonly dragging: unknown },
       event: Pick<Event, "preventDefault"> & { readonly dataTransfer: Transfer },
     ) {
-      return reject(event.dataTransfer, event);
+      // The editor moves what was dragged from it itself. Chromium can add
+      // the picture's file to an image's drag.
+      return view.dragging === null && reject(event.dataTransfer, event);
     },
   };
 }

@@ -101,6 +101,27 @@ func TestMakeNeedsFreshSignIn(t *testing.T) {
 	}
 }
 
+// TestSameFormMakesOneToken: a form sent twice, with the key it holds,
+// makes one token, and the second leaves nothing; another account's form
+// with the same key makes a token of its own.
+func TestSameFormMakesOneToken(t *testing.T) {
+	t.Parallel()
+	w := newTokenWorld(t)
+	r := readAll("script")
+	r.Key = newKey(t)
+	w.make(t, w.alice, r)
+	before := trail(t, w.s, w.alice.acct.ID)
+	_, err := w.tokens.Make(t.Context(), w.sess(t, w.alice), r)
+	if _, ok := errors.AsType[*app.ConflictError](err); !ok || !errors.Is(err, app.ErrTokenMade) {
+		t.Errorf("the form sent again = %v, want *app.ConflictError wrapping ErrTokenMade", err)
+	}
+	want := tokenTrail{rows: 1, events: 1, mail: 1}
+	if got := trail(t, w.s, w.alice.acct.ID); before != want || got != want {
+		t.Errorf("the form left %+v, then %+v; want %+v both times", before, got, want)
+	}
+	w.make(t, w.writer(t, "bob", account.RoleUser), r)
+}
+
 // TestRevokeNeedsFreshSignIn: a session that signed in longer ago than
 // auth.StepUpWindow revokes nothing.
 func TestRevokeNeedsFreshSignIn(t *testing.T) {

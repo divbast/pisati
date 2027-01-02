@@ -866,3 +866,29 @@ func TestSignOutOnEverySignedInPage(t *testing.T) {
 		}
 	}
 }
+
+// TestEnrolTOTPAfterAPasskeyCeremony: the page that sets up an app opens
+// for a link of the site's own page while a passkey's ceremony is under
+// way, with a set-up of its own; a link on another site changes nothing.
+func TestEnrolTOTPAfterAPasskeyCeremony(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	nora := p.account("nora", account.RoleUser)
+	p.password(nora, phrase)
+	p.exec(`UPDATE users SET enrolled_at = NULL WHERE id = ?`, nora.ID)
+	enrolling := p.signIn(nora, auth.MethodEnrolment, firefoxOnMac)
+	_, flow := p.options("/enrol/passkey/options", enrolling)
+	for _, tc := range []struct {
+		from   string
+		status int
+	}{{"cross-site", http.StatusSeeOther}, {"same-origin", http.StatusOK}} {
+		w := p.do(request{
+			target: "/enrol/totp", header: map[string]string{"Sec-Fetch-Site": tc.from},
+			cookies: []*http.Cookie{enrolling, flow},
+		})
+		c, set := setCookie(t, w, "__Host-flow")
+		if w.Code != tc.status || set != (tc.status == http.StatusOK) || set && c.Value == flow.Value {
+			t.Errorf("from %s, GET /enrol/totp = %d, a new flow cookie %t; want %d", tc.from, w.Code, set, tc.status)
+		}
+	}
+}

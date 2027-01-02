@@ -36,7 +36,7 @@ func TestAppsSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := openStore(t, path)
-	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 9 || to != 11 {
+	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 9 || to != newestVersion {
 		t.Fatalf("migration %d to %d: %v", from, to, err)
 	}
 	if countRows(t, s, `SELECT count(*) FROM users WHERE id=1 AND editor='pad'`) != 1 {

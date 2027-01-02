@@ -187,8 +187,7 @@ func listedInvites(t *testing.T, doc *html.Node) []string {
 // list; the page shown again holds no link. Uses outside 1 to 100 are the
 // form again, saying so beside the field. A session that has not just
 // stepped up is sent to confirm it is its user, and back to the page. A
-// user may only while every account may; the 21st that still works is
-// refused.
+// user may only while every account may.
 func TestInviteMake(t *testing.T) {
 	t.Parallel()
 
@@ -296,21 +295,6 @@ func TestInviteMake(t *testing.T) {
 	p.mode(account.SignupClosed, account.InvitesByEveryone)
 	shownLink(t, p.madeInvite(t, inviteForm("1d", "2"), user))
 
-	// The 21st that still works.
-	sess, _, err := p.sessions.Load(t.Context(), mustToken(t, cookie.Value))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for range app.InvitesPerAccount - 1 {
-		if _, _, err := p.invites.Make(t.Context(), &app.MakerSession{Session: sess}, app.InviteSpec{Uses: 1}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	full := p.newBrowser(t, cookie)
-	full.page("/account/invites", http.StatusOK)
-	if w := full.postInvite(newAddress(), inviteForm("7d", "1")); w.Code != http.StatusConflict {
-		t.Errorf("the 21st invite = %d, want 409", w.Code)
-	}
 	if w := p.do(request{target: "/account/invites"}); w.Code != http.StatusSeeOther {
 		t.Errorf("GET /account/invites signed out = %d, want 303 to sign in", w.Code)
 	}
@@ -745,5 +729,28 @@ func TestAccountLinksToInvites(t *testing.T) {
 	_, cookie := p.maker("una", account.RoleUser)
 	if _, doc := p.page("/account", http.StatusOK, cookie); len(byAttr(doc, "a", "href", "/account/invites")) != 1 {
 		t.Error("the account page of a user, while everyone makes invites, has no link to the invites page")
+	}
+}
+
+// TestInvitesFull: an account with as many invites that still work as it
+// may have gets the page again, which says so, its form as it was posted.
+func TestInvitesFull(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{})
+	_, cookie := p.maker("ada", account.RoleAdmin)
+	for range app.InvitesPerAccount {
+		p.madeInvite(t, inviteForm("7d", "1"), cookie)
+	}
+	b := p.newBrowser(t, cookie)
+	b.page("/account/invites", http.StatusOK)
+	w := b.postInvite(newAddress(), inviteForm("30d", "3"))
+	doc := parse(t, w)
+	if got := alert(doc); w.Code != http.StatusOK || got != msg.InvitesFull(l, app.InvitesPerAccount) {
+		t.Fatalf("one invite too many = %d, saying %q; want 200 and %q", w.Code, got, msg.InvitesFull(l, app.InvitesPerAccount))
+	}
+	wantInvitesForm(t, doc, app.Expiry30Days, "3", "", "one invite too many")
+	if n := p.count(`SELECT count(*) FROM invites`); n != app.InvitesPerAccount {
+		t.Errorf("%d invites, want %d", n, app.InvitesPerAccount)
 	}
 }

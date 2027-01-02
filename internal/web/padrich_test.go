@@ -300,7 +300,7 @@ func TestRichSaveRefusedIsShown(t *testing.T) {
 	u := p.writer("uma", account.RoleUser)
 	id, f := deepPad(t, p, u)
 	before := p.view(u, id).Copy
-	const problem = `The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose "Open in the plain pad".`
+	const problem = `The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is still on this page. To save it, choose "Open in the plain editor".`
 	wantJSON(t, p.post(autosavePath(id), f, u.cookie), http.StatusConflict, `{"field":"form","problem":`+jsonString(t, problem)+"}", "rich autosave")
 	f.Set("do", "save")
 	w := p.post(postPath(id), f, u.cookie)
@@ -372,6 +372,7 @@ func TestRichPage(t *testing.T) {
 		"-plain":            msg.RichPlain(msg.English),
 		"-not-one":          msg.RichNotOne(msg.English),
 		"-in-table":         msg.RichInTable(msg.English),
+		"-maths-selection":  msg.RichMathsSelection(msg.English),
 		"-maths-off":        msg.RichMathsOff(msg.English),
 		"-language":         msg.RichLanguage(msg.English),
 		"-html":             msg.RichHTML(msg.English),
@@ -387,7 +388,7 @@ func TestRichPage(t *testing.T) {
 			t.Errorf("data-rich%s = %q (%t), want %q", key, got, ok, want)
 		}
 	}
-	if _, hidden := attr(field(t, form, "text"), "hidden"); hidden || text(button(t, form, "pad")) != "Open in the plain pad" {
+	if _, hidden := attr(field(t, form, "text"), "hidden"); hidden || text(button(t, form, "pad")) != "Open in the plain editor" {
 		t.Error("the text and the switch to the pad must be available without scripts")
 	}
 	checkRichToolbar(t, form)

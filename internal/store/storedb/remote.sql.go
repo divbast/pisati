@@ -139,19 +139,6 @@ func (q *Queries) CountFollowersOfBlog(ctx context.Context, blogID int64) (int64
 	return count, err
 }
 
-const countFollowersOfHost = `-- name: CountFollowersOfHost :one
-SELECT count(*) FROM remote_actors AS a JOIN followers AS f ON f.actor_id = a.id WHERE a.host = ?
-`
-
-// CountFollowersOfHost returns how many follows the accounts of the server
-// host hold, over all blogs.
-func (q *Queries) CountFollowersOfHost(ctx context.Context, host string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countFollowersOfHost, host)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteBlogBlock = `-- name: DeleteBlogBlock :execrows
 DELETE FROM blog_blocks WHERE public_id = ? AND blog_id = ?
 `
@@ -250,8 +237,10 @@ type DeleteFollowersOfDomainParams struct {
 
 // DeleteFollowersOfDomain deletes at most limit follows of the accounts of a
 // domain and its subdomains, and returns how many it deleted: a blocked
-// domain loses its followers. key_from and key_to are as for
-// RemoteActorIDsOfDomain.
+// domain loses its followers. key_from is the domain's host key, as
+// Domain.Key makes it, and key_to the same with its last dot changed to a
+// slash, so that the range holds the domain and every subdomain, and no
+// other domain that ends in the same letters.
 func (q *Queries) DeleteFollowersOfDomain(ctx context.Context, arg DeleteFollowersOfDomainParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteFollowersOfDomain, arg.KeyFrom, arg.KeyTo, arg.Max)
 	if err != nil {
@@ -388,7 +377,7 @@ type DeleteReactionsOfDomainParams struct {
 
 // DeleteReactionsOfDomain deletes at most limit likes and boosts of the
 // accounts of a domain and its subdomains, and returns how many it deleted.
-// key_from and key_to are as for RemoteActorIDsOfDomain. The rows are a
+// key_from and key_to are as for DeleteFollowersOfDomain. The rows are a
 // list of their own, as SweepMailWindows's are and for its reason.
 func (q *Queries) DeleteReactionsOfDomain(ctx context.Context, arg DeleteReactionsOfDomainParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteReactionsOfDomain, arg.KeyFrom, arg.KeyTo, arg.Max)
@@ -838,32 +827,6 @@ func (q *Queries) PostObject(ctx context.Context, id int64) (PostObjectRow, erro
 	return i, err
 }
 
-const reactionByActivity = `-- name: ReactionByActivity :one
-SELECT post_id, number, kind, actor_id, activity_iri, created_at FROM reactions WHERE activity_iri = ? AND actor_id = ?
-`
-
-type ReactionByActivityParams struct {
-	ActivityIri string
-	ActorID     int64
-}
-
-// ReactionByActivity returns the reaction of the account actor_id that the
-// activity activity_iri made, which an Undo names, and no row when there is
-// none.
-func (q *Queries) ReactionByActivity(ctx context.Context, arg ReactionByActivityParams) (Reaction, error) {
-	row := q.db.QueryRowContext(ctx, reactionByActivity, arg.ActivityIri, arg.ActorID)
-	var i Reaction
-	err := row.Scan(
-		&i.PostID,
-		&i.Number,
-		&i.Kind,
-		&i.ActorID,
-		&i.ActivityIri,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const reactionCounts = `-- name: ReactionCounts :many
 SELECT kind, count(*) AS total FROM reactions WHERE post_id = ? AND number = ? GROUP BY kind
 `
@@ -1001,7 +964,7 @@ type SetCountsChangedOfDomainReactionsParams struct {
 // the accounts of a domain and its subdomains liked or boosted changed at
 // changed_at, never moving that back, as a block of the domain removes
 // them, and returns how many posts it changed. key_from and key_to are as
-// for RemoteActorIDsOfDomain.
+// for DeleteFollowersOfDomain.
 func (q *Queries) SetCountsChangedOfDomainReactions(ctx context.Context, arg SetCountsChangedOfDomainReactionsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setCountsChangedOfDomainReactions, arg.ChangedAt, arg.KeyFrom, arg.KeyTo)
 	if err != nil {

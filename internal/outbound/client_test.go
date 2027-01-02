@@ -383,11 +383,10 @@ func TestRefusesEveryRegistryRange(t *testing.T) {
 		return errors.Is(err, outbound.ErrAddressRefused)
 	}
 
-	// The registries, as downloaded on 2026-11-26 from
-	// https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv and
-	// https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv.
-	// To refresh them, download both again, replace the files in testdata,
-	// and update this date and the counts.
+	// The registries, as IANA last changed them. Renovate moves each date
+	// and downloads the files again:
+	// iana-ipv4-special-registry, updated 2026-12-08
+	// iana-ipv6-special-registry, updated 2025-10-09
 	const minV4, minV6 = 26, 25
 	var v4, v6 int
 	for _, f := range []string{"iana-ipv4-special-registry-1.csv", "iana-ipv6-special-registry-1.csv"} {

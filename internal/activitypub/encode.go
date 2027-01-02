@@ -78,7 +78,7 @@ type (
 		Following                 string         `json:"following,omitempty"`
 		Endpoints                 *outEndpoints  `json:"endpoints,omitzero"`
 		PublicKey                 *outKey        `json:"publicKey,omitzero"`
-		Published                 string         `json:"published,omitempty"`
+		Published                 time.Time      `json:"published,omitzero"`
 		Discoverable              *bool          `json:"discoverable,omitzero"`
 		Indexable                 *bool          `json:"indexable,omitzero"`
 		ManuallyApprovesFollowers *bool          `json:"manuallyApprovesFollowers,omitzero"`
@@ -107,7 +107,7 @@ type (
 		Content   string         `json:"content,omitempty"`
 		To        []string       `json:"to,omitempty"`
 		CC        []string       `json:"cc,omitempty"`
-		Published string         `json:"published,omitempty"`
+		Published time.Time      `json:"published,omitzero"`
 	}
 	outObject struct {
 		Context           jsontext.Value    `json:"@context,omitzero"`
@@ -120,8 +120,8 @@ type (
 		Content           string            `json:"content,omitempty"`
 		ContentMap        map[string]string `json:"contentMap,omitempty"`
 		URL               string            `json:"url,omitempty"`
-		Published         string            `json:"published,omitempty"`
-		Updated           string            `json:"updated,omitempty"`
+		Published         time.Time         `json:"published,omitzero"`
+		Updated           time.Time         `json:"updated,omitzero"`
 		To                []string          `json:"to,omitempty"`
 		CC                []string          `json:"cc,omitempty"`
 		Tag               []outTag          `json:"tag,omitempty"`
@@ -157,7 +157,8 @@ type (
 // document alone, and times in RFC 3339, in UTC, to the whole second. It
 // refuses, with an error, a nil document, a type outside its kind's
 // constants, a QuoteAuthorOnly without an author, a Flag's Object, Objects
-// on another type, and text that is not valid UTF-8.
+// on another type, a time whose year in UTC is not from 0000 to 9999, and
+// text that is not valid UTF-8.
 func Encode(d Document) ([]byte, error) {
 	return encodeDocument(d, jsontext.Value(documentContext))
 }
@@ -203,14 +204,14 @@ func errType(kind, typ string) error {
 	return fmt.Errorf("%w: %s type %q", errEncode, kind, typ)
 }
 
-// stamp writes t in RFC 3339, in UTC, to the whole second; "" for the zero
-// time.
-func stamp(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.UTC().Truncate(time.Second).Format(time.RFC3339)
-}
+// stamp returns t as documents carry every other time: in UTC, to the
+// whole second.
+func stamp(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+
+// stampMillis returns t as an object's updated carries it: in UTC, to the
+// millisecond. Mastodon ignores an edit whose updated is not later than
+// the last one's, and two edits can be saved within one second.
+func stampMillis(t time.Time) time.Time { return t.UTC().Truncate(time.Millisecond) }
 
 // strs writes a list of IRIs.
 func strs(is []IRI) []string {
@@ -361,7 +362,7 @@ func objectOut(ob *Object, ctx jsontext.Value) (*outObject, error) {
 		ContentMap:   ob.ContentMap,
 		URL:          ob.URL.String(),
 		Published:    stamp(ob.Published),
-		Updated:      stamp(ob.Updated),
+		Updated:      stampMillis(ob.Updated),
 		To:           strs(ob.To),
 		CC:           strs(ob.CC),
 	}

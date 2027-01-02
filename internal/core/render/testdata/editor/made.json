@@ -264,6 +264,46 @@
     }
   },
   {
+    "name": "mailbox after code",
+    "maths": true,
+    "markdown": "fo&#111;`b`**`a@e.org`**",
+    "doc": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "foo"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "b"
+            },
+            {
+              "type": "text",
+              "marks": [
+                {
+                  "type": "bold"
+                },
+                {
+                  "type": "code"
+                }
+              ],
+              "text": "a@e.org"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "name": "padded maths",
     "maths": true,
     "markdown": "```math\nx\n```",
@@ -1909,7 +1949,7 @@
   {
     "name": "links named like a box",
     "maths": true,
-    "markdown": "- [&#88;](https://x.com/me)\n- [&#120;](u) more\n- ## [&#32;](u)",
+    "markdown": "- [X](https://x.com/me)\n- [x](u) more\n- ## [ ](u)",
     "doc": {
       "type": "doc",
       "content": [

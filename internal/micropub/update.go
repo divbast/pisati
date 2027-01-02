@@ -6,7 +6,6 @@ package micropub
 import (
 	"encoding/json/v2"
 	"slices"
-	"strings"
 )
 
 func update(fields object, address string) (Request, error) {
@@ -22,7 +21,7 @@ func update(fields object, address string) (Request, error) {
 			if json.Unmarshal(raw, &u.DeleteAll) != nil || slices.Contains(u.DeleteAll, "") {
 				return nil, invalid()
 			}
-			u.DeleteAll = slices.DeleteFunc(u.DeleteAll, func(s string) bool { return strings.TrimSuffix(s, "[]") == "access_token" })
+			u.DeleteAll = slices.DeleteFunc(u.DeleteAll, isCredential)
 			continue
 		}
 		shape := updateLists

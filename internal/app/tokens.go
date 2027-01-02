@@ -47,13 +47,18 @@ var (
 	// ErrTokensOff is a new token asked for while the site has both its API
 	// and writing apps off, so that nothing would take it.
 	ErrTokensOff = errors.New("the API and writing apps are turned off on this site, so new tokens can't be made")
+	// ErrTokenMade is a form sent again, by its key, after it made a token.
+	ErrTokenMade = errors.New("this form already made a token")
 )
 
 // TokenRequest is the form that makes a token, as a request gave it: its
 // name; the scopes, as apitoken.Scope spells them; whether it reaches
 // every blog of the account, now and later, or only Blogs, by their
-// public IDs; and its life, as apitoken.Life spells it.
+// public IDs; and its life, as apitoken.Life spells it. Key is the key
+// the form holds, so that the same form sent twice makes one token; each
+// request with the zero Key makes a token of its own.
 type TokenRequest struct {
+	Key      CreateKey
 	Name     string
 	Scopes   []string
 	AllBlogs bool
@@ -229,7 +234,9 @@ func parseTokenRequest(r TokenRequest) (tokenForm, error) {
 // and among some a blog that is not the account's own, alike with none;
 // and a life that is not offered. With the site's API and writing apps off it is a
 // *ConflictError wrapping ErrTokensOff, and with apitoken.MaxLive live
-// tokens one wrapping ErrTooManyTokens. In one write transaction it
+// tokens one wrapping ErrTooManyTokens. A request whose Key made a token
+// of the account before, while that token is kept, live or ended, is
+// one wrapping ErrTokenMade. In one write transaction it
 // stores the token's digest, never the token, records token-made in the
 // account's security log, and queues the mail that tells the account's
 // confirmed address of it; a refusal writes none of them.
@@ -246,16 +253,30 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 	if err != nil {
 		return MadeToken{}, err
 	}
+	var public account.PublicID
+	if r.Key != (CreateKey{}) {
+		// The token's own row records that the form was sent. The hash
+		// keeps the browser from choosing a public ID, and the account in
+		// it keeps one account's key from another's tokens.
+		if public, err = account.NewPublicID(CreateKeyOf(s.Account().PublicID, string(r.Key[:]))); err != nil {
+			return MadeToken{}, fmt.Errorf("a new token's public ID cannot be made: %w", err)
+		}
+	}
 	var made MadeToken
 	err = inTx(ctx, t.store, func(q *storedb.Queries, ops *opLog) error {
 		if err := sessionLiveIn(ctx, q, s); err != nil {
+			return err
+		}
+		if err := tokenNotMade(ctx, q, user, public); err != nil {
 			return err
 		}
 		blogs, err := tokenMayBegin(ctx, q, user, f, now)
 		if err != nil {
 			return err
 		}
-		made, _, err = t.makeIn(ctx, t.log.in(q, ops), tokenGrant{form: f, user: user, blogs: blogs, agent: s.Agent()}, now)
+		made, _, err = t.makeIn(ctx, t.log.in(q, ops), tokenGrant{
+			public: public, form: f, user: user, blogs: blogs, agent: s.Agent(),
+		}, now)
 		return err
 	})
 	if err != nil {
@@ -264,12 +285,29 @@ func (t *Tokens) Make(ctx context.Context, s Session, r TokenRequest) (MadeToken
 	return made, nil
 }
 
+// tokenNotMade returns nil when user has no token whose public ID is
+// public, the zero one among them, and a *ConflictError wrapping
+// ErrTokenMade when there is one.
+func tokenNotMade(ctx context.Context, q *storedb.Queries, user auth.UserID, public account.PublicID) error {
+	_, err := q.TokenOfUser(ctx, storedb.TokenOfUserParams{PublicID: public.String(), UserID: int64(user)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("a token cannot be looked up in the database: %w", err)
+	}
+	return fmt.Errorf("%w: %w", &ConflictError{}, ErrTokenMade)
+}
+
+// tokenGrant is a token to make: public is its public ID, the zero one to
+// draw it.
 type tokenGrant struct {
-	form  tokenForm
-	user  auth.UserID
-	blogs []int64
-	agent auth.Agent
-	app   ClientRef
+	public account.PublicID
+	form   tokenForm
+	user   auth.UserID
+	blogs  []int64
+	agent  auth.Agent
+	app    ClientRef
 }
 
 // makeIn writes the same grant and notification for either kind of token.
@@ -283,6 +321,9 @@ func (t *Tokens) makeIn(ctx context.Context, log *logTx, g tokenGrant, now time.
 	secret, public, err := t.draw()
 	if err != nil {
 		return MadeToken{}, 0, err
+	}
+	if g.public != (account.PublicID{}) {
+		public = g.public
 	}
 	digest := secret.Digest()
 	p := storedb.InsertTokenParams{

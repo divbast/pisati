@@ -3,7 +3,14 @@
 
 import { signedInWriter, writer } from "./blogs.ts";
 import { expect } from "./fixtures.ts";
-import { keptOffline, sameWriterElsewhere, savedLine, status, typeAndAutosave } from "./padkit.ts";
+import {
+  copyOf,
+  keptOffline,
+  sameWriterElsewhere,
+  savedLine,
+  status,
+  typeAndAutosave,
+} from "./padkit.ts";
 import { loaded, send, writePost } from "./posts.ts";
 import { chooseRich, editor, test } from "./richkit.ts";
 
@@ -22,9 +29,10 @@ test("offline rich replay keeps the unrevised Markdown in history", async ({ pag
   await expect(status(page)).toHaveText(keptOffline);
   await page.goto("about:blank");
   await context.setOffline(false);
-  const saved = page.waitForResponse((r) => r.url().endsWith("/autosave") && r.status() === 200);
   await page.goto(`/posts/${id}/edit`);
-  await saved;
+  // The page just left may have sent the text itself, as it can come back
+  // online before it is gone.
+  await expect.poll(() => copyOf(page, id)).toBeNull();
   await expect(editor(page)).toHaveText("Changed");
   await page.goto(`/posts/${id}/history`);
   await page.getByRole("link", { name: "Compare with now" }).first().click();

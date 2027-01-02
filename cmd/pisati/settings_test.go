@@ -228,9 +228,15 @@ func TestSettingsSetSite(t *testing.T) {
 		settingSet("INFO", "reader", "on", "off"))
 	wantRefused(t, s.run(t, "settings", "set", "reader", "on"), "pisati: The reader stays off: site.mode is single, and "+
 		"the reader lists many blogs. Set site.mode to multi and restart Pisati to use it.")
-	wantSaid(t, s.run(t, "settings", "show"), strings.Replace(strings.Replace(starterShow, starterSite,
-		"site-name: Our notes\nsite-description: What we write\nreader: off\nchorus: off\nmembers-only: off\n", 1),
-		"site.mode: multi (the default)", "site.mode: single (set by PISATI_SITE_MODE)", 1))
+	// What only a site in multi mode uses is shown, and said to be unused.
+	const unused = " (not used while site.mode is single)\n"
+	wantSaid(t, s.run(t, "settings", "show"), strings.NewReplacer(
+		starterSite, "site-name: Our notes\nsite-description: What we write\nreader: off"+unused+"chorus: off"+unused+
+			"members-only: off\n",
+		"signup-mode: closed\n", "signup-mode: closed"+unused, "invites: admins\n", "invites: admins"+unused,
+		"blogs-per-account: 1\n", "blogs-per-account: 1"+unused,
+		"site.mode: multi (the default)", "site.mode: single (set by PISATI_SITE_MODE)",
+	).Replace(starterShow))
 	wantRefused(t, s.run(t, "settings", "set", "site.mode", "multi"),
 		`pisati: there is no setting named "site.mode". The settings are `+settingsListed+`.`)
 	// Set in the file, show says so.

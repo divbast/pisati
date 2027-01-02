@@ -15,6 +15,21 @@ it("shows the heading level, link and bold", () => {
   expect([state.bold.on, state.link.on, state.heading.on]).toEqual([true, true, true]);
   expect(button("heading-2").getAttribute("aria-checked")).toBe("true");
 });
+it("says why maths can't use a selection, until one works", () => {
+  const { editor, form } = editing(post("a$b", "c"));
+  const note = form.querySelector("[data-rich-note]");
+  const before = editor.state.doc;
+  for (const to of [4, 7]) {
+    editor.commands.setTextSelection({ from: 1, to });
+    button("maths").click();
+    expect(editor.state.doc.eq(before)).toBe(true);
+    expect(note?.textContent).toBe("selection");
+  }
+  editor.commands.setTextSelection({ from: 6, to: 7 });
+  button("maths").click();
+  expect(editor.isActive("maths")).toBe(true);
+  expect(note?.textContent).toBe("");
+});
 it.each(["bold", "italic", "strike", "code", "quote", "bullet-list", "ordered-list", "task-list"])(
   "reports %s as pressed",
   (name: string) => {

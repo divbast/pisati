@@ -841,8 +841,10 @@ func TestExportHoldsEverythingStage3Stores(t *testing.T) {
 	// Every table is named, or a later migration made one. The editor
 	// migration adds only columns: account.json holds users.editor and
 	// posts.rich only tracks whether a post's working copy had a rich save.
-	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 11 {
-		t.Fatalf("the schema is at version %d, and this test knows the editor schema, 11: name each table of the later "+
+	// The one after it makes the security log's table again, and adds
+	// users.log_acknowledged, a mark on the log's head.
+	if got := count(t, w.s, `SELECT max(version_id) FROM goose_db_version`); got != 12 {
+		t.Fatalf("the schema is at version %d, and this test knows the schema 12: name each table of the later "+
 			"migrations in stage3Stores, with why the export holds it or not", got)
 	}
 	for name := range stage3Stores {

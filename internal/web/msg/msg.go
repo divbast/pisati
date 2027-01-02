@@ -297,6 +297,10 @@ func FinishButton(l Lang) string { return l.text().finishButton() }
 // ProveIntro asks for the authenticator app's code, to finish.
 func ProveIntro(l Lang) string { return l.text().proveIntro() }
 
+// ProveThenPasskeyIntro asks for the authenticator app's code, and says
+// that a passkey comes next.
+func ProveThenPasskeyIntro(l Lang) string { return l.text().proveThenPasskeyIntro() }
+
 // RecoverTitle is the name and heading of the page of a session signed
 // in with a recovery code.
 func RecoverTitle(l Lang) string { return l.text().recoverTitle() }
@@ -418,6 +422,10 @@ func UsesLabel(l Lang) string { return l.text().usesLabel() }
 // InviteLinkShownOnce says to copy a new invite's link now.
 func InviteLinkShownOnce(l Lang) string { return l.text().inviteLinkShownOnce() }
 
+// InvitesFull says that an account has n invites that still work, the
+// most it may have, and what makes room for another.
+func InvitesFull(l Lang, n int) string { return l.text().invitesFull(n) }
+
 // InviteMade says how many accounts an invite has made, n, in the plural
 // form n takes.
 func InviteMade(l Lang, n int) string { return l.text().inviteMade(n, l.form(n)) }
@@ -449,7 +457,7 @@ func WritingHeading(l Lang) string { return l.text().writingHeading() }
 // EditorLegend names the editor choices.
 func EditorLegend(l Lang) string { return l.text().editorLegend() }
 
-// EditorPadLabel describes the plain pad.
+// EditorPadLabel describes the plain editor.
 func EditorPadLabel(l Lang) string { return l.text().editorPadLabel() }
 
 // EditorRichLabel describes the rich editor.
@@ -461,7 +469,7 @@ func EditorHelp(l Lang) string { return l.text().editorHelp() }
 // OpenRich labels the switch to the rich editor.
 func OpenRich(l Lang) string { return l.text().openRich() }
 
-// OpenPad labels the switch to the plain pad.
+// OpenPad labels the switch to the plain editor.
 func OpenPad(l Lang) string { return l.text().openPad() }
 
 // RichCodeFont explains why Code posts open in the pad.
@@ -470,7 +478,7 @@ func RichCodeFont(l Lang) string { return l.text().richCodeFont() }
 // RichSaveRefused explains how to save when the earlier copy cannot be kept.
 func RichSaveRefused(l Lang) string { return l.text().richSaveRefused() }
 
-// RichDifferent explains why the original Markdown opened in the plain pad.
+// RichDifferent explains why the original Markdown opened in the plain editor.
 func RichDifferent(l Lang) string { return l.text().richDifferent() }
 
 // RichFailed explains how to retry opening the editor.
@@ -488,7 +496,7 @@ func RichReadBack(l Lang) string { return l.text().richReadBack() }
 // RichSwitchRefused refuses a switch of editor that would lose settings not yet saved.
 func RichSwitchRefused(l Lang) string { return l.text().richSwitchRefused() }
 
-// RichTyped says why the plain pad stayed when the writer typed while the post was opening.
+// RichTyped says why the plain editor stayed when the writer typed while the post was opening.
 func RichTyped(l Lang) string { return l.text().richTyped() }
 
 // RichOneLine refuses a line break in a formula inside the text.
@@ -673,6 +681,10 @@ func RichNotOne(l Lang) string { return l.text().richNotOne() }
 
 // RichInTable explains how to write a vertical bar in a table formula.
 func RichInTable(l Lang) string { return l.text().richInTable() }
+
+// RichMathsSelection says why the maths button did nothing with the
+// selection.
+func RichMathsSelection(l Lang) string { return l.text().richMathsSelection() }
 
 // RichMathsOff explains why a blog has no maths button available.
 func RichMathsOff(l Lang) string { return l.text().richMathsOff() }
@@ -1815,6 +1827,10 @@ func DiffRemoved(l Lang) string { return l.text().diffRemoved() }
 // for a screen reader.
 func DiffAdded(l Lang) string { return l.text().diffAdded() }
 
+// OnlySpacingChanged says a version's text differs from the current text
+// in blank lines or line endings alone.
+func OnlySpacingChanged(l Lang) string { return l.text().onlySpacingChanged() }
+
 // NoChanges says a version's text is the current text.
 func NoChanges(l Lang) string { return l.text().noChanges() }
 
@@ -2634,6 +2650,18 @@ func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
 // to make new blogs again.
 func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
 
+// EventUnproven says of an entry of the log that it is not proven, as the
+// log was changed outside Pisati after it was written.
+func EventUnproven(l Lang) string { return l.text().eventUnproven() }
+
+// EventProviderReplaced tells of the link to the provider the site used
+// before deleted, as the site now uses the provider named name.
+func EventProviderReplaced(l Lang, name string) string { return l.text().eventProviderReplaced(name) }
+
+// EventLogAcknowledged tells of the operator acknowledging that the log
+// was changed outside Pisati.
+func EventLogAcknowledged(l Lang) string { return l.text().eventLogAcknowledged() }
+
 // EventAppApproved describes the app's security event.
 func EventAppApproved(l Lang, name string) string { return l.text().eventAppApproved(name) }
 
@@ -2795,6 +2823,10 @@ func TokenBadName(l Lang, most int) string { return l.text().tokenBadName(most) 
 // TokenTooMany refuses a new token to an account that has n, as many as
 // it may.
 func TokenTooMany(l Lang, n int) string { return l.text().tokenTooMany(n) }
+
+// TokenMadeAlready says a form that made a token was sent again, which
+// made no other, and what to do when the token was not copied.
+func TokenMadeAlready(l Lang) string { return l.text().tokenMadeAlready() }
 
 // TokensOff says no new token can be made while the site's API and apps are off,
 // and that the tokens listed can still be revoked.
@@ -3489,6 +3521,9 @@ func AdminLift(l Lang) string { return l.text().adminLift() }
 // AdminReasonLabel labels the field of the reason a writer is shown.
 func AdminReasonLabel(l Lang) string { return l.text().adminReasonLabel() }
 
+// AdminReasonTooLong refuses a reason of more than most characters.
+func AdminReasonTooLong(l Lang, most int) string { return l.text().adminReasonTooLong(most) }
+
 // AdminHideButton is the button that hides a blog.
 func AdminHideButton(l Lang) string { return l.text().adminHideButton() }
 
@@ -3916,6 +3951,12 @@ func ImportFilesHint(l Lang, most int) string { return l.text().importFilesHint(
 // ImportDraftsOnly says each file becomes a draft, and nothing is
 // published.
 func ImportDraftsOnly(l Lang) string { return l.text().importDraftsOnly() }
+
+// ImportTimeLimit says how many seconds sending the files may take, most,
+// and what to do on a slow connection.
+func ImportTimeLimit(l Lang, seconds int) string {
+	return l.text().importTimeLimit(seconds, l.form(seconds))
+}
 
 // ImportButton is the button that imports the files chosen.
 func ImportButton(l Lang) string { return l.text().importButton() }

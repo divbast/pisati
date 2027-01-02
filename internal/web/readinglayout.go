@@ -6,7 +6,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -141,9 +140,9 @@ func (s *Site) draw(ctx context.Context, p page, content templ.Component, b *byt
 }
 
 // drawFailed answers a page that could not be drawn with a bare 500,
-// logging err but for a request whose client has gone.
+// logging err but for a request that has ended.
 func (s *Site) drawFailed(w http.ResponseWriter, r *http.Request, err error) {
-	if !errors.Is(err, context.Canceled) {
+	if r.Context().Err() == nil {
 		s.log.ErrorContext(r.Context(), "page not rendered, so the request was answered with status 500", "error", err)
 	}
 	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)

@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -323,18 +324,18 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	s, port := newGopherSite(t)
 	gopherPosts(t, s)
 	longPost(t, s)
-	// The server sets each connection's deadlines from serve's clock, as
-	// it accepts it: an hour ahead while the reader connects, so that only
-	// the stop, on the clock set right again, can end its exchange.
+	// The server sets each connection's deadlines from serve's clock: an
+	// hour ahead while the reader connects, so that the reader is still
+	// connected when the stop begins.
 	var ahead atomic.Int64
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	v := s.serve(t)
 
-	// A reader that asks for the long post and reads nothing of it. Where
-	// the sockets between them hold less than the post, the server's write
-	// waits on it until the stop deadline cuts it; where they hold it all,
-	// as on macOS and Linux, its answer is written whole and the stop
-	// closes it at once.
+	// A reader that asks for the long post and reads nothing of it. The
+	// system decides how much of the answer the sockets hold, so this
+	// checks only that serve stops in time with the reader connected.
+	// TestShutdownGopherAtDeadline checks that the stop deadline cuts an
+	// exchange still under way.
 	ahead.Store(int64(time.Hour))
 	var d net.Dialer
 	reader, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
@@ -362,7 +363,36 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	}
 }
 
+// errClose is a closeFailer's error.
+var errClose = errors.New("close refused")
+
+// closeFailer is a listener that closes, and reports that it did not.
+type closeFailer struct{ net.Listener }
+
+func (l closeFailer) Close() error { return errors.Join(l.Listener.Close(), errClose) }
+
+// TestShutdownGopherAtDeadline: a stop whose deadline has passed cuts the
+// exchange under way and warns of it, which is no failure; a listener that
+// did not close is one still.
 func TestShutdownGopherAtDeadline(t *testing.T) {
+	t.Run("the listener closes", func(t *testing.T) {
+		if err := stopGopherLate(t, func(ln net.Listener) net.Listener { return ln }); err != nil {
+			t.Errorf("shutdownGopher = %v, want nil when the deadline cuts an exchange", err)
+		}
+	})
+	t.Run("the listener does not close", func(t *testing.T) {
+		err := stopGopherLate(t, func(ln net.Listener) net.Listener { return closeFailer{ln} })
+		if !errors.Is(err, errClose) || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("shutdownGopher = %v, want the listener's error alone", err)
+		}
+	})
+}
+
+// stopGopherLate serves on a listener wrap returns, and stops with an
+// exchange under way and the deadline passed. It checks the warning, and
+// returns what shutdownGopher does.
+func stopGopherLate(t *testing.T, wrap func(net.Listener) net.Listener) error {
+	t.Helper()
 	serving := make(chan struct{})
 	srv, err := gopherserver.New(gopherserver.Options{
 		Handler: gopherFunc(func(ctx context.Context, _ gopher.Request) gopher.Answer {
@@ -387,7 +417,7 @@ func TestShutdownGopherAtDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
+	go func() { served <- srv.Serve(wrap(ln)) }()
 	var d net.Dialer
 	conn, err := d.DialContext(t.Context(), "tcp", ln.Addr().String())
 	if err != nil {
@@ -403,9 +433,7 @@ func TestShutdownGopherAtDeadline(t *testing.T) {
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now())
 	defer cancel()
 	var logged strings.Builder
-	if err := shutdownGopher(ctx, srv, slog.New(slog.NewJSONHandler(&logged, nil))); err != nil {
-		t.Errorf("shutdownGopher = %v, want nil when the deadline cuts an exchange", err)
-	}
+	stopped := shutdownGopher(ctx, srv, slog.New(slog.NewJSONHandler(&logged, nil)))
 	if err := <-served; err != nil {
 		t.Errorf("Serve = %v, want nil", err)
 	}
@@ -413,6 +441,7 @@ func TestShutdownGopherAtDeadline(t *testing.T) {
 	if !strings.Contains(logged.String(), want) {
 		t.Errorf("shutdownGopher logged %q, want one record of the Gopher listener's connections closed after 8 s", logged.String())
 	}
+	return stopped
 }
 
 // gopherFunc is a gopherserver.Handler made of a function.
@@ -429,6 +458,7 @@ func (quietObserver) Opened()                                     {}
 func (quietObserver) Closed()                                     {}
 func (quietObserver) Refused()                                    {}
 func (quietObserver) Done(context.Context, gopherserver.Exchange) {}
+func (quietObserver) AcceptFailed(error, time.Duration)           {}
 
 // otlpCollector is a stand-in OTLP/HTTP collector: it keeps the body of
 // every export serve sends it.
@@ -550,11 +580,11 @@ func TestGopherMetrics(t *testing.T) {
 
 // The load the Gopher server is held at while the website is asked for
 // its pages, and how long each page has: 5 s, which a CI runner under
-// the race detector meets, and less than the 10 s the idle connections
-// hold their slots, so that a page that waited for a slot still fails.
+// the race detector meets. The idle connections hold their slots until the
+// test closes them, so that a page that waited for a slot still fails.
 const (
-	idleGopherConns = 30
 	gopherSearchers = 2
+	idleGopherConns = gopherMaxConns - gopherSearchers
 	gopherAttempts  = 200
 	webPages        = 50
 	pageWithin      = 5 * time.Second
@@ -568,41 +598,72 @@ func TestWebsiteAnswersAtGopherCaps(t *testing.T) {
 	// that no page limiter of one address refuses them.
 	s.env["PISATI_SERVER_TRUSTED_PROXIES"] = "127.0.0.1/32"
 	s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, setupText(setupSeed), 0o400)
+	var ahead atomic.Int64
+	s.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	v := s.serve(t)
 	page := fmt.Sprintf("http://127.0.0.1:%d/pat/", s.public)
 	if status, _ := get(t, http.MethodGet, page); status != http.StatusOK {
 		t.Fatalf("GET %s = %d before any load, want 200", page, status)
 	}
 
-	// Connections that send nothing hold their slots until the request's
-	// deadline, 10 s, which is longer than the test asks the website.
+	// Connections that send nothing take every slot, and hold them until
+	// the test closes them: the server sets their deadlines from serve's
+	// clock, an hour ahead while they connect.
 	var d net.Dialer
-	idle := make([]net.Conn, 0, idleGopherConns)
-	closeIdle := func() {
-		for _, c := range idle {
+	idle := make([]net.Conn, 0, gopherMaxConns)
+	closeIdle := func(n int) {
+		for _, c := range idle[:n] {
 			if err := c.Close(); err != nil {
 				t.Error(err)
 			}
 		}
-		idle = nil
+		idle = idle[n:]
 	}
-	defer closeIdle()
-	for range idleGopherConns {
+	defer func() { closeIdle(len(idle)) }()
+	open := func(want int) {
+		t.Helper()
+		within(t, fmt.Sprintf("%d connections are open", want), func() bool {
+			v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_connections")
+			return v == strconv.Itoa(want)
+		})
+	}
+	ahead.Store(int64(time.Hour))
+	for range gopherMaxConns {
 		c, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
 		if err != nil {
 			t.Fatal(err)
 		}
 		idle = append(idle, c)
 	}
-	within(t, "the idle connections are open", func() bool {
-		v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_connections")
-		return v == strconv.Itoa(idleGopherConns)
+	open(gopherMaxConns)
+	ahead.Store(0)
+
+	// One more is refused: closed at once, with nothing sent.
+	over, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := over.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(over); err != nil || len(b) != 0 {
+		t.Errorf("a connection over the cap read %q, %v; want it closed with nothing sent", b, err)
+	}
+	if err := over.Close(); err != nil {
+		t.Error(err)
+	}
+	within(t, "the refusal is counted", func() bool {
+		v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_refusals_total", `cap="connections"`)
+		return v == "1"
 	})
+	closeIdle(gopherSearchers)
+	open(idleGopherConns)
 
 	ctx, stopLoad := context.WithCancel(t.Context())
 	var load sync.WaitGroup
-	// Searchers that search again as soon as each search ends, taking the
-	// last slots and the searches' cap between them.
+	// Searchers that search again as soon as each search ends, in the slots
+	// just freed. Two never pass the cap of searches at once: gopherview's
+	// own tests check that cap.
 	for range gopherSearchers {
 		load.Go(func() {
 			for ctx.Err() == nil {
@@ -652,15 +713,8 @@ func TestWebsiteAnswersAtGopherCaps(t *testing.T) {
 	stopLoad()
 	load.Wait()
 
-	text := scrapeMetrics(t, s)
-	refused, ok := metric(text, "pisati_gopher_refusals_total", `cap="connections"`)
-	if n, err := strconv.Atoi(refused); !ok || err != nil || n == 0 {
-		t.Errorf("the connections' cap refused %q (%t), want some: Gopher was never at its cap", refused, ok)
-	}
-	busy, _ := metric(text, "pisati_gopher_refusals_total", `cap="searches"`)
-	t.Logf("refused: %s connections, %q searches", refused, busy)
 	// Closed first, so that the stop does not wait for them.
-	closeIdle()
+	closeIdle(len(idle))
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())
 	}

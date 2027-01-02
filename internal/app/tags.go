@@ -18,7 +18,6 @@ import (
 // recordTags replaces the tags the post id, in state, records, in the
 // blog blog, through q: its public revision's when it is published, and
 // otherwise its newest revision's, none for a post with no revision.
-// Each is recorded once by its key, as first written.
 func recordTags(ctx context.Context, q *storedb.Queries, id, blog int64, state post.State) error {
 	var tags string
 	var err error
@@ -37,6 +36,13 @@ func recordTags(ctx context.Context, q *storedb.Queries, id, blog int64, state p
 	case err != nil:
 		return fmt.Errorf("a post's revision cannot be read from the database: %w", err)
 	}
+	return storeTags(ctx, q, id, blog, tags)
+}
+
+// storeTags replaces the tags the post id records, in the blog blog,
+// through q, with tags, as a revision holds them: each once by its key, as
+// first written.
+func storeTags(ctx context.Context, q *storedb.Queries, id, blog int64, tags string) error {
 	var written []string
 	if err := json.Unmarshal([]byte(tags), &written); err != nil {
 		return fmt.Errorf("a revision's tags in the database cannot be read: %w", err)

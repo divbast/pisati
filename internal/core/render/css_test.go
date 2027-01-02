@@ -1075,8 +1075,8 @@ func checkValue(t *testing.T, out, name string, value []css.Token) {
 			t.Fatalf("light-dark() in %s in %q", prop, out)
 		case fn == "light-dark(" && loads:
 			t.Fatalf("light-dark() beside a URL in %s in %q", prop, out)
-		case fn == "var(" && loads:
-			t.Fatalf("var() beside a URL in %s in %q", prop, out)
+		case (fn == "var(" || fn == "attr(" || fn == "env(") && loads:
+			t.Fatalf("%s beside a URL in %s in %q", fn, prop, out)
 		case fn == "var(":
 			parts := splitTokens(argument(value, i))
 			for _, part := range parts[1:] {
@@ -1641,6 +1641,9 @@ func TestRewriteLightDarkAndFallbacks(t *testing.T) {
 		{"color:light-dark(red,blue) url(https://x/a)", false},
 		{"background:url(https://x/a) var(--color-rule)", false},
 		{"background:var(--c,red) url(https://x/a)", false},
+		{"background:attr(data-x) url(https://x/a)", false},
+		{"background:env(x) url(https://x/a)", false},
+		{"content:attr(title)", true},
 		{"border-image:url(https://x/a) 30 VAR(--w)", false},
 		{"--x:var(--y)", true},
 		{"-\\-a-color:light-dark(red,blue)", false},

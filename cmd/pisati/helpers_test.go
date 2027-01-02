@@ -415,6 +415,13 @@ type serving struct {
 	stdout, stderr *stream
 }
 
+// stopClock has the serve of s read one time for as long as it runs, so
+// that no limiter refills while a test spends it.
+func (s *site) stopClock() {
+	now := time.Now()
+	s.configureServe = func(h *Host) { h.Clock = func() time.Time { return now } }
+}
+
 // serve starts pisati serve for s, and returns once its internal listener
 // answers /healthz with 200, within 30 s: a CI runner under the race
 // detector, with other packages' tests beside it, has taken over 10 s

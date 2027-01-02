@@ -297,10 +297,10 @@ func TestImportRateLimit(t *testing.T) {
 	})
 }
 
-// TestImportsInFlightCapped: while four imports are being read, a fifth,
-// of any account, is refused with 429 and the wait the site asks for;
-// once those four end, an import goes through again.
-func TestImportsInFlightCapped(t *testing.T) {
+// TestOneImportInFlightPerAccount: while an account's import is being
+// read, its second is refused with 429 and the wait the site asks for,
+// and another account's goes through; once the first ends, its next does.
+func TestOneImportInFlightPerAccount(t *testing.T) {
 	t.Parallel()
 	p := newPisati(t, options{})
 	alice, bob := p.writer("alice", account.RoleUser), p.writer("bob", account.RoleUser)
@@ -312,12 +312,50 @@ func TestImportsInFlightCapped(t *testing.T) {
 		})
 	}
 	synctest.Test(t, func(t *testing.T) {
+		r, held := io.Pipe()
+		ended := make(chan int, 1)
+		go func() { ended <- send(alice, r).Code }()
+		// Alice's first is now reading a body that never comes.
+		synctest.Wait()
+		if w := send(alice, nil); w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "10" {
+			t.Errorf("alice's second import = %d, Retry-After %q; want 429, 10", w.Code, w.Header().Get("Retry-After"))
+		}
+		if code := send(bob, nil).Code; code != http.StatusBadRequest {
+			t.Errorf("bob's import meanwhile = %d, want 400, past both caps", code)
+		}
+		held.CloseWithError(errors.New("the client hung up"))
+		<-ended
+		if code := send(alice, nil).Code; code != http.StatusBadRequest {
+			t.Errorf("alice's import once her first ended = %d, want 400, past both caps", code)
+		}
+	})
+}
+
+// TestImportsInFlightCapped: while four imports are being read, a fifth,
+// of any account, is refused with 429 and the wait the site asks for;
+// once those four end, an import goes through again.
+func TestImportsInFlightCapped(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	bob := p.writer("bob", account.RoleUser)
+	var writers []blogWriter
+	for _, name := range []string{"alice", "carol", "dave", "erin"} {
+		writers = append(writers, p.writer(name, account.RoleUser))
+	}
+	body, ct := importForm(t, "")
+	send := func(bw blogWriter, stream io.Reader) *httptest.ResponseRecorder {
+		return p.do(request{
+			method: http.MethodPost, target: importPath(bw), header: map[string]string{"Content-Type": ct},
+			cookies: []*http.Cookie{bw.cookie}, body: body, stream: stream,
+		})
+	}
+	synctest.Test(t, func(t *testing.T) {
 		held := make([]*io.PipeWriter, 0, 4)
 		ended := make(chan int, 4)
-		for range 4 {
+		for _, bw := range writers {
 			r, w := io.Pipe()
 			held = append(held, w)
-			go func() { ended <- send(alice, r).Code }()
+			go func() { ended <- send(bw, r).Code }()
 		}
 		// Each of the four is now reading a body that never comes.
 		synctest.Wait()

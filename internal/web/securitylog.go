@@ -13,9 +13,12 @@ import (
 // logLine is one entry of the security log as the page lists it, each
 // part in the catalogue's words: what happened, when, from which browser
 // and system, "" for the operator's, which have none, and who did it, "" for
-// events from app servers and ended tokens, which name neither.
+// events from app servers and ended tokens, which name neither, and for the
+// site's change of provider, a setting and no command; and
+// whether it is not proven.
 type logLine struct {
 	text, when, agent, by string
+	unproven              bool
 }
 
 // logLines returns events, the account's security log, as the page lists
@@ -28,7 +31,7 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 		if err != nil {
 			return nil, err
 		}
-		line := logLine{text: text, when: msg.DateTime(l, e.At)}
+		line := logLine{text: text, when: msg.DateTime(l, e.At), unproven: e.Unproven}
 		switch e.Actor {
 		case app.ActorAccount:
 			// A call using a token or exchanging a code does not come
@@ -40,7 +43,9 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 			// as unknown ones when the User-Agent told of neither.
 			line.agent, line.by = msg.SessionAgent(l, e.Agent), msg.ByYou(l)
 		case app.ActorOperatorCLI:
-			line.by = msg.ByOperator(l)
+			if e.Kind != app.EventProviderReplaced {
+				line.by = msg.ByOperator(l)
+			}
 		case app.ActorAdmin:
 			line.by = msg.ByAdmin(l)
 		default:
@@ -142,6 +147,11 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 	case app.EventTokenRefused:
 		name, _ := e.Detail.Token()
 		text = msg.EventTokenRefused(l, name.String())
+	case app.EventProviderReplaced:
+		name, _ := e.Detail.Provider()
+		text = msg.EventProviderReplaced(l, name)
+	case app.EventLogAcknowledged:
+		text = msg.EventLogAcknowledged(l)
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)

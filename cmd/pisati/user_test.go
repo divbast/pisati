@@ -121,9 +121,9 @@ func TestUserListShow(t *testing.T) {
 		rows = append(rows, strings.Fields(line))
 	}
 	want := [][]string{
-		{"Username", "Role", "State", "Created"},
-		append([]string{"alice", "owner", "active"}, strings.Fields(when(alice.Created))...),
-		append([]string{"bob", "user", "pending"}, strings.Fields(when(bob.Created))...),
+		{"Username", "Role", "State", "Created", "ID"},
+		append([]string{"alice", "owner", "active"}, append(strings.Fields(when(alice.Created)), alice.PublicID.String())...),
+		append([]string{"bob", "user", "pending"}, append(strings.Fields(when(bob.Created)), bob.PublicID.String())...),
 	}
 	if !slices.EqualFunc(rows, want, slices.Equal) || r.stderr != "" {
 		t.Errorf("pisati user list = %q, %q; want the rows %q", r.stdout, r.stderr, want)
@@ -300,6 +300,7 @@ func accountCommands() [][]string {
 		{"user", "transfer-owner", "alice"},
 		{"user", "sign-out", "alice"},
 		{"user", "sign-out", "--all"},
+		{"user", "acknowledge-log", "alice"},
 		{"user", "delete", "alice"},
 		{"invite", "create"},
 		{"invite", "list"},
@@ -592,6 +593,53 @@ func TestUserSignOutNeedsOneTarget(t *testing.T) {
 	}
 	if n := query(t, s.state, `SELECT count(*) FROM security_events WHERE kind = 'signed-out-everywhere'`); n != 0 {
 		t.Errorf("%d sign-outs recorded, want none", n)
+	}
+}
+
+// TestUserAcknowledgeLog: the operator acknowledges a log changed outside
+// Pisati, one account's or every one's, and is told of each; a log that
+// holds is left as it is.
+func TestUserAcknowledgeLog(t *testing.T) {
+	testtier.Slow(t)
+	s := newSite(t)
+	s.migrate(t)
+	makeAccount(t, s, "alice", account.RoleUser, account.StateActive)
+	bob := makeAccount(t, s, "bob", account.RoleUser, account.StateActive)
+	carol := makeAccount(t, s, "carol", account.RoleUser, account.StateActive)
+	for _, a := range []account.Account{bob, carol} {
+		execIn(t, s.state, `UPDATE security_events SET at = at + 1 WHERE user_id = ?`, a.ID)
+	}
+	done := func(a account.Account) (string, logged) {
+		return "Acknowledged the changed security log of the account " + a.Username.String() + ". Its entries up to now stay, " +
+				"marked as not proven. The log is proven again from the new entry on.\n",
+			logged{"INFO", "security log acknowledged as changed outside Pisati", map[string]string{"account": a.PublicID.String()}}
+	}
+
+	wantSaid(t, s.run(t, "user", "acknowledge-log", "alice"),
+		"The security log of the account alice is as Pisati wrote it. Nothing changed.\n")
+	out, record := done(bob)
+	wantSaidLogging(t, s.run(t, "user", "acknowledge-log", "Bob"), out, record)
+	out, record = done(carol)
+	wantSaidLogging(t, s.run(t, "user", "acknowledge-log", "--all"), out, record)
+	wantSaid(t, s.run(t, "user", "acknowledge-log", "--all"), "Every security log is as Pisati wrote it. Nothing changed.\n")
+	wantRefused(t, s.run(t, "user", "acknowledge-log", "nobody-here"),
+		"pisati: there is no account with the username nobody-here. Run pisati user list to see every account.")
+
+	for _, tc := range []struct {
+		args []string
+		line string
+	}{
+		{[]string{"user", "acknowledge-log"}, "pisati: user acknowledge-log: give the username of the account whose security " +
+			"log to acknowledge, or --all for every account whose log was changed"},
+		{[]string{"user", "acknowledge-log", "alice", "--all"}, "pisati: user acknowledge-log: give the username of one " +
+			"account, or --all, but not both"},
+	} {
+		r := s.run(t, tc.args...)
+		first, _, _ := strings.Cut(r.stderr, "\n")
+		if r.code != 2 || r.stdout != "" || !strings.HasPrefix(first, tc.line) {
+			t.Errorf("pisati %q = %d, %q, %q; want 2, nothing on stdout, and %q first on stderr", tc.args, r.code, r.stdout,
+				r.stderr, tc.line)
+		}
 	}
 }
 

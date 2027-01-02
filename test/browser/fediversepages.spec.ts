@@ -20,7 +20,7 @@ import { saveSettings, signedInWriter, writer } from "./blogs.ts";
 import { addBlocks, addFollowers, addReactions } from "./fedseed.ts";
 import { counted, origin, reactions } from "./fediverse.ts";
 import { expect, test } from "./fixtures.ts";
-import { expectEveryLook, reload, startLight, type Retheme } from "./looks.ts";
+import { expectEveryLook, phone, reload, startLight, type Retheme } from "./looks.ts";
 import { loaded } from "./posts.ts";
 import { asReader, dateOf, publishMany, setSite, setVisibility } from "./reading.ts";
 
@@ -170,6 +170,15 @@ test("the followers page: empty, with one follower, with blocks, a full page and
   await expect(page.locator("tbody tr")).toHaveCount(5);
   await expect(page.locator("section li")).toHaveCount(3);
   await expectEveryLook(page, "fediverse-followers-blocked", { retheme: reload });
+  // At a phone's width a long handle breaks: nothing scrolls sideways.
+  const size = page.viewportSize();
+  await page.setViewportSize(phone);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+    phone.width,
+  );
+  if (size !== null) {
+    await page.setViewportSize(size);
+  }
   addFollowers(pisati, blog, 105);
   await open(page, address, "Followers of uma");
   await expect(page.getByText("105 followers on the fediverse")).toBeVisible();

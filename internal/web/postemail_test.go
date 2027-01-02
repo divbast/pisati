@@ -123,7 +123,8 @@ func TestPostEmailSaysWhyNotSent(t *testing.T) {
 }
 
 // TestPostEmailTest: the button sends the writer a test, which waits in
-// the outbox for their own address; 5 an hour, the 6th is refused with 429
+// the outbox for their own address, and leads to a page that says so, whose
+// reload sends none; 5 an hour, the 6th is refused with 429
 // and the line that says so; a writer with no address is told to add one,
 // and given no button.
 func TestPostEmailTest(t *testing.T) {
@@ -147,8 +148,10 @@ func TestPostEmailTest(t *testing.T) {
 	}
 	for i := range 5 {
 		w := p.post(emailPath(id, "/test"), url.Values{}, ana.cookie)
-		if w.Code != http.StatusOK || !strings.Contains(text(parse(t, w)), msg.PostEmailTestSent(l, "ana@example.org")) {
-			t.Fatalf("test %d = %d, want 200 with %q", i+1, w.Code, msg.PostEmailTestSent(l, "ana@example.org"))
+		wantRedirect(t, w, emailPath(id, "")+"?tested", "a test")
+		_, doc = p.page(emailPath(id, "")+"?tested", http.StatusOK, ana.cookie)
+		if !strings.Contains(text(doc), msg.PostEmailTestSent(l, "ana@example.org")) {
+			t.Fatalf("the page after test %d does not say %q", i+1, msg.PostEmailTestSent(l, "ana@example.org"))
 		}
 	}
 	w := p.post(emailPath(id, "/test"), url.Values{}, ana.cookie)

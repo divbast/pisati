@@ -19,12 +19,16 @@ func single(values []string) string {
 	return ""
 }
 
+// isCredential reports whether name is a field that holds the token, in
+// either of its spellings. Its value is never part of a post.
+func isCredential(name string) bool { return strings.TrimSuffix(name, "[]") == "access_token" }
+
 // FormToken separates the credential and returns a private copy of the rest.
 // The caller checks credential multiplicity before using the token.
 func FormToken(v url.Values) (string, url.Values) {
 	rest := make(url.Values, len(v))
 	for name, values := range v {
-		if strings.TrimSuffix(name, "[]") != "access_token" {
+		if !isCredential(name) {
 			rest[name] = slices.Clone(values)
 		}
 	}

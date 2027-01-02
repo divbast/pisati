@@ -109,6 +109,34 @@ func TestOneNumberPerAddress(t *testing.T) {
 	}
 }
 
+// TestLinkEndsInsideWord: a link's number goes after the whole word its
+// link ends in, or after the link in a script written without spaces.
+func TestLinkEndsInsideWord(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"inside", `foo<a href="https://e.org/">bar</a>baz qux`, "foobarbaz [1] qux"},
+		{"plural", `two <a href="https://e.org/">cat</a>s.`, "two cats [1]."},
+		{"possessive", `<a href="https://e.org/">Mia</a>’s and <a href="https://e.org/">Bo</a>'s`, "Mia’s [1] and Bo's [1]"},
+		{"closing quote", `'<a href="https://e.org/">Mia</a>' said`, "'Mia [1]' said"},
+		{"two links in one word", `<a href="https://e.org/">foo</a><a href="https://e.net/">bar</a>!`, "foobar [1] [2]!"},
+		{"Korean", `<a href="https://e.org/">서울</a>에서 왔다`, "서울에서 [1] 왔다"},
+		{"no spaces between words", `<a href="https://e.org/">港</a>の手紙`, "港 [1]の手紙"},
+		{"no spaces, then digits", `<a href="https://e.org/">東京</a>2027年の春`, "東京 [1]2027年の春"},
+		{"a long vowel mark, then digits", `<a href="https://e.org/">サーバー</a>2台`, "サーバー [1]2台"},
+		{"a vowel sign of Thai, then digits", `<a href="https://e.org/">ที่</a>2027`, "ที่ [1]2027"},
+		{"no text", `a <a href="https://e.org/"></a> b`, "a [1] b"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := plaintext.Layout(plaintext.Document{Body: plaintext.Part{HTML: "<p>" + tc.body + "</p>", Page: page}}, labels)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if line, _, _ := strings.Cut(got, "\n"); line != tc.want {
+				t.Errorf("Layout starts %q, want %q", line, tc.want)
+			}
+		})
+	}
+}
+
 // TestLayoutDropsControls: no control character from a writer reaches
 // the text but a tab inside code; text that is not UTF-8 is replaced.
 func TestLayoutDropsControls(t *testing.T) {

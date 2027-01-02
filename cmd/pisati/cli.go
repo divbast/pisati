@@ -852,7 +852,7 @@ func newSenders(ctx context.Context, db *store.Store, keyring *crypto.Keyring, r
 		return senders{}, err
 	}
 	fed, err := app.NewFederation(app.FederationDeps{
-		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL,
 	})
 	if err != nil {
 		return senders{}, err

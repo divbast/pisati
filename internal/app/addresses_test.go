@@ -1027,3 +1027,17 @@ func TestMailOffShowsNothing(t *testing.T) {
 		t.Errorf("CheckConfirm with mail off: %t, %v", ok, err)
 	}
 }
+
+// TestRemoveOfNoAddressKeepsTheCode: removing the address of an account
+// that has none, as a form sent twice does, uses up no recovery code.
+func TestRemoveOfNoAddressKeepsTheCode(t *testing.T) {
+	t.Parallel()
+	w := newAddrWorld(t)
+	alice, _, codes := w.alice(t)
+	if err := w.addrs.Remove(t.Context(), w.fresh(t, alice), typed(codes[0].Reveal()), app.DeviceCookie{}); err != nil {
+		t.Errorf("Remove of no address: %v", err)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM recovery_codes WHERE user_id = ?`, alice.ID); n != len(codes) {
+		t.Errorf("after it alice has %d recovery codes, want all %d", n, len(codes))
+	}
+}

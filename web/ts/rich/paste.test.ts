@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import every from "../../../internal/core/richdoc/testdata/every.json";
 import { markdown } from "./open.ts";
 import { schema } from "./schema.ts";
+import { fileEvents } from "./files.ts";
 import { editing, post } from "./richfixture.ts";
 import { cleanPasted, hasFiles } from "./paste.ts";
 
@@ -261,4 +262,33 @@ it("joins the lines of plain text pasted into a cell", () => {
   const doc = pastedDoc("text/plain", "one\r\ntwo\n\nthree", schema.node("doc", null, table));
   expect(doc.firstChild?.firstChild?.childCount).toBe(1);
   expect(doc.textContent).toBe("one two three");
+});
+
+it("pastes a spreadsheet's cells when a picture of them comes along", () => {
+  const { dom, editor, form } = editing();
+  form.dataset["richFiles"] = "files";
+  const data = new DataTransfer();
+  data.setData("text/plain", "Name\tAge\r\nAnn\t30\r\n");
+  data.setData(
+    "text/html",
+    "<html><body><table><tr><td>Name</td><td>Age</td></tr><tr><td>Ann</td><td>30</td></tr></table></body></html>",
+  );
+  data.items.add(new File(["image"], "image.png", { type: "image/png" }));
+  const event = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+    clipboardData: data,
+  });
+  dom.dispatchEvent(event);
+  expect(editor.state.doc.firstChild?.type.name).toBe("table");
+  expect(editor.state.doc.textContent).toBe("NameAgeAnn30");
+  expect(form.querySelector("[data-rich-note]")?.textContent).toBe("");
+});
+
+it("leaves the editor's own drag to the editor, file or not", () => {
+  const { form } = editing();
+  const data = new DataTransfer();
+  data.setData("text/html", '<img src="https://i.example/a.png">');
+  data.items.add(new File(["image"], "a.png", { type: "image/png" }));
+  const event = Object.assign(new Event("drop", { cancelable: true }), { dataTransfer: data });
+  expect(fileEvents(form).drop({ dragging: {} }, event)).toBe(false);
+  expect(event.defaultPrevented).toBe(false);
 });

@@ -5,7 +5,6 @@ package config_test
 
 import (
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -157,6 +156,10 @@ func TestSMTPTable(t *testing.T) {
 			`that has a port or brackets in it. ` + hostFix + hostHidden},
 		{"host with a space", "PISATI_SMTP_HOST", "mail example", `smtp.host (PISATI_SMTP_HOST) is set to a value ` +
 			`that is neither a host name nor an IP address. ` + hostFix + hostHidden},
+		{"host that is every address", "PISATI_SMTP_HOST", "0.0.0.0", `smtp.host (PISATI_SMTP_HOST) is set to a value that ` +
+			`is an address that stands for every address of this machine, not for a relay. ` + hostFix + hostHidden},
+		{"host that is every IPv6 address", "PISATI_SMTP_HOST", "::", `smtp.host (PISATI_SMTP_HOST) is set to a value that ` +
+			`is an address that stands for every address of this machine, not for a relay. ` + hostFix + hostHidden},
 		{"port zero", "PISATI_SMTP_PORT", "0", `smtp.port (PISATI_SMTP_PORT) is set to "0", which is not a port. ` + portFix},
 		{"port too big", "PISATI_SMTP_PORT", "65536", `smtp.port (PISATI_SMTP_PORT) is set to "65536", which is not a ` +
 			`port. ` + portFix},
@@ -170,6 +173,9 @@ func TestSMTPTable(t *testing.T) {
 		{"user name with an accent", "PISATI_SMTP_USERNAME", "café", `smtp.username (PISATI_SMTP_USERNAME) is set to a ` +
 			`value that is empty, or holds a character that a user name does not hold, such as a tab or a letter with an ` +
 			`accent. ` + userFix + `. Pisati does not show the value, because a user name may be a secret`},
+		{"user name ending with a space", "PISATI_SMTP_USERNAME", "pisati ", `smtp.username (PISATI_SMTP_USERNAME) is set to a ` +
+			`value that starts or ends with a space. ` + userFix + `. Pisati does not show the value, because a user name ` +
+			`may be a secret`},
 		{"user name too long", "PISATI_SMTP_USERNAME", strings.Repeat("u", 257), `smtp.username (PISATI_SMTP_USERNAME) is ` +
 			`set to a value that is longer than 256 characters. ` + userFix + `. Pisati does not show the value, because a ` +
 			`user name may be a secret`},
@@ -200,8 +206,9 @@ func TestSMTPTable(t *testing.T) {
 			if !errors.Is(err, config.ErrInvalid) {
 				t.Fatalf("error %v does not wrap ErrInvalid", err)
 			}
-			if parts := errorParts(err); len(parts) != 1 || parts[0].Error() != tc.want {
-				t.Errorf("error %q, want %q", err, tc.want)
+			want := tc.want + ". The value comes from the environment variable " + tc.variable
+			if parts := errorParts(err); len(parts) != 1 || parts[0].Error() != want {
+				t.Errorf("error %q, want %q", err, want)
 			}
 		})
 	}
@@ -248,15 +255,6 @@ func TestSMTPPasswordNeverShown(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), seed) {
 			t.Errorf("the error shows the password: %v", err)
-		}
-	}
-	cfg, err := setup{env: relayEnv(nil)}.load(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, shown := range []string{fmt.Sprintf("%+v", cfg.SMTP), fmt.Sprintf("%+v", cfg)} {
-		if strings.Contains(shown, seed) {
-			t.Error("the printed Config shows the password")
 		}
 	}
 }

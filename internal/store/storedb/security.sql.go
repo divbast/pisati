@@ -189,6 +189,19 @@ func (q *Queries) DeleteSweptSecurityEvents(ctx context.Context, arg DeleteSwept
 	return result.RowsAffected()
 }
 
+const highestSecurityEvent = `-- name: HighestSecurityEvent :one
+SELECT CAST(coalesce(max(seq), 0) AS INTEGER) FROM security_events WHERE user_id = ?
+`
+
+// HighestSecurityEvent returns the highest number of an event stored in
+// the security log of user_id, 0 when it has none.
+func (q *Queries) HighestSecurityEvent(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, highestSecurityEvent, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertNotice = `-- name: InsertNotice :one
 INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, withdrawn_by, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -360,15 +373,16 @@ func (q *Queries) PassNoticeWithdrawal(ctx context.Context, arg PassNoticeWithdr
 }
 
 const securityLogHead = `-- name: SecurityLogHead :one
-SELECT public_id, log_seq, log_mac, log_swept, log_head_mac FROM users WHERE id = ?
+SELECT public_id, log_seq, log_mac, log_swept, log_acknowledged, log_head_mac FROM users WHERE id = ?
 `
 
 type SecurityLogHeadRow struct {
-	PublicID   string
-	LogSeq     int64
-	LogMac     []byte
-	LogSwept   int64
-	LogHeadMac []byte
+	PublicID        string
+	LogSeq          int64
+	LogMac          []byte
+	LogSwept        int64
+	LogAcknowledged int64
+	LogHeadMac      []byte
 }
 
 // SecurityLogHead returns the public ID of the account id and the head of
@@ -381,6 +395,7 @@ func (q *Queries) SecurityLogHead(ctx context.Context, id int64) (SecurityLogHea
 		&i.LogSeq,
 		&i.LogMac,
 		&i.LogSwept,
+		&i.LogAcknowledged,
 		&i.LogHeadMac,
 	)
 	return i, err
@@ -401,16 +416,17 @@ func (q *Queries) SecurityLogKey(ctx context.Context) ([]byte, error) {
 
 const setSecurityLogHead = `-- name: SetSecurityLogHead :execrows
 UPDATE users SET log_seq = ?1, log_mac = ?2, log_swept = ?3,
-    log_head_mac = ?4
-WHERE id = ?5
+    log_acknowledged = ?4, log_head_mac = ?5
+WHERE id = ?6
 `
 
 type SetSecurityLogHeadParams struct {
-	Seq     int64
-	Mac     []byte
-	Swept   int64
-	HeadMac []byte
-	ID      int64
+	Seq          int64
+	Mac          []byte
+	Swept        int64
+	Acknowledged int64
+	HeadMac      []byte
+	ID           int64
 }
 
 // SetSecurityLogHead replaces the head of the security log's chain of the
@@ -421,6 +437,7 @@ func (q *Queries) SetSecurityLogHead(ctx context.Context, arg SetSecurityLogHead
 		arg.Seq,
 		arg.Mac,
 		arg.Swept,
+		arg.Acknowledged,
 		arg.HeadMac,
 		arg.ID,
 	)

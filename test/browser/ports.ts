@@ -4,14 +4,42 @@
 // Free loopback ports for a test's Pisati, which its configuration takes
 // by number.
 
+import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type Server } from "node:net";
 
-/** Listens on a free loopback port, which the server holds until closed. */
-async function listen(): Promise<Server> {
+/**
+ * The ports listen draws from: below those Linux and macOS give to a
+ * listener on port 0 and to each outgoing connection, by default, so that
+ * no other process is given one between the draw and Pisati's listen.
+ */
+const firstPort = 20_000;
+const endPort = 32_768;
+
+/** How often listen draws before it gives up. */
+const maxDraws = 100;
+
+/**
+ * Listens on a loopback port drawn at random, which the server holds
+ * until closed. A port in use is drawn again; any other failure is the
+ * caller's.
+ */
+async function listen(draw = 1): Promise<Server> {
   const server = createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  server.listen(randomInt(firstPort, endPort), "127.0.0.1");
+  try {
+    await once(server, "listening");
+  } catch (error) {
+    if (
+      draw < maxDraws &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "EADDRINUSE"
+    ) {
+      return listen(draw + 1);
+    }
+    throw error;
+  }
   return server;
 }
 

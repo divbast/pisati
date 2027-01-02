@@ -6,12 +6,12 @@
 // It is capture@<host>: WebFinger and its actor answer anyone. Its inbox
 // answers the first draft-cavage request of each signature key and body
 // 401, as a server that cannot verify it does, so that a sender that
-// tries again with RFC 9421, as Mastodon does, or once more, as
-// GoToSocial does, sends a second request; that one, and every other, is
-// answered 202. Every signed request it is sent is recorded, with what it
-// answered, and GET /captured gives the records as JSON. It keeps no
-// state on disk, and holds no secret of anyone else's: its own key is
-// made at each start.
+// tries again with RFC 9421, as Mastodon does, sends a second request;
+// that one, and every other, is answered 202. GoToSocial takes the 401 as
+// final and sends no second request. Every signed request it is sent is
+// recorded, with what it answered, and GET /captured gives the records as
+// JSON. It keeps no state on disk, and holds no secret of anyone else's:
+// its own key is made at each start.
 //
 // Usage:
 //

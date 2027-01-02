@@ -159,7 +159,9 @@ func (s *Site) showInvites(w http.ResponseWriter, r *http.Request, status int, v
 // in no URL, and the page is never stored. Uses not of a count's form, or
 // outside 1 to 100, are the page again, saying so beside the field; a
 // step that has ended is the page again, with a new step, its form
-// keeping what was posted, saying to start again; a session that has not
+// keeping what was posted, saying to start again; an account with as many
+// invites that still work as it may have gets the page again too, saying
+// so; a session that has not
 // just stepped up is sent to confirm it is its user, and back to the
 // page, as WriteError sends it.
 func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
@@ -191,6 +193,13 @@ func (s *Site) makeInvite(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, app.ErrFlowGone) {
 		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
 		s.invitesAgainWith(w, r, sess, invitesView{problem: msg.StartOverBody(l), expiry: expiry, uses: typed})
+		return
+	}
+	if errors.Is(err, app.ErrInvitesFull) {
+		//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it
+		s.invitesAgainWith(w, r, sess, invitesView{
+			problem: msg.InvitesFull(l, app.InvitesPerAccount), expiry: expiry, uses: typed,
+		})
 		return
 	}
 	if err != nil {

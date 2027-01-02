@@ -19,7 +19,7 @@ templ adminPostContent(l msg.Lang, p app.AdminPost, back bool) {
 	}
 	<article class="admin-post">
 		<header class="post-header">
-			<h1 class="post-title">{ p.Title }</h1>
+			<h1 class="post-title">{ shownTitle(p.Title) }</h1>
 			<p>{ msg.PublishedHeading(l) } <time datetime={ p.Published.UTC().Format(time.RFC3339) }>{ msg.AdminDate(l, p.Published) }</time></p>
 		</header>
 		<div class="post-body">

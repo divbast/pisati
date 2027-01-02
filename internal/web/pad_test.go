@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -603,6 +604,29 @@ func TestPadRefusesWhatNoPageSends(t *testing.T) {
 	}
 }
 
+func TestPadNamesBlogsOfOneTitle(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.allowBlogs("3")
+	diary := p.makeBlog(uma, "diary")
+	p.makeBlog(uma, "notes")
+	if w := p.post(blogPath(diary.PublicID, "/settings"), with(settingsForm(), "title", "uma"), uma.cookie); w.Code != http.StatusOK {
+		t.Fatalf("the blog's settings = %d", w.Code)
+	}
+	_, doc := p.page(blogPath(uma.blog.PublicID, "/write"), http.StatusOK, uma.cookie)
+	var offered []string
+	for o := range field(t, doc, "blog").Descendants() {
+		if o.Type == html.ElementNode && o.Data == "option" {
+			offered = append(offered, text(o))
+		}
+	}
+	if want := []string{"uma (uma)", "uma (diary)", "notes"}; !slices.Equal(offered, want) {
+		t.Errorf("the blog choice offers %q, want %q", offered, want)
+	}
+}
+
 func TestPadFields(t *testing.T) {
 	t.Parallel()
 
@@ -616,6 +640,9 @@ func TestPadFields(t *testing.T) {
 	for _, f := range []string{"post-title", "text", "menu", "lang", "slug", "date"} {
 		field(t, doc, f)
 		one(t, byAttr(doc, "label", "for", f), "the label of "+f)
+	}
+	if got, set := attr(field(t, doc, "post-title"), "maxlength"); set {
+		t.Errorf("the title's maxlength is %q, which a browser counts in UTF-16 units", got)
 	}
 	if kind, _ := attr(field(t, doc, "date"), "type"); kind != "datetime-local" {
 		t.Errorf("the date field is of type %q, want datetime-local", kind)

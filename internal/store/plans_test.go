@@ -640,7 +640,7 @@ func (f *federationQueries) makeRemoteActors() {
 // remoteAccountRefetched checks that a remote account is stored again as it
 // is fetched.
 func (f *federationQueries) remoteAccountRefetched(t *testing.T) {
-	s, q, must, remote, a1, a2 := f.s, f.q, f.must, f.remote, f.a1, f.a2
+	s, q, must, remote, a1 := f.s, f.q, f.must, f.remote, f.a1
 
 	if again := remote("far.example", "a1", "https://far.example/shared"); again != a1 {
 		t.Errorf("UpsertRemoteActor made %d for the account %d", again, a1)
@@ -662,14 +662,8 @@ func (f *federationQueries) remoteAccountRefetched(t *testing.T) {
 	if byKey, err := q.RemoteActorByKeyID(t.Context(), got.KeyID); err != nil || byKey.ID != a1 {
 		t.Errorf("RemoteActorByKeyID = %+v, %v", byKey, err)
 	}
-	if n := must(q.TouchRemoteActor(t.Context(), storedb.TouchRemoteActorParams{UsedAt: 5, ID: a1})); n != 1 {
-		t.Error("TouchRemoteActor changed no row")
-	}
 	if got, err := q.RemoteActorByID(t.Context(), a1); err != nil || got.UsedAt != 10 {
-		t.Errorf("used_at moved back to %d, %v", got.UsedAt, err)
-	}
-	if ids, err := q.RemoteActorIDsOfDomain(t.Context(), storedb.RemoteActorIDsOfDomainParams{KeyFrom: "example.far.", KeyTo: "example.far/", AfterKey: "example.far.", AfterID: a1, Max: 5}); err != nil || len(ids) != 1 || ids[0].ID != a2 {
-		t.Errorf("RemoteActorIDsOfDomain = %v, %v; want %d", ids, err, a2)
+		t.Errorf("RemoteActorByID = %+v, %v, want it used at 10", got, err)
 	}
 }
 
@@ -718,7 +712,7 @@ func (f *federationQueries) followersPagedAndReplaced(t *testing.T) {
 // followersFoundAndRemoved finds the followers made by
 // followersPagedAndReplaced, and removes them one at a time and by host.
 func (f *federationQueries) followersFoundAndRemoved(t *testing.T) {
-	q, must, want, noRow, a2, a3 := f.q, f.must, f.want, f.noRow, f.a2, f.a3
+	q, must, noRow, a2, a3 := f.q, f.must, f.noRow, f.a2, f.a3
 
 	_, err := q.FollowerOfBlogByPublicID(t.Context(), storedb.FollowerOfBlogByPublicIDParams{PublicID: "f2", BlogID: 2})
 	noRow(t, "FollowerOfBlogByPublicID of another blog's follower", err)
@@ -726,7 +720,6 @@ func (f *federationQueries) followersFoundAndRemoved(t *testing.T) {
 		f.ActorID != a2 || f.Iri != "https://far.example/users/a2" || f.Handle != "a2@far.example" || f.FollowIri == "" {
 		t.Errorf("FollowerOfBlogByPublicID = %+v, %v; want the second follower", f, err)
 	}
-	want(t, "CountFollowersOfHost", mustCount(q.CountFollowersOfHost(t.Context(), "far.example")), 2)
 	_, err = q.DeleteFollowerOfBlog(t.Context(), storedb.DeleteFollowerOfBlogParams{PublicID: "f2", BlogID: 2})
 	noRow(t, "DeleteFollowerOfBlog of another blog's follower", err)
 	if got, err := q.DeleteFollowerOfBlog(t.Context(), storedb.DeleteFollowerOfBlogParams{PublicID: "f2", BlogID: 1}); err != nil || got.ActorID != a2 {
@@ -980,9 +973,6 @@ func (f *federationQueries) reactions(t *testing.T) {
 	if n := must(q.ReactionsFull(t.Context(), storedb.ReactionsFullParams{PostID: 1, Number: 1, Kind: "like", Max: 2})); n != 0 {
 		t.Error("an object with one like is full at 2")
 	}
-	if r, err := q.ReactionByActivity(t.Context(), storedb.ReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a5}); err != nil || r.Kind != "like" {
-		t.Errorf("ReactionByActivity = %+v, %v", r, err)
-	}
 	_, err = q.DeleteReactionByActivity(t.Context(), storedb.DeleteReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a6})
 	noRow(t, "an Undo by another account", err)
 	if r, err := q.DeleteReactionByActivity(t.Context(), storedb.DeleteReactionByActivityParams{ActivityIri: "https://x.example/like/" + strconv.FormatInt(a5, 10), ActorID: a5}); err != nil || r.Kind != "like" || r.PostID != 1 || r.Number != 1 {
@@ -1157,7 +1147,12 @@ func (f *federationQueries) accountSweep(t *testing.T) {
 	if n, err := q.DeleteRemoteActorByIRI(t.Context(), "https://far.example/users/a1"); err != nil || n != 1 {
 		t.Errorf("DeleteRemoteActorByIRI = %d, %v", n, err)
 	}
-	want(t, "followers of far.example left", mustCount(q.CountFollowersOfHost(t.Context(), "far.example")), 1)
+	var left int64
+	if err := s.DB().QueryRowContext(t.Context(), `SELECT count(*) FROM followers AS f
+		JOIN remote_actors AS a ON a.id = f.actor_id WHERE a.host = 'far.example'`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "followers of far.example left", left, 1)
 }
 
 // mustCount returns n, and panics on an error, for a count a test reads
@@ -1202,7 +1197,6 @@ func TestFederationQueryPlans(t *testing.T) {
 			"DeadHosts":                "remote_hosts_by_failing_days (failing_days>?)",
 			"FederationDomainsOfList":  "federation_domains_by_list (list=? AND domain>?)",
 			"DeleteUnusedRemoteActors": "remote_actors_by_used (used_at<?)",
-			"RemoteActorIDsOfDomain":   "remote_actors_by_host_key (host_key>? AND host_key<?)",
 			"EraseDepartedKeys":        "local_actors_departed_keyed",
 		},
 	} {

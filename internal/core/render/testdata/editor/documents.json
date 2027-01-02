@@ -843,6 +843,30 @@
                 }
               ],
               "text": "https://e.org/#frag"
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "hashtag",
+              "attrs": {
+                "text": "می‌خواهم"
+              }
+            },
+            {
+              "type": "text",
+              "text": " "
+            },
+            {
+              "type": "hashtag",
+              "attrs": {
+                "text": "می"
+              }
+            },
+            {
+              "type": "text",
+              "text": "‌ x"
             }
           ]
         }

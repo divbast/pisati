@@ -63,6 +63,7 @@ func TestGopherRecordsExchanges(t *testing.T) {
 	})
 	g.Done(t.Context(), gopherserver.Exchange{Outcome: gopherserver.Malformed, Code: gopher.CodeUnavailable, Bytes: 50})
 	g.Done(t.Context(), gopherserver.Exchange{Outcome: gopherserver.TimedOut, Took: 10 * time.Second})
+	g.AcceptFailed(errors.New("too many open files"), 10*time.Millisecond)
 
 	all := samples(t, scrape(t, p))
 	for _, tc := range []struct {
@@ -100,6 +101,7 @@ func TestGopherRecordsExchanges(t *testing.T) {
 		{"msg": "gopher request answered", "kind": "search", "outcome": "failed", "selector": "/search", "code": 2.0, "bytes": 40.0, "duration": "2s"},
 		{"msg": "gopher request answered", "kind": "none", "outcome": "malformed", "code": 1.0, "bytes": 50.0, "duration": "0s"},
 		{"msg": "gopher request answered", "kind": "none", "outcome": "timed_out", "bytes": 0.0, "duration": "10s"},
+		{"msg": "a new gopher connection could not be accepted, so Pisati waits and tries again", "wait": "10ms", "error": "too many open files"},
 	}
 	if len(records) != len(want) {
 		t.Fatalf("Gopher logged %d records, want %d:\n%s", len(records), len(want), logged.String())
@@ -109,7 +111,7 @@ func TestGopherRecordsExchanges(t *testing.T) {
 		level := rec["level"]
 		delete(rec, "level")
 		wantLevel := "INFO"
-		if want[i]["msg"] == "gopher handler panicked" {
+		if want[i]["msg"] != "gopher request answered" {
 			wantLevel = "ERROR"
 		}
 		if level != wantLevel || len(rec) != len(want[i]) {

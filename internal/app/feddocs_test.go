@@ -51,7 +51,7 @@ func newFedDocsWorld(t *testing.T) *fedDocsWorld {
 	var err error
 	w.fed, err = app.NewFederation(app.FederationDeps{
 		Store: w.s, Keyring: w.keys, Clock: w.now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
-		Base: baseURL(t, httpsBase), Mode: site.ModeMulti, NewKey: fedDocsKey,
+		Base: baseURL(t, httpsBase), NewKey: fedDocsKey,
 	})
 	if err != nil {
 		t.Fatalf("NewFederation: %v", err)
@@ -608,6 +608,30 @@ func TestWebFingerResources(t *testing.T) {
 	}
 	if profile != httpsBase+"/" || only.blog.Name.String() != "solo" {
 		t.Errorf("single mode's profile page is %q, want the root", profile)
+	}
+}
+
+// TestWebFingerReportsASiteWithNoAddress: at a site whose actors have no
+// addresses, a lookup is missing while federation is off, and the
+// server's fault while it is on.
+func TestWebFingerReportsASiteWithNoAddress(t *testing.T) {
+	t.Parallel()
+	w := newFedDocsWorld(t)
+	fed := must[*app.Federation](t)(app.NewFederation(app.FederationDeps{
+		Store: w.s, Keyring: w.keys, Clock: w.now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
+		Base: baseURL(t, localBase), NewKey: fedDocsKey,
+	}))
+	docs := must[*app.FedDocs](t)(app.NewFedDocs(app.FedDocsDeps{
+		Store: w.s, Federation: fed, Reading: w.reading, Base: baseURL(t, localBase), Mode: site.ModeMulti, Clock: w.now,
+		Version: fedDocsVersion, ReadTheRest: testReadTheRest,
+	}))
+	r := must[webfinger.Resource](t)(webfinger.ParseResource("acct:ann@blog.example"))
+	if _, err := docs.WebFinger(t.Context(), r); !isNotFound(err) {
+		t.Errorf("with federation off: %v, want *app.NotFoundError", err)
+	}
+	w.on(t) // through the world's own Federation, which has an address
+	if _, err := docs.WebFinger(t.Context(), r); !errors.Is(err, federation.ErrOrigin) {
+		t.Errorf("with federation on: %v, want ErrOrigin", err)
 	}
 }
 

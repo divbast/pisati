@@ -7,19 +7,21 @@ import { emphasis, letter, marking, ordered } from "./marking.ts";
 // Keep these boundaries and the rune count in sync with render's
 // hashtagParser, mentionParser and MaxTagRunes.
 const maxTagRunes = 100;
-const tagRune = /[\p{L}\p{M}\p{Nd}_]/u;
+const tagGoesOn = /^\u200C?[\p{L}\p{M}\p{Nd}_]/u;
 
 function opens(prev: string): boolean {
   return prev === "" || /[\p{White_Space}([{"'“‘«「（]/u.test(prev);
 }
 
-/** Whether the renderer would read exactly this tag, without its #. */
+/** Whether the renderer would read exactly this tag, without its #. A
+ * non-joiner goes on with the tag only when a tag's character follows it,
+ * so next holds both. */
 export function isTagHere(prev: string, text: string, next: string): boolean {
   return (
     opens(prev) &&
-    !tagRune.test(next) &&
+    !tagGoesOn.test(next) &&
     text.length <= maxTagRunes * 2 &&
-    /^[\p{L}\p{M}\p{Nd}_]+$/u.test(text) &&
+    /^[\p{L}\p{M}\p{Nd}_]+(?:\u200C[\p{L}\p{M}\p{Nd}_]+)*$/u.test(text) &&
     /\p{L}/u.test(text) &&
     Array.from(text).length <= maxTagRunes
   );
@@ -74,7 +76,13 @@ function boundary(parent: PMNode, index: number, previous: boolean): string {
   const other = parent.maybeChild(previous ? index - 1 : index + 1) ?? undefined;
   if (!Mark.sameSet(node.marks, other?.marks ?? [])) return previous ? "*" : closing(parent, index);
   if (other === undefined || other.type.name === "hardBreak") return "";
-  if (other.isText) return (previous ? /.$/u : /^./u).exec(other.textContent)?.[0] ?? "";
+  if (other.isText) {
+    const [found = ""] = (previous ? /.$/u : /^\u200C?./u).exec(other.textContent) ?? [];
+    // A non-joiner alone: what comes after it says whether a tag goes on.
+    if (!previous && other.textContent === "\u200C")
+      return found + boundary(parent, index + 1, previous);
+    return found;
+  }
   if (previous) return "*";
   switch (other.type.name) {
     case "hashtag":

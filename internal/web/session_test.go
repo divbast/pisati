@@ -369,23 +369,35 @@ func TestSessionMiddlewareServesWhenTheTouchFails(t *testing.T) {
 
 // TestSessionMiddlewareQuietWhenTheClientIsGone checks a request whose
 // context has ended, its client gone, is answered with nothing and logged
-// nowhere.
+// nowhere, whatever error its load ends with: the context's, or, as with
+// a store closed first, one that says nothing of it, as SQLite's own does
+// when the context ends during a statement.
 func TestSessionMiddlewareQuietWhenTheClientIsGone(t *testing.T) {
 	t.Parallel()
-	st := newSite(t, newStore(t), "https://blog.example", time.Now)
-	c := st.renew(t)
-	gone, cancel := context.WithCancel(t.Context())
-	cancel()
+	for name, closed := range map[string]bool{"the context's error": false, "the store's own error": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := newSite(t, newStore(t), "https://blog.example", time.Now)
+			c := st.renew(t)
+			if closed {
+				if err := st.store.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			gone, cancel := context.WithCancel(t.Context())
+			cancel()
 
-	resp, got, logged := st.serve(gone, t, &c)
-	if got.called {
-		t.Error("the handler ran for a request whose client had gone")
-	}
-	if resp.Code != http.StatusOK || resp.Body.Len() != 0 || len(resp.Header()) != 0 {
-		t.Errorf("wrote status %d, %d bytes and headers %v; want nothing written", resp.Code, resp.Body.Len(), resp.Header())
-	}
-	if logged != "" {
-		t.Errorf("logged for a request whose client had gone:\n%s", logged)
+			resp, got, logged := st.serve(gone, t, &c)
+			if got.called {
+				t.Error("the handler ran for a request whose client had gone")
+			}
+			if resp.Code != http.StatusOK || resp.Body.Len() != 0 || len(resp.Header()) != 0 {
+				t.Errorf("wrote status %d, %d bytes and headers %v; want nothing written", resp.Code, resp.Body.Len(), resp.Header())
+			}
+			if logged != "" {
+				t.Errorf("logged for a request whose client had gone:\n%s", logged)
+			}
+		})
 	}
 }
 

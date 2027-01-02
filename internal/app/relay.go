@@ -51,11 +51,16 @@ func (s SMTPRelay) Open(ctx context.Context) (RelayConn, error) {
 	return c, nil
 }
 
+// codeClosing is the code of a relay that is closing the connection.
+const codeClosing = 421
+
 // outcomeOf returns what a send that returned err came to for its
 // recipient: Accepted for none; Unsendable for an address that needs
 // SMTPUTF8 on a relay without it; for the relay's refusal, what
 // mail.Judge says of its class at its stage; and RelayFault for any other
-// failure, such as a connection lost, which counts against no recipient.
+// failure, such as a connection lost, and for the code 421, with which a
+// relay says it is closing whoever the recipient is (RFC 5321, section
+// 4.2.1). A RelayFault counts against no recipient.
 func outcomeOf(err error) mail.Outcome {
 	if err == nil {
 		return mail.Accepted{}
@@ -63,7 +68,7 @@ func outcomeOf(err error) mail.Outcome {
 	if errors.Is(err, relay.ErrNoSMTPUTF8) {
 		return mail.Unsendable{}
 	}
-	if r, ok := errors.AsType[*relay.RefusalError](err); ok {
+	if r, ok := errors.AsType[*relay.RefusalError](err); ok && r.Reply.Code != codeClosing {
 		return mail.Judge(r.Reply.Class(), r.Stage)
 	}
 	return mail.RelayFault{}

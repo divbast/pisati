@@ -46,9 +46,10 @@ func (p Providers) Metrics() http.Handler {
 //     did;
 //   - http.response.status_code: the status sent, which is 200 when the
 //     handler wrote none. A handler that panics before writing one is
-//     recorded as 500, which httpx.Recover then sends, with one exception:
-//     a panic with http.ErrAbortHandler, which Recover lets abort the
-//     response unanswered, is recorded as 500 all the same.
+//     recorded as 500, which httpx.Recover then sends. A panic with
+//     http.ErrAbortHandler, which Recover lets abort the response, is
+//     recorded as 500 too, though that status was never sent: the client
+//     only sees the connection end.
 //
 // Neither holds the request's path, query or headers, or the client's
 // address, so a client can neither add a series nor put its data in a

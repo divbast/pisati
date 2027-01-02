@@ -191,6 +191,10 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 		if err != nil {
 			return err
 		}
+		own, err := siteSettingsIn(ctx, q)
+		if err != nil {
+			return err
+		}
 		row, err = find(q)
 		switch {
 		case err == nil:
@@ -199,7 +203,7 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 			return fmt.Errorf("a blog cannot be read from the database: %w", err)
 		}
 		if found {
-			if on, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing); err != nil {
+			if on, err = federatesBy(set, own, row.Visibility, row.State, row.Standing); err != nil {
 				return err
 			}
 		}
@@ -699,13 +703,18 @@ func (d *FedDocs) PostPage(ctx context.Context, ref federation.ObjectRef) (strin
 // WebFinger answers the lookup of r: the blog named by its handle, its
 // page or its actor, and the site by its own handle or its actor. It is
 // *NotFoundError for any other, and for a blog that is not on the fediverse.
+// An address of the site that no actor can be at is the server's fault
+// while federation is on.
 func (d *FedDocs) WebFinger(ctx context.Context, r webfinger.Resource) ([]byte, error) {
 	if err := d.Made(); err != nil {
 		return nil, err
 	}
 	addrs, err := d.addrs()
 	if err != nil {
-		return nil, &NotFoundError{}
+		if _, off := d.federating(ctx); off != nil {
+			return nil, off
+		}
+		return nil, err
 	}
 	host := d.base.Hostname()
 	var find func(*storedb.Queries) (blogRow, error)
@@ -948,11 +957,14 @@ func (d *FedDocs) postActivity(ctx context.Context, row storedb.Outbox, at time.
 	if err != nil {
 		return activitypub.Activity{}, err
 	}
-	o, err := d.postObject(ctx, fb, row.Number.Int64, func(*storedb.Queries) (postFacts, error) {
+	// The facts are read again in the transaction its text is read in: the
+	// post may have changed since, or moved to another blog.
+	o, err := d.postObject(ctx, fb, row.Number.Int64, func(q *storedb.Queries) (postFacts, error) {
+		p, err := q.PostObject(ctx, row.PostID.Int64)
 		return postFacts{
 			ID: p.ID, BlogID: p.BlogID, Number: p.ObjectNumber, BlogPublic: p.BlogPublicID, Kind: p.Kind, State: p.State,
 			Published: p.ObjectPublishedAt,
-		}, nil
+		}, err
 	})
 	if absent(err) {
 		return activitypub.Activity{}, ErrNothingToSend

@@ -325,6 +325,7 @@ func TestAPINeverSeesTheSession(t *testing.T) {
 func TestOuterRefusalsAreProblems(t *testing.T) {
 	testtier.Slow(t)
 	s := newSite(t)
+	s.stopClock()
 	s.serve(t)
 	crossSite := map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}
 	a := call(t, s, apiCall{method: http.MethodPost, path: "/api/v1/blogs/" + someID + "/posts", header: crossSite})

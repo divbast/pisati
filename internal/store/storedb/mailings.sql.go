@@ -139,7 +139,7 @@ func (q *Queries) AdminRecipientsAfter(ctx context.Context, arg AdminRecipientsA
 }
 
 const chunkRecipients = `-- name: ChunkRecipients :many
-SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id
+SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY tries, id
 `
 
 type ChunkRecipientsParams struct {
@@ -155,7 +155,8 @@ type ChunkRecipientsRow struct {
 }
 
 // ChunkRecipients returns the recipients of the chunk chunk of the
-// mailing mailing_id not yet settled, in the order they were stored.
+// mailing mailing_id not yet settled, those tried least first, so that one
+// the relay fails at never keeps the others from being sent.
 func (q *Queries) ChunkRecipients(ctx context.Context, arg ChunkRecipientsParams) ([]ChunkRecipientsRow, error) {
 	rows, err := q.db.QueryContext(ctx, chunkRecipients, arg.MailingID, arg.Chunk)
 	if err != nil {
@@ -648,26 +649,6 @@ func (q *Queries) PostMailSkip(ctx context.Context, id int64) (int64, error) {
 	var mail_skip int64
 	err := row.Scan(&mail_skip)
 	return mail_skip, err
-}
-
-const retryChunkRecipients = `-- name: RetryChunkRecipients :execrows
-UPDATE mailing_recipients SET tries = tries + 1 WHERE mailing_id = ? AND chunk = ?
-`
-
-type RetryChunkRecipientsParams struct {
-	MailingID int64
-	Chunk     int64
-}
-
-// RetryChunkRecipients counts one more try of every recipient left in the
-// chunk chunk of the mailing mailing_id, which waits for mail to be on
-// again, and returns how many rows it changed.
-func (q *Queries) RetryChunkRecipients(ctx context.Context, arg RetryChunkRecipientsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, retryChunkRecipients, arg.MailingID, arg.Chunk)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const retryMailingRecipient = `-- name: RetryMailingRecipient :execrows

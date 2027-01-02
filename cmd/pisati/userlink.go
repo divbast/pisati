@@ -110,6 +110,9 @@ func (c userResetCmd) Run(ctx context.Context, h Host) error {
 				"(auth.password_sign_in) and %s still has a passkey or a link to the OIDC provider to sign in with, so "+
 				"the link would set up nothing. Run pisati user reset %s --methods instead, which resets every way %s "+
 				"signs in", u, u, u, u)
+		case errors.Is(err, app.ErrResetNotSetUp):
+			return fmt.Errorf("the account %s is not set up yet, so it has no password to reset. Run pisati user reset %s "+
+				"--methods instead, which makes a new link to set it up", u, u)
 		case errors.Is(err, app.ErrResetNoPassword):
 			return fmt.Errorf("the password of %s cannot be reset alone, because %s has no password. Run pisati user "+
 				"reset %s --methods instead, which resets every way %s signs in", u, u, u, u)

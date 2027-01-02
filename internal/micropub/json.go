@@ -110,7 +110,7 @@ func properties(raw jsontext.Value, shape syntax) (Properties, bool) {
 		if shape != createValues && data.Kind() != '[' {
 			return nil, false
 		}
-		if name == "access_token" {
+		if isCredential(name) {
 			continue
 		}
 		list, all := values(data, name)

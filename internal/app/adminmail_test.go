@@ -267,6 +267,17 @@ func TestAdminMailOffRefused(t *testing.T) {
 	}
 }
 
+// TestAdminMailAsksWhoFirst: a message by no admin is refused for that
+// before anything else, so that it does not tell whether mail is on.
+func TestAdminMailAsksWhoFirst(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	n, err := w.adminMail(t, false).Queue(t.Context(), app.ByAdmin{}, "", nil, app.ToEveryAccount())
+	if !isNotFound(err) || n != 0 {
+		t.Errorf("Queue by no admin = %d, %v; want 0, *app.NotFoundError", n, err)
+	}
+}
+
 // TestAdminMailLog: queueing logs one line, naming the operator and the
 // count, and never the subject or the text.
 func TestAdminMailLog(t *testing.T) {

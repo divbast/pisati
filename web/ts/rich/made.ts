@@ -74,6 +74,7 @@ export const handMade: readonly Made[] = [
   made("email", p(t("x@example.org"))),
   made("code mailbox", p(t("foo"), t("a@e.org", code), t("bar"))),
   made("formula mailbox", p(t("foo"), math("a@e.org"), t("bar"))),
+  made("mailbox after code", p(t("foo"), t("b", code), t("a@e.org", bold, code))),
   made("padded maths", source("codeBlock", "x", " math ")),
   made("maths suffix", source("codeBlock", "x", "math extra")),
   made("digit", p(math("x"), t("2"))),

@@ -163,9 +163,7 @@ type AccountsDeps struct {
 	Jobs     Jobs
 	Core     *render.Renderer
 	// Keyring opens the addresses an export holds: the account's own, and
-	// its blogs' reply-to and subscribers. It may be nil for Accounts that
-	// never export, as the command line's do: an export of an account that
-	// holds an address then fails, as a bug.
+	// its blogs' reply-to and subscribers.
 	Keyring *crypto.Keyring
 	// Mode is the site's mode: in single mode, no account is made once
 	// the site has one. The zero Mode is multi.
@@ -197,7 +195,7 @@ type Accounts struct {
 	jobs Jobs
 	// core finds the tags of the posts an export holds.
 	core *render.Renderer
-	// keys opens the addresses an export holds; nil for none.
+	// keys opens the addresses an export holds.
 	keys *crypto.Keyring
 	// mode is the site's mode.
 	mode site.Mode
@@ -217,7 +215,7 @@ type siteProvider struct {
 
 // NewAccounts returns the Accounts d describes, or an error naming each of
 // d's fields that is missing: a store Open did not return, or a nil
-// Sessions, SecurityLog, Clock, Rand or Logger; an error for a Provider
+// Sessions, SecurityLog, Clock, Rand, Logger, Core or Keyring; an error for a Provider
 // with an issuer but no name of 1 to config.MaxProviderNameChars
 // characters of text, which config refuses; and one for Ways that name
 // another provider than Provider, or one when Provider names none.
@@ -243,6 +241,9 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	if d.Core == nil {
 		errs = append(errs, errors.New("app.NewAccounts was given no core renderer, "+bug))
+	}
+	if d.Keyring == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no keyring, "+bug))
 	}
 	var provider siteProvider
 	// The issuer as NewOIDC spells it, which is what a link stores.
@@ -340,11 +341,12 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // beside a new password may have one: its authenticator app, or a passkey
 // or a provider that proves two factors without the password it has; any
 // other, one with a password alone or with no password, is a *ConflictError
-// wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor or
-// ErrResetNoPassword, which say which, and ResetMethods serves it; so is
+// wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor,
+// ErrResetNoPassword or, for one with no way to sign in at all,
+// ErrResetNotSetUp, which say which, and ResetMethods serves it; so is
 // one whose link would set up nothing while the site lets an account
 // sign in as its ways say, as PasswordResetSetsUpNothing says, through
-// ErrResetSetsUpNothing, which is judged before the other two. An
+// ErrResetSetsUpNothing, which is judged before the others. An
 // account turned off, which could not use the link, is a *ConflictError
 // wrapping ErrResetTurnedOff, and no account u a *NotFoundError. A k that is
 // none of the kinds, an at that is none of the times, and an actor but the
@@ -414,6 +416,8 @@ func (a *Accounts) resetPasswordRefusal(found account.Account) error {
 	switch {
 	case kept:
 		return nil
+	case found.Missing() == account.MissingFirstMethod:
+		return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetNotSetUp)
 	case !found.Methods.Password:
 		return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetNoPassword)
 	}
@@ -1171,6 +1175,53 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 			return ended, nil
 		}
 	}
+}
+
+// AcknowledgeLog accepts, by, that the security log of the account u was
+// changed outside Pisati: its chain holds again from a new entry on, which
+// says so, and the entries before it stay, not proven. It returns false,
+// and changes nothing, when the log holds. No account u is a
+// *NotFoundError. Only the operator with the command line may, as by: any
+// other actor is a bug, and an error.
+func (a *Accounts) AcknowledgeLog(ctx context.Context, by Actor, u account.Username) (bool, error) {
+	if by != ActorOperatorCLI {
+		return false, fmt.Errorf("app.Accounts.AcknowledgeLog was given the actor %d, which may not acknowledge a "+
+			"security log, %s", by, bug)
+	}
+	did := false
+	err := a.change(ctx, u, func(_ *sql.Tx, _ *storedb.Queries, log *logTx, acct account.Account) error {
+		var err error
+		did, err = log.acknowledge(ctx, acct, by)
+		return err
+	})
+	return did && err == nil, err
+}
+
+// AcknowledgeLogs acknowledges, by, the security log of every account
+// whose log does not hold, as AcknowledgeLog does, each in a transaction
+// of its own, in the order of their usernames; calls each with the
+// account's username after each; and returns how many it acknowledged. It
+// takes the write lock only for those. It stops at the first error, its
+// own or each's, and returns it with how many it had acknowledged.
+func (a *Accounts) AcknowledgeLogs(ctx context.Context, by Actor, each func(account.Username) error) (int, error) {
+	n := 0
+	err := a.List(ctx, func(acct account.Account) error {
+		var found chainFound
+		if err := a.store.InReadTx(ctx, func(q *storedb.Queries) error {
+			var err error
+			found, err = a.log.checkIn(ctx, q, acct.ID)
+			return err
+		}); err != nil || !found.broken {
+			return err
+		}
+		did, err := a.AcknowledgeLog(ctx, by, acct.Username)
+		if err != nil || !did {
+			return err
+		}
+		n++
+		return each(acct.Username)
+	})
+	return n, err
 }
 
 // signOut ends every session of the account id, whose public ID is

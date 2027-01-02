@@ -94,14 +94,20 @@ function candidate(state: EditorState, pos: number, finish: boolean) {
     return null;
   const source = node.textContent;
   const tag = source.startsWith("#");
-  const word = (tag ? /^#[\p{L}\p{M}\p{Nd}_]+/u : /^@[\w.-]+@[\w.-]*[\w-]/u).exec(source)?.[0];
+  const word = (
+    tag ? /^#[\p{L}\p{M}\p{Nd}_]+(?:\u200C[\p{L}\p{M}\p{Nd}_]+)*/u : /^@[\w.-]+@[\w.-]*[\w-]/u
+  ).exec(source)?.[0];
   if (word === undefined) return null;
   const end = pos + word.length;
   const { from, to } = state.selection;
-  // A dot may start another host label, even after a valid address.
-  const typingEnd = !tag && source[word.length] === "." ? end + 1 : end;
+  // A dot may start another host label, even after a valid address, and a
+  // non-joiner the rest of a Persian word.
+  const typingEnd = source[word.length] === (tag ? "\u200C" : ".") ? end + 1 : end;
   if (!finish && from === to && from > pos && from <= typingEnd) return null;
-  const text = (tag ? tagAt : mentionAt)(word, source.slice(word.length).match(/^./u)?.[0] ?? "");
+  const text = (tag ? tagAt : mentionAt)(
+    word,
+    source.slice(word.length).match(/^\u200C?./u)?.[0] ?? "",
+  );
   if (text === undefined) return null;
   const atom = state.schema.node(tag ? "hashtag" : "mention", { text }, undefined, node.marks);
   const made = state.tr.replaceWith(pos, end, atom).doc.resolve(pos);

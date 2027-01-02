@@ -32,7 +32,7 @@ export function refusal(
       i++;
       if (i === tex.length) return "unfinished";
     } else if (c === "$") {
-      if (inline || (i > 0 && (tex[i + 1] === "$" || i + 1 === tex.length))) return "not-one";
+      if (inline || tex[i + 1] === "$" || i + 1 === tex.length) return "not-one";
     } else if (inline && i + 1 === tex.length && /[ \t]/u.test(c ?? "")) return "unfinished";
   }
   return "";

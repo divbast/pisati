@@ -32,7 +32,9 @@ const (
 // a mail client may not let them inherit the body's colour.
 const textElements = "h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,td,th,caption"
 
-// stylesheet returns the stylesheet of an HTML message in p's colours:
+// stylesheet returns the stylesheet of an HTML message in p's colours, with
+// light and dark, the rules of highlighted code in each, "" for a message
+// that holds no code:
 // rules for douceur's inliner to inline, then one prefers-color-scheme
 // block with the dark colours, which the inliner leaves in the head,
 // every declaration !important, so it wins over the inlined light ones.
@@ -43,13 +45,13 @@ const textElements = "h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,td,th,c
 // gets bgcolor, and table cells get align="start", a value no client
 // reads, so their inline text-align: start decides; th would centre
 // without it.
-func stylesheet(p mail.Palette) string {
+func stylesheet(p mail.Palette, light, dark string) string {
 	var b strings.Builder
 	l, d := p.Light, p.Dark
 	rule := func(selector string, declarations ...string) {
 		b.WriteString(selector + "{" + strings.Join(declarations, ";") + "}\n")
 	}
-	dark := func(selector string, declarations ...string) {
+	inDark := func(selector string, declarations ...string) {
 		rule(selector, strings.Join(declarations, " !important;")+" !important")
 	}
 	rule("html", "color-scheme:light dark")
@@ -74,17 +76,17 @@ func stylesheet(p mail.Palette) string {
 	rule("hr", "border:0", "border-top:1px solid "+l.Rule, "margin:24px 0")
 	rule("img", "max-width:100%", "height:auto")
 	rule("footer p", "font-size:14px", "color:"+l.Muted)
-	b.WriteString(codeLight)
+	b.WriteString(light)
 	b.WriteString("@media (prefers-color-scheme: dark){\n")
-	dark("body", "background-color:"+d.Canvas, "color:"+d.Text)
-	dark(textElements, "color:"+d.Text)
-	dark("a", "color:"+d.Accent)
-	dark("blockquote", "border-left-color:"+d.Rule)
-	dark("pre", "border-color:"+d.Rule)
-	dark("td,th", "border-bottom-color:"+d.Rule)
-	dark("hr", "border-top-color:"+d.Rule)
-	dark("footer p", "color:"+d.Muted)
-	b.WriteString(codeDark)
+	inDark("body", "background-color:"+d.Canvas, "color:"+d.Text)
+	inDark(textElements, "color:"+d.Text)
+	inDark("a", "color:"+d.Accent)
+	inDark("blockquote", "border-left-color:"+d.Rule)
+	inDark("pre", "border-color:"+d.Rule)
+	inDark("td,th", "border-bottom-color:"+d.Rule)
+	inDark("hr", "border-top-color:"+d.Rule)
+	inDark("footer p", "color:"+d.Muted)
+	b.WriteString(dark)
 	b.WriteString("}\n")
 	return b.String()
 }

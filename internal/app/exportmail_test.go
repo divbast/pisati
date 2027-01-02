@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,7 @@ func TestExportHoldsMail(t *testing.T) {
 	w.mail.change(t, ana.acct.ID, "remove", "", "old-ana@example.org")
 	w.mail.change(t, bob.acct.ID, "add", "bob@example.org", "")
 	w.publicBlog(t, ana)
+	w.mail.exec(t, `UPDATE blogs SET title = 'Ana writes' WHERE id = ?`, int64(ana.blog.ID))
 	w.save(t, ana, app.NewsletterForm{On: true, Format: "text", Length: "excerpt", Hold: "30", Postal: "1 Example Road, Town"})
 	w.mail.replyTo(t, int64(ana.blog.ID), "reply@example.org")
 	notes, err := w.blogs.Make(t.Context(), w.sess(t, ana), "notes")
@@ -123,10 +125,19 @@ func TestExportHoldsMail(t *testing.T) {
 		}
 	}
 
-	if got := w.exportOf(t, bob).document(t).Email; got == nil || *got != (exportedEmail{Address: "bob@example.org"}) {
+	bobs := w.exportOf(t, bob).document(t)
+	if got := bobs.Email; got == nil || *got != (exportedEmail{Address: "bob@example.org"}) {
 		t.Errorf("a waiting address: email = %+v, want bob@example.org, not confirmed", got)
 	}
+	if got, want := bobs.Subscriptions, []exportedSubscription{
+		{Blog: "ana", Title: "Ana writes", Subscribed: at.Add(time.Hour)},
+	}; !slices.Equal(got, want) {
+		t.Errorf("bob's subscriptions = %+v, want %+v", got, want)
+	}
 	none := w.exportOf(t, carol)
+	if got := none.document(t).Subscriptions; got == nil || len(got) != 0 {
+		t.Errorf("carol's subscriptions = %#v, want an empty list", got)
+	}
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(none.files["account.json"], &doc); err != nil {
 		t.Fatal(err)

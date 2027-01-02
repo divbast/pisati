@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,7 @@ type observer struct {
 	mu                      sync.Mutex
 	opened, closed, refused int
 	done                    []gopherserver.Exchange
+	waits                   []time.Duration
 }
 
 func (o *observer) Opened() {
@@ -76,6 +78,12 @@ func (o *observer) Done(_ context.Context, e gopherserver.Exchange) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.done = append(o.done, e)
+}
+
+func (o *observer) AcceptFailed(_ error, wait time.Duration) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.waits = append(o.waits, wait)
 }
 
 // counts returns how often Opened, Closed and Refused were called.
@@ -626,6 +634,31 @@ func TestShutdownClosesAnsweredConnections(t *testing.T) {
 	})
 }
 
+// TestAnsweredConnectionIsClosed: a client that takes its answer and never
+// closes holds its slot for 5 s, not for the whole exchange's time.
+func TestAnsweredConnectionIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		obs := &observer{}
+		ln := newPipeListener()
+		ln.halfClose = true
+		start(t, options(text("hello\n", nil), obs), ln)
+		c := ln.dial(t)
+		began := time.Now()
+		b := ask(t, c, "/a\r\n")
+		if took := time.Since(began); took != 5*time.Second {
+			t.Errorf("the server closed after %v, want 5s", took)
+		}
+		synctest.Wait()
+		obs.wantExchanges(t, gopherserver.Exchange{
+			Request: gopher.Request{Selector: "/a", Ask: gopher.Plain{}},
+			Outcome: gopherserver.Answered, Bytes: len(b),
+		})
+		if _, closed, _ := obs.counts(); closed != 1 {
+			t.Errorf("%d connections are told closed, want 1", closed)
+		}
+	})
+}
+
 func TestShutdownClosesWaitingConnections(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		got := make(chan gopher.Request, 1)
@@ -786,7 +819,8 @@ func TestServeAcceptErrors(t *testing.T) {
 	t.Run("a passing error is retried", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			ln := &failingListener{pipeListener: newPipeListener(), fails: 3}
-			start(t, options(text("hello\n", nil), &observer{}), ln)
+			obs := &observer{}
+			start(t, options(text("hello\n", nil), obs), ln)
 			began := time.Now()
 			b := ask(t, ln.dial(t), "/a\r\n")
 			if body, err := gophertest.ReadText(b); err != nil || body != "hello\n" {
@@ -794,6 +828,12 @@ func TestServeAcceptErrors(t *testing.T) {
 			}
 			if time.Since(began) == 0 {
 				t.Error("the server retried at once")
+			}
+			obs.mu.Lock()
+			defer obs.mu.Unlock()
+			want := []time.Duration{5 * time.Millisecond, 10 * time.Millisecond, 20 * time.Millisecond}
+			if !slices.Equal(obs.waits, want) {
+				t.Errorf("the observer was told of waits of %v, want %v", obs.waits, want)
 			}
 		})
 	})

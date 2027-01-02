@@ -37,30 +37,38 @@ const exportDate = "20060102"
 // exportDocument is account.json, the account's data as its export holds
 // it: its username, public ID, role and state, when it was made, the note
 // it wrote as it applied, left out when it wrote none, its email address,
-// left out when it has none, the names and dates
-// of its passkeys, its editor choice, its link to the site's provider, left out when it has
+// left out when it has none, the names and dates of its passkeys, its
+// editor choice, its link to the site's provider, left out when it has
 // none, the invites it made that still work, its live sessions, its live
-// tokens, and its security log within SecurityLogRetention, oldest first.
+// tokens, the blogs it subscribes to by email, the names of the blogs it
+// deleted, and its security log within
+// SecurityLogRetention, oldest first.
 // SecurityLogIntact is false when the log's chain does not hold, as when
-// the database was changed outside Pisati. It holds no secret: no hash,
+// the database was changed outside Pisati, and while it holds an entry
+// that is not proven, as the operator acknowledged such a change: then
+// LogProvenFrom is when the first entry after those happened, left out
+// when the chain does not hold again. It holds no secret: no hash,
 // key, code, token, credential ID or public key, and no provider's
 // account ID. Every time is in UTC.
 type exportDocument struct {
-	Username          string          `json:"username"`
-	PublicID          string          `json:"public_id"`
-	Role              string          `json:"role"`
-	State             string          `json:"state"`
-	Editor            string          `json:"editor"`
-	Created           time.Time       `json:"created"`
-	ApplicationNote   string          `json:"application_note,omitempty"`
-	Email             *exportEmail    `json:"email,omitempty"`
-	Passkeys          []exportPasskey `json:"passkeys"`
-	Provider          exportProvider  `json:"provider,omitzero"`
-	Invites           []exportInvite  `json:"invites"`
-	Sessions          []exportSession `json:"sessions"`
-	Tokens            []exportToken   `json:"tokens"`
-	SecurityLog       []exportEvent   `json:"security_log"`
-	SecurityLogIntact bool            `json:"security_log_intact"`
+	Username          string               `json:"username"`
+	PublicID          string               `json:"public_id"`
+	Role              string               `json:"role"`
+	State             string               `json:"state"`
+	Editor            string               `json:"editor"`
+	Created           time.Time            `json:"created"`
+	ApplicationNote   string               `json:"application_note,omitempty"`
+	Email             *exportEmail         `json:"email,omitempty"`
+	Passkeys          []exportPasskey      `json:"passkeys"`
+	Provider          exportProvider       `json:"provider,omitzero"`
+	Invites           []exportInvite       `json:"invites"`
+	Sessions          []exportSession      `json:"sessions"`
+	Tokens            []exportToken        `json:"tokens"`
+	Subscriptions     []exportSubscription `json:"subscriptions"`
+	DeletedBlogs      []string             `json:"deleted_blogs"`
+	SecurityLog       []exportEvent        `json:"security_log"`
+	SecurityLogIntact bool                 `json:"security_log_intact"`
+	LogProvenFrom     time.Time            `json:"security_log_proven_from,omitzero"`
 }
 
 // exportEmail is the account's email address as its export holds it: its
@@ -126,20 +134,31 @@ type exportToken struct {
 	Ends     time.Time `json:"ends"`
 }
 
+// exportSubscription is one blog the account subscribes to by email: its
+// name, its title, and when the subscription began. Its unsubscribe link,
+// which is a secret, is never exported.
+type exportSubscription struct {
+	Blog       string    `json:"blog"`
+	Title      string    `json:"title"`
+	Subscribed time.Time `json:"subscribed"`
+}
+
 // exportEvent is one event of the security log as the export shows it,
 // each value as the database spells it: when, what, the method of a
 // sign-in, the sign-in method a change added or removed, the detail its
 // kind names, who did it, and the browser and system of an event the
-// account made. A value the event has none of is left out.
+// account made, and that it is not proven, for one that is not. A value
+// the event has none of is left out.
 type exportEvent struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Method  string    `json:"method,omitempty"`
-	Factor  string    `json:"factor,omitempty"`
-	Detail  string    `json:"detail,omitempty"`
-	Actor   string    `json:"actor"`
-	Browser string    `json:"browser,omitempty"`
-	System  string    `json:"system,omitempty"`
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind"`
+	Method   string    `json:"method,omitempty"`
+	Factor   string    `json:"factor,omitempty"`
+	Detail   string    `json:"detail,omitempty"`
+	Actor    string    `json:"actor"`
+	Browser  string    `json:"browser,omitempty"`
+	System   string    `json:"system,omitempty"`
+	Unproven bool      `json:"unproven,omitempty"`
 }
 
 // DataExport is an account's export, as Export began it: account.json,
@@ -152,7 +171,7 @@ type DataExport struct {
 	at       time.Time
 	store    *store.Store
 	core     *render.Renderer
-	// keys opens the addresses the export holds; nil for none.
+	// keys opens the addresses the export holds.
 	keys *crypto.Keyring
 	// host is the site's host, which a blog's fediverse handle ends with,
 	// "" for none.
@@ -295,7 +314,7 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		Username: acct.Username.String(), PublicID: acct.PublicID.String(), Role: acct.Role.String(),
 		State: acct.State.String(), Created: acct.Created.UTC(),
 		Passkeys: []exportPasskey{}, Invites: []exportInvite{}, Sessions: []exportSession{}, Tokens: []exportToken{},
-		SecurityLog: []exportEvent{},
+		Subscriptions: []exportSubscription{}, DeletedBlogs: []string{}, SecurityLog: []exportEvent{},
 	}
 	note, err := q.ApplicationNote(ctx, int64(acct.ID))
 	if err != nil {
@@ -328,31 +347,21 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 	if err := gatherTokens(ctx, q, acct.ID, now, &doc); err != nil {
 		return exportDocument{}, err
 	}
-	events, found, err := a.log.allIn(ctx, q, acct.ID)
-	if err != nil {
+	if err := gatherSubscriptions(ctx, q, acct.ID, &doc); err != nil {
 		return exportDocument{}, err
 	}
-	ops.add(func(ctx context.Context) { a.log.report(ctx, found) })
-	doc.SecurityLogIntact = !found.broken
-	for _, e := range events {
-		x := exportEvent{
-			At: e.At.UTC(), Kind: e.Kind.String(), Method: e.Method.String(), Factor: e.Factor.String(),
-			Detail: e.Detail.String(), Actor: e.Actor.String(),
-		}
-		// The command line has no browser: the log records one for the
-		// account's own events alone.
-		if e.Actor == ActorAccount {
-			x.Browser, x.System = e.Agent.Browser.String(), e.Agent.System.String()
-		}
-		doc.SecurityLog = append(doc.SecurityLog, x)
+	if err := gatherDeletedBlogs(ctx, q, acct.ID, &doc); err != nil {
+		return exportDocument{}, err
+	}
+	if err := a.gatherLog(ctx, q, ops, acct.ID, &doc); err != nil {
+		return exportDocument{}, err
 	}
 	return doc, nil
 }
 
 // gatherEmail returns, through q, the email address of the account user for
 // its export at now: its confirmed address, or, when it has none, the one
-// a change that has not run out waits to confirm; false for none. A key to
-// open them with is needed only when there is one.
+// a change that has not run out waits to confirm; false for none.
 func (a *Accounts) gatherEmail(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time,
 ) (exportEmail, bool, error) {
 	sealed, assoc, confirmed, ok, err := shownAddress(ctx, q, user, now)
@@ -366,12 +375,8 @@ func (a *Accounts) gatherEmail(ctx context.Context, q *storedb.Queries, user aut
 	return exportEmail{Address: address, Confirmed: confirmed}, true, nil
 }
 
-// openForExport opens sealed, an address sealed for assoc, with keys,
-// which an export of an address needs: it is an error, a bug, when nil.
+// openForExport opens sealed, an address sealed for assoc, with keys.
 func openForExport(keys *crypto.Keyring, sealed, assoc []byte) (string, error) {
-	if keys == nil {
-		return "", errors.New("an export holds an address, and app.NewAccounts was given no keyring to open it with, " + bug)
-	}
 	plain, err := keys.Open(sealed, assoc)
 	if err != nil {
 		return "", fmt.Errorf("an address in the database cannot be opened: %w", err)
@@ -447,6 +452,61 @@ func gatherSessions(ctx context.Context, q *storedb.Queries, user auth.UserID, c
 			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(), Current: r.PublicID == current.String(),
 		})
 	}
+	return nil
+}
+
+// gatherLog adds to doc, through q, the security log of the account user,
+// and to ops the record of a chain that does not hold.
+func (a *Accounts) gatherLog(ctx context.Context, q *storedb.Queries, ops *opLog, user auth.UserID,
+	doc *exportDocument,
+) error {
+	events, found, err := a.log.allIn(ctx, q, user)
+	if err != nil {
+		return err
+	}
+	ops.add(func(ctx context.Context) { a.log.report(ctx, found) })
+	doc.SecurityLogIntact, doc.LogProvenFrom = !found.broken, found.provenFrom
+	for _, e := range events {
+		x := exportEvent{
+			At: e.At.UTC(), Kind: e.Kind.String(), Method: e.Method.String(), Factor: e.Factor.String(),
+			Detail: e.Detail.String(), Actor: e.Actor.String(), Unproven: e.Unproven,
+		}
+		if e.Unproven {
+			doc.SecurityLogIntact = false
+		}
+		// The command line has no browser: the log records one for the
+		// account's own events alone.
+		if e.Actor == ActorAccount {
+			x.Browser, x.System = e.Agent.Browser.String(), e.Agent.System.String()
+		}
+		doc.SecurityLog = append(doc.SecurityLog, x)
+	}
+	return nil
+}
+
+// gatherSubscriptions adds to doc, through q, each blog the account user
+// subscribes to.
+func gatherSubscriptions(ctx context.Context, q *storedb.Queries, user auth.UserID, doc *exportDocument) error {
+	rows, err := q.SubscriptionsOf(ctx, sql.NullInt64{Int64: int64(user), Valid: true})
+	if err != nil {
+		return fmt.Errorf("the account's subscriptions cannot be read from the database: %w", err)
+	}
+	for _, r := range rows {
+		doc.Subscriptions = append(doc.Subscriptions, exportSubscription{
+			Blog: r.Name, Title: r.Title, Subscribed: time.UnixMilli(r.ConfirmedAt.Int64).UTC(),
+		})
+	}
+	return nil
+}
+
+// gatherDeletedBlogs adds to doc, through q, the name of each blog the
+// account user deleted.
+func gatherDeletedBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, doc *exportDocument) error {
+	names, err := q.BlogTombstonesOf(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the names of the account's deleted blogs cannot be read from the database: %w", err)
+	}
+	doc.DeletedBlogs = append(doc.DeletedBlogs, names...)
 	return nil
 }
 

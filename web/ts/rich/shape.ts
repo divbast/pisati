@@ -3,7 +3,7 @@
 
 // The server's richdoc.Version (internal/core/richdoc/doc.go). Raise the
 // two together, with the table below and the server's json.go: a page
-// whose script and server disagree stays on the plain pad.
+// whose script and server disagree stays on the plain editor.
 export const docVersion = 1;
 
 // Attributes shared with the server. Tiptap also keeps editing details

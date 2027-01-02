@@ -27,14 +27,6 @@ path = "internal/web/**/*_templ.go"
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
-# The go.sum files cmd/modsync's tests read and compare with what it
-# writes. go.sum has no comment syntax, and a line that is not a module's
-# would be an error there.
-[[annotations]]
-path = "cmd/modsync/internal/modsync/testdata/**/go.sum"
-SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
-SPDX-License-Identifier = "AGPL-3.0-only"
-
 # Temml's files, which cmd/gentemml copies from the temml package and
 # rewrites whole each time, so they carry no header of their own. Temml's
 # LICENSE is MIT, "Copyright (c) 2020 Ron Kok". temml.cjs also holds the

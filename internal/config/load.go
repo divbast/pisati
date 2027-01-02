@@ -78,7 +78,11 @@ type Sources struct {
 // missing. Decoding a file stops at its first syntax or type error, so a
 // file with one is reported once, at that error, and none of its settings
 // are used; no setting is then reported missing, as that file may hold
-// it. A refused secret it holds before the error is still reported.
+// it. A refused secret it holds before the error is still reported. A
+// file, or pisati.toml.d itself, that is there but cannot be read, as one
+// this user has no permission for, one that is not a regular file or one
+// that is too large, is also reported once: none of its settings are
+// used, and no setting is then reported missing.
 //
 // A secret is never given in place: keys.main_key, setup.token or
 // oidc.client_secret in any source is an error. The main key comes from the file keys.main_key_file
@@ -111,13 +115,13 @@ func Load(ctx context.Context, src Sources, stateDirEnv string) (Config, error) 
 	}
 	merged := files.values
 	env := fromEnv(src.Env)
-	overlay(&merged, &env)
+	overlay(&merged, &env, files.from, func(s setting) string { return "the environment variable " + s.env() })
 
 	errs := files.errs
 	for _, name := range UnknownEnv(src.EnvNames, src.Env) {
 		errs = append(errs, unknownVariable(name))
 	}
-	cfg, refusedValues, missing := build(merged, files.otherCase)
+	cfg, refusedValues, missing := build(merged, files.otherCase, files.from)
 	withPortDefault(merged.SMTP, &cfg.SMTP)
 	switch {
 	case env.Site.Mode != nil:
@@ -262,6 +266,8 @@ func unknownVariable(name string) error {
 type configFiles struct {
 	// values merges the settings of every file read in full.
 	values layer
+	// from says which file gave each of them.
+	from origins
 	// errs holds each problem found reading them.
 	errs []error
 	// unread names each file or directory that could not be read in
@@ -277,7 +283,7 @@ type configFiles struct {
 // order, from fsys, checking ctx before each read. Its error is ctx's
 // alone: every other problem is in the configFiles.
 func readFiles(ctx context.Context, fsys fs.FS) (configFiles, error) {
-	var files configFiles
+	files := configFiles{from: make(origins)}
 	if fsys == nil {
 		return files, nil
 	}
@@ -341,7 +347,17 @@ func (f *configFiles) read(fsys fs.FS, name string) {
 		f.unread = append(f.unread, name)
 		return
 	}
-	overlay(&f.values, &l)
+	f.merge(name, &l)
+}
+
+// merge merges l, the settings of the file name, into the values.
+func (f *configFiles) merge(name string, l *layer) {
+	overlay(&f.values, l, f.from, func(setting) string { return configurationFile(name) })
+}
+
+// configurationFile names the file name in an error.
+func configurationFile(name string) string {
+	return "the configuration file " + strconv.Quote(name)
 }
 
 // readMap merges the settings of doc, the file name decoded into a map,
@@ -360,7 +376,7 @@ func (f *configFiles) readMap(name string, doc map[string]any) {
 		f.unread = append(f.unread, name)
 		return
 	}
-	overlay(&f.values, &l)
+	f.merge(name, &l)
 }
 
 // readBounded reads the regular file name from fsys, refusing one larger
@@ -371,7 +387,7 @@ func readBounded(fsys fs.FS, name string) (data []byte, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	what := "the configuration file " + strconv.Quote(name)
+	what := configurationFile(name)
 	if err != nil {
 		return nil, cannotRead(err, what)
 	}
@@ -431,7 +447,7 @@ const notDecoded = "it is not valid TOML there, or a value of the wrong type, su
 // TOML: at line row and column col, when both are above 0, and in key,
 // a setting, or a table when it has one part, when it has any.
 func decodeError(name string, row, col int, key []string) error {
-	where := "the configuration file " + strconv.Quote(name) + " has an error"
+	where := configurationFile(name) + " has an error"
 	if row > 0 && col > 0 {
 		where += fmt.Sprintf(" at line %d, column %d", row, col)
 		if len(key) > 0 {
@@ -498,21 +514,22 @@ func refusals(name string, l *layer) []error {
 	var errs []error
 	for _, s := range settings() {
 		if k, ok := s.kind.(refused); ok && *k.field(l) != nil {
-			errs = append(errs, refusal("the configuration file "+strconv.Quote(name)+" sets "+s.key, k))
+			errs = append(errs, refusal(configurationFile(name)+" sets "+s.key, k, ""))
 		}
 	}
 	return errs
 }
 
-// refusal is the error for the refused setting k, given, as given says.
-// It never repeats the value, which is the secret itself.
-func refusal(given string, k refused) error {
+// refusal is the error for the refused setting k, given, as given says,
+// ending with source, when given does not name it already. It never
+// repeats the value, which is the secret itself.
+func refusal(given string, k refused, source string) error {
 	if k.said != "" {
 		return explain.New(ErrInvalid, "%s", k.said)
 	}
 	return explain.New(ErrInvalid, "%s, but Pisati does not take this secret as a setting's value. Put it in a file of its "+
-		"own, and set %s to that file's full path. Pisati does not show the value, because it is a secret", given,
-		label(k.instead))
+		"own, and set %s to that file's full path. Pisati does not show the value, because it is a secret%s", given,
+		label(k.instead), source)
 }
 
 // build turns the merged layer into a Config, going by the settings
@@ -520,25 +537,26 @@ func refusal(given string, k refused) error {
 // apply. It returns the values refused, and apart from them the settings
 // missing, which Load reports only when it read every file. A setting a
 // file holds in another case, in otherCase, is not reported missing: that
-// key is reported unknown.
-func build(l layer, otherCase map[string]bool) (c Config, refusedValues, missing []error) {
+// key is reported unknown. An error about a value says what gave it, as
+// from has it.
+func build(l layer, otherCase map[string]bool, from origins) (c Config, refusedValues, missing []error) {
 	for _, s := range settings() {
 		switch k := s.kind.(type) {
 		case text:
-			r, m := buildText(&c, &l, s, k, otherCase)
+			r, m := buildText(&c, &l, s, k, otherCase, from)
 			refusedValues = append(refusedValues, r...)
 			if m != nil {
 				missing = append(missing, m)
 			}
 		case list:
-			r, m := buildList(&c, &l, s, k, otherCase)
+			r, m := buildList(&c, &l, s, k, otherCase, from)
 			refusedValues = append(refusedValues, r...)
 			if m != nil {
 				missing = append(missing, m)
 			}
 		case refused:
 			if *k.field(&l) != nil {
-				refusedValues = append(refusedValues, refusal(s.label()+" is set", k))
+				refusedValues = append(refusedValues, refusal(s.label()+" is set", k, from.said(s)))
 			}
 		}
 	}
@@ -549,7 +567,7 @@ func build(l layer, otherCase map[string]bool) (c Config, refusedValues, missing
 // default, and returns the value refused, or the problem of a setting
 // with no default that l does not give. A setting a file holds in another
 // case, in otherCase, is not reported missing.
-func buildText(c *Config, l *layer, s setting, k text, otherCase map[string]bool) (refusedValues []error, missing error) {
+func buildText(c *Config, l *layer, s setting, k text, otherCase map[string]bool, from origins) (refusedValues []error, missing error) {
 	v, given := deref(*k.field(l))
 	if s.absent == reportMissing && v == "" {
 		given = false
@@ -562,14 +580,14 @@ func buildText(c *Config, l *layer, s setting, k text, otherCase map[string]bool
 		v = s.def
 	}
 	if err := k.apply(c, v); err != nil {
-		return []error{labelled(s, err)}, nil
+		return []error{labelled(s, err, from)}, nil
 	}
 	return nil, nil
 }
 
 // buildList applies the list setting s to c, as buildText does for a
 // text setting.
-func buildList(c *Config, l *layer, s setting, k list, otherCase map[string]bool) (refusedValues []error, missing error) {
+func buildList(c *Config, l *layer, s setting, k list, otherCase map[string]bool, from origins) (refusedValues []error, missing error) {
 	p := *k.field(l)
 	var items []string
 	if p != nil {
@@ -582,7 +600,7 @@ func buildList(c *Config, l *layer, s setting, k list, otherCase map[string]bool
 		items = splitList(s.def)
 	}
 	for _, err := range k.apply(c, items) {
-		refusedValues = append(refusedValues, labelled(s, err))
+		refusedValues = append(refusedValues, labelled(s, err, from))
 	}
 	return refusedValues, nil
 }
@@ -610,11 +628,11 @@ func notGiven(s setting) error {
 }
 
 // labelled returns err, which s's rule returned for its value, as the
-// problem of s: a value refused is said of s, and any other problem
-// names s itself.
-func labelled(s setting, err error) error {
+// problem of s: a value refused is said of s, with what gave it, as from
+// has it, and any other problem names s itself.
+func labelled(s setting, err error, from origins) error {
 	if b, ok := errors.AsType[*badValueError](err); ok {
-		return explain.New(err, "%s", b.of(s.label()))
+		return explain.New(err, "%s", b.of(s.label())+from.said(s))
 	}
 	return err
 }

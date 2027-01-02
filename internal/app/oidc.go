@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -236,6 +237,9 @@ type OIDC struct {
 	// succeeds.
 	slot  chan struct{}
 	found *discovered
+
+	// oldLinksDropped is whether dropOldLinks has done its work.
+	oldLinksDropped atomic.Bool
 }
 
 // discovered is what the provider's discovery document said, as a flow
@@ -725,6 +729,9 @@ type idClaims struct {
 //     follows, as a sign-in's does, *NeedSecondFactor or *NeedPasskey,
 //     whose sign-in starts a new session.
 //
+// The first answer that passes its checks also deletes the links to any
+// provider the site had before, as dropOldLinks says.
+//
 // A site with no provider is *NotFoundError; a link of a session that may no
 // longer make a sensitive change is its *StepUpRequiredError.
 func (o *OIDC) Callback(ctx context.Context, c ProviderCallback) (ProviderOutcome, error) {
@@ -758,6 +765,7 @@ func (o *OIDC) Callback(ctx context.Context, c ProviderCallback) (ProviderOutcom
 		out.Result = r
 		return out, nil
 	}
+	o.dropOldLinks(ctx)
 	switch st.Purpose {
 	case PurposeSignIn:
 		out.Result, err = o.signInWith(ctx, c, st, pr)
@@ -772,6 +780,50 @@ func (o *OIDC) Callback(ctx context.Context, c ProviderCallback) (ProviderOutcom
 		return ProviderOutcome{}, err
 	}
 	return out, nil
+}
+
+// The operator's records of the links to the site's old provider, deleted
+// or not.
+const (
+	oldLinksDeleted = "links to the site's old sign-in provider deleted"
+	oldLinksKept    = "links to the site's old sign-in provider could not be deleted: Pisati tries again at the next " +
+		"sign-in with the provider"
+)
+
+// dropOldLinks deletes every link to a provider other than the site's,
+// once in the life of the process, rowBatch of them in each transaction,
+// and records provider-replaced, as the operator's doing, in the log of
+// the account each was of. Such a link signs no one in, yet holds a
+// person's ID there. Callback calls it once the provider's answer has
+// passed its checks, which proves the issuer, the client ID and the secret
+// that the operator gave: a mistake in them, which even an issuer that
+// answers may be, deletes nothing. A failure is the operator's to hear of,
+// and never the sign-in's: the next answer tries again.
+func (o *OIDC) dropOldLinks(ctx context.Context) {
+	if o.oldLinksDropped.Load() {
+		return
+	}
+	n, err := sweepInBatches(ctx, o.store, func(ctx context.Context, q *storedb.Queries, ops *opLog) (int64, error) {
+		users, err := q.DeleteOtherIdentities(ctx, storedb.DeleteOtherIdentitiesParams{Issuer: o.issuer, Most: rowBatch})
+		if err != nil {
+			return 0, err
+		}
+		log := o.log.in(q, ops)
+		for _, user := range users {
+			if err := log.record(ctx, auth.UserID(user), Event{Kind: EventProviderReplaced, Actor: ActorOperatorCLI}); err != nil {
+				return 0, err
+			}
+		}
+		return int64(len(users)), nil
+	})
+	if n > 0 {
+		o.logger.InfoContext(ctx, oldLinksDeleted, "links", n)
+	}
+	if err != nil {
+		o.logger.WarnContext(ctx, oldLinksKept, "error", err)
+		return
+	}
+	o.oldLinksDropped.Store(true)
 }
 
 // claim claims the provider flow t names, and returns its state and whom

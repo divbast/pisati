@@ -37,8 +37,8 @@ import (
 //   - *app.RateLimitedError: 429, with Retry-After its whole seconds.
 //
 // Any other error, nil among them, is the server's fault: it is logged,
-// once, at error level, and answered 500 with a page that says nothing of
-// it. Each page is the layout's, with the catalogue's text. Whether a
+// once, at error level, unless the request has ended, and answered 500
+// with a page that says nothing of it. Each page is the layout's, with the catalogue's text. Whether a
 // cache may keep the answer is the site's cache policy's to decide.
 func (s *Site) WriteError(w http.ResponseWriter, r *http.Request, err error) {
 	s.made()
@@ -131,10 +131,13 @@ func (s *Site) notFound(w http.ResponseWriter, r *http.Request) {
 }
 
 // serverError logs err, once, and answers 500 with a page that says
-// nothing of it.
+// nothing of it. Once the request has ended, as when its client left, err
+// is no failure of the server's, whatever it says, and is not logged.
 func (s *Site) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	l := msg.English
-	s.log.ErrorContext(r.Context(), "request answered with status 500, because Pisati could not complete it", "error", err)
+	if r.Context().Err() == nil {
+		s.log.ErrorContext(r.Context(), "request answered with status 500, because Pisati could not complete it", "error", err)
+	}
 	s.problem(w, r, http.StatusInternalServerError, msg.ServerErrorTitle(l), msg.ServerErrorBody(l))
 }
 

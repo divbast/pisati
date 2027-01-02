@@ -20,4 +20,4 @@ Hosts are `*.example`.
   which `Decode` must refuse. `.raw` and `.json.golden` keep the JSON
   formatter away from them.
 - `golden/*.json.golden`: what `Encode` writes for the values in
-  `encode_test.go`; `go test -update` rewrites them.
+  `jrd_test.go`; `go test -update` rewrites them.

@@ -319,7 +319,13 @@ func TestSendRefusesUnfitMessage(t *testing.T) {
 			m.Envelope.Headers = []mail.Header{{Name: "List-Id", Value: "a\nBcc: x@example.org"}}
 		},
 		"header name with colon": func(m *relay.Message) { m.Envelope.Headers = []mail.Header{{Name: "Bcc:", Value: "x"}} },
-		"no recipient":           func(m *relay.Message) { m.Envelope.To = mailkit.Address{} },
+		"a Bcc of its own": func(m *relay.Message) {
+			m.Envelope.Headers = []mail.Header{{Name: "Bcc", Value: "x@example.org"}}
+		},
+		"a content type of its own": func(m *relay.Message) {
+			m.Envelope.Headers = []mail.Header{{Name: "content-type", Value: "text/html"}}
+		},
+		"no recipient": func(m *relay.Message) { m.Envelope.To = mailkit.Address{} },
 	} {
 		m := message(t, "Notes", to, "")
 		change(&m)
@@ -332,5 +338,41 @@ func TestSendRefusesUnfitMessage(t *testing.T) {
 	}
 	if s.Mails() != 0 {
 		t.Errorf("the relay saw %d transactions, want none", s.Mails())
+	}
+}
+
+// TestSendEncodesLookalikes: a subject and a sender's name that look like
+// RFC 2047 encoded words are encoded, so that a mail client shows them as
+// they were written.
+func TestSendEncodesLookalikes(t *testing.T) {
+	const title = "=?utf-8?q?Other?="
+	ca := relaytest.NewCA(t, "127.0.0.1")
+	s := startRelay(t, relaytest.Config{Security: relaytest.Implicit, Cert: ca.Cert})
+	c, err := newRelay(t, options(t, s, config.SecurityTLS, ca)).Open(t.Context())
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := message(t, title, address(t, "reader@example.org"), "")
+	m.Subject = title
+	if err := errors.Join(c.Send(t.Context(), m), c.Close()); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	got := s.Messages()
+	if len(got) != 1 {
+		t.Fatalf("the relay accepted %d messages, want 1", len(got))
+	}
+	h := readMessage(t, got[0].Raw).Header
+	dec := new(mime.WordDecoder)
+	raw := h.Get("Subject")
+	if subject, err := dec.DecodeHeader(raw); err != nil || subject != title || strings.Contains(raw, title) {
+		t.Errorf("Subject = %q, which decodes to %q (%v), want it encoded, and to decode to %q", raw, subject, err, title)
+	}
+	from := h["From"]
+	if len(from) != 1 {
+		t.Fatalf("From = %q, want one", from)
+	}
+	if a, err := (&netmail.AddressParser{WordDecoder: dec}).Parse(from[0]); err != nil || a.Name != title ||
+		a.Address != "noreply@blog.example" {
+		t.Errorf("From = %q, which reads as %v (%v), want the name %q", from[0], a, err, title)
 	}
 }

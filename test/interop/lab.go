@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -480,19 +482,32 @@ func (l *Lab) Logs(ctx context.Context, service string, lines int) string {
 	return out
 }
 
-// freePort returns a port on 127.0.0.1 that nothing listens on.
+// The ports freePort draws from: below those Linux and macOS give to a
+// listener on port 0 and to each outgoing connection, by default, so that
+// no other process is given one between freePort and its use.
+const firstPort, endPort = 20000, 32768
+
+// freePort returns a port on 127.0.0.1, drawn at random, that nothing
+// listens on.
 func freePort(ctx context.Context) (int, error) {
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("finding a free port: %w", err)
+	for tries := 0; ; tries++ {
+		nth, err := rand.Int(rand.Reader, big.NewInt(endPort-firstPort))
+		if err != nil {
+			return 0, fmt.Errorf("drawing a port: %w", err)
+		}
+		port := firstPort + int(nth.Int64())
+		ln, err := lc.Listen(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		switch {
+		case err == nil:
+			if err := ln.Close(); err != nil {
+				return 0, fmt.Errorf("giving port %d back: %w", port, err)
+			}
+			return port, nil
+		case !errors.Is(err, syscall.EADDRINUSE) || tries == 100:
+			return 0, fmt.Errorf("finding a free port: %w", err)
+		}
 	}
-	defer ln.Close() //nolint:errcheck // nothing was served
-	addr, ok := ln.Addr().(*net.TCPAddr)
-	if !ok {
-		return 0, errors.New("a TCP listener has no TCP address")
-	}
-	return addr.Port, nil
 }
 
 // SetupToken returns the token that sets Pisati's site up, as the setup

@@ -89,7 +89,7 @@ func (w *delivWorld) rig(t *testing.T, change func(*outbound.Options), hosts ...
 	var err error
 	w.sender, err = app.NewFederation(app.FederationDeps{
 		Store: w.s, Keyring: w.keys, Clock: w.clock, Rand: deterministicRand{}, Log: log, Base: baseURL(t, httpsBase),
-		Mode: site.ModeMulti, NewKey: fedDocsKey,
+		NewKey: fedDocsKey,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -752,6 +752,50 @@ func TestDepartedKeyGoesWithNoRecipients(t *testing.T) {
 	if n, err := w.sender.SweepDepartedKeys(t.Context()); err != nil || n != 1 {
 		t.Errorf("SweepDepartedKeys = %d, %v, want 1", n, err)
 	}
+}
+
+// TestOldActivitiesAreSweptWithADepartedKey: an activity still not
+// delivered 30 days after it was made is swept with its recipients, and
+// the key of its departed actor goes in the next sweep; a later one stays.
+func TestOldActivitiesAreSweptWithADepartedKey(t *testing.T) {
+	t.Parallel()
+	w := newDelivWorld(t)
+	ben := w.blogOf(t, "ben", "blog")
+	inBubbleWith(t, func(t *testing.T) {
+		w.rig(t, nil, "remote.example")
+		w.follower(t, "remote.example", "one", ownInbox)
+		exec(t, w.s, `UPDATE local_actors SET departed_at = 5 WHERE id = ?`, w.actor)
+		old := w.queue(t, app.OutboxEntry{
+			Actor: app.FromRow{ID: w.actor}, Kind: app.OutboxActorDelete, Recipients: app.Followers{Blog: w.ann.blog.ID},
+			Made: w.clock(),
+		})
+		time.Sleep(30*24*time.Hour - time.Minute)
+		recent := w.queue(t, app.OutboxEntry{
+			Actor: app.FromBlog{Blog: ben.blog.ID}, Kind: app.OutboxActorUpdate, Recipients: app.Followers{Blog: ben.blog.ID},
+			Made: w.clock(),
+		})
+		if n, err := w.sender.SweepOldOutbox(t.Context()); err != nil || n != 0 {
+			t.Fatalf("a sweep a minute early = %d, %v, want nothing", n, err)
+		}
+		time.Sleep(time.Minute)
+		if n, err := w.sender.SweepOldOutbox(t.Context()); err != nil || n != 1 {
+			t.Fatalf("SweepOldOutbox = %d, %v, want 1", n, err)
+		}
+		if n, err := w.sender.SweepDepartedKeys(t.Context()); err != nil || n != 1 {
+			t.Errorf("SweepDepartedKeys = %d, %v, want 1", n, err)
+		}
+		for id, want := range map[int64]int{old: 0, recent: 1} {
+			if got := w.count(t, `SELECT count(*) FROM outbox WHERE id = ?`, id); got != want {
+				t.Errorf("activity %d: %d rows, want %d", id, got, want)
+			}
+		}
+		if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ?`, old); n != 0 {
+			t.Errorf("%d recipients of the old activity left, want none", n)
+		}
+		if n := w.count(t, `SELECT count(*) FROM local_actors WHERE id = ? AND private_key IS NULL`, w.actor); n != 1 {
+			t.Error("the departed actor's key is kept")
+		}
+	})
 }
 
 // TestQueueOutboxMakesTheActorRow: a blog that never signed gets its actor

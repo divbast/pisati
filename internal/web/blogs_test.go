@@ -112,7 +112,7 @@ func checked(t *testing.T, doc *html.Node, id string) bool {
 
 // wantProblem fails the test unless the field id of doc is marked as at
 // fault, as SC 3.3.1 asks: aria-invalid true, and described first by an
-// alert beside it that says problem.
+// alert beside it that says problem, which no hint says again.
 func wantProblem(t *testing.T, doc *html.Node, id, problem string) {
 	t.Helper()
 	f := field(t, doc, id)
@@ -128,6 +128,11 @@ func wantProblem(t *testing.T, doc *html.Node, id, problem string) {
 	if role, _ := attr(alert, "role"); role != "alert" || text(alert) != problem || alert.Parent != f.Parent {
 		t.Errorf("the field %s is described first by %q (role %q), want the alert %q beside it", id, text(alert), role,
 			problem)
+	}
+	for p := range f.Parent.ChildNodes() {
+		if p != alert && p.Data == "p" && text(p) == problem {
+			t.Errorf("the field %s says %q twice", id, problem)
+		}
 	}
 }
 
@@ -324,6 +329,9 @@ func TestBlogSettingsRoundTrip(t *testing.T) {
 		t.Errorf("the settings page is headed %q", h)
 	}
 	wantNewBlogSettings(t, doc, uma.blog.PublicID)
+	if got, set := attr(field(t, doc, "title"), "maxlength"); set {
+		t.Errorf("the title's maxlength is %q, which a browser counts in UTF-16 units", got)
+	}
 
 	// A password blog with no password typed and none set needs one.
 	w = p.post(settings, with(settingsForm(), "blog-password", ""), uma.cookie)

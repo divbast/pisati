@@ -72,7 +72,7 @@ test("switching editors carries unsaved text in both directions", async ({ page 
   await clickAndLoad(page, page.getByRole("button", { name: "Open in the rich editor" }));
   await expect(editor(page)).toHaveText("Before switching");
   await editor(page).fill("After switching");
-  await clickAndLoad(page, page.getByRole("button", { name: "Open in the plain pad" }));
+  await clickAndLoad(page, page.getByRole("button", { name: "Open in the plain editor" }));
   await expect(page.locator("#text")).toBeVisible();
   await expect(page.locator("#text")).toHaveValue(/After switching/u);
 });
@@ -164,11 +164,16 @@ test("returning from another page opens the browser's current form value", async
   // Browsers may restore the field or load its server value. The mounted
   // document must agree with the field that this browser brought back.
   await loaded(page);
-  const box = page.locator("#text");
-  const text = await box.inputValue();
-  expect([restored, stored]).toContain(text);
-  if (await box.isVisible()) await expect(editor(page)).toBeHidden();
-  else await expect(editor(page)).toHaveText(text);
+  await expect(editor(page)).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const box = document.querySelector<HTMLTextAreaElement>("#text");
+        const area = document.querySelector('[data-rich-area] [contenteditable="true"]');
+        return box?.hidden === true && area?.textContent === box.value ? box.value : "";
+      }),
+    )
+    .toMatch(new RegExp(`^(?:${restored}|${stored})$`, "u"));
   await expect(page.locator("[name=wrote]")).toHaveValue("pad");
 });
 

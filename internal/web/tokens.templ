@@ -11,14 +11,17 @@ import (
 	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
-// tokensContent is the list of the account's tokens: its heading and what
-// a token is; while the site's API and apps are off, the line that says so, and
+// tokensContent is the list of the account's tokens: its heading, the
+// note when there is one, and what a token is; while the site's API and apps are off, the line that says so, and
 // otherwise the link to the form that makes one; then the tokens, the
 // live ones first, each with a button that revokes it, described by its
 // name, then those that ended, until the sweep removes them. Every form
 // is a plain one, which works without script.
 templ tokensContent(l msg.Lang, v tokensView) {
 	<h1>{ msg.TokensTitle(l) }</h1>
+	if v.note != "" {
+		<p role="status">{ v.note }</p>
+	}
 	<p>{ msg.TokensIntro(l) }</p>
 	if v.tokensOff {
 		<p>{ msg.TokensOff(l) }</p>
@@ -62,7 +65,7 @@ templ tokenItem(l msg.Lang, t tokenRow) {
 }
 
 // newTokenContent is the form that makes a token, as f holds it: its
-// name; what it may do, each scope with what it allows; all the account's
+// key, hidden; its name; what it may do, each scope with what it allows; all the account's
 // blogs, now and later, or only those ticked; and how long it lasts. What
 // was wrong with the form is said above it, or beside the field it
 // concerns, which is marked invalid.
@@ -72,6 +75,7 @@ templ newTokenContent(l msg.Lang, f tokenForm) {
 		<p role="alert">{ f.problem }</p>
 	}
 	<form method="post" action={ templ.SafeURL(accountTokensPath) }>
+		<input type="hidden" name={ string(tokenKeyField) } value={ f.key }/>
 		<div>
 			<label for="token-name">{ msg.NameLabel(l) }</label>
 			@fieldProblem("token-name-error", f.problemOf(tokenNameField))

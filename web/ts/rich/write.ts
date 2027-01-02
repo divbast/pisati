@@ -3,7 +3,7 @@
 
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { MarkdownSerializer, type MarkdownSerializerState } from "prosemirror-markdown";
-import { auto, destination, inCell, literal, reference, textOf } from "./escape.ts";
+import { auto, destination, inCell, literal, textOf } from "./escape.ts";
 import { marking, ordered } from "./marking.ts";
 
 const fenceBlocks = new Set(["codeBlock", "mathsBlock", "heading", "horizontalRule"]);
@@ -253,11 +253,7 @@ export function write(doc: PMNode, maths: boolean): string {
       const task = String(item.attrs["task"]);
       if (task === "done" || task === "todo") state.write(task === "done" ? "[x] " : "[ ] ");
       const text = serializer.serialize(item, { tightLists: Boolean(parent.attrs["tight"]) });
-      // Goldmark reads [x] at the start of an item as a ticked box, also
-      // where it is the whole text of a link.
-      const first = /^(?:#{1,6} )?\[(?=[xX ]\]\()/u.exec(task === "" ? text : "")?.[0] ?? "";
-      const box = text.slice(first.length, first.length + (first === "" ? 0 : 1));
-      state.write(indent(first + reference(box) + text.slice(first.length + box.length), width));
+      state.write(indent(text, width));
     },
     footnoteText: block((state, node) => {
       // A leading space before a fence, list or raw HTML becomes part

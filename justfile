@@ -81,12 +81,12 @@ acceptance:
 # directives, so it has nothing to build or lint, and only its go.mod and
 # go.sum are checked, for tidiness and for the module's hashes. The
 # interop module requires nothing of this one's, and replaces nothing, so
-# cmd/modsync has no part in it, and Renovate updates it as it does the
-# root module. golangci-lint run reports formatting too, so there is no
+# Renovate updates it as it does the root module. golangci-lint run reports formatting too, so there is no
 # separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
-go-gates: _modules-in-step _one-suppression
+go-gates: _justfile-alone _acceptance-follows-root _one-suppression
+    {{ just_executable() }} ci-checkout-copy
     go build ./...
     go fix -diff -testingcontext=false ./...
     go mod tidy -diff
@@ -105,17 +105,39 @@ go-gates: _modules-in-step _one-suppression
     go -C test/interop mod verify
     cd test/interop && golangci-lint run ./...
 
+# just refuses a whole justfile when a recipe names one it does not know,
+# so a recipe of .ci's may be called in a body alone: with one among the
+# dependencies, a fresh clone could not run just setup, which makes .ci.
+
+# Fail when the justfile does not load without .ci
+_justfile-alone:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    alone=$(mktemp -d)
+    trap 'rm -r "${alone}"' EXIT
+    cp justfile "${alone}/"
+    {{ just_executable() }} --justfile "${alone}/justfile" --summary >/dev/null
+
 # Renovate leaves test/acceptance alone, since its replace of
 # github.com/pisati-platform/ci points at the checkout just setup makes, which
 # Renovate's clone lacks. After each Go update of the root module,
-# Renovate runs cmd/modsync instead, which gives test/acceptance the
-# root's version, and the root go.sum's lines, of each module both
-# require. This catches the two drifting apart all the same, as after a
-# change made by hand, and names each difference.
+# Renovate runs cmd/pisati-ci-checkout, which makes that checkout, and then
+# go mod tidy in test/acceptance, which takes the root's version of each
+# module it shares with the root. One the root does not name would never
+# move, so there may be none.
 
-# Fail unless test/acceptance has the root's version and go.sum lines of each module both require
-_modules-in-step:
-    go run ./cmd/modsync -check
+# Fail when test/acceptance requires directly a module the root's go.mod does not name: Renovate would never update it
+_acceptance-follows-root:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    direct=$(go -C test/acceptance mod edit -json | jq -r '.Require[] | select(.Indirect != true) | .Path')
+    root=$(go mod edit -json | jq -r '.Require[].Path')
+    alone=$(comm -23 <(sort <<<"${direct}") \
+        <(sort <<<"${root}"$'\n'github.com/pisati-platform/ci$'\n'github.com/pisati-platform/pisati))
+    if [[ -n "${alone}" ]]; then
+        printf 'test/acceptance requires directly a module the root go.mod does not name, so Renovate would never update it:\n%s\n' "${alone}" >&2
+        exit 1
+    fi
 
 # //nolint is the one way to suppress a finding, and nolintlint holds it to
 # a named linter and a reason. This refuses, in any tracked file, every
@@ -191,20 +213,24 @@ lagrange:
 # go test -cover counts them, and a package with no tests counts with
 # none covered. The floors compare whole numbers of statements, so no
 # rounding lets a package through. The code templ generates, each
-# *_templ.go file, counts for neither floor: most of its statements are
+# *_templ.go file, counts for no floor: most of its statements are
 # its checks of each write, which no page's test can make fail, and the
 # pages' own tests cover what the templates say.
-# The code ogen generates, under internal/api/apigen, counts for neither
+# The code ogen generates, under internal/api/apigen, counts for no
 # floor either: it is the document's server, held by generate-check.
+# The library packages are those written to stand alone, each with a
+# depguard rule of its own. They have a floor because the module's total
+# would not show one of them losing its tests.
 
-# Fail unless each internal/core package covers 95% and the module 80%
+# Fail unless each internal/core package covers 95%, each library package 85% and the module 80%
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
 coverage:
     profile=$(mktemp)
     trap 'rm -f -- "${profile}"' EXIT
     go test -vet=off -count=1 -coverprofile="${profile}" ./...
     module=$(go list -m)
-    awk -v core="${module}/internal/core/" -v module="${module}" '
+    libraries='activitypub|gopher|indieauth|mailkit|maths|micropub|outbound|throttle|tokenizer'
+    awk -v core="${module}/internal/core/" -v library="^${module}/internal/(${libraries})(/|$)" -v module="${module}" '
         NR == 1 { next }
         $1 ~ /_templ\.go:/ || $1 ~ /\/internal\/api\/apigen\// { next }
         {
@@ -227,9 +253,11 @@ coverage:
             }
             status = 0
             for (package in all) {
-                if (index(package, core) != 1) continue
-                printf "coverage: %s: %.1f%% of %d statements, at least 95%% wanted\n", package, 100 * hits[package] / all[package], all[package]
-                if (100 * hits[package] < 95 * all[package]) status = 1
+                if (index(package, core) == 1) floor = 95
+                else if (package ~ library) floor = 85
+                else continue
+                printf "coverage: %s: %.1f%% of %d statements, at least %d%% wanted\n", package, 100 * hits[package] / all[package], all[package], floor
+                if (100 * hits[package] < floor * all[package]) status = 1
             }
             printf "coverage: %s: %.1f%% of %d statements, at least 80%% wanted\n", module, total ? 100 * hit / total : 0, total
             if (total == 0 || 100 * hit < 80 * total) status = 1
@@ -741,8 +769,4 @@ ci:
 # what the editor writes. Read the diff: pad.txt lists the posts the rich
 # editor does not open, and this never adds a line to it
 editor-fixtures:
-    UPDATE_FIXTURES=1 pnpm exec vp test run web/ts/rich/proof.test.ts -t 'the examples are the specification'
-    go test ./internal/core/render -run '^TestEditorDocumentsFixture$' -args -update
-    UPDATE_FIXTURES=1 pnpm exec vp test run web/ts/rich/proof.test.ts -t 'as committed'
-    go test ./internal/core/render -run '^TestRewriteNeverChangesAPage$' -args -update
-    go test ./internal/core/render -run '^TestWrittenDocumentsComeBack$'
+    go run ./cmd/editorfixtures

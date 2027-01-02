@@ -60,9 +60,9 @@ type devServer struct {
 
 // NoScript allows no script at all: script-src 'none', and the policy
 // names no nonce, so the response may be kept by a shared cache without
-// handing one visitor's nonce to the next. Nonce then gives none. It is
-// the one change of a policy that narrows it. In dev mode it does
-// nothing, as Vite's client runs on every page with the nonce.
+// handing one visitor's nonce to the next. Nonce then gives none. It
+// narrows the policy, as DataOnly does. In dev mode it does nothing, as
+// Vite's client runs on every page with the nonce.
 func (c *CSP) NoScript() {
 	if c.dev.origin != "" {
 		return
@@ -211,19 +211,19 @@ func (p *policy) write(h http.Header) {
 // policyKey is the context key of a response's policy.
 type policyKey struct{}
 
-// WithCSP lets the handler answering the request ctx belongs to widen
-// its own response's policy: widen is given the response's CSP, and the
-// response is sent with what widen leaves in it. WithCSP reports whether
-// widen ran. It does not for a context that did not pass through
+// WithCSP lets the handler answering the request ctx belongs to change
+// its own response's policy: change is given the response's CSP, and the
+// response is sent with what change leaves in it. WithCSP reports whether
+// change ran. It does not for a context that did not pass through
 // SecurityHeaders, or once the response's header has been written, when
 // the policy can no longer change. Like the ResponseWriter, it is for the
 // handler's own goroutine.
-func WithCSP(ctx context.Context, widen func(*CSP)) bool {
+func WithCSP(ctx context.Context, change func(*CSP)) bool {
 	p, ok := ctx.Value(policyKey{}).(*policy)
 	if !ok || p.sent {
 		return false
 	}
-	widen(&p.csp)
+	change(&p.csp)
 	return true
 }
 

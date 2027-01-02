@@ -59,31 +59,20 @@ const rfcLabel = "sig1"
 // keyid at k.ID, leaving content-digest out when there is no body, and
 // the Signature field with the signature under the same label. It sets
 // no alg parameter, as Mastodon does not. body must be the bytes r will
-// send. On an error, r carries no signature.
+// send. It first removes any signature r carries, and on a request that
+// needs no digest any Content-Digest field. On an error, r carries no
+// signature, but its Host and Content-Digest may already be set.
 func SignRFC9421(r *http.Request, body []byte, k Key, now time.Time) error {
-	if k.Private == nil {
-		return errNoKey
-	}
-	if k.ID == "" || !quotable(k.ID) {
-		return errKeyID
-	}
-	if r.URL == nil {
-		return errNoTarget
-	}
-	if r.Host == "" {
-		r.Host = r.URL.Host
-	}
-	if r.Header == nil {
-		r.Header = http.Header{}
-	}
-	method := r.Method
-	if method == "" {
-		method = http.MethodGet
+	covered, err := prepare(r, k)
+	if err != nil {
+		return err
 	}
 	components := []string{compMethod, compTargetURI}
-	if needsDigest(method, body) {
+	if needsDigest(covered.Method, body) {
 		r.Header.Set("Content-Digest", ContentDigest(body))
 		components = append(components, compContentDigest)
+	} else {
+		r.Header.Del("Content-Digest")
 	}
 	items := make([]httpsfv.Item, 0, len(components))
 	for _, c := range components {
@@ -97,9 +86,7 @@ func SignRFC9421(r *http.Request, body []byte, k Key, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("httpsig: write the signature parameters: %w", err)
 	}
-	target := *r.URL
-	target.Host = r.Host
-	base, err := signatureBase(Request{Method: method, Target: &target, Header: r.Header}, Signature{scheme: RFC9421, headers: components, params: serialised})
+	base, err := signatureBase(covered, Signature{scheme: RFC9421, headers: components, params: serialised})
 	if err != nil {
 		return err
 	}

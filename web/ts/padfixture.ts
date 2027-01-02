@@ -13,11 +13,11 @@ export const texts = {
   saving: "Saving…",
   savedAt: "Saved {date}",
   keptOffline:
-    "You're offline. Your text is kept in this browser, and is sent when you're back online.",
+    "You're offline. Your text is kept in this browser until you sign out, and is sent when you're back online.",
   otherTab: "This post is open in another tab too. Saving in both can lead to two versions.",
   newerElsewhere: "A newer version was saved in another tab or on another device.",
   notSavedYet:
-    "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again.",
+    "Your text couldn't be saved just now. It's kept in this browser until you sign out, and saving will be tried again.",
   wordsOne: "{N} word",
   wordsOther: "{N} words",
   title: "Two versions of this post",

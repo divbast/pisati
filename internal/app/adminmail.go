@@ -147,28 +147,28 @@ func CheckAdminMessage(subject string, body []byte) error { return checkAdmin(su
 // after it is due) and the mailing's job, and logs once, after the
 // commit, who queued it and for how many, never its subject or text.
 //
-// It returns ErrMailOff when mail is off; ErrAdminSubject or ErrAdminBody
-// for a subject or text outside the limits or not UTF-8; and
-// ErrAdminNoRecipient when to names an account that is not active, has no
-// confirmed address, or does not exist; and ByAdmin's refusals, before
-// any of those but the first three. Nothing is stored for any of them. With no account to go to, nothing is stored either, and it
-// returns 0.
+// It returns ByAdmin's refusals, before any other; ErrMailOff when mail is
+// off; ErrAdminSubject or ErrAdminBody for a subject or text outside the
+// limits or not UTF-8; and ErrAdminNoRecipient when to names an account
+// that is not active, has no confirmed address, or does not exist. Nothing
+// is stored for any of them. With no account to go to, nothing is stored
+// either, and it returns 0.
 func (a *AdminMail) Queue(ctx context.Context, by Changer, subject string, body []byte, to AdminTo) (int, error) {
-	if !a.d.On {
-		return 0, ErrMailOff
-	}
-	if err := checkAdmin(subject, body); err != nil {
-		return 0, err
-	}
-	public, err := drawMailingID(a.d.Rand)
-	if err != nil {
-		return 0, err
-	}
 	var n int
 	var who changeBy
-	err = inSQLTx(ctx, a.d.Store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+	err := inSQLTx(ctx, a.d.Store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
 		var err error
 		if who, err = begin(ctx, q, by, a.d.Clock(), admin.ActMessage, admin.Site{}); err != nil {
+			return err
+		}
+		if !a.d.On {
+			return ErrMailOff
+		}
+		if err := checkAdmin(subject, body); err != nil {
+			return err
+		}
+		public, err := drawMailingID(a.d.Rand)
+		if err != nil {
 			return err
 		}
 		var only int64

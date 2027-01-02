@@ -169,7 +169,8 @@ func (m *Manage) gate(s Session) error {
 // second steps after a password, as endSecondSteps says, and gives
 // s a new ID, its step-up kept; it returns the new session cookie. It
 // returns:
-//   - the gate's errors, and *ForbiddenError for an account with no password;
+//   - the gate's errors, *NotFoundError while password sign-in is off, and
+//     *ForbiddenError for an account with no password;
 //   - *InvalidError of FieldPasswordAgain with Mismatch when again is not raw,
 //     compared in constant time, before any other rule;
 //   - *InvalidError of FieldPassword for a password the rules refuse, as
@@ -180,6 +181,9 @@ func (m *Manage) ChangePassword(ctx context.Context, s Session, current string, 
 ) (http.Cookie, error) {
 	if err := m.gate(s); err != nil {
 		return http.Cookie{}, err
+	}
+	if !m.signIn.accounts.ways.Passwords.Allows() {
+		return http.Cookie{}, &NotFoundError{}
 	}
 	a := s.Account()
 	if !a.Methods.Password {

@@ -406,6 +406,7 @@ func federationOfBlog(ctx context.Context, q *storedb.Queries, b storedb.ExportB
 			break
 		}
 	}
+	// One page holds them all: a blog cannot block more than MaxBlocks.
 	blocks, err := q.BlocksOfBlog(ctx, storedb.BlocksOfBlogParams{BlogID: b.ID, Max: MaxBlocks})
 	if err != nil {
 		return exportFederation{}, fmt.Errorf("a blog's blocks cannot be read from the database: %w", err)

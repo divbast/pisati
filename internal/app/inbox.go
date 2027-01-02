@@ -54,7 +54,8 @@ type InboxForbidden struct{}
 type InboxUnauthorized struct{}
 
 // InboxUnavailable is an activity whose key cannot be fetched now, for a
-// reason that may pass. RetryAfter is when to try again.
+// reason that may pass, or whose account was deleted while it was
+// received. RetryAfter is when to try again.
 type InboxUnavailable struct {
 	RetryAfter time.Duration
 }
@@ -308,8 +309,12 @@ func (in *Inbox) receiveSigned(ctx context.Context, rc inboxReceipt, body []byte
 			return InboxTooMany{RetryAfter: wait}, nil
 		}
 	}
-	return InboxAccepted{}, in.carryOut(ctx, received{act: rc.act, actor: verified.Actor.ID, host: host, known: rc.known},
-		rc.intent)
+	err = in.carryOut(ctx, received{act: rc.act, actor: verified.Actor.ID, host: host, known: rc.known}, rc.intent)
+	if errors.Is(err, errSenderGone) {
+		in.log.DebugContext(ctx, "an account of another server was deleted while its activity was received", "host", host)
+		return InboxUnavailable{RetryAfter: jobs.DefaultOptions().BackoffBase}, nil
+	}
+	return InboxAccepted{}, err
 }
 
 // parseAnswer returns the answer to err, the Verifier's Parse's, and

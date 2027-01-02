@@ -14,17 +14,16 @@ import (
 	"github.com/pisati-platform/pisati/internal/core/render"
 )
 
-// revisions returns n saved revisions, numbered 1 to n and saved a minute
-// apart, oldest first, then a public and a scheduled one older than all
-// of them.
+// revisions returns n saved revisions, numbered 1 to n, oldest first, then
+// a public and a scheduled one.
 func revisions(n int) []post.RevisionInfo {
 	var rs []post.RevisionInfo
 	for i := range n {
-		rs = append(rs, post.RevisionInfo{ID: post.RevisionID(i + 1), Role: post.RoleSaved, Saved: now.Add(time.Duration(i) * time.Minute)})
+		rs = append(rs, post.RevisionInfo{ID: post.RevisionID(i + 1), Role: post.RoleSaved})
 	}
 	return append(rs,
-		post.RevisionInfo{ID: 1001, Role: post.RolePublic, Saved: before},
-		post.RevisionInfo{ID: 1002, Role: post.RoleScheduled, Saved: before},
+		post.RevisionInfo{ID: 1001, Role: post.RolePublic},
+		post.RevisionInfo{ID: 1002, Role: post.RoleScheduled},
 	)
 }
 
@@ -52,13 +51,13 @@ func TestPrune(t *testing.T) {
 	if got := post.Prune(revisions(3), -1); !slices.Equal(got, []post.RevisionID{1, 2, 3}) {
 		t.Errorf("Prune(3 saved, keep -1) = %v, want every saved one", got)
 	}
-	same := []post.RevisionInfo{
-		{ID: 7, Role: post.RoleSaved, Saved: now},
-		{ID: 9, Role: post.RoleSaved, Saved: now},
-		{ID: 8, Role: post.RoleSaved, Saved: now},
+	mixed := []post.RevisionInfo{
+		{ID: 7, Role: post.RoleSaved},
+		{ID: 9, Role: post.RoleSaved},
+		{ID: 8, Role: post.RoleSaved},
 	}
-	if got := post.Prune(same, 1); !slices.Equal(got, []post.RevisionID{7, 8}) {
-		t.Errorf("Prune of revisions saved at one time = %v, want the lower IDs, [7 8]", got)
+	if got := post.Prune(mixed, 1); !slices.Equal(got, []post.RevisionID{7, 8}) {
+		t.Errorf("Prune of revisions in no order = %v, want all but the highest ID, [7 8]", got)
 	}
 }
 

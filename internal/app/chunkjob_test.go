@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -118,6 +119,62 @@ func TestChunkResumesAfterLastMark(t *testing.T) {
 	}
 	if got := w.row(t, id); got != (mailingRow{state: "sent", total: 50, sent: 50}) {
 		t.Errorf("the mailing is %+v, want sent to 50", got)
+	}
+}
+
+// stoppingRelay accepts every message, and stops the run as it accepts one.
+type stoppingRelay struct {
+	fakeRelay
+
+	stop context.CancelFunc
+}
+
+func (r *stoppingRelay) Open(ctx context.Context) (app.RelayConn, error) {
+	c, err := r.fakeRelay.Open(ctx)
+	return stoppingConn{RelayConn: c, stop: r.stop}, err
+}
+
+// stoppingConn is a connection to a stoppingRelay.
+type stoppingConn struct {
+	app.RelayConn
+
+	stop context.CancelFunc
+}
+
+func (c stoppingConn) Send(ctx context.Context, m relay.Message) error {
+	defer c.stop()
+	return c.RelayConn.Send(ctx, m)
+}
+
+// TestChunkSettlesWhatWasAccepted: a message the relay accepted just as
+// Pisati stops is recorded as sent, so that the next run does not send it
+// again.
+func TestChunkSettlesWhatWasAccepted(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	w.readers(t, 2)
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f := &stoppingRelay{stop: cancel}
+	wk := w.chunkWorker(t, f, nil)
+	if err := runChunk(ctx, wk, id, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the stopped chunk = %v, want context.Canceled", err)
+	}
+	if n := w.recipients(t); n != 1 {
+		t.Errorf("%d recipients wait after the stop, want the one not sent", n)
+	}
+	if err := runChunk(t.Context(), wk, id, 0); err != nil {
+		t.Fatalf("the chunk run again: %v", err)
+	}
+	if n := f.sentCount(); n != 2 {
+		t.Errorf("the relay was given %d messages, want one for each reader", n)
+	}
+	if got := w.row(t, id); got != (mailingRow{state: "sent", total: 2, sent: 2}) {
+		t.Errorf("the mailing is %+v, want sent to 2", got)
 	}
 }
 
@@ -239,6 +296,91 @@ func TestRelayFaultCountsNoRefusal(t *testing.T) {
 	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "@example.org")
 }
 
+// dyingRelay is a relay whose first connection refuses its first recipient
+// for good and dies with the answer; every later one accepts its messages.
+type dyingRelay struct{ fakeRelay }
+
+func (r *dyingRelay) Open(ctx context.Context) (app.RelayConn, error) {
+	c, err := r.fakeRelay.Open(ctx)
+	if err != nil || r.opens > 1 {
+		return c, err
+	}
+	return &dyingConn{}, nil
+}
+
+// dyingConn is the first connection to a dyingRelay.
+type dyingConn struct{ dead bool }
+
+func (c *dyingConn) Send(context.Context, relay.Message) error {
+	if c.dead {
+		return errRelayDown
+	}
+	c.dead = true
+	return &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.Join(errRefusedForGood, io.EOF)}
+}
+
+func (*dyingConn) Close() error { return nil }
+
+// TestChunkGoesOnAfterADeadConnection: a connection that dies as the relay
+// refuses a recipient is the relay's answer to that recipient, and no fault
+// of the relay: the next message goes over a new connection.
+func TestChunkGoesOnAfterADeadConnection(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	w.readers(t, 2)
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	r := &dyingRelay{}
+	if err := runChunk(t.Context(), w.chunkWorker(t, r, nil), id, 0); err != nil {
+		t.Errorf("the chunk = %v, want it done in one run", err)
+	}
+	if got := r.sentTo(); !slices.Equal(got, []string{"newsletter reader-1@example.org"}) || r.opens != 2 {
+		t.Errorf("the relay took %v over %d connections, want the second reader's message over the second", got, r.opens)
+	}
+	if strings.Contains(w.logs.String(), "the relay failed") {
+		t.Errorf("the relay is logged as failing:\n%s", w.logs)
+	}
+}
+
+// TestChunksShareOneRelayFault: a relay that is down is tried, and logged,
+// once for all the chunks of a newsletter: a chunk that runs while it is
+// held back waits too, without a try. Once it is back, all are sent.
+func TestChunksShareOneRelayFault(t *testing.T) {
+	t.Parallel()
+	w, clock := newMailingWorldAt(t)
+	w.readers(t, app.NewsletterChunk+1)
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	f := &addressRelay{down: errRelayDown}
+	wk := w.chunkWorker(t, f, nil)
+	for chunk := range 2 {
+		if _, ok := snoozed(runChunk(t.Context(), wk, id, chunk)); !ok {
+			t.Errorf("chunk %d with the relay down does not snooze", chunk)
+		}
+	}
+	if f.opens != 1 {
+		t.Errorf("the relay was tried %d times, want once for both chunks", f.opens)
+	}
+	if n := w.id(t, `SELECT count(*) FROM mailing_recipients WHERE tries > 0`); n != 1 {
+		t.Errorf("%d recipients have a try counted, want the one in hand", n)
+	}
+	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "@example.org")
+	clock.set(clock.now().Add(40 * time.Second))
+	f.down = nil
+	for chunk := range 2 {
+		if err := runChunk(t.Context(), wk, id, chunk); err != nil {
+			t.Errorf("chunk %d with the relay back = %v, want it done", chunk, err)
+		}
+	}
+	if got := w.row(t, id); got.state != "sent" || got.sent != app.NewsletterChunk+1 {
+		t.Errorf("the mailing is %+v, want sent to all", got)
+	}
+}
+
 // untilDone runs the chunk of wk until it returns no snooze, sleeping
 // each snooze, and returns how many runs it took.
 func untilDone(t *testing.T, wk *app.ChunkWorker, id int64) int {
@@ -267,8 +409,8 @@ func cutoffMailOffByChunk(t *testing.T, w *mailingWorld, id, waiting int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Its last few minutes are enough: with mail off a
-	// chunk polls about every 30 s.
+	// Its last few minutes are enough: with mail off a chunk runs again
+	// every 10 minutes, and at the cut-off.
 	time.Sleep(app.NewsletterLife - 5*time.Minute)
 	for runs := 0; ; runs++ {
 		d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
@@ -534,6 +676,71 @@ func TestChunkPausesAtBudget(t *testing.T) {
 	})
 }
 
+// TestChunkPauseKeepsErrors: a chunk that pauses at its budget returns the
+// error of a message it could not build, which River logs before it runs
+// the job again.
+func TestChunkPauseKeepsErrors(t *testing.T) {
+	t.Parallel()
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		keys, _ := newKeyring(t, s)
+		w := newMailingWorld(t, s, keys, time.Now)
+		w.readers(t, 50)
+		w.exec(t, `UPDATE subscribers SET address = x'00' WHERE id = (SELECT min(id) FROM subscribers)`)
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		pacer, err := app.NewPacer(10, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = runChunk(t.Context(), w.chunkWorker(t, &fakeRelay{}, pacer), id, 0)
+		if err == nil || !strings.Contains(err.Error(), "cannot be opened") {
+			t.Fatalf("the chunk = %v, want the error of the address it could not open", err)
+		}
+	})
+}
+
+// TestChunkBeginsNoMessagePastBudget: a chunk that waits for its turn as
+// its budget runs out pauses then, and begins no message later, so that
+// the jobs' time limit never cuts a send off.
+func TestChunkBeginsNoMessagePastBudget(t *testing.T) {
+	t.Parallel()
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		keys, _ := newKeyring(t, s)
+		w := newMailingWorld(t, s, keys, time.Now)
+		w.readers(t, 4)
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		pacer, err := app.NewPacer(1, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := &timedRelay{}
+		wk := w.chunkWorker(t, f, pacer)
+		start := time.Now()
+		err = runChunk(t.Context(), wk, id, 0)
+		if d, ok := snoozed(err); !ok || d != time.Second {
+			t.Fatalf("the chunk = %v, want a snooze of 1 s", err)
+		}
+		if took := time.Since(start); took != 150*time.Second {
+			t.Errorf("the chunk paused after %v, want 2 minutes 30 seconds", took)
+		}
+		if len(f.at) != 3 { // at 0, 60 and 120 s
+			t.Errorf("the chunk began %d messages, want 3", len(f.at))
+		}
+		if n := w.id(t, `SELECT count(*) FROM mailing_recipients WHERE tries > 0`); n != 0 {
+			t.Errorf("%d recipients have a try counted for the pause, want none", n)
+		}
+		untilDone(t, wk, id)
+		if got := w.row(t, id); got != (mailingRow{state: "sent", total: 4, sent: 4}) {
+			t.Errorf("the mailing is %+v, want sent to 4", got)
+		}
+	})
+}
+
 // TestUnsubscribeBeforeNextChunk: a subscriber who unsubscribes after the
 // first chunk went gets nothing from the second.
 func TestUnsubscribeBeforeNextChunk(t *testing.T) {
@@ -586,7 +793,7 @@ func TestBulkWaitsForAccountMail(t *testing.T) {
 		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
 			t.Fatal(err)
 		}
-		pacer, err := app.NewPacer(1, time.Now)
+		pacer, err := app.NewPacer(2, time.Now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -624,9 +831,9 @@ func TestBulkWaitsForAccountMail(t *testing.T) {
 }
 
 // TestChunkWaitsWhileMailOff: with mail off, a chunk sends nothing and
-// snoozes, keeping its recipients until mail is on again or its cut-off,
-// each snooze twice the one before, from 30 s, so that a mailing's chunks
-// don't run every 30 s for a day.
+// snoozes, keeping its recipients until mail is on again or its cut-off.
+// Each snooze is 10 minutes, and no try is counted, so that the newsletter
+// goes soon after mail is on again.
 func TestChunkWaitsWhileMailOff(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
@@ -639,17 +846,16 @@ func TestChunkWaitsWhileMailOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute} {
-		d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
-		if !ok {
-			t.Fatalf("run %d of the chunk with mail off did not snooze", i+1)
-		}
-		if lo, hi := want*8/10, want*12/10; d < lo || d > hi {
-			t.Errorf("run %d snoozed %v, want %v ± 20%%", i+1, d, want)
+	for i := range 4 {
+		if d, ok := snoozed(runChunk(t.Context(), wk, id, 0)); !ok || d != 10*time.Minute {
+			t.Fatalf("run %d of the chunk with mail off = %v, want a snooze of 10 minutes", i+1, d)
 		}
 	}
 	if n := w.recipients(t); n != 2 {
 		t.Errorf("%d recipients wait, want both", n)
+	}
+	if n := w.id(t, `SELECT sum(tries) FROM mailing_recipients`); n != 0 {
+		t.Errorf("the recipients have %d tries, want none", n)
 	}
 }
 
@@ -748,4 +954,69 @@ func TestSendingStopsWhenGateCloses(t *testing.T) {
 			t.Errorf("%d subscribers are kept, want every one", n)
 		}
 	})
+}
+
+// TestOneBadAddressHoldsBackNoOneElse: an address the relay drops the
+// connection for goes last in its chunk, and only it waits for its tries:
+// however often it fails, and after a restart, the chunks of the others
+// wait a few minutes at most.
+func TestOneBadAddressHoldsBackNoOneElse(t *testing.T) {
+	t.Parallel()
+	w, clock := newMailingWorldAt(t)
+	bad := w.readers(t, 2*app.NewsletterChunk+1)[0]
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	f := &addressRelay{}
+	f.answer(bad, errRelayDown)
+	wk := w.chunkWorker(t, f, nil)
+	var d time.Duration
+	for range 9 {
+		clock.set(clock.now().Add(d + time.Millisecond))
+		d, _ = snoozed(runChunk(t.Context(), wk, id, 0))
+	}
+	if d < time.Hour {
+		t.Errorf("the chunk left with the bad address waits %v, want its tries' hours", d)
+	}
+	if got := w.row(t, id); got.sent != app.NewsletterChunk-1 {
+		t.Errorf("%d messages are sent, want all the chunk's but the bad address's", got.sent)
+	}
+	clock.set(clock.now().Add(5 * time.Minute))
+	if err := runChunk(t.Context(), wk, id, 1); err != nil {
+		t.Errorf("the second chunk, 5 minutes after the ninth fault = %v, want it done", err)
+	}
+	wk = w.chunkWorker(t, f, nil)
+	f.down = errRelayDown
+	if _, ok := snoozed(runChunk(t.Context(), wk, id, 0)); !ok {
+		t.Error("the chunk with the relay down does not snooze")
+	}
+	clock.set(clock.now().Add(40 * time.Second))
+	f.down = nil
+	if err := runChunk(t.Context(), wk, id, 2); err != nil {
+		t.Errorf("the third chunk, 40 s after a restarted Pisati's first fault = %v, want it done", err)
+	}
+}
+
+// TestChunkStopsWhenTheRelayCloses: a relay that answers a recipient with
+// 421 is closing, whoever the recipient is: the run stops, and logs it,
+// rather than connect again for each of the others.
+func TestChunkStopsWhenTheRelayCloses(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	f := &addressRelay{}
+	for _, a := range w.readers(t, 3) {
+		f.answer(a, &relay.RefusalError{Reply: mailkit.ParseReply(421, "4.3.2 closing"), Stage: mail.StageRcpt})
+	}
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snoozed(runChunk(t.Context(), w.chunkWorker(t, f, nil), id, 0)); !ok {
+		t.Error("the chunk with the relay closing does not snooze")
+	}
+	if len(f.sent) != 1 {
+		t.Errorf("the relay was given %d messages, want it left alone after the first", len(f.sent))
+	}
+	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "@example.org")
 }

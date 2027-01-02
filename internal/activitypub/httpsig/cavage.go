@@ -4,6 +4,7 @@
 package httpsig
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -52,7 +53,7 @@ const (
 var (
 	errNoKey    = errors.New("httpsig: key has no private key")
 	errKeyID    = errors.New("httpsig: key ID is empty or cannot be quoted")
-	errNoTarget = errors.New("httpsig: request has no URL")
+	errNoTarget = errors.New("httpsig: request has no URL or no host")
 )
 
 // SignCavage signs r with k at the time now, as a draft-cavage signature.
@@ -61,36 +62,24 @@ var (
 // body's SHA-256 (LegacyDigest) and covers it. It then sets the Signature
 // field, with keyId, algorithm="rsa-sha256" and
 // headers="(request-target) host date digest", leaving digest out of the
-// list when there is no Digest. body must be the bytes r will send.
+// list when it sets none. body must be the bytes r will send. It first
+// removes any signature r carries, and on a request that needs no digest
+// any Digest field. On an error, r carries no signature, but its Host,
+// Date and Digest may already be set.
 func SignCavage(r *http.Request, body []byte, k Key, now time.Time) error {
-	if k.Private == nil {
-		return errNoKey
-	}
-	if k.ID == "" || !quotable(k.ID) {
-		return errKeyID
-	}
-	if r.URL == nil {
-		return errNoTarget
-	}
-	if r.Host == "" {
-		r.Host = r.URL.Host
-	}
-	if r.Header == nil {
-		r.Header = http.Header{}
-	}
-	method := r.Method
-	if method == "" {
-		method = http.MethodGet
+	covered, err := prepare(r, k)
+	if err != nil {
+		return err
 	}
 	r.Header.Set("Date", now.UTC().Format(http.TimeFormat))
 	parts := []string{partTarget, partHost, partDate}
-	if needsDigest(method, body) {
+	if needsDigest(covered.Method, body) {
 		r.Header.Set("Digest", LegacyDigest(body))
 		parts = append(parts, partDigest)
+	} else {
+		r.Header.Del("Digest")
 	}
-	target := *r.URL
-	target.Host = r.Host
-	signed, err := cavageString(Request{Method: method, Target: &target, Header: r.Header}, Signature{headers: parts}, withQuery)
+	signed, err := cavageString(covered, Signature{headers: parts}, withQuery)
 	if err != nil {
 		return err
 	}
@@ -102,6 +91,35 @@ func SignCavage(r *http.Request, body []byte, k Key, now time.Time) error {
 	}
 	r.Header.Set("Signature", `keyId="`+k.ID+`",algorithm="`+algRSASHA256+`",headers="`+strings.Join(parts, " ")+`",signature="`+base64.StdEncoding.EncodeToString(sig)+`"`)
 	return nil
+}
+
+// prepare makes r ready to be signed with k: it removes any signature r
+// carries, checks k and r, and sets r's Host when it is empty. It returns
+// what the signature covers, whose header fields are r's own.
+func prepare(r *http.Request, k Key) (Request, error) {
+	r.Header.Del("Signature")
+	r.Header.Del("Signature-Input")
+	if k.Private == nil {
+		return Request{}, errNoKey
+	}
+	if k.ID == "" || !quotable(k.ID) {
+		return Request{}, errKeyID
+	}
+	if r.URL == nil {
+		return Request{}, errNoTarget
+	}
+	if r.Host == "" {
+		r.Host = r.URL.Host
+	}
+	if r.Host == "" {
+		return Request{}, errNoTarget
+	}
+	if r.Header == nil {
+		r.Header = http.Header{}
+	}
+	target := *r.URL
+	target.Host = r.Host
+	return Request{Method: cmp.Or(r.Method, http.MethodGet), Target: &target, Header: r.Header}, nil
 }
 
 // needsDigest reports whether a request must carry and cover a digest:
@@ -307,7 +325,7 @@ func (s Signature) checkDates(r Request, now time.Time, w Window) error {
 	if s.created.set && !within(time.Unix(s.created.unix, 0), now, w) {
 		return refuse(ErrDate, "created outside the window")
 	}
-	if s.expires.set && now.After(time.Unix(s.expires.unix, 0)) {
+	if s.expires.set && !time.Unix(s.expires.unix, 0).After(now) {
 		return refuse(ErrDate, "signature expired")
 	}
 	return nil

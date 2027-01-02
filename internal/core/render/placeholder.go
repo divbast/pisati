@@ -276,11 +276,12 @@ func renderPlaceholder(_ io.Writer, _ []byte, n ast.Node, entering bool, rc rend
 }
 
 // placedSpan is a span of maths a text holds, with the markup of the
-// placeholder that stands in for it and whether it is a block.
+// placeholder that stands in for it, whether it is a block and whether it
+// is in a link's text.
 type placedSpan struct {
-	span  MathSpan
-	tag   string
-	block bool
+	span          MathSpan
+	tag           string
+	block, inLink bool
 }
 
 // The wrappers the swap puts each drawn span in, so that the page's
@@ -289,7 +290,9 @@ type placedSpan struct {
 // wider than its column, so it is in the tab order, for a keyboard to
 // scroll it: WebKit focuses no scroll box on its own. It is a group,
 // named by nothing of its own: what it holds is the maths element, which
-// assistive technology reads by the maths' own name.
+// assistive technology reads by the maths' own name. In a link it is
+// neither, as HTML allows nothing focusable there and the link is a tab
+// stop already; a keyboard then cannot scroll a wide one in WebKit.
 const (
 	mathBoxInline        = `<span class="math-box">`
 	mathBoxInlineDisplay = `<span class="math-box" role="group" tabindex="0">`
@@ -362,7 +365,7 @@ func swap(h string, spans []placedSpan, results []MathResult) (string, bool, int
 		case i < len(results) && results[i].Drawn && s.block:
 			with = mathBoxBlock + results[i].MathML + mathBoxBlockEnd
 			drawn = true
-		case i < len(results) && results[i].Drawn && s.span.Mode == MathDisplay:
+		case i < len(results) && results[i].Drawn && s.span.Mode == MathDisplay && !s.inLink:
 			with = mathBoxInlineDisplay + results[i].MathML + mathBoxInlineEnd
 			drawn = true
 		case i < len(results) && results[i].Drawn:

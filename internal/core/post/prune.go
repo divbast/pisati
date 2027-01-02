@@ -3,11 +3,7 @@
 
 package post
 
-import (
-	"cmp"
-	"slices"
-	"time"
-)
+import "slices"
 
 // RevisionsKept is how many of a post's RoleSaved revisions Prune keeps:
 // the newest. Its RoleScheduled and RolePublic revisions are kept too.
@@ -17,32 +13,24 @@ const RevisionsKept = 50
 // RevisionID names none.
 type RevisionID int64
 
-// RevisionInfo is what Prune reads of a revision: its ID, its role and
-// when it was saved.
+// RevisionInfo is what Prune reads of a revision: its ID and its role.
 type RevisionInfo struct {
-	ID    RevisionID
-	Role  RevisionRole
-	Saved time.Time
+	ID   RevisionID
+	Role RevisionRole
 }
 
 // Prune returns the IDs of the revisions in rs to delete, oldest first:
 // the RoleSaved ones beyond the newest keep (none kept when keep is 0 or
-// less). It never returns a RoleScheduled or RolePublic revision's. Of
-// two saved at one time, the higher ID is the newer. It does not change
-// rs.
+// less). It never returns a RoleScheduled or RolePublic revision's. The
+// newest is the one with the highest ID, whatever the clock said when it
+// was saved. It does not change rs.
 func Prune(rs []RevisionInfo, keep int) []RevisionID {
-	var saved []RevisionInfo
+	var saved []RevisionID
 	for _, r := range rs {
 		if r.Role == RoleSaved {
-			saved = append(saved, r)
+			saved = append(saved, r.ID)
 		}
 	}
-	slices.SortFunc(saved, func(a, b RevisionInfo) int {
-		return cmp.Or(a.Saved.Compare(b.Saved), cmp.Compare(a.ID, b.ID))
-	})
-	var ids []RevisionID
-	for _, r := range saved[:max(0, len(saved)-max(0, keep))] {
-		ids = append(ids, r.ID)
-	}
-	return ids
+	slices.Sort(saved)
+	return saved[:max(0, len(saved)-max(0, keep))]
 }

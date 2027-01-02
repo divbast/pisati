@@ -83,19 +83,20 @@ func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
 }
 
 // SweepEvery runs each of sweeps, one after another, each time every has
-// passed, until ctx ends; it returns nil then. Every sweep of Pisati's
-// runs this way, in the one goroutine that calls SweepEvery, after
-// SweepNow has run them once: the expired sessions', the ended sessions'
-// IDs past their cookies' life, the security log's, the daily check of
-// its chains, the unenrolled
-// accounts', the expired flows', the throttle's forgotten failures and
-// expired device cookies, the expired one-time links', the ended invites',
-// the expired notices', the expired share links', and the counts of
-// session cookies
-// that name no session, which web keeps in memory. One after another, they
-// hold no more than one of the database's connections, and its write
-// lock, at a time. Each round is as SweepNow's: a failure is logged and
-// stops none of the others, and the next round runs on time.
+// passed, until ctx ends; it returns nil then. Every sweep of Pisati's runs
+// this way, in the one goroutine that calls SweepEvery, after SweepNow has
+// run them once: the expired sessions', the ended sessions' IDs past their
+// cookies' life, the security log's, the daily check of its chains, the
+// unenrolled accounts', the expired flows', the throttle's forgotten
+// failures and expired device cookies, the expired one-time links', the
+// ended invites', the expired notices', the expired share links', the
+// followers' of servers that keep failing, the unused remote accounts', the
+// activities' not delivered in time, the keys' of departed blogs, and the
+// counts of session cookies that name no session, which web keeps in
+// memory. One after another, they hold no more than one of the database's
+// connections, and its write lock, at a time. Each round is as SweepNow's:
+// a failure is logged and stops none of the others, and the next round runs
+// on time.
 //
 // It returns an error at once, sweeping nothing, for an every that is not
 // positive, and as SweepNow does.
@@ -289,10 +290,33 @@ func (f *Federation) SweepUnusedAccounts(ctx context.Context) (int, error) {
 	})
 }
 
+// oldActivityAge is how long an activity that is not delivered is kept
+// after it was made. Delivery gives up after about 2 days, so one this old
+// was left by a delivery or a fan-out that ended without removing it.
+const oldActivityAge = unusedAccountAge
+
+// SweepOldOutbox deletes the activities made oldActivityAge ago or more
+// that are still in the outbox, with their recipients, in batches, and
+// returns how many it deleted.
+func (f *Federation) SweepOldOutbox(ctx context.Context) (int, error) {
+	if err := f.Made(); err != nil {
+		return 0, err
+	}
+	before := f.clock().Add(-oldActivityAge).UnixMilli() + 1
+	return sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		n, err := q.DeleteOldOutbox(ctx, storedb.DeleteOldOutboxParams{MadeBefore: before, Max: rowBatch})
+		if err != nil {
+			return 0, fmt.Errorf("the old activities cannot be deleted from the outbox: %w", err)
+		}
+		return n, nil
+	})
+}
+
 // SweepDepartedKeys erases the keys of the departed actors that have no
 // activity left to send, in batches, and returns how many it erased: a
 // delivery erases one as its last activity is done, and this catches any
-// whose last activity went otherwise.
+// whose last activity went otherwise. SweepOldOutbox runs before it, so
+// that a key goes in the same round as the last activity that held it.
 func (f *Federation) SweepDepartedKeys(ctx context.Context) (int, error) {
 	if err := f.Made(); err != nil {
 		return 0, err

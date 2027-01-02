@@ -160,30 +160,11 @@ RETURNING id;
 -- nothing of it.
 UPDATE remote_actors SET refetch = 1 WHERE iri = ?;
 
--- name: TouchRemoteActor :execrows
--- TouchRemoteActor records that a row named the account id at used_at,
--- never moving that back, and returns 1, or 0 when it is gone.
-UPDATE remote_actors SET used_at = max(used_at, CAST(sqlc.arg(used_at) AS INTEGER)) WHERE id = sqlc.arg(id);
-
 -- name: DeleteRemoteActorByIRI :execrows
 -- DeleteRemoteActorByIRI deletes the account whose address is iri, with its
 -- follows, likes and boosts, and returns 1, or 0 when Pisati holds nothing
 -- of it.
 DELETE FROM remote_actors WHERE iri = ?;
-
--- name: RemoteActorIDsOfDomain :many
--- RemoteActorIDsOfDomain returns a page of the accounts of a domain and its
--- subdomains, in the order of their host keys and then their IDs, after the
--- account whose key is after_key and ID after_id (an empty key and 0 for the
--- first page), at most limit of them, each with its host key. key_from is
--- the domain's host key, as Domain.Key makes it, and key_to the same with
--- its last dot changed to a slash, so that the range holds the domain and
--- every subdomain, and no other domain that ends in the same letters. The
--- order is the index's, so no page sorts the domain.
-SELECT id, host_key FROM remote_actors
-WHERE host_key >= sqlc.arg(key_from) AND host_key < sqlc.arg(key_to)
-    AND (host_key, id) > (CAST(sqlc.arg(after_key) AS TEXT), CAST(sqlc.arg(after_id) AS INTEGER))
-ORDER BY host_key, id LIMIT sqlc.arg(max);
 
 -- name: DeleteUnusedRemoteActors :execrows
 -- DeleteUnusedRemoteActors deletes at most limit accounts no row names, a

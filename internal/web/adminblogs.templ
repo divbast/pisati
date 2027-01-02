@@ -4,7 +4,10 @@
 package web
 
 import (
+	"strconv"
+
 	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/core/admin"
 	"github.com/pisati-platform/pisati/internal/core/blog"
 	"github.com/pisati-platform/pisati/internal/web/msg"
 )
@@ -96,7 +99,7 @@ templ adminBlogContent(l msg.Lang, v adminBlogView) {
 			} else {
 				<ul class="admin-list">
 					for _, p := range v.b.Posts {
-						<li><a href={ templ.SafeURL(adminPostPath(v.b.Row.Name, p.ID)) }>{ p.Title }</a></li>
+						<li><a href={ templ.SafeURL(adminPostPath(v.b.Row.Name, p.ID)) }>{ shownTitle(p.Title) }</a></li>
 					}
 				</ul>
 			}
@@ -121,7 +124,7 @@ templ standingForm(l msg.Lang, action string, offered []blog.Standing, typed, pr
 			}
 			@textInput(fieldView{
 				id: string(reasonField), label: msg.AdminReasonLabel(l), value: typed, problem: problem,
-			}, templ.Attributes{"type": "text", "autocomplete": "off"})
+			}, templ.Attributes{"type": "text", "maxlength": strconv.Itoa(admin.MaxReason), "autocomplete": "off"})
 			for _, st := range offered {
 				switch st {
 					case blog.StandingHidden:

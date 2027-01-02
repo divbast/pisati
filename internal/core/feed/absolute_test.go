@@ -41,6 +41,7 @@ func TestAbsolute(t *testing.T) {
 		{"srcset without descriptors", `<img srcset="a.png, b.png,">`, `<img srcset="https://site.example/notes/a.png, https://site.example/notes/b.png">`},
 		{"srcset with parentheses", `<img srcset="a.png f(1,2), b.png">`, `<img srcset="https://site.example/notes/a.png f(1,2), https://site.example/notes/b.png">`},
 		{"srcset with a comma in a url", `<img srcset="a,b.png 1x">`, `<img srcset="https://site.example/notes/a,b.png 1x">`},
+		{"a tag cut off at the end", `<p>text</p><a href="/x`, `<p>text</p>`},
 		{"surrounding space", `<a href=" /x ">x</a>`, `<a href="https://site.example/x">x</a>`},
 		{
 			"text and other attributes untouched",

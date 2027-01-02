@@ -13,6 +13,7 @@ import (
 
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
+	"github.com/pisati-platform/pisati/internal/core/post"
 	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
@@ -60,5 +61,23 @@ func TestPageConflictShowsBoth(t *testing.T) {
 	c := single.signIn(single.account("sol", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
 	if w := single.do(request{target: "/admin/pages/about", cookies: []*http.Cookie{c}}); w.Code != http.StatusNotFound {
 		t.Errorf("a single-user site's page = %d, want 404", w.Code)
+	}
+}
+
+// TestSitePageTooLong: a text over the limit is refused, saying the limit,
+// and nothing is saved.
+func TestSitePageTooLong(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	olive := p.signIn(p.account("olive", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
+	w := p.adminPost("/admin/pages/about", "/admin/pages/about",
+		url.Values{"text": {strings.Repeat("a", post.MaxTextBytes+1)}, "version": {"0"}}, olive)
+	if w.Code != http.StatusOK {
+		t.Fatalf("a text over the limit = %d, want the editor again", w.Code)
+	}
+	wantAtFault(t, parse(t, w), msg.PostTextTooLong(msg.English), "text")
+	if n := p.count(`SELECT count(*) FROM site_pages`); n != 0 {
+		t.Errorf("%d pages were saved, want none", n)
 	}
 }

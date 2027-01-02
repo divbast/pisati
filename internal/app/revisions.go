@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/post"
@@ -144,7 +143,7 @@ func prune(ctx context.Context, q *storedb.Queries, id int64) error {
 		if !ok {
 			return errors.New("a revision in the database cannot be read: its role is not one")
 		}
-		infos = append(infos, post.RevisionInfo{ID: post.RevisionID(r.ID), Role: role, Saved: time.UnixMilli(r.SavedAt)})
+		infos = append(infos, post.RevisionInfo{ID: post.RevisionID(r.ID), Role: role})
 	}
 	for _, gone := range post.Prune(infos, post.RevisionsKept) {
 		if _, err := q.DeleteRevision(ctx, storedb.DeleteRevisionParams{ID: int64(gone), PostID: id}); err != nil {

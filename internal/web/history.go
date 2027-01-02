@@ -117,14 +117,15 @@ func (s *Site) historyPage(w http.ResponseWriter, r *http.Request) {
 
 // compareView is what a version's comparison shows: its heading; the
 // language and direction of the post's text, dir "auto" leaving it to the
-// browser; the comparison, and whether it found no change; where the form that
-// restores the version posts, on the post's version; and the address of
-// the post's history.
+// browser; the comparison, and whether it found no change, or only one of
+// spacing; where the form that restores the version posts, on the post's
+// version; and the address of the post's history.
 type compareView struct {
 	heading    string
 	lang, dir  string
 	comparison app.Comparison
 	same       bool
+	spacing    bool
 	restore    string
 	version    string
 	history    string
@@ -151,7 +152,8 @@ func (s *Site) comparePage(w http.ResponseWriter, r *http.Request) {
 	l := msg.English
 	v := compareView{
 		heading: msg.CompareTitle(l, msg.DateTime(l, c.Revision.Saved)), lang: c.Lang.String(), dir: c.Dir.String(),
-		comparison: c.Comparison, same: c.Comparison.Same(), restore: restoreHref(id, rev),
+		comparison: c.Comparison, same: c.Comparison.Same(), spacing: c.Comparison.SpacingOnly(),
+		restore: restoreHref(id, rev),
 		version: strconv.FormatUint(uint64(c.Version), 10), history: historyHref(id),
 	}
 	//nolint:contextcheck // templ's generated components take their context from Render, which render passes; contextcheck reads the closures they are built from as functions that drop it

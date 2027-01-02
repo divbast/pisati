@@ -9,15 +9,20 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 -- name: SecurityLogHead :one
 -- SecurityLogHead returns the public ID of the account id and the head of
 -- its security log's chain: no row when there is no such account.
-SELECT public_id, log_seq, log_mac, log_swept, log_head_mac FROM users WHERE id = ?;
+SELECT public_id, log_seq, log_mac, log_swept, log_acknowledged, log_head_mac FROM users WHERE id = ?;
 
 -- name: SetSecurityLogHead :execrows
 -- SetSecurityLogHead replaces the head of the security log's chain of the
 -- account id, and returns how many rows it changed: 1, or 0 when there is
 -- no such account.
 UPDATE users SET log_seq = sqlc.arg(seq), log_mac = sqlc.arg(mac), log_swept = sqlc.arg(swept),
-    log_head_mac = sqlc.arg(head_mac)
+    log_acknowledged = sqlc.arg(acknowledged), log_head_mac = sqlc.arg(head_mac)
 WHERE id = sqlc.arg(id);
+
+-- name: HighestSecurityEvent :one
+-- HighestSecurityEvent returns the highest number of an event stored in
+-- the security log of user_id, 0 when it has none.
+SELECT CAST(coalesce(max(seq), 0) AS INTEGER) FROM security_events WHERE user_id = ?;
 
 -- name: ChainSecurityEvents :many
 -- ChainSecurityEvents returns at most most of the events in the security

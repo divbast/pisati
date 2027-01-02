@@ -44,11 +44,8 @@ async function setPassword(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(
     "Use a password and an authenticator app",
   );
-  // The fields found by their ids, not by their labels: in Playwright's
-  // Firefox, a lookup by label on a page with a named region, beside
-  // axe-core's run, crashes the page. axe-core checks their labels.
-  const first = page.locator("#new-password");
-  const again = page.locator("#new-password-again");
+  const first = page.getByLabel("New password", { exact: true });
+  const again = page.getByLabel("Type the new password again", { exact: true });
   const strength = page.locator("#new-password-strength");
   // The script has shown the line, empty.
   await expect(strength).not.toHaveAttribute("hidden");

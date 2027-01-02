@@ -264,13 +264,20 @@ func TestOneBlogTokens(t *testing.T) {
 	testtier.Slow(t)
 
 	p := newPublisher(t)
-	p.key = p.token()
+	limited := p.token()
+	p.key = limited
 	p.create("content=app")
 	m, err := p.d.Tokens.Make(t.Context(), p.session(), app.TokenRequest{Name: "all", Scopes: []string{"read"}, AllBlogs: true, Life: "90"})
 	must(t, err)
 	p.key = m.Secret.Reveal()
 	if !strings.Contains(p.send(403, "?q=config").Body.String(), "one blog") {
 		t.Fatal("missing explanation")
+	}
+	p.key = limited
+	_, err = p.db.DB().ExecContext(t.Context(), "DELETE FROM api_token_blogs")
+	must(t, err)
+	if !strings.Contains(p.send(403, "?q=config").Body.String(), "its blogs were deleted") {
+		t.Fatal("a token with no blog left is not told so")
 	}
 }
 

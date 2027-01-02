@@ -17,7 +17,8 @@ import (
 type TagLink struct {
 	// Name is the tag as the post wrote it, without the #.
 	Name string
-	// Href is the blog's page of the tag.
+	// Href is the blog's page of the tag, as an IRI: https, with any
+	// letter outside ASCII percent-encoded.
 	Href string
 }
 
@@ -25,7 +26,7 @@ type TagLink struct {
 type MentionLink struct {
 	// Handle is the mention as written, as in @alice@example.org.
 	Handle string
-	// Actor is the account's actor address.
+	// Actor is the account's actor address, as an IRI, as TagLink.Href is.
 	Actor string
 }
 
@@ -46,7 +47,7 @@ type PostInput struct {
 	// ContentHTML is the post's content as its feeds carry it, before
 	// Content makes it fit for other servers.
 	ContentHTML string
-	// URL is the post's page.
+	// URL is the post's page, as an IRI, as TagLink.Href is.
 	URL string
 	// Lang is the language tag of the post's text; "" for none.
 	Lang string
@@ -61,6 +62,16 @@ type PostInput struct {
 	Mentions []MentionLink
 }
 
+// check returns an error wrapping ErrInput when in lacks what every post
+// has.
+func (in PostInput) check() error {
+	if in.Blog == (account.PublicID{}) || in.Post == (account.PublicID{}) || in.Number.Int64() < 1 ||
+		in.Published.IsZero() {
+		return missing("a post's object needs the blog, the post, its number and when it became public")
+	}
+	return nil
+}
+
 // Post returns a post's object. A titled post is an Article, with the
 // title as its name, the summary as its summary, and a preview Note of
 // the title and summary for servers that show short text. An untitled
@@ -70,11 +81,12 @@ type PostInput struct {
 // alone quote it (other servers ask before quoting, and Pisati does not
 // answer them). It is addressed to everyone, with the blog's followers
 // and each mentioned account in copy. It returns ErrInput when the
-// blog, the post, the number, a tag's name or a mention's handle is
-// empty, and ErrAddress for an address that is not an IRI.
+// blog, the post, the number, the time it became public, a tag's name or
+// a mention's handle is empty, and ErrAddress for an address that is not
+// an IRI.
 func Post(in PostInput) (activitypub.Object, error) {
-	if in.Blog == (account.PublicID{}) || in.Post == (account.PublicID{}) || in.Number.Int64() < 1 {
-		return activitypub.Object{}, missing("a post's object needs the blog, the post and its number")
+	if err := in.check(); err != nil {
+		return activitypub.Object{}, err
 	}
 	content, err := Content(in.ContentHTML)
 	if err != nil {

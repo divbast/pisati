@@ -128,6 +128,10 @@ it("protects code delimiters, spaces and tabs", () => {
   );
 });
 
+it("keeps an address from starting before code and going on through it", () => {
+  check([p(t("foo"), t("b", code), t("a@e.org", code, bold))], "fo&#111;`b`**`a@e.org`**");
+});
+
 it("uses autolinks only for a matching scheme or mailbox without a title", () => {
   const url = "https://e.org";
   check(

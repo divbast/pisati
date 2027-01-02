@@ -40,7 +40,7 @@ func Blog(l msg.Lang, k mail.Kind, f mail.Format, v BlogValues) (Parts, error) {
 		return parts, nil
 	case mail.FormatHTML:
 		doc, err := render(page{
-			lang: l.Code(), dir: l.Dir(), title: parts.Subject, style: stylesheet(v.Palette),
+			lang: l.Code(), dir: l.Dir(), title: parts.Subject, style: stylesheet(v.Palette, "", ""),
 		}, blogMain(parts.Subject, blocksOf(body, v.Link)))
 		if err != nil {
 			return Parts{}, err

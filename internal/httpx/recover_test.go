@@ -27,6 +27,12 @@ var representation = map[string]string{
 	"Content-Language":    "en",
 	"Content-Location":    "/posts/hello",
 	"Content-Range":       "bytes 0-999/1000",
+	"Accept-Ranges":       "bytes",
+	"Content-Digest":      "sha-256=:AAAA:",
+	"Repr-Digest":         "sha-256=:AAAA:",
+	"Link":                `</next>; rel="next"`,
+	"Refresh":             "0; url=/elsewhere",
+	"Location":            "/elsewhere",
 }
 
 // panicky serves the paths TestRecoverReturns500AndKeepsServing asks for.

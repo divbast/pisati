@@ -22,6 +22,8 @@ func TestTagsBecomeHashtags(t *testing.T) {
 		{name: "no text", tags: "[food]", body: "", text: "#food"},
 		{name: "all held", tags: "[food]", body: "#food\n", text: "#food\n"},
 		{name: "the code font", tags: "[a]", body: "Text.\n", text: "Text.\n", leftOut: []string{"a"}, font: "code"},
+		{name: "an unclosed fence", tags: "[food]", body: "```go\nx := 1\n", text: "```go\nx := 1\n```\n\n#food"},
+		{name: "an unclosed comment", tags: "[food]", body: "<!-- a\n", text: "<!-- a\n", leftOut: []string{"food"}},
 		{name: "no hashtag", tags: "[\"c++\", food, \"#\", \"--\"]", body: "Text.\n", text: "Text.\n\n#food", leftOut: []string{"c++", "--"}},
 	} {
 		file := "---\ntags: " + c.tags + "\nfont: " + c.font + "\n---\n" + c.body

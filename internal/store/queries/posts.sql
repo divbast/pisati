@@ -91,7 +91,7 @@ WHERE id = sqlc.arg(id);
 -- state and dates, its version, its blog, its writer's account's state,
 -- and its blog's standing; no row when the post is gone.
 SELECT p.id, p.public_id, p.blog_id, p.kind, p.state, p.slug, p.writer_date, p.scheduled_at, p.first_public_at,
-    p.menu_place, p.version, b.user_id, u.state AS writer_state, u.role AS writer_role, b.standing
+    p.menu_place, p.version, b.user_id, u.state AS writer_state, b.standing
 FROM posts AS p
 JOIN blogs AS b ON b.id = p.blog_id
 JOIN users AS u ON u.id = b.user_id
@@ -221,6 +221,10 @@ FROM posts AS p
 WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'page'
 ORDER BY p.menu_place, p.id
 LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
+
+-- name: BlogIDOfPost :one
+-- BlogIDOfPost returns the blog of the post id.
+SELECT blog_id FROM posts WHERE id = sqlc.arg(id);
 
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes

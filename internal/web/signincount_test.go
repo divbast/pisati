@@ -219,6 +219,22 @@ func TestCodeBeforePasskeyCountsEachAnswer(t *testing.T) {
 	}
 }
 
+// TestCodeBeforePasskeySaysWhatFollows: the page that asks for the app's
+// code before a passkey says that the passkey comes next, and not that the
+// code finishes the set-up.
+func TestCodeBeforePasskeySaysWhatFollows(t *testing.T) {
+	t.Parallel()
+	l := msg.English
+	p := newPisati(t, options{passwords: config.PasswordSignInOff})
+	oti := p.account("oti", account.RoleUser)
+	p.totp(oti)
+	p.exec(`UPDATE users SET enrolled_at = NULL WHERE id = ?`, oti.ID)
+	_, doc := p.page("/enrol", http.StatusOK, p.signIn(oti, auth.MethodEnrolment, firefoxOnMac))
+	if got := text(doc); !strings.Contains(got, msg.ProveThenPasskeyIntro(l)) || strings.Contains(got, msg.ProveIntro(l)) {
+		t.Errorf("the page says %q, want %q", got, msg.ProveThenPasskeyIntro(l))
+	}
+}
+
 // TestCodeBeforePasskeyWaitSaysHowLong: the app's code that the enrolment
 // asks for before a passkey, held back, gets the enrolment page again
 // with 429, saying how long to wait, as the sign-in's code step does.

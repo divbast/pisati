@@ -116,14 +116,14 @@ type EntryTarget struct {
 
 // Entry is one entry of the panel's history: when the change was made,
 // by whom, of what kind, to what, with the old and new value of what it
-// changed, each "" for none, and the reason given, if any.
+// changed, and the reason given, as they were stored, each "" for none.
 type Entry struct {
 	At       time.Time
 	By       EntryBy
 	Kind     admin.Kind
 	Target   EntryTarget
 	Old, New string
-	Reason   admin.Reason
+	Reason   string
 }
 
 // HistoryPage is one page of the panel's history: its entries, newest
@@ -205,7 +205,7 @@ func (h *AdminHistory) record(ctx context.Context, q *storedb.Queries, ops *opLo
 		TargetUser:   sql.NullInt64{Int64: int64(e.Target.user), Valid: e.Target.user > 0},
 		TargetBlog:   sql.NullInt64{Int64: e.Target.blog, Valid: e.Target.blog > 0},
 		TargetPublic: nullable(e.Target.PublicID), TargetName: nullable(e.Target.Name),
-		OldValue: nullable(e.Old), NewValue: nullable(e.New), Reason: nullable(e.Reason.String()),
+		OldValue: nullable(e.Old), NewValue: nullable(e.New), Reason: nullable(e.Reason),
 	}
 	switch by.actor {
 	case ActorOperatorCLI:
@@ -287,10 +287,6 @@ func entryOf(r storedb.AdminHistoryBeforeRow) (Entry, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
-	reason, err := admin.NewReason(r.Reason.String)
-	if err != nil {
-		errs = append(errs, err)
-	}
 	if err := errors.Join(errs...); err != nil {
 		return Entry{}, fmt.Errorf("an entry of the admin history in the database cannot be read: %w", err)
 	}
@@ -299,7 +295,7 @@ func entryOf(r storedb.AdminHistoryBeforeRow) (Entry, error) {
 		Target: EntryTarget{
 			Kind: target, Name: r.TargetName.String, PublicID: r.TargetPublic.String, Exists: r.UserExists || r.BlogExists,
 		},
-		Old: r.OldValue.String, New: r.NewValue.String, Reason: reason,
+		Old: r.OldValue.String, New: r.NewValue.String, Reason: r.Reason.String,
 	}, nil
 }
 

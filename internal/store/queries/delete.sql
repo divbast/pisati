@@ -21,6 +21,11 @@ INSERT INTO username_tombstones (username)
 SELECT name FROM blogs WHERE user_id = ?
 ON CONFLICT (username) DO NOTHING;
 
+-- name: BlogTombstonesOf :many
+-- BlogTombstonesOf returns the name of each blog the account user_id
+-- deleted, in order.
+SELECT name FROM blog_tombstones WHERE user_id = ? ORDER BY name;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

@@ -156,6 +156,7 @@ func TestExportQueryPlans(t *testing.T) {
 		"ApplicationNote":  "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)",
 		"OpenInvitesOf":    "SEARCH invites USING INDEX invites_by_maker (maker_id=?)",
 		"ProviderLinkedAt": "(user_id=? AND issuer=?)",
+		"SubscriptionsOf":  "USING INDEX subscribers_by_user (user_id=?)",
 	})
 }
 

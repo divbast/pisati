@@ -193,7 +193,7 @@ func (refused) isKind() {}
 func settings() []setting {
 	hsts := oneOf(HSTSScope.String, HSTSHostOnly, HSTSIncludeSubdomains, HSTSPreload)
 	hsts.fix = "Set server.hsts to include-subdomains (the default), host-only or preload. include-subdomains " +
-		"also covers every name under the site's host; use host-only only if one of those names serves plain http."
+		"also covers every name under the site's host; use host-only only if one of those names serves plain http"
 	levels := oneOf(levelName, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError)
 	formats := oneOf(LogFormat.String, LogJSON, LogText)
 	switches := oneOf(Switch.String, Off, On)

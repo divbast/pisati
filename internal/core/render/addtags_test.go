@@ -5,6 +5,7 @@ package render_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,16 @@ func TestAddTagsIsImportsRule(t *testing.T) {
 	got, left, err := render.AddTags("A #travel note.\n", render.FontSerif, []string{"Travel", "#two words", "TwoWords", "#", "c++"}, tagsIn(t))
 	if err != nil || got != "A #travel note.\n\n#twowords" || !slices.Equal(left, []string{"c++"}) {
 		t.Fatalf("AddTags = %q, %v, %v", got, left, err)
+	}
+}
+
+// TestAddTagsLeavesOutWhatHasNoRoom: a text with no room for one more
+// hashtag keeps its words, and the tag is left out.
+func TestAddTagsLeavesOutWhatHasNoRoom(t *testing.T) {
+	text := strings.Repeat("a ", render.MaxTextBytes/2-2) + "end"
+	got, left, err := render.AddTags(text, render.FontSerif, []string{"travel"}, tagsIn(t))
+	if err != nil || got != text || !slices.Equal(left, []string{"travel"}) {
+		t.Errorf("AddTags gives %d bytes, left out %v, %v; want the text as it was, and travel left out", len(got), left, err)
 	}
 }
 
