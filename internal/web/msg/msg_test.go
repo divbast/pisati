@@ -2436,6 +2436,8 @@ func TestTokenTextsApproved(t *testing.T) {
 		"TokenNoBlog":            {msg.TokenNoBlog(en), "Choose at least one blog, or all blogs."},
 		"TokenBadName":           {msg.TokenBadName(en, apitoken.MaxNameChars), "Give the token a name of up to 60 characters."},
 		"TokenTooMany":           {msg.TokenTooMany(en, apitoken.MaxLive), "You have 25 tokens. Revoke one before making another."},
+		"TokenMadeAlready": {msg.TokenMadeAlready(en), "This form already made a token, so it didn't make another. " +
+			"That token can't be shown again. If you didn't copy it, revoke it below and make a new one."},
 		"TokensOff": {msg.TokensOff(en), "The API and writing apps are turned off on this site, so new tokens can't be made. " +
 			"You can still revoke the ones below."},
 		"MailTokenMadeSubject": {msg.MailTokenMadeSubject(en, "Notes"), "A new token was made on Notes"},

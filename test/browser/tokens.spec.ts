@@ -77,7 +77,7 @@ test("the page that shows a new token, once", async ({ page }) => {
   await expect(token).toHaveAttribute("readonly", "");
   await expect(token).not.toHaveValue("");
   // The token and the day it ends are new on each run, and shown once: a
-  // reload would make another.
+  // reload shows the list.
   await expectEveryLook(page, "token-shown", {
     masked: [token, page.getByText(/^Ends on /u)],
   });

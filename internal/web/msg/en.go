@@ -1824,6 +1824,11 @@ func (english) tokenTooMany(n int) string {
 	return "You have " + strconv.Itoa(n) + " tokens. Revoke one before making another."
 }
 
+func (english) tokenMadeAlready() string {
+	return "This form already made a token, so it didn't make another. That token can't be shown again. " +
+		"If you didn't copy it, revoke it below and make a new one."
+}
+
 func (english) tokensOff() string {
 	return "The API and writing apps are turned off on this site, so new tokens can't be made. You can still revoke the ones below."
 }

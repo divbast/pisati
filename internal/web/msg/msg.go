@@ -2824,6 +2824,10 @@ func TokenBadName(l Lang, most int) string { return l.text().tokenBadName(most) 
 // it may.
 func TokenTooMany(l Lang, n int) string { return l.text().tokenTooMany(n) }
 
+// TokenMadeAlready says a form that made a token was sent again, which
+// made no other, and what to do when the token was not copied.
+func TokenMadeAlready(l Lang) string { return l.text().tokenMadeAlready() }
+
 // TokensOff says no new token can be made while the site's API and apps are off,
 // and that the tokens listed can still be revoked.
 func TokensOff(l Lang) string { return l.text().tokensOff() }

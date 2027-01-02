@@ -4,6 +4,8 @@
 package web_test
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,9 +24,15 @@ import (
 	"github.com/pisati-platform/pisati/internal/web/msg"
 )
 
-// tokenFields is the form that makes a token, as a browser posts it.
+// tokenFields is the form that makes a token, as a browser posts it, with
+// a key of its own.
 func tokenFields(name, reach, life string, scopes []string, blogs ...string) url.Values {
-	return url.Values{"token-name": {name}, "scopes": scopes, "reach": {reach}, "life": {life}, "blogs": blogs}
+	var key [16]byte
+	rand.Read(key[:])
+	return url.Values{
+		"key": {hex.EncodeToString(key[:])}, "token-name": {name}, "scopes": scopes, "reach": {reach}, "life": {life},
+		"blogs": blogs,
+	}
 }
 
 // postFromPage posts form to target as the page from sends it, with cookie.
@@ -394,6 +402,41 @@ func TestTokenPagesWithoutJavaScript(t *testing.T) {
 				t.Errorf("%s has a form to %q that is no post", what, valueOfAttr(f, "action"))
 			}
 		}
+	}
+}
+
+// TestTokenFormSentAgain: the form sent again, as a reload of the page
+// that shows the new token sends it, makes no second token: the list
+// says so, without the token. A form without its key is refused.
+func TestTokenFormSentAgain(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	_, doc := p.page("/account/tokens/new", http.StatusOK, uma.cookie)
+	form := tokenFields("laptop", "all", "90", []string{"read"})
+	form.Set("key", valueOfAttr(one(t, byAttr(doc, "input", "name", "key"), "key fields"), "value"))
+	w := p.postFromPage("/account/tokens/new", "/account/tokens", form, uma.cookie)
+	shown := valueOfAttr(one(t, byAttr(parse(t, w), "input", "id", "new-token"), "token fields"), "value")
+
+	w = p.postFromPage("/account/tokens/new", "/account/tokens", form, uma.cookie)
+	if w.Code != http.StatusOK {
+		t.Fatalf("the form sent again = %d, want 200", w.Code)
+	}
+	doc = parse(t, w)
+	if got := text(one(t, byAttr(doc, "p", "role", "status"), "notes")); got != msg.TokenMadeAlready(msg.English) {
+		t.Errorf("the page says %q, want %q", got, msg.TokenMadeAlready(msg.English))
+	}
+	if len(byAttr(doc, "input", "id", "new-token")) != 0 || strings.Contains(w.Body.String(), shown) {
+		t.Error("the form sent again shows a token")
+	}
+
+	form.Del("key")
+	if w := p.postFromPage("/account/tokens/new", "/account/tokens", form, uma.cookie); w.Code != http.StatusBadRequest {
+		t.Errorf("a form with no key = %d, want 400", w.Code)
+	}
+	if n := p.count(`SELECT count(*) FROM api_tokens`); n != 1 {
+		t.Errorf("the forms made %d tokens, want 1", n)
 	}
 }
 

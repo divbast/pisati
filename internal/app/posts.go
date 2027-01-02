@@ -121,7 +121,9 @@ type CreateKey [16]byte
 // first 16 bytes of the SHA-256 of "api", a zero byte, token, a zero byte
 // and clientKey. The prefix keeps it apart from any key a pad page draws,
 // and the token keeps one program's keys apart from another's, so that
-// no token finds a post another made by sending its key.
+// no token finds a post another made by sending its key. The form that
+// makes a token uses it too, with its account's public ID as token and
+// the key the form holds.
 func CreateKeyOf(token account.PublicID, clientKey string) CreateKey {
 	sum := sha256.Sum256([]byte("api\x00" + token.String() + "\x00" + clientKey))
 	return CreateKey(sum[:16])
