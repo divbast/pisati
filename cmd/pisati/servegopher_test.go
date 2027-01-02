@@ -580,11 +580,11 @@ func TestGopherMetrics(t *testing.T) {
 
 // The load the Gopher server is held at while the website is asked for
 // its pages, and how long each page has: 5 s, which a CI runner under
-// the race detector meets, and less than the 10 s the idle connections
-// hold their slots, so that a page that waited for a slot still fails.
+// the race detector meets. The idle connections hold their slots until the
+// test closes them, so that a page that waited for a slot still fails.
 const (
-	idleGopherConns = 30
 	gopherSearchers = 2
+	idleGopherConns = gopherMaxConns - gopherSearchers
 	gopherAttempts  = 200
 	webPages        = 50
 	pageWithin      = 5 * time.Second
@@ -598,41 +598,72 @@ func TestWebsiteAnswersAtGopherCaps(t *testing.T) {
 	// that no page limiter of one address refuses them.
 	s.env["PISATI_SERVER_TRUSTED_PROXIES"] = "127.0.0.1/32"
 	s.env["PISATI_SETUP_TOKEN_FILE"] = writeSetupToken(t, setupText(setupSeed), 0o400)
+	var ahead atomic.Int64
+	s.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	v := s.serve(t)
 	page := fmt.Sprintf("http://127.0.0.1:%d/pat/", s.public)
 	if status, _ := get(t, http.MethodGet, page); status != http.StatusOK {
 		t.Fatalf("GET %s = %d before any load, want 200", page, status)
 	}
 
-	// Connections that send nothing hold their slots until the request's
-	// deadline, 10 s, which is longer than the test asks the website.
+	// Connections that send nothing take every slot, and hold them until
+	// the test closes them: the server sets their deadlines from serve's
+	// clock, an hour ahead while they connect.
 	var d net.Dialer
-	idle := make([]net.Conn, 0, idleGopherConns)
-	closeIdle := func() {
-		for _, c := range idle {
+	idle := make([]net.Conn, 0, gopherMaxConns)
+	closeIdle := func(n int) {
+		for _, c := range idle[:n] {
 			if err := c.Close(); err != nil {
 				t.Error(err)
 			}
 		}
-		idle = nil
+		idle = idle[n:]
 	}
-	defer closeIdle()
-	for range idleGopherConns {
+	defer func() { closeIdle(len(idle)) }()
+	open := func(want int) {
+		t.Helper()
+		within(t, fmt.Sprintf("%d connections are open", want), func() bool {
+			v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_connections")
+			return v == strconv.Itoa(want)
+		})
+	}
+	ahead.Store(int64(time.Hour))
+	for range gopherMaxConns {
 		c, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
 		if err != nil {
 			t.Fatal(err)
 		}
 		idle = append(idle, c)
 	}
-	within(t, "the idle connections are open", func() bool {
-		v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_connections")
-		return v == strconv.Itoa(idleGopherConns)
+	open(gopherMaxConns)
+	ahead.Store(0)
+
+	// One more is refused: closed at once, with nothing sent.
+	over, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := over.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := io.ReadAll(over); err != nil || len(b) != 0 {
+		t.Errorf("a connection over the cap read %q, %v; want it closed with nothing sent", b, err)
+	}
+	if err := over.Close(); err != nil {
+		t.Error(err)
+	}
+	within(t, "the refusal is counted", func() bool {
+		v, _ := metric(scrapeMetrics(t, s), "pisati_gopher_refusals_total", `cap="connections"`)
+		return v == "1"
 	})
+	closeIdle(gopherSearchers)
+	open(idleGopherConns)
 
 	ctx, stopLoad := context.WithCancel(t.Context())
 	var load sync.WaitGroup
-	// Searchers that search again as soon as each search ends, taking the
-	// last slots and the searches' cap between them.
+	// Searchers that search again as soon as each search ends, in the slots
+	// just freed. Two never pass the cap of searches at once: gopherview's
+	// own tests check that cap.
 	for range gopherSearchers {
 		load.Go(func() {
 			for ctx.Err() == nil {
@@ -682,15 +713,8 @@ func TestWebsiteAnswersAtGopherCaps(t *testing.T) {
 	stopLoad()
 	load.Wait()
 
-	text := scrapeMetrics(t, s)
-	refused, ok := metric(text, "pisati_gopher_refusals_total", `cap="connections"`)
-	if n, err := strconv.Atoi(refused); !ok || err != nil || n == 0 {
-		t.Errorf("the connections' cap refused %q (%t), want some: Gopher was never at its cap", refused, ok)
-	}
-	busy, _ := metric(text, "pisati_gopher_refusals_total", `cap="searches"`)
-	t.Logf("refused: %s connections, %q searches", refused, busy)
 	// Closed first, so that the stop does not wait for them.
-	closeIdle()
+	closeIdle(len(idle))
 	if code := v.stop(); code != 0 {
 		t.Errorf("serve exited %d:\n%s", code, v.stderr.String())
 	}
