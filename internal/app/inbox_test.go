@@ -321,7 +321,7 @@ func TestHiddenBlogKeepsLeavingButNotJoining(t *testing.T) {
 
 // TestInboxAnswersAlikeForEveryBlog: the shared inbox and the inboxes of
 // a public, a hidden and a missing blog answer the same, whichever blog
-// the activity names.
+// the activity names, and only the public blog's follow is stored.
 func TestInboxAnswersAlikeForEveryBlog(t *testing.T) {
 	t.Parallel()
 
@@ -338,6 +338,14 @@ func TestInboxAnswersAlikeForEveryBlog(t *testing.T) {
 			got := w.sendTo(t, path, alice, w.act(alice, "Follow", w.addrs.Actor(target)))
 			wantAnswer(t, "a follow posted to "+path, got, app.InboxAccepted{})
 		}
+	}
+	if all, anns := w.count(t, `SELECT count(*) FROM followers`),
+		w.count(t, `SELECT count(*) FROM followers WHERE blog_id = ?`, int64(w.ann.blog.ID)); all != 1 || anns != 1 {
+		t.Errorf("%d followers stored, %d of them ann's, want ann's one alone", all, anns)
+	}
+	if n := w.count(t, `SELECT count(*) FROM outbox WHERE kind <> 'accept' OR actor_id NOT IN
+		(SELECT id FROM local_actors WHERE blog_id = ?)`, int64(w.ann.blog.ID)); n != 0 {
+		t.Errorf("%d activities queued that are not ann's Accepts, want none", n)
 	}
 }
 
