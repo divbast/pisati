@@ -243,13 +243,15 @@ func TestEncodeContext(t *testing.T) {
 	}
 }
 
-// TestEncodeTimes checks that times are written in RFC 3339, in UTC, to the
-// whole second, whatever zone and fraction they carry.
+// TestEncodeTimes checks that times are written in RFC 3339, in UTC,
+// whatever zone they carry: to the whole second, and an object's updated
+// to the millisecond.
 func TestEncodeTimes(t *testing.T) {
 	zone := time.FixedZone("plus-3:30", 3*3600+1800)
 	o := &activitypub.Object{
 		Type:      activitypub.Note,
 		Published: time.Date(2026, 12, 5, 13, 0, 12, 999_999_999, zone),
+		Updated:   time.Date(2026, 12, 6, 13, 30, 0, 250_999_999, zone),
 	}
 	out, err := activitypub.Encode(o)
 	if err != nil {
@@ -257,6 +259,9 @@ func TestEncodeTimes(t *testing.T) {
 	}
 	if !bytes.Contains(out, []byte(`"published":"2026-12-05T09:30:12Z"`)) {
 		t.Errorf("Encode = %s", out)
+	}
+	if !bytes.Contains(out, []byte(`"updated":"2026-12-06T10:00:00.25Z"`)) {
+		t.Errorf("Encode = %s, want updated to the millisecond", out)
 	}
 }
 

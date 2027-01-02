@@ -204,8 +204,14 @@ func errType(kind, typ string) error {
 	return fmt.Errorf("%w: %s type %q", errEncode, kind, typ)
 }
 
-// stamp returns t as documents carry it: in UTC, to the whole second.
+// stamp returns t as documents carry every other time: in UTC, to the
+// whole second.
 func stamp(t time.Time) time.Time { return t.UTC().Truncate(time.Second) }
+
+// stampMillis returns t as an object's updated carries it: in UTC, to the
+// millisecond. Mastodon ignores an edit whose updated is not later than
+// the last one's, and two edits can be saved within one second.
+func stampMillis(t time.Time) time.Time { return t.UTC().Truncate(time.Millisecond) }
 
 // strs writes a list of IRIs.
 func strs(is []IRI) []string {
@@ -356,7 +362,7 @@ func objectOut(ob *Object, ctx jsontext.Value) (*outObject, error) {
 		ContentMap:   ob.ContentMap,
 		URL:          ob.URL.String(),
 		Published:    stamp(ob.Published),
-		Updated:      stamp(ob.Updated),
+		Updated:      stampMillis(ob.Updated),
 		To:           strs(ob.To),
 		CC:           strs(ob.CC),
 	}
