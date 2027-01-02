@@ -501,7 +501,9 @@ linters:
             - github.com/pisati-platform/pisati/internal/activitypub/nodeinfo$
           deny:
             - pkg: log$
-              desc: use log/slog
+              desc: the library does not log
+            - pkg: log/slog$
+              desc: the library does not log
         activitypub-tests:
           list-mode: strict
           files:
@@ -528,7 +530,9 @@ linters:
             - github.com/dunglas/httpsfv$
           deny:
             - pkg: log$
-              desc: use log/slog
+              desc: the library does not log
+            - pkg: log/slog$
+              desc: the library does not log
         httpsig-tests:
           list-mode: strict
           files:
