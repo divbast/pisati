@@ -83,19 +83,20 @@ func SweepNow(ctx context.Context, log *slog.Logger, sweeps ...Sweep) error {
 }
 
 // SweepEvery runs each of sweeps, one after another, each time every has
-// passed, until ctx ends; it returns nil then. Every sweep of Pisati's
-// runs this way, in the one goroutine that calls SweepEvery, after
-// SweepNow has run them once: the expired sessions', the ended sessions'
-// IDs past their cookies' life, the security log's, the daily check of
-// its chains, the unenrolled
-// accounts', the expired flows', the throttle's forgotten failures and
-// expired device cookies, the expired one-time links', the ended invites',
-// the expired notices', the expired share links', and the counts of
-// session cookies
-// that name no session, which web keeps in memory. One after another, they
-// hold no more than one of the database's connections, and its write
-// lock, at a time. Each round is as SweepNow's: a failure is logged and
-// stops none of the others, and the next round runs on time.
+// passed, until ctx ends; it returns nil then. Every sweep of Pisati's runs
+// this way, in the one goroutine that calls SweepEvery, after SweepNow has
+// run them once: the expired sessions', the ended sessions' IDs past their
+// cookies' life, the security log's, the daily check of its chains, the
+// unenrolled accounts', the expired flows', the throttle's forgotten
+// failures and expired device cookies, the expired one-time links', the
+// ended invites', the expired notices', the expired share links', the
+// followers' of servers that keep failing, the unused remote accounts', the
+// activities' not delivered in time, the keys' of departed blogs, and the
+// counts of session cookies that name no session, which web keeps in
+// memory. One after another, they hold no more than one of the database's
+// connections, and its write lock, at a time. Each round is as SweepNow's:
+// a failure is logged and stops none of the others, and the next round runs
+// on time.
 //
 // It returns an error at once, sweeping nothing, for an every that is not
 // positive, and as SweepNow does.
