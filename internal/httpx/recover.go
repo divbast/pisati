@@ -21,9 +21,9 @@ import (
 // client's next request.
 //
 // The 500 has Cache-Control: no-store, so no cache keeps it, and none of
-// the cookies, validators or representation headers the handler had set
-// for the response it meant to send. Every other header stays as it is,
-// so the ones SecurityHeaders set still go out.
+// the cookies, validators, representation headers, links or redirects the
+// handler had set for the response it meant to send. Every other header
+// stays as it is, so the ones SecurityHeaders set still go out.
 //
 // A handler that panics once its response has begun can no longer be
 // given a status: Recover logs the panic, then aborts the response, so
@@ -61,13 +61,14 @@ func Recover(log *slog.Logger, mask PathMask) Middleware {
 
 // forError readies h, which holds what a handler set for the response it
 // never sent, for the 500 sent instead: it can be stored by no cache, and
-// carries none of the handler's cookies, validators or representation
-// metadata. http.Error drops only Content-Length, and resets the content
-// type.
+// carries none of the handler's cookies, validators, representation
+// metadata, links or redirects. http.Error drops only Content-Length, and
+// resets the content type.
 func forError(h http.Header) {
 	for _, name := range [...]string{
 		"Set-Cookie", "ETag", "Last-Modified", "Expires", "Content-Disposition",
 		"Content-Encoding", "Content-Language", "Content-Location", "Content-Range",
+		"Accept-Ranges", "Content-Digest", "Repr-Digest", "Link", "Refresh", "Location",
 	} {
 		h.Del(name)
 	}
