@@ -158,10 +158,10 @@ func hostList(list render.EmbedHosts) string {
 	return strings.Join(names, ", ")
 }
 
-// Run writes each setting, one a line, as name: value, then the site's
-// mode, saying where it is given: by PISATI_SITE_MODE, which overrides
-// the file, in the file, or by default when neither gives it; and the
-// embed hosts last.
+// Run writes each setting, one a line, as name: value, with a note after
+// one the site's mode leaves unused, then the site's mode, saying where it
+// is given: by PISATI_SITE_MODE, which overrides the file, in the file, or
+// by default when neither gives it; and the embed hosts last.
 func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 	return withAccounts(ctx, h, func(st *accountsState) error {
 		values, err := st.settings.Values(ctx)
@@ -173,7 +173,11 @@ func (settingsShowCmd) Run(ctx context.Context, h Host) error {
 			return err
 		}
 		for _, key := range app.SiteKeys() {
-			if _, err := fmt.Fprintf(h.Stdout, "%s: %s\n", key.Name, values[key.Name]); err != nil {
+			var note string
+			if key.MultiOnly && st.mode == coresite.ModeSingle {
+				note = " (not used while site.mode is single)"
+			}
+			if _, err := fmt.Fprintf(h.Stdout, "%s: %s%s\n", key.Name, values[key.Name], note); err != nil {
 				return err
 			}
 		}
