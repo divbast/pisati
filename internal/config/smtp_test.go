@@ -200,8 +200,9 @@ func TestSMTPTable(t *testing.T) {
 			if !errors.Is(err, config.ErrInvalid) {
 				t.Fatalf("error %v does not wrap ErrInvalid", err)
 			}
-			if parts := errorParts(err); len(parts) != 1 || parts[0].Error() != tc.want {
-				t.Errorf("error %q, want %q", err, tc.want)
+			want := tc.want + ". The value comes from the environment variable " + tc.variable
+			if parts := errorParts(err); len(parts) != 1 || parts[0].Error() != want {
+				t.Errorf("error %q, want %q", err, want)
 			}
 		})
 	}

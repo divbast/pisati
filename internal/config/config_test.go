@@ -1281,6 +1281,45 @@ func TestLoadListsEveryError(t *testing.T) {
 	}
 }
 
+// TestRefusedValueNamesItsSource gives server.listen a refused value in
+// one place, over another in one that gives way: the error names the
+// place whose value counts.
+func TestRefusedValueNamesItsSource(t *testing.T) {
+	t.Parallel()
+
+	base := "[server]\nbase_url = \"" + baseURL + "\"\n"
+	for name, tc := range map[string]struct {
+		s    setup
+		want string
+	}{
+		"the main file": {
+			setup{files: fstest.MapFS{"pisati.toml": tomlFile(base + "listen = \"nope\"\n")}},
+			`The value comes from the configuration file "pisati.toml"`,
+		},
+		"a drop-in over the main file": {
+			setup{files: fstest.MapFS{
+				"pisati.toml":             tomlFile(base + "listen = \":9000\"\n"),
+				"pisati.toml.d/10-x.toml": tomlFile("[server]\nlisten = \"nope\"\n"),
+			}},
+			`The value comes from the configuration file "pisati.toml.d/10-x.toml"`,
+		},
+		"a variable over the main file": {
+			setup{
+				files: fstest.MapFS{"pisati.toml": tomlFile(base + "listen = \"bad\"\n")},
+				env:   env{"PISATI_SERVER_LISTEN": "nope"},
+			},
+			"The value comes from the environment variable PISATI_SERVER_LISTEN",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := tc.s.load(t.Context())
+			refused(t, err, config.ErrInvalid, "server.listen (PISATI_SERVER_LISTEN)", tc.want)
+		})
+	}
+}
+
 func TestLoadRefusesPlainHTTPBaseURL(t *testing.T) {
 	t.Parallel()
 

@@ -25,22 +25,41 @@ func label(key string) string {
 	return key + " (" + envName(key) + ")"
 }
 
-// overlay sets in dst each setting src sets.
-func overlay(dst, src *layer) {
+// origins holds, by a setting's key, what gave its last value, as an
+// error says it.
+type origins map[string]string
+
+// said is the sentence that ends an error about the value of s, after its
+// full stop, or nothing when no source gave one.
+func (o origins) said(s setting) string {
+	from, ok := o[s.key]
+	if !ok {
+		return ""
+	}
+	return ". The value comes from " + from
+}
+
+// overlay sets in dst each setting src sets, and in from what source says
+// gave it.
+func overlay(dst, src *layer, from origins, source func(setting) string) {
 	for _, s := range settings() {
+		given := false
 		switch k := s.kind.(type) {
 		case text:
 			if v := *k.field(src); v != nil {
-				*k.field(dst) = v
+				*k.field(dst), given = v, true
 			}
 		case list:
 			if v := *k.field(src); v != nil {
-				*k.field(dst) = v
+				*k.field(dst), given = v, true
 			}
 		case refused:
 			if v := *k.field(src); v != nil {
-				*k.field(dst) = v
+				*k.field(dst), given = v, true
 			}
+		}
+		if given {
+			from[s.key] = source(s)
 		}
 	}
 }
