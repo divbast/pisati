@@ -140,6 +140,10 @@ const (
 	// outside Pisati: the chain begins again at it, and the entries before
 	// it are not proven. Only acknowledge adds it.
 	EventLogAcknowledged
+	// EventProviderReplaced is the account's link to an OIDC provider the
+	// site no longer uses deleted, as the operator gave the site another,
+	// which its Detail names.
+	EventProviderReplaced
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -220,6 +224,8 @@ func (k EventKind) String() string {
 		return "token-refused"
 	case EventLogAcknowledged:
 		return "log-acknowledged"
+	case EventProviderReplaced:
+		return "provider-replaced"
 	}
 	return ""
 }
@@ -242,7 +248,8 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
 		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed,
 		EventTokenMade, EventTokenRevoked, EventTokensEnded, EventTokenRefused,
-		EventAppApproved, EventAppSignedIn, EventTokenCodeReused, EventLogAcknowledged:
+		EventAppApproved, EventAppSignedIn, EventTokenCodeReused, EventLogAcknowledged,
+		EventProviderReplaced:
 	}
 	return 0, false
 }
@@ -403,11 +410,13 @@ func (e Event) ofToken() bool {
 }
 
 // ofProvider reports whether e is an event of the provider, which names
-// it: a link, an unlink, or a sign-in with the provider.
+// it: a link, an unlink, a sign-in with the provider, or its taking the
+// place of another.
 func (e Event) ofProvider() bool {
 	viaProvider := e.Method == auth.MethodProvider || e.Method == auth.MethodProviderMFA ||
 		e.Method == auth.MethodProviderTOTP
-	return e.Kind == EventProviderLinked || e.Kind == EventProviderUnlinked || (e.Kind == EventSignedIn && viaProvider)
+	return e.Kind == EventProviderLinked || e.Kind == EventProviderUnlinked || e.Kind == EventProviderReplaced ||
+		(e.Kind == EventSignedIn && viaProvider)
 }
 
 // Event is one entry of an account's security log: when it happened,

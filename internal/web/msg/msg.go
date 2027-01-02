@@ -2638,6 +2638,10 @@ func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed(
 // log was changed outside Pisati after it was written.
 func EventUnproven(l Lang) string { return l.text().eventUnproven() }
 
+// EventProviderReplaced tells of the link to the provider the site used
+// before deleted, as the site now uses the provider named name.
+func EventProviderReplaced(l Lang, name string) string { return l.text().eventProviderReplaced(name) }
+
 // EventLogAcknowledged tells of the operator acknowledging that the log
 // was changed outside Pisati.
 func EventLogAcknowledged(l Lang) string { return l.text().eventLogAcknowledged() }

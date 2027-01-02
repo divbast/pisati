@@ -1119,6 +1119,57 @@ func TestProviderEventsHoldTheName(t *testing.T) {
 	}
 }
 
+// TestNewProviderEndsOldLinks: once an answer of the site's provider has
+// passed its checks, and not before, every link to another provider is
+// deleted, which each account's log tells of once; a link to the site's
+// own stays.
+func TestNewProviderEndsOldLinks(t *testing.T) {
+	t.Parallel()
+	w := newOIDCWorld(t, nil)
+	w.mode(t, account.SignupOpen)
+	alice := w.account(t, "alice", account.RoleUser, account.StateActive)
+	bob := w.account(t, "bob", account.RoleUser, account.StateActive)
+	const old = "https://old.example"
+	own, _ := w.providerConfig(t).Issuer.Get()
+	for _, link := range []struct {
+		user            auth.UserID
+		issuer, subject string
+	}{{alice.ID, old, "alice-there"}, {bob.ID, old, "bob-there"}, {bob.ID, own.String(), "bob-here"}} {
+		exec(t, w.s, `INSERT INTO oidc_identities (user_id, issuer, subject, created_at) VALUES (?, ?, ?, 1)`, link.user,
+			link.issuer, link.subject)
+	}
+	wantLinks := func(when string, oldLinks, bobs int) {
+		t.Helper()
+		if n := count(t, w.s, `SELECT count(*) FROM oidc_identities WHERE issuer = ?`, old); n != oldLinks {
+			t.Errorf("%s: %d links at the old provider, want %d", when, n, oldLinks)
+		}
+		if n := count(t, w.s, `SELECT count(*) FROM oidc_identities WHERE user_id = ?`, bob.ID); n != bobs {
+			t.Errorf("%s: bob has %d links, want %d", when, n, bobs)
+		}
+	}
+
+	u, flow := w.start(t, app.ProviderRequest{Purpose: app.PurposeSignIn})
+	wantLinks("a sign-in begun", 2, 2)
+	q := w.fake.follow(t, u.String())
+	q.Set("state", wrongState(q.Get("state")))
+	if r := w.callback(t, flow, q, app.Session{}).Result; !isFailed(r) {
+		t.Fatalf("an answer with a wrong state came to %T", r)
+	}
+	wantLinks("an answer refused", 2, 2)
+
+	for _, when := range []string{"the first answer that passes", "the second"} {
+		w.providerSignIn(t, map[string]any{"sub": "someone-else"})
+		wantLinks(when, 0, 1)
+		if n := count(t, w.s, `SELECT count(DISTINCT user_id) FROM security_events WHERE kind = 'provider-replaced'
+			AND detail = 'Example ID' AND actor = 'operator-cli'`); n != 2 {
+			t.Errorf("%s: %d accounts' logs tell of it, want 2", when, n)
+		}
+		if n := count(t, w.s, `SELECT count(*) FROM security_events WHERE kind = 'provider-replaced'`); n != 2 {
+			t.Errorf("%s: %d events tell of it, want 2", when, n)
+		}
+	}
+}
+
 func TestProviderKeepsNoToken(t *testing.T) {
 	t.Parallel()
 	w := newOIDCWorld(t, nil)

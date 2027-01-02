@@ -1717,6 +1717,10 @@ func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" 
 
 func (english) eventUnproven() string { return "Not proven" }
 
+func (english) eventProviderReplaced(name string) string {
+	return "Link to the site's old sign-in provider removed, because the site now uses " + name
+}
+
 func (english) eventLogAcknowledged() string {
 	return "This log was changed outside Pisati. Entries before this one are not proven"
 }

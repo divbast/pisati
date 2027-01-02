@@ -228,6 +228,7 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		{"app-approved", "", "", "Pen", by, "", "", `Approved the app "Pen"`},
 		you("app-signed-in", "", "", "Pen", `Let the app "Pen" know that you own a blog`),
 		{"token-code-reused", "", "", "Pen", by, "", "", `The token of the app "Pen" was ended, because its sign-in code was used twice`},
+		{kind: "provider-replaced", detail: "Example ID", actor: cli, line: "Link to the site's old sign-in provider removed, because the site now uses Example ID"},
 		operator("log-acknowledged", "", "This log was changed outside Pisati. Entries before this one are not proven"),
 	}
 	from := at.Add(time.Minute)

@@ -18,6 +18,16 @@ SELECT COUNT(*) FROM oidc_identities WHERE user_id = ? AND issuer = ?;
 -- account user_id, and returns how many it unlinked.
 DELETE FROM oidc_identities WHERE user_id = ? AND issuer = ?;
 
+-- name: DeleteOtherIdentities :many
+-- DeleteOtherIdentities unlinks at most most of the accounts linked at any
+-- issuer but issuer, and returns the account each link was of. Two ranges
+-- rather than <> let it read the index on the issuer.
+DELETE FROM oidc_identities WHERE id IN (
+    SELECT old.id FROM oidc_identities AS old
+    WHERE old.issuer < sqlc.arg(issuer) OR old.issuer > sqlc.arg(issuer)
+    LIMIT sqlc.arg(most)
+) RETURNING user_id;
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

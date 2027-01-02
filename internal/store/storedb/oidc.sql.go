@@ -28,6 +28,45 @@ func (q *Queries) DeleteIdentity(ctx context.Context, arg DeleteIdentityParams) 
 	return result.RowsAffected()
 }
 
+const deleteOtherIdentities = `-- name: DeleteOtherIdentities :many
+DELETE FROM oidc_identities WHERE id IN (
+    SELECT old.id FROM oidc_identities AS old
+    WHERE old.issuer < ?1 OR old.issuer > ?1
+    LIMIT ?2
+) RETURNING user_id
+`
+
+type DeleteOtherIdentitiesParams struct {
+	Issuer string
+	Most   int64
+}
+
+// DeleteOtherIdentities unlinks at most most of the accounts linked at any
+// issuer but issuer, and returns the account each link was of. Two ranges
+// rather than <> let it read the index on the issuer.
+func (q *Queries) DeleteOtherIdentities(ctx context.Context, arg DeleteOtherIdentitiesParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, deleteOtherIdentities, arg.Issuer, arg.Most)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const identityOwner = `-- name: IdentityOwner :one
 SELECT user_id FROM oidc_identities WHERE issuer = ? AND subject = ?
 `

@@ -1913,15 +1913,16 @@ func TestAddressEventTextsApproved(t *testing.T) {
 	en := msg.English
 	at := time.Date(2026, 11, 26, 14, 5, 59, 0, time.FixedZone("AEDT", 11*60*60))
 	for name, c := range map[string]struct{ got, want string }{
-		"NoticeAddressChanged": {msg.NoticeAddressChanged(en, at), "Your email address changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere else, then contact the site's admin."},
-		"EventAddressAdded":    {msg.EventAddressAdded(en), "Email address added"},
-		"EventAddressChanged":  {msg.EventAddressChanged(en), "Email address changed"},
-		"EventAddressRemoved":  {msg.EventAddressRemoved(en), "Email address removed"},
-		"EventAddressReported": {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
-		"EventPasswordReset":   {msg.EventPasswordReset(en), "Password reset with an emailed link"},
-		"EventNewBlogsAllowed": {msg.EventNewBlogsAllowed(en), "New blogs allowed again"},
-		"EventUnproven":        {msg.EventUnproven(en), "Not proven"},
-		"EventLogAcknowledged": {msg.EventLogAcknowledged(en), "This log was changed outside Pisati. Entries before this one are not proven"},
+		"NoticeAddressChanged":  {msg.NoticeAddressChanged(en, at), "Your email address changed on 26 November 2026, 03:05 UTC. If this wasn't you, sign out everywhere else, then contact the site's admin."},
+		"EventAddressAdded":     {msg.EventAddressAdded(en), "Email address added"},
+		"EventAddressChanged":   {msg.EventAddressChanged(en), "Email address changed"},
+		"EventAddressRemoved":   {msg.EventAddressRemoved(en), "Email address removed"},
+		"EventAddressReported":  {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
+		"EventPasswordReset":    {msg.EventPasswordReset(en), "Password reset with an emailed link"},
+		"EventNewBlogsAllowed":  {msg.EventNewBlogsAllowed(en), "New blogs allowed again"},
+		"EventProviderReplaced": {msg.EventProviderReplaced(en, "Example ID"), "Link to the site's old sign-in provider removed, because the site now uses Example ID"},
+		"EventUnproven":         {msg.EventUnproven(en), "Not proven"},
+		"EventLogAcknowledged":  {msg.EventLogAcknowledged(en), "This log was changed outside Pisati. Entries before this one are not proven"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
