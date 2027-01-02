@@ -71,7 +71,11 @@ func (s *server) mpRequest(w http.ResponseWriter, r *http.Request, media, bounda
 	defer s.d.Tokens.Used(r.Context(), caller)
 	info := s.d.Tokens.Info(caller)
 	if info.AllBlogs || len(info.Blogs) != 1 {
-		mpError(w, http.StatusForbidden, micropub.ErrForbidden, "This token reaches more than one blog. Micropub needs a token made for one blog.")
+		why := "This token reaches more than one blog. Micropub needs a token made for one blog."
+		if !info.AllBlogs && len(info.Blogs) == 0 {
+			why = "This token reaches no blog, because its blogs were deleted. Micropub needs a token made for one blog."
+		}
+		mpError(w, http.StatusForbidden, micropub.ErrForbidden, why)
 		return
 	}
 	c := mpCall{server: s, caller: caller, blog: info.Blogs[0]}
