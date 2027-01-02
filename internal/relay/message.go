@@ -17,6 +17,7 @@ import (
 	gomail "github.com/wneessen/go-mail"
 
 	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 )
 
 // Message is one message to send: who it goes from and to, with the
@@ -147,6 +148,9 @@ func path(addr string) string {
 	return (&netmail.Address{Address: addr}).String()
 }
 
+// encodedStart is how an RFC 2047 encoded word starts.
+const encodedStart = "=?"
+
 // build returns m as go-mail's message, or ErrMessage when it cannot be
 // written.
 func (m Message) build() (*gomail.Msg, error) {
@@ -167,12 +171,23 @@ func (m Message) build() (*gomail.Msg, error) {
 		}
 	}
 	msg := gomail.NewMsg(gomail.WithNoDefaultUserAgent(), gomail.WithCharset(charset))
-	msg.FromMailAddress(&netmail.Address{Name: e.From.Name, Address: e.From.Address.String()})
+	// go-mail writes a text that looks encoded as it is, and a mail client
+	// would decode it.
+	if strings.Contains(e.From.Name, encodedStart) {
+		from := mailkit.EncodeWords(e.From.Name) + " " + path(e.From.Address.String())
+		msg.SetGenHeaderPreformatted(gomail.Header(gomail.HeaderFrom), fold("From", from))
+	} else {
+		msg.FromMailAddress(&netmail.Address{Name: e.From.Name, Address: e.From.Address.String()})
+	}
 	msg.ToMailAddress(&netmail.Address{Address: e.To.String()})
 	if !e.ReplyTo.IsZero() {
 		msg.ReplyToMailAddress(&netmail.Address{Address: e.ReplyTo.String()})
 	}
-	msg.Subject(m.Subject)
+	if strings.Contains(m.Subject, encodedStart) {
+		msg.SetGenHeaderPreformatted(gomail.HeaderSubject, fold("Subject", mailkit.EncodeWords(m.Subject)))
+	} else {
+		msg.Subject(m.Subject)
+	}
 	msg.SetDateWithValue(m.Date.UTC())
 	msg.SetMessageIDWithValue(strings.TrimSuffix(strings.TrimPrefix(m.MessageID, "<"), ">"))
 	for _, h := range e.Headers {

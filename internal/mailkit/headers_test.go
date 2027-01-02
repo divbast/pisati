@@ -25,6 +25,7 @@ func TestListHeaders(t *testing.T) {
 		{"日本語のブログ", `=?utf-8?q?=E6=97=A5=E6=9C=AC=E8=AA=9E=E3=81=AE=E3=83=96=E3=83=AD=E3=82=B0?= <abc.list.blog.example>`},
 		{"Café <x>, \"y\"", `=?utf-8?q?Caf=C3=A9_=3Cx=3E=2C_=22y=22?= <abc.list.blog.example>`},
 		{"tab\there", `=?utf-8?q?tab=09here?= <abc.list.blog.example>`},
+		{"=?utf-8?q?x?=", `=?utf-8?q?=3D=3Futf-8=3Fq=3Fx=3F=3D?= <abc.list.blog.example>`},
 		{"line\r\nBcc: x", `=?utf-8?q?line=0D=0ABcc=3A_x?= <abc.list.blog.example>`},
 	}
 	for _, c := range cases {

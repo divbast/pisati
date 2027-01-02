@@ -30,12 +30,12 @@ const maxEncodedWord = 75
 // brackets alone.
 //
 // A name of printable ASCII is written as a quoted string, with " and \
-// escaped. Any other name is written as RFC 2047 encoded words in UTF-8
-// with the Q encoding, each at most 75 bytes, using only the characters
-// RFC 2047 section 5 allows in a phrase, so the value never holds a line
-// break or a character that would end the phrase early. The angle
-// brackets are never encoded, so the value must be written to the
-// message as it is.
+// escaped. Any other name, and one that holds =?, which starts an encoded
+// word, is written as RFC 2047 encoded words in UTF-8 with the Q encoding,
+// each at most 75 bytes, using only the characters RFC 2047 section 5
+// allows in a phrase, so the value never holds a line break or a character
+// that would end the phrase early. The angle brackets are never encoded, so
+// the value must be written to the message as it is.
 //
 // The value is never folded: the encoded words, and the angle brackets,
 // are separated by single spaces, and a long value is one line. The
@@ -53,9 +53,10 @@ func ListID(name, id, host string) string {
 }
 
 // phrase writes name as a quoted string when it is printable ASCII, and
-// as encoded words when it is not.
+// as encoded words when it is not, or when it holds =?: a mail client may
+// decode what looks encoded in a quoted string too.
 func phrase(name string) string {
-	printable := true
+	printable := !strings.Contains(name, "=?")
 	for i := range len(name) {
 		if name[i] < ' ' || name[i] > '~' {
 			printable = false
@@ -74,15 +75,15 @@ func phrase(name string) string {
 		b.WriteByte('"')
 		return b.String()
 	}
-	return encodeWords(name)
+	return EncodeWords(name)
 }
 
-// encodeWords writes s as RFC 2047 Q-encoded words in UTF-8, separated
+// EncodeWords writes s as RFC 2047 Q-encoded words in UTF-8, separated
 // by spaces, never splitting a character between two words. A byte is
 // written as itself only when it is a letter, a digit or one of ! * + -
 // /, which RFC 2047 section 5 allows in a phrase; a space is written _,
 // and every other byte =XX.
-func encodeWords(s string) string {
+func EncodeWords(s string) string {
 	const (
 		open   = "=?utf-8?q?"
 		closer = "?="
