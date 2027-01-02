@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/pisati-platform/pisati/internal/store"
@@ -112,17 +113,17 @@ func TestBackupRefusesExisting(t *testing.T) {
 }
 
 // TestBackupRefusesUncheckableSidecar: a file beside the copy whose
-// presence Pisati cannot check is refused as one that exists, and said to
-// be unknown. A name of 250 bytes is one the system takes, while its
-// rollback journal's, 258 bytes, is too long to look up.
+// presence Pisati cannot check is refused, and said to be unknown, not to
+// exist. A name of 250 bytes is one the system takes, while its rollback
+// journal's, 258 bytes, is too long to look up.
 func TestBackupRefusesUncheckableSidecar(t *testing.T) {
 	t.Parallel()
 	s := migratedStore(t, dbPath(t))
 	dir := t.TempDir()
 	name := strings.Repeat("b", 250)
 	err := s.Backup(t.Context(), filepath.Join(dir, name))
-	if !errors.Is(err, fs.ErrExist) {
-		t.Fatalf("Backup to a name whose journal's is too long: %v, want fs.ErrExist", err)
+	if !errors.Is(err, syscall.ENAMETOOLONG) || errors.Is(err, fs.ErrExist) {
+		t.Fatalf("Backup to a name whose journal's is too long: %v, want ENAMETOOLONG and not fs.ErrExist", err)
 	}
 	journal := filepath.Join(dir, name+"-journal")
 	if want := "Pisati cannot tell whether the file " + journal + " is there"; !strings.Contains(err.Error(), want) {

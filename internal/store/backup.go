@@ -29,8 +29,9 @@ import (
 // dest must be an absolute path in a directory that exists. Backup refuses
 // a dest that exists, or a write-ahead log, index or journal beside it,
 // with an error wrapping fs.ErrExist: SQLite would read those as the
-// copy's own. It removes what it wrote when it fails, and stops, failing,
-// when ctx ends.
+// copy's own. It also refuses a dest beside which it cannot tell whether
+// such a file is there, with the system's error. It removes what it wrote
+// when it fails, and stops, failing, when ctx ends.
 func (s *Store) Backup(ctx context.Context, dest string) error {
 	return s.BackupTracked(ctx, dest, nil)
 }
@@ -144,7 +145,7 @@ func noSidecars(root *os.Root, dir, name string) error {
 			return explain.New(fs.ErrExist, "the file %s is there already, and SQLite would read it as part of the copy. "+
 				"Remove it, or back up to another path", filepath.Join(dir, sidecar))
 		case !errors.Is(err, fs.ErrNotExist):
-			return explain.New(errors.Join(fs.ErrExist, err), "Pisati cannot tell whether the file %s is there, which SQLite "+
+			return explain.New(err, "Pisati cannot tell whether the file %s is there, which SQLite "+
 				"would read as part of the copy: %s", filepath.Join(dir, sidecar), pathless(err))
 		}
 	}
