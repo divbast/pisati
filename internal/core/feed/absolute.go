@@ -26,8 +26,10 @@ const asciiSpace = "\t\n\f\r "
 // that already has a scheme, or that is not an address, is left as it
 // is. A tag with nothing to resolve, and all text, comments and other
 // markup, are copied byte for byte; a tag with something resolved is
-// written again in x/net/html's form. It returns ErrPageNotAbsolute
-// for a page with no scheme or host.
+// written again in x/net/html's form. A tag that the end of content cuts
+// off is left out, as a browser leaves it out, so that it cannot take in
+// what is written after it. It returns ErrPageNotAbsolute for a page with
+// no scheme or host.
 func Absolute(content string, page *url.URL) (string, error) {
 	if page == nil || page.Scheme == "" || page.Host == "" {
 		return "", ErrPageNotAbsolute
