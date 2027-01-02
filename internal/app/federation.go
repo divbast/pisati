@@ -660,6 +660,12 @@ func federatesIn(ctx context.Context, q *storedb.Queries, vis, state, standing s
 	if err != nil {
 		return false, err
 	}
+	return federatesBy(set, own, vis, state, standing)
+}
+
+// federatesBy applies federation's rule, by the settings set and own, to
+// the blog federatesIn describes. It reads nothing.
+func federatesBy(set federation.Settings, own site.Settings, vis, state, standing string) (bool, error) {
 	v, ok := blog.ParseVisibility(vis)
 	if !ok {
 		return false, errors.New("a blog's visibility in the database is not one this Pisati writes")

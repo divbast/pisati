@@ -191,6 +191,10 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 		if err != nil {
 			return err
 		}
+		own, err := siteSettingsIn(ctx, q)
+		if err != nil {
+			return err
+		}
 		row, err = find(q)
 		switch {
 		case err == nil:
@@ -199,7 +203,7 @@ func (d *FedDocs) blogWhere(ctx context.Context, departedID string, find func(*s
 			return fmt.Errorf("a blog cannot be read from the database: %w", err)
 		}
 		if found {
-			if on, err = federatesIn(ctx, q, row.Visibility, row.State, row.Standing); err != nil {
+			if on, err = federatesBy(set, own, row.Visibility, row.State, row.Standing); err != nil {
 				return err
 			}
 		}
