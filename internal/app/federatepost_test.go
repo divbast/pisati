@@ -789,7 +789,8 @@ func TestPrivateBlogStillSilent(t *testing.T) {
 // mode differs from the one the actors were announced under, while
 // federation is on; it queues each followed blog's actor Update that is
 // on the fediverse, none for an unlisted or a suspended blog, and then
-// records the mode, so that the next start queues none.
+// records the mode, so that the next start queues none. Run again, it
+// makes each Update at the same time, and so under the same ID.
 func TestModeChangeAnnouncesActors(t *testing.T) {
 	t.Parallel()
 	w := newSendWorld(t)
@@ -812,9 +813,11 @@ func TestModeChangeAnnouncesActors(t *testing.T) {
 	}
 	jobs := &queuedJobs{}
 	worker := must[*app.AnnounceWorker](t)(app.NewAnnounceWorker(app.AnnounceDeps{
-		Store: w.s, Jobs: jobs, Mode: site.ModeMulti, Clock: w.now, Log: slog.New(slog.DiscardHandler),
+		Store: w.s, Jobs: jobs, Mode: site.ModeMulti, Log: slog.New(slog.DiscardHandler),
 	}))
-	if err := worker.Work(t.Context(), &river.Job[app.AnnounceArgs]{}); err != nil {
+	made := w.now().Add(-time.Hour)
+	job := &river.Job[app.AnnounceArgs]{JobRow: &rivertype.JobRow{CreatedAt: made}}
+	if err := worker.Work(t.Context(), job); err != nil {
 		t.Fatalf("Work: %v", err)
 	}
 	rows := w.outbox(t)
@@ -824,6 +827,16 @@ func TestModeChangeAnnouncesActors(t *testing.T) {
 	}
 	if n := federated(jobs); n != 1 {
 		t.Errorf("%d fan-outs queued, want 1", n)
+	}
+	// Cut off before it recorded the mode, it runs again.
+	exec(t, w.s, `UPDATE site_settings SET federated_mode = 'single'`)
+	if err := worker.Work(t.Context(), job); err != nil {
+		t.Fatalf("Work again: %v", err)
+	}
+	for _, r := range w.outbox(t) {
+		if r.created != made.UnixMilli() {
+			t.Errorf("an update is made at %d, want the job's time, %d, each time", r.created, made.UnixMilli())
+		}
 	}
 	if n := w.count(t, `SELECT count(*) FROM site_settings WHERE federated_mode = 'multi'`); n != 1 {
 		t.Error("the mode is not recorded")

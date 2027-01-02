@@ -1747,9 +1747,7 @@ func newDeliveryWorkers(db *store.Store, fed *app.Federation, reading *app.Readi
 	if err != nil {
 		return nil, err
 	}
-	announce, err := app.NewAnnounceWorker(app.AnnounceDeps{
-		Store: db, Jobs: jobs.Running{}, Mode: cfg.Site.Mode, Clock: h.Clock, Log: log,
-	})
+	announce, err := app.NewAnnounceWorker(app.AnnounceDeps{Store: db, Jobs: jobs.Running{}, Mode: cfg.Site.Mode, Log: log})
 	if err != nil {
 		return nil, err
 	}
