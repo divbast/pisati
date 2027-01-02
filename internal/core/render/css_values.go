@@ -30,12 +30,13 @@ const (
 	// property whose name ends in -color does. fill and stroke take a
 	// URL too, so light-dark() is kept in none of them beside one.
 	colourProperties = "color fill stroke"
-	// substitutionFunction stands for a custom property's value, which
-	// may be one the page sets outside the area: a declaration holding
-	// it is valid or not by that value, so one that also loads a URL
-	// would tell a server of it. No writer keeps the two together, and
-	// no custom property holds a URL for it to stand for.
-	substitutionFunction = "var("
+	// substitutionFunctions stand for a value the CSS does not hold: a
+	// custom property's, which may be one the page sets outside the area,
+	// an attribute's, or the browser's own. A declaration holding one is
+	// valid or not by that value, so one that also loads a URL would tell
+	// a server of it. No writer keeps the two together, and no custom
+	// property holds a URL for one to stand for.
+	substitutionFunctions = "var( attr( env("
 	// scriptFunctions run script in old browsers: no writer keeps them.
 	scriptFunctions = "expression("
 	// scriptProperties run script in old browsers: no writer keeps them.
@@ -235,7 +236,7 @@ func valueRefused(text, prop string, custom, loads bool, value []cssToken) bool 
 	case containsAny(text, strings.Fields(scriptFunctions)), containsAny(text, strings.Fields(loaderFunctions)),
 		holdsFunction(value, strings.Fields(conditionFunctions)),
 		holdsFunction(value, []string{themeFunction}) && (loads || !colourProperty(prop)),
-		loads && (custom || holdsFunction(value, []string{substitutionFunction})):
+		loads && (custom || holdsFunction(value, strings.Fields(substitutionFunctions))):
 		return true
 	}
 	return false
