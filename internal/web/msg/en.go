@@ -210,6 +210,10 @@ func (english) recoverySavedRequired() string { return "Tick the box to say you'
 
 func (english) proveIntro() string { return "Enter the code from your authenticator app to finish." }
 
+func (english) proveThenPasskeyIntro() string {
+	return "Enter the code from your authenticator app. Then you add a passkey."
+}
+
 func (english) recoverIntro() string {
 	return "You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do " +
 		"anything else."

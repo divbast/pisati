@@ -170,6 +170,7 @@ var messages = map[string]func(msg.Lang) string{
 	"RecoverySavedRequired":  msg.RecoverySavedRequired,
 	"FinishButton":           msg.FinishButton,
 	"ProveIntro":             msg.ProveIntro,
+	"ProveThenPasskeyIntro":  msg.ProveThenPasskeyIntro,
 	"RecoverTitle":           msg.RecoverTitle,
 	"RecoverIntro":           msg.RecoverIntro,
 	"WaitingTitle":           msg.WaitingTitle,
@@ -730,7 +731,10 @@ func TestEnrolTextsApproved(t *testing.T) {
 		"RecoverySavedRequired": {msg.RecoverySavedRequired(en), "Tick the box to say you've saved the codes."},
 		"FinishButton":          {msg.FinishButton(en), "Finish"},
 		"ProveIntro":            {msg.ProveIntro(en), "Enter the code from your authenticator app to finish."},
-		"RecoverTitle":          {msg.RecoverTitle(en), "Set up a new second step"},
+		"ProveThenPasskeyIntro": {
+			msg.ProveThenPasskeyIntro(en), "Enter the code from your authenticator app. Then you add a passkey.",
+		},
+		"RecoverTitle": {msg.RecoverTitle(en), "Set up a new second step"},
 		"RecoverIntro": {
 			msg.RecoverIntro(en),
 			"You signed in with a recovery code. Set up a new authenticator app or add a passkey before you do anything else.",

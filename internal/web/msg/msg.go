@@ -297,6 +297,10 @@ func FinishButton(l Lang) string { return l.text().finishButton() }
 // ProveIntro asks for the authenticator app's code, to finish.
 func ProveIntro(l Lang) string { return l.text().proveIntro() }
 
+// ProveThenPasskeyIntro asks for the authenticator app's code, and says
+// that a passkey comes next.
+func ProveThenPasskeyIntro(l Lang) string { return l.text().proveThenPasskeyIntro() }
+
 // RecoverTitle is the name and heading of the page of a session signed
 // in with a recovery code.
 func RecoverTitle(l Lang) string { return l.text().recoverTitle() }

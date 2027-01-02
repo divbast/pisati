@@ -103,6 +103,8 @@ func enrolViewOf(l msg.Lang, v app.EnrolView) enrolView {
 	switch {
 	case v.Scope == account.ScopeRecover:
 		e.title, e.intro = msg.RecoverTitle(l), msg.RecoverIntro(l)
+	case slices.Contains(v.Offers, app.ChooseCodeThenPasskey):
+		e.title, e.intro = msg.ProveTitle(l), msg.ProveThenPasskeyIntro(l)
 	case e.prove:
 		e.title, e.intro = msg.ProveTitle(l), msg.ProveIntro(l)
 	case proof && e.passkey:
