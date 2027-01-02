@@ -957,11 +957,14 @@ func (d *FedDocs) postActivity(ctx context.Context, row storedb.Outbox, at time.
 	if err != nil {
 		return activitypub.Activity{}, err
 	}
-	o, err := d.postObject(ctx, fb, row.Number.Int64, func(*storedb.Queries) (postFacts, error) {
+	// The facts are read again in the transaction its text is read in: the
+	// post may have changed since, or moved to another blog.
+	o, err := d.postObject(ctx, fb, row.Number.Int64, func(q *storedb.Queries) (postFacts, error) {
+		p, err := q.PostObject(ctx, row.PostID.Int64)
 		return postFacts{
 			ID: p.ID, BlogID: p.BlogID, Number: p.ObjectNumber, BlogPublic: p.BlogPublicID, Kind: p.Kind, State: p.State,
 			Published: p.ObjectPublishedAt,
-		}, nil
+		}, err
 	})
 	if absent(err) {
 		return activitypub.Activity{}, ErrNothingToSend
