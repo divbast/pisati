@@ -991,6 +991,7 @@ func startSweeps(ctx context.Context, h Host, cfg config.Config, st *state, b se
 		{What: "counts of session cookies that name no session", Run: uc.badCookies.Flush},
 		{What: "followers of servers that failed on 7 different days", Run: uc.fed.SweepDeadHosts},
 		{What: "remote accounts unused for 30 days", Run: uc.fed.SweepUnusedAccounts},
+		{What: "activities not delivered within 30 days", Run: uc.fed.SweepOldOutbox},
 		{What: "keys of departed blogs with nothing left to send", Run: uc.fed.SweepDepartedKeys},
 		{What: "admin emails for waiting sign-ups and reports", Run: uc.adminDigest.Send},
 		{What: "closed reports past 90 days", Run: uc.reports.Sweep},

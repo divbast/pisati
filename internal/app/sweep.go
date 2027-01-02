@@ -289,10 +289,33 @@ func (f *Federation) SweepUnusedAccounts(ctx context.Context) (int, error) {
 	})
 }
 
+// oldActivityAge is how long an activity that is not delivered is kept
+// after it was made. Delivery gives up after about 2 days, so one this old
+// was left by a delivery or a fan-out that ended without removing it.
+const oldActivityAge = unusedAccountAge
+
+// SweepOldOutbox deletes the activities made oldActivityAge ago or more
+// that are still in the outbox, with their recipients, in batches, and
+// returns how many it deleted.
+func (f *Federation) SweepOldOutbox(ctx context.Context) (int, error) {
+	if err := f.Made(); err != nil {
+		return 0, err
+	}
+	before := f.clock().Add(-oldActivityAge).UnixMilli() + 1
+	return sweepInBatches(ctx, f.store, func(ctx context.Context, q *storedb.Queries, _ *opLog) (int64, error) {
+		n, err := q.DeleteOldOutbox(ctx, storedb.DeleteOldOutboxParams{MadeBefore: before, Max: rowBatch})
+		if err != nil {
+			return 0, fmt.Errorf("the old activities cannot be deleted from the outbox: %w", err)
+		}
+		return n, nil
+	})
+}
+
 // SweepDepartedKeys erases the keys of the departed actors that have no
 // activity left to send, in batches, and returns how many it erased: a
 // delivery erases one as its last activity is done, and this catches any
-// whose last activity went otherwise.
+// whose last activity went otherwise. SweepOldOutbox runs before it, so
+// that a key goes in the same round as the last activity that held it.
 func (f *Federation) SweepDepartedKeys(ctx context.Context) (int, error) {
 	if err := f.Made(); err != nil {
 		return 0, err
