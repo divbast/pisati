@@ -83,7 +83,7 @@ templ settingsContent(l msg.Lang, v settingsView) {
 		@textInput(fieldView{
 			id: string(app.FieldTitle), label: msg.BlogTitleLabel(l), value: v.values.title,
 			problem: v.problem(app.FieldTitle), hints: []hint{{"title-hint", msg.BlogTitleLength(l)}},
-		}, templ.Attributes{"type": "text", "required": true, "maxlength": strconv.Itoa(blog.MaxTitleChars)})
+		}, templ.Attributes{"type": "text", "required": true})
 		@textArea(fieldView{
 			id: string(app.FieldDescription), label: msg.BlogDescriptionLabel(l), value: v.values.description,
 			problem: v.problem(app.FieldDescription), hints: []hint{{"description-hint", msg.BlogDescriptionHint(l)}},

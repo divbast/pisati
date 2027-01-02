@@ -300,7 +300,7 @@ func settingsContent(l msg.Lang, v settingsView) templ.Component {
 		templ_7745c5c3_Err = textInput(fieldView{
 			id: string(app.FieldTitle), label: msg.BlogTitleLabel(l), value: v.values.title,
 			problem: v.problem(app.FieldTitle), hints: []hint{{"title-hint", msg.BlogTitleLength(l)}},
-		}, templ.Attributes{"type": "text", "required": true, "maxlength": strconv.Itoa(blog.MaxTitleChars)}).Render(ctx, templ_7745c5c3_Buffer)
+		}, templ.Attributes{"type": "text", "required": true}).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

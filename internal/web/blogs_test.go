@@ -329,6 +329,9 @@ func TestBlogSettingsRoundTrip(t *testing.T) {
 		t.Errorf("the settings page is headed %q", h)
 	}
 	wantNewBlogSettings(t, doc, uma.blog.PublicID)
+	if got, set := attr(field(t, doc, "title"), "maxlength"); set {
+		t.Errorf("the title's maxlength is %q, which a browser counts in UTF-16 units", got)
+	}
 
 	// A password blog with no password typed and none set needs one.
 	w = p.post(settings, with(settingsForm(), "blog-password", ""), uma.cookie)

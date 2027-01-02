@@ -617,6 +617,9 @@ func TestPadFields(t *testing.T) {
 		field(t, doc, f)
 		one(t, byAttr(doc, "label", "for", f), "the label of "+f)
 	}
+	if got, set := attr(field(t, doc, "post-title"), "maxlength"); set {
+		t.Errorf("the title's maxlength is %q, which a browser counts in UTF-16 units", got)
+	}
 	if kind, _ := attr(field(t, doc, "date"), "type"); kind != "datetime-local" {
 		t.Errorf("the date field is of type %q, want datetime-local", kind)
 	}

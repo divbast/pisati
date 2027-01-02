@@ -4,8 +4,6 @@
 package web
 
 import (
-	"strconv"
-
 	"github.com/pisati-platform/pisati/internal/app"
 	"github.com/pisati-platform/pisati/internal/core/post"
 	"github.com/pisati-platform/pisati/internal/core/render"
@@ -66,7 +64,7 @@ templ padContent(l msg.Lang, v padView) {
 		@textInput(fieldView{
 			id: string(app.FieldPostTitle), label: msg.TitleLabel(l), value: v.values.title,
 			problem: v.fieldProblem(app.FieldPostTitle), hints: hints("post-title-hint", msg.TitleHint(l)),
-		}, templ.Attributes{"type": "text", "maxlength": strconv.Itoa(post.MaxTitleChars)})
+		}, templ.Attributes{"type": "text"})
 		@textArea(fieldView{
 			id: string(app.FieldText), label: msg.TextLabel(l), value: v.values.text,
 			problem: v.fieldProblem(app.FieldText), hints: hints("text-hint", msg.TextHint(l)),
