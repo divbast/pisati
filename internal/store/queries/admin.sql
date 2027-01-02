@@ -162,7 +162,7 @@ WHERE p.public_id = ?;
 -- name: PanelBlockCount :one
 -- PanelBlockCount returns how many follows the accounts of a domain and
 -- its subdomains hold: the followers a block of the domain removes.
--- key_from and key_to are as for RemoteActorIDsOfDomain.
+-- key_from and key_to are as for DeleteFollowersOfDomain.
 SELECT count(*) FROM remote_actors AS a
 JOIN followers AS f ON f.actor_id = a.id
 WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to);

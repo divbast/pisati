@@ -310,7 +310,7 @@ type PanelBlockCountParams struct {
 
 // PanelBlockCount returns how many follows the accounts of a domain and
 // its subdomains hold: the followers a block of the domain removes.
-// key_from and key_to are as for RemoteActorIDsOfDomain.
+// key_from and key_to are as for DeleteFollowersOfDomain.
 func (q *Queries) PanelBlockCount(ctx context.Context, arg PanelBlockCountParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, panelBlockCount, arg.KeyFrom, arg.KeyTo)
 	var count int64
