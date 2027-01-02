@@ -319,8 +319,8 @@ breaking change.
   tests fail to catch. Give a package: the whole module takes hours
 - `just lint` — pinact, zizmor, actionlint, ShellCheck and shfmt,
   `generate-check`, the Go
-  gates (`go-gates`, `go-unit`, `vuln` and `secrets`), `fe-check`,
-  `reuse lint`, hadolint, `docker build --check` and
+  gates (`go-gates`, `go-unit`, `coverage`, `vuln` and `secrets`),
+  `api-lint`, `fe-check`, `reuse lint`, hadolint, `docker build --check` and
   `pisati-generated-check`, which fails on a file a Renovate
   post-upgrade command should have written and did not. `go-gates` runs the
   compiler, `go fix -diff`, `go mod tidy -diff`, `go mod verify` and `golangci-lint
@@ -336,6 +336,7 @@ breaking change.
   `testtier.Slow`, whose time bounds a CI runner under the race detector
   can miss; `just slow` runs it with every test. `coverage` runs every
   test, without the race detector, as the module's floor needs them.
+  `api-lint` checks the OpenAPI document with vacuum.
   `vuln` runs govulncheck over both modules. `secrets` runs betterleaks over the
   history of every ref the clone holds, merge commits included, in CI as
   well, under `build/betterleaks.toml`: betterleaks' own rules and one for
