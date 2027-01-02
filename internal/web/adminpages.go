@@ -146,6 +146,9 @@ func (s *Site) adminSaveSitePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldText {
 		v.problem = msg.InvalidReason(msg.English, inv.Reason)
+		if inv.Reason == app.TooLong {
+			v.problem = msg.PostTextTooLong(msg.English)
+		}
 		s.keepSitePage(w, r, http.StatusOK, v)
 		return
 	}

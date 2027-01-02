@@ -3521,6 +3521,9 @@ func AdminLift(l Lang) string { return l.text().adminLift() }
 // AdminReasonLabel labels the field of the reason a writer is shown.
 func AdminReasonLabel(l Lang) string { return l.text().adminReasonLabel() }
 
+// AdminReasonTooLong refuses a reason of more than most characters.
+func AdminReasonTooLong(l Lang, most int) string { return l.text().adminReasonTooLong(most) }
+
 // AdminHideButton is the button that hides a blog.
 func AdminHideButton(l Lang) string { return l.text().adminHideButton() }
 

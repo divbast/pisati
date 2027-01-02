@@ -2395,8 +2395,11 @@ func (english) adminHideText() string {
 func (english) adminSuspendText() string {
 	return "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."
 }
-func (english) adminLift() string                      { return "Make normal again" }
-func (english) adminReasonLabel() string               { return "Reason for the writer (optional)" }
+func (english) adminLift() string        { return "Make normal again" }
+func (english) adminReasonLabel() string { return "Reason for the writer (optional)" }
+func (english) adminReasonTooLong(most int) string {
+	return "The reason can be at most " + grouped(most) + " characters."
+}
 func (english) adminHideButton() string                { return "Hide the blog" }
 func (english) adminSuspendButton() string             { return "Suspend the blog" }
 func (english) adminReportSays(host string) string     { return host + " says:" }

@@ -2231,6 +2231,7 @@ func TestAdminTextsApproved(t *testing.T) {
 		"AdminSuspendText":             {msg.AdminSuspendText(en), "Suspend: the blog answers \"not found\" everywhere and sends nothing. Its writer can still read, export and delete it."},
 		"AdminLift":                    {msg.AdminLift(en), "Make normal again"},
 		"AdminReasonLabel":             {msg.AdminReasonLabel(en), "Reason for the writer (optional)"},
+		"AdminReasonTooLong":           {msg.AdminReasonTooLong(en, admin.MaxReason), "The reason can be at most 500 characters."},
 		"AdminHideButton":              {msg.AdminHideButton(en), "Hide the blog"},
 		"AdminSuspendButton":           {msg.AdminSuspendButton(en), "Suspend the blog"},
 		"AdminReportSays":              {msg.AdminReportSays(en, "example.social"), "example.social says:"},

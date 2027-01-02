@@ -11,6 +11,7 @@ import (
 
 	"github.com/pisati-platform/pisati/internal/app"
 	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/admin"
 	"github.com/pisati-platform/pisati/internal/core/auth"
 	"github.com/pisati-platform/pisati/internal/core/blog"
 	"github.com/pisati-platform/pisati/internal/core/post"
@@ -35,7 +36,7 @@ func (p *pisati) wandasStanding(c *http.Cookie) (blog.Standing, string) {
 
 // TestStandingForm: a blog's page offers the standing it is not in, with
 // the writer's reason, which may be left out; a reason of more than 500
-// characters is refused, the page coming back with what was typed and the
+// characters is refused, saying the limit, the page coming back with what was typed and the
 // standing unchanged.
 func TestStandingForm(t *testing.T) {
 	t.Parallel()
@@ -52,6 +53,9 @@ func TestStandingForm(t *testing.T) {
 		if !strings.Contains(text(doc), want) {
 			t.Errorf("the blog's page does not say %q", want)
 		}
+	}
+	if most, _ := attr(field(t, doc, "reason"), "maxlength"); most != "500" {
+		t.Errorf("the reason field takes %q characters, want 500", most)
 	}
 	if strings.Contains(text(doc), "Make normal again") {
 		t.Error("a normal blog's page offers to make it normal")
@@ -81,7 +85,7 @@ func TestStandingForm(t *testing.T) {
 		t.Fatalf("a reason of 501 characters = %d, want the page again", w.Code)
 	}
 	doc = parse(t, w)
-	wantAtFault(t, doc, msg.InvalidReason(msg.English, app.TooLong), "reason")
+	wantAtFault(t, doc, msg.AdminReasonTooLong(msg.English, admin.MaxReason), "reason")
 	if v, _ := attr(field(t, doc, "reason"), "value"); v != long {
 		t.Errorf("the reason field holds %d characters, want the 501 typed", len(v))
 	}
