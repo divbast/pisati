@@ -223,28 +223,58 @@ linters:
             - github.com/alecthomas/chroma/v3/lexers$ # finds a fence's lexer by its language's name, alias or file extension
             - github.com/alecthomas/chroma/v3/formatters/html$ # writes the tokens as spans with classes, never a style attribute
           deny:
-            - pkg: context
+            - pkg: context$
               desc: the core takes no context
-            - pkg: crypto/rand
+            - pkg: crypto/rand$
               desc: randomness comes from the shell
-            - pkg: database/sql
+            - pkg: database/sql$
               desc: the core does no I/O
-            - pkg: log
+            - pkg: database/sql/driver$
+              desc: the core does no I/O
+            - pkg: log$
               desc: the core does not log
-            # depguard matches a package by prefix, and $ ends a match, so
-            # the pure parsers under net (net/url, net/netip, net/mail)
-            # stay allowed and the packages that do I/O are named.
+            - pkg: log/slog$
+              desc: the core does not log
+            - pkg: log/syslog$
+              desc: the core does not log
+            # Each line ends in $. Without it, $gostd's exact name wins and the
+            # line refuses nothing. With it, the line matches that package
+            # alone, so each package below it has a line of its own. The pure
+            # parsers under net (net/url, net/netip, net/mail) have none, and
+            # stay allowed.
             - pkg: net$
               desc: the core does no I/O
-            - pkg: net/http
+            - pkg: net/http$
               desc: the core does no I/O
-            - pkg: net/rpc
+            - pkg: net/http/cgi$
               desc: the core does no I/O
-            - pkg: net/smtp
+            - pkg: net/http/cookiejar$
               desc: the core does no I/O
-            - pkg: net/textproto
+            - pkg: net/http/fcgi$
               desc: the core does no I/O
-            - pkg: os
+            - pkg: net/http/httptest$
+              desc: the core does no I/O
+            - pkg: net/http/httptrace$
+              desc: the core does no I/O
+            - pkg: net/http/httputil$
+              desc: the core does no I/O
+            - pkg: net/http/pprof$
+              desc: the core does no I/O
+            - pkg: net/rpc$
+              desc: the core does no I/O
+            - pkg: net/rpc/jsonrpc$
+              desc: the core does no I/O
+            - pkg: net/smtp$
+              desc: the core does no I/O
+            - pkg: net/textproto$
+              desc: the core does no I/O
+            - pkg: os$
+              desc: the core does no I/O
+            - pkg: os/exec$
+              desc: the core does no I/O
+            - pkg: os/signal$
+              desc: the core does no I/O
+            - pkg: os/user$
               desc: the core does no I/O
         # internal/core/admin, who may do what in the admin panel, imports
         # the standard library, internal/core/account, for an account's
@@ -537,13 +567,47 @@ linters:
           allow:
             - $gostd
           deny:
-            - pkg: context
+            - pkg: context$
               desc: the protocol takes no context
-            - pkg: log
+            - pkg: log$
               desc: the protocol does not log
-            - pkg: net
+            - pkg: log/slog$
+              desc: the protocol does not log
+            - pkg: log/syslog$
+              desc: the protocol does not log
+            - pkg: net$
               desc: the protocol does no I/O
-            - pkg: os
+            - pkg: net/http$
+              desc: the protocol does no I/O
+            - pkg: net/http/cgi$
+              desc: the protocol does no I/O
+            - pkg: net/http/cookiejar$
+              desc: the protocol does no I/O
+            - pkg: net/http/fcgi$
+              desc: the protocol does no I/O
+            - pkg: net/http/httptest$
+              desc: the protocol does no I/O
+            - pkg: net/http/httptrace$
+              desc: the protocol does no I/O
+            - pkg: net/http/httputil$
+              desc: the protocol does no I/O
+            - pkg: net/http/pprof$
+              desc: the protocol does no I/O
+            - pkg: net/rpc$
+              desc: the protocol does no I/O
+            - pkg: net/rpc/jsonrpc$
+              desc: the protocol does no I/O
+            - pkg: net/smtp$
+              desc: the protocol does no I/O
+            - pkg: net/textproto$
+              desc: the protocol does no I/O
+            - pkg: os$
+              desc: the protocol does no I/O
+            - pkg: os/exec$
+              desc: the protocol does no I/O
+            - pkg: os/signal$
+              desc: the protocol does no I/O
+            - pkg: os/user$
               desc: the protocol does no I/O
         gophertest:
           list-mode: strict
@@ -577,7 +641,11 @@ linters:
             - $gostd
             - github.com/pisati-platform/pisati/internal/gopher$
           deny:
-            - pkg: log
+            - pkg: log$
+              desc: the server does not log
+            - pkg: log/slog$
+              desc: the server does not log
+            - pkg: log/syslog$
               desc: the server does not log
         gopherserver-tests:
           list-mode: strict
@@ -607,25 +675,53 @@ linters:
             - go.yaml.in/yaml/v4$ # the YAML parser, front matter into nodes
             - go.yaml.in/yaml/v4/plugin/loaderlimits$ # the parser's limits on nesting and aliases
           deny:
-            - pkg: context
+            - pkg: context$
               desc: importfile takes no context
-            - pkg: crypto/rand
+            - pkg: crypto/rand$
               desc: randomness comes from the shell
-            - pkg: database/sql
+            - pkg: database/sql$
               desc: importfile does no I/O
-            - pkg: log
+            - pkg: database/sql/driver$
+              desc: importfile does no I/O
+            - pkg: log$
+              desc: importfile does not log
+            - pkg: log/slog$
+              desc: importfile does not log
+            - pkg: log/syslog$
               desc: importfile does not log
             - pkg: net$
               desc: importfile does no I/O
-            - pkg: net/http
+            - pkg: net/http$
               desc: importfile does no I/O
-            - pkg: net/rpc
+            - pkg: net/http/cgi$
               desc: importfile does no I/O
-            - pkg: net/smtp
+            - pkg: net/http/cookiejar$
               desc: importfile does no I/O
-            - pkg: net/textproto
+            - pkg: net/http/fcgi$
               desc: importfile does no I/O
-            - pkg: os
+            - pkg: net/http/httptest$
+              desc: importfile does no I/O
+            - pkg: net/http/httptrace$
+              desc: importfile does no I/O
+            - pkg: net/http/httputil$
+              desc: importfile does no I/O
+            - pkg: net/http/pprof$
+              desc: importfile does no I/O
+            - pkg: net/rpc$
+              desc: importfile does no I/O
+            - pkg: net/rpc/jsonrpc$
+              desc: importfile does no I/O
+            - pkg: net/smtp$
+              desc: importfile does no I/O
+            - pkg: net/textproto$
+              desc: importfile does no I/O
+            - pkg: os$
+              desc: importfile does no I/O
+            - pkg: os/exec$
+              desc: importfile does no I/O
+            - pkg: os/signal$
+              desc: importfile does no I/O
+            - pkg: os/user$
               desc: importfile does no I/O
         # The generated server, internal/api/apigen, is used by internal/api
         # alone. ogen's packages are imported by the generated code only,
