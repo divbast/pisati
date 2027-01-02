@@ -556,6 +556,11 @@ func (english) withdrawButton() string      { return "Withdraw" }
 
 func (english) inviteExpires(date string) string { return "Expires " + date }
 
+func (english) invitesFull(n int) string {
+	return "You have " + strconv.Itoa(n) + " invites that still work, which is the most you can have. Withdraw one, or " +
+		"wait until one expires."
+}
+
 func (english) inviteMade(n int, f plural.Form) string {
 	return strconv.Itoa(n) + " " + accountsWord(f) + " made"
 }

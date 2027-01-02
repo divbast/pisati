@@ -831,13 +831,17 @@ func TestSignupTextsApproved(t *testing.T) {
 		"Expiry30Days":        {msg.Expiry30Days(en), "30 days"},
 		"UsesLabel":           {msg.UsesLabel(en), "How many accounts it can make"},
 		"InviteLinkShownOnce": {msg.InviteLinkShownOnce(en), "Copy this link now. It won't be shown again."},
-		"InviteMade(0)":       {msg.InviteMade(en, 0), "0 accounts made"},
-		"InviteMade(1)":       {msg.InviteMade(en, 1), "1 account made"},
-		"InviteMade(2)":       {msg.InviteMade(en, 2), "2 accounts made"},
-		"InviteMade(100)":     {msg.InviteMade(en, 100), "100 accounts made"},
-		"InviteExpires":       {msg.InviteExpires(en, at), "Expires 5 December 2026, 14:05 UTC"},
-		"InviteEnded":         {msg.InviteEnded(en), "No longer works"},
-		"WithdrawButton":      {msg.WithdrawButton(en), "Withdraw"},
+		"InvitesFull": {
+			msg.InvitesFull(en, 20),
+			"You have 20 invites that still work, which is the most you can have. Withdraw one, or wait until one expires.",
+		},
+		"InviteMade(0)":   {msg.InviteMade(en, 0), "0 accounts made"},
+		"InviteMade(1)":   {msg.InviteMade(en, 1), "1 account made"},
+		"InviteMade(2)":   {msg.InviteMade(en, 2), "2 accounts made"},
+		"InviteMade(100)": {msg.InviteMade(en, 100), "100 accounts made"},
+		"InviteExpires":   {msg.InviteExpires(en, at), "Expires 5 December 2026, 14:05 UTC"},
+		"InviteEnded":     {msg.InviteEnded(en), "No longer works"},
+		"WithdrawButton":  {msg.WithdrawButton(en), "Withdraw"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

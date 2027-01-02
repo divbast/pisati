@@ -418,6 +418,10 @@ func UsesLabel(l Lang) string { return l.text().usesLabel() }
 // InviteLinkShownOnce says to copy a new invite's link now.
 func InviteLinkShownOnce(l Lang) string { return l.text().inviteLinkShownOnce() }
 
+// InvitesFull says that an account has n invites that still work, the
+// most it may have, and what makes room for another.
+func InvitesFull(l Lang, n int) string { return l.text().invitesFull(n) }
+
 // InviteMade says how many accounts an invite has made, n, in the plural
 // form n takes.
 func InviteMade(l Lang, n int) string { return l.text().inviteMade(n, l.form(n)) }
