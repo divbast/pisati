@@ -22,6 +22,8 @@ whose settings, rulesets and Renovate wiring live in `pisati-platform/infra`.
   workflows, and matching `just` recipes run them locally.
 - Generated files are committed, and a check fails when they drift from
   their source.
+- A change to a setting, a command, a flag or a behaviour changes its
+  page under `docs/` in the same pull request.
 
 What makes the image this app's lives here: the Containerfile, the app
 (`cmd/`, `internal/`), and the acceptance tests. The pipeline around it is
@@ -96,7 +98,7 @@ breaking change.
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
 | Volume | **one**, which the operator mounts at `/var/lib/pisati` for Pisati's state, `noexec,nosuid,nodev`; the image declares **no** `VOLUME` |
 | Required setting | `PISATI_SERVER_BASE_URL`, the site's address: `https://`, or `http://` on localhost, 127.0.0.1 or [::1] alone. It has no default |
-| Outbound network | **none** with the default settings. Federation, mail and writing apps can open outbound connections when enabled |
+| Outbound network | **none** with the default settings. Federation, mail, writing apps, sign-in through an OpenID Connect provider and the export of traces open outbound connections when they are set up |
 | Shell, package manager | **none** |
 | Processes | **one**, the app as PID 1: `pisati serve` |
 | Healthy | the shipped probe, `pisati health`: `GET /healthz` on 8081 answers **200** within 4 s, as it does while Pisati can read its database |
@@ -128,8 +130,10 @@ breaking change.
   `<check>: <reason>`: with no shell, the engine's health log is the only
   record of why
 - **8080 serves the site, and 8081 only health and metrics.** 8080
-  answers every path the site has no page for, `/index.php`, `/healthz`
-  and `/metrics` among them, with the site's HTML 404 page. 8081 answers
+  answers a path the site has no page for, `/index.php`, `/healthz` and
+  `/metrics` among them, with the site's HTML 404 page. While the `api`
+  setting is on, a path under `/api/v1` that the API does not have gets
+  JSON problem details (`application/problem+json`) instead. 8081 answers
   `/healthz` and `/metrics`, and the profiler only when `telemetry.pprof`
   is on, and an empty 404 to everything else, `/` and `/login` included.
   `TestServes` asks 8080 for `/index.php`, `/healthz` and a path nothing
@@ -311,9 +315,15 @@ breaking change.
   `vp test`. Run it before every commit
 - `just static` — the compiler, Go lint and the front end's checks:
   `go-gates`, then `fe-static` (the front end's suppression check, `vp
-  check` and Stylelint), then `reuse lint`. Run it before every commit
+  check` and Stylelint), then `api-lint`, then `reuse lint`. Run it
+  before every commit
 - `just slow` — the slow group, whole: `go-unit` (every Go test), `test`,
-  `browser`, then every fuzz target for `TIME` (30 s unless given)
+  `browser`, then every fuzz target for `TIME` (30 s unless given), then
+  `interop`
+- `just lagrange` — read the site's Gopher pages with Lagrange, the
+  Gopher browser. It runs `TestLagrange` in `./cmd/pisati/`, which is
+  skipped unless the recipe names the program in `LAGRANGE`. It needs
+  Lagrange installed on a Mac, and no CI job runs it
 - `just mutation PATH` — mutation testing with gremlins, by hand and never
   a gate: reports the small code changes in the package at `PATH` that its
   tests fail to catch. Give a package: the whole module takes hours
