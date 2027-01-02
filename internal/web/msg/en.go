@@ -2676,8 +2676,8 @@ func (english) adminHistoryWho(e app.Entry) string {
 	return "the account " + shortID(e.By.PublicID.String())
 }
 
-// adminHistoryPhrases returns what each kind of change says its admin did,
-// before what it did it to.
+// adminHistoryPhrase returns what a change of the kind k says its admin
+// did, before what it did it to.
 func adminHistoryPhrase(k admin.Kind) string {
 	// An array indexed by kind, which holds no allocation to build.
 	phrases := [...]string{
