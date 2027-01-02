@@ -5,7 +5,10 @@
 // publishes so that other servers and directories can tell what it runs:
 // the document itself, and the discovery document that points to it.
 //
-// The package only writes. Encode refuses a Document that the 2.1 schema
-// would, and no error repeats text from its input. It does no I/O, keeps
-// no state, reads no clock and logs nothing.
+// The package only writes. Encode refuses a Document that lacks what the
+// 2.1 schema requires, but it does not compare the protocols and services
+// with the schema's lists, nor check that the repository and the homepage
+// are addresses: those are the caller's to get right. No error repeats
+// text from its input. It does no I/O, keeps no state, reads no clock and
+// logs nothing.
 package nodeinfo

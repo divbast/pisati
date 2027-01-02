@@ -126,8 +126,9 @@ const (
 )
 
 // Actor is an account: a person, a service, an application, a group or an
-// organization. Every member but ID and Type may be empty: a key's stub
-// actor, as GoToSocial serves at its key's address, holds little else.
+// organization. Every member but Type may be empty, ID among them, so a
+// caller checks the members it needs: a key's stub actor, as GoToSocial
+// serves at its key's address, holds little else.
 type Actor struct {
 	ID                        IRI
 	Type                      ActorType

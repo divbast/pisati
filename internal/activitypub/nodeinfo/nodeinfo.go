@@ -22,8 +22,8 @@ const (
 	DiscoveryContentType = "application/json"
 )
 
-// ErrDocument is returned for a Document or a discovery address that the
-// schema would refuse.
+// ErrDocument is returned for a Document that Encode refuses, and for an
+// address that Discovery refuses.
 var ErrDocument = errors.New("nodeinfo: not a valid document")
 
 // Document is a NodeInfo 2.1 document. The zero value is not valid: a
@@ -126,7 +126,7 @@ type metadataWire struct {
 // It returns ErrDocument when the software name is not lower-case letters,
 // digits and hyphens, when the version is empty, when there is no
 // protocol, when a count is negative, or when any text is not valid
-// UTF-8.
+// UTF-8. It checks nothing else of the document.
 func Encode(d Document) ([]byte, error) {
 	u := d.Usage
 	if !validName(d.Software.Name) || d.Software.Version == "" ||
