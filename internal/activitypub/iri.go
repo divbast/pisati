@@ -22,9 +22,10 @@ const maxIRI = 2048
 const Public = "https://www.w3.org/ns/activitystreams#Public"
 
 // IRI is an https address: with a host, without user information, without
-// a port other than 443, of at most 2,048 bytes of printable ASCII. It is
-// kept exactly as written, so two IRIs are equal when their text is. The
-// zero IRI is none.
+// a port other than 443, of at most 2,048 bytes of printable ASCII. Its
+// host is not percent-encoded and does not end in a dot. It is kept
+// exactly as written, so two IRIs are equal when their text is. The zero
+// IRI is none.
 type IRI struct {
 	s    string
 	host string // lower case, without a port or brackets
@@ -57,8 +58,18 @@ func ParseIRI(s string) (IRI, error) {
 		return IRI{}, fmt.Errorf("%w: a port other than 443", ErrIRI)
 	case strings.HasSuffix(u.Host, ":"):
 		return IRI{}, fmt.Errorf("%w: an empty port", ErrIRI)
+	case !plainHost(u.Hostname()):
+		return IRI{}, fmt.Errorf("%w: a host that is percent-encoded or ends in a dot", ErrIRI)
 	}
 	return IRI{s: s, host: strings.ToLower(u.Hostname())}, nil
+}
+
+// plainHost reports whether host, as url.Parse gives it, was written as it
+// is: url.Parse has turned most percent-encoding into bytes, and leaves a
+// percent sign of the rest.
+func plainHost(host string) bool {
+	return !strings.HasSuffix(host, ".") &&
+		!strings.ContainsFunc(host, func(c rune) bool { return c == '%' || c > '~' })
 }
 
 // String returns the IRI as it was written; "" for the zero IRI.

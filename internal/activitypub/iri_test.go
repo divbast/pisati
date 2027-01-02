@@ -52,6 +52,12 @@ func TestParseIRITable(t *testing.T) {
 		"/x",
 		"as:Public",
 		"https://a.example/%zz",
+		"https://%C3%A9.example/x",
+		"https://%FF.example/x",
+		"https://a%25b.example/x",
+		"https://[fe80::1%25eth0]/x",
+		"https://a.example./x",
+		"https://a.example.:443/x",
 	} {
 		i, err := activitypub.ParseIRI(s)
 		if !errors.Is(err, activitypub.ErrIRI) {

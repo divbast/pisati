@@ -15,8 +15,8 @@
 // order, with one fixed @context.
 //
 // Every address in a document is an IRI, which ParseIRI accepts only as
-// https, with a host, without user information and without a port other
-// than 443.
+// https, with a host that is not percent-encoded and does not end in a
+// dot, without user information and without a port other than 443.
 //
 // The package does no I/O, keeps no state, reads no clock and logs nothing:
 // its callers pass the limits and the bytes, and receive values or errors.
