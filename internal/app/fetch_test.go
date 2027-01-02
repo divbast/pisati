@@ -539,7 +539,7 @@ func TestResolveFindsTheActor(t *testing.T) {
 		t.Errorf("Lookup's self link is %q (%v), want %q", self, ok, alice.ID())
 	}
 
-	got, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+	got, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()), nil)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestResolveRefusesABadSelfLink(t *testing.T) {
 	t.Parallel()
 
 	fx := newFetching(t, newFedWorldForFetch(t), fetchSetup{}, "social.example")
-	_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, "nobody@social.example"))
+	_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, "nobody@social.example"), nil)
 	wantErr(t, "Resolve of no account", err, app.ErrRemoteInvalid)
 	// Each a form of the account's own actor's address that is not an
 	// accepted IRI, so that a lenient reading would find the account.
@@ -582,7 +582,7 @@ func TestResolveRefusesABadSelfLink(t *testing.T) {
 		alice := fx.fed.Account("social.example", "alice"+strconv.Itoa(i))
 		self := bad(alice.ID())
 		alice.SelfLink(self)
-		_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+		_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()), nil)
 		wantErr(t, "Resolve with the self link "+self, err, app.ErrRemoteInvalid)
 		if rs := alice.Requests(); len(rs) != 0 {
 			t.Errorf("self link %s: alice received %+v, want nothing", self, rs)
@@ -619,7 +619,7 @@ func TestNothingIsFetchedWhileFederationIsOff(t *testing.T) {
 	wantErr(t, "Actor", err, app.ErrFederationOff)
 	_, _, err = fx.fetcher.Key(t.Context(), alice.KeyID(), app.KeyAgain)
 	wantErr(t, "Key", err, app.ErrFederationOff)
-	_, err = fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+	_, err = fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()), nil)
 	wantErr(t, "Resolve", err, app.ErrFederationOff)
 	_, err = fx.fetcher.Lookup(t.Context(), handleOf(t, alice.Handle()))
 	wantErr(t, "Lookup", err, app.ErrFederationOff)
@@ -924,7 +924,7 @@ func TestFetchKeepsAMalformedHostOutOfItsErrors(t *testing.T) {
 		}},
 		{"Resolve, a self link", func(t *testing.T, fx *fetching, alice *fedtest.Account) error {
 			alice.SelfLink(planted)
-			_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+			_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()), nil)
 			return err
 		}},
 		{"Lookup, a redirect", func(t *testing.T, fx *fetching, alice *fedtest.Account) error {
@@ -934,7 +934,7 @@ func TestFetchKeepsAMalformedHostOutOfItsErrors(t *testing.T) {
 		}},
 		{"Resolve, a redirect", func(t *testing.T, fx *fetching, alice *fedtest.Account) error {
 			alice.WebFingerRedirectTo("https://" + plantedHost + "/.well-known/webfinger?resource=acct:alice@social.example")
-			_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()))
+			_, err := fx.fetcher.Resolve(t.Context(), handleOf(t, alice.Handle()), nil)
 			return err
 		}},
 	}

@@ -447,7 +447,9 @@ func ownKey(doc *activitypub.Actor) (fetchedActor, *rsa.PublicKey, error) {
 
 // Resolve returns the account of the handle h: looked up by WebFinger,
 // whose self link must be an https address, then fetched as Actor does.
-func (f *Fetcher) Resolve(ctx context.Context, h webfinger.Handle) (RemoteActor, error) {
+// When refused says so of that address, the account is not fetched, and
+// the error wraps ErrRemoteInvalid; a nil refused refuses none.
+func (f *Fetcher) Resolve(ctx context.Context, h webfinger.Handle, refused func(activitypub.IRI) bool) (RemoteActor, error) {
 	jrd, err := f.Lookup(ctx, h)
 	if err != nil {
 		return RemoteActor{}, err
@@ -462,6 +464,9 @@ func (f *Fetcher) Resolve(ctx context.Context, h webfinger.Handle) (RemoteActor,
 			kind: ErrRemoteInvalid, msg: serverName(h.Host()) + " names the account's document at an address that is not https",
 			cause: err,
 		}
+	}
+	if refused != nil && refused(iri) {
+		return RemoteActor{}, invalid(h.Host(), "names an account that is not to be fetched")
 	}
 	return f.Actor(ctx, iri)
 }
