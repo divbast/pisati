@@ -324,18 +324,18 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	s, port := newGopherSite(t)
 	gopherPosts(t, s)
 	longPost(t, s)
-	// The server sets each connection's deadlines from serve's clock, as
-	// it accepts it: an hour ahead while the reader connects, so that only
-	// the stop, on the clock set right again, can end its exchange.
+	// The server sets each connection's deadlines from serve's clock: an
+	// hour ahead while the reader connects, so that the reader is still
+	// connected when the stop begins.
 	var ahead atomic.Int64
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	v := s.serve(t)
 
-	// A reader that asks for the long post and reads nothing of it. Where
-	// the sockets between them hold less than the post, the server's write
-	// waits on it until the stop deadline cuts it; where they hold it all,
-	// as on macOS and Linux, its answer is written whole and the stop
-	// closes it at once.
+	// A reader that asks for the long post and reads nothing of it. The
+	// system decides how much of the answer the sockets hold, so this
+	// checks only that serve stops in time with the reader connected.
+	// TestShutdownGopherAtDeadline checks that the stop deadline cuts an
+	// exchange still under way.
 	ahead.Store(int64(time.Hour))
 	var d net.Dialer
 	reader, err := d.DialContext(t.Context(), "tcp", gopherAddr(port))
