@@ -166,6 +166,26 @@ Run this way, a command has the same settings and the same main key as
 the site. [Keys and secrets](keys-and-secrets.md#commands-need-the-same-key)
 says why that matters.
 
+A few commands need Pisati stopped first: `restore`, `keys rewrap` and
+`keys rotate`. Stop Pisati, run the command in a container of its own
+with the same options as the unit, and start Pisati again. The project
+has not run this command with Podman:
+
+```bash
+systemctl --user stop pisati.service
+podman run --rm \
+  --user 65532:65532 --cap-drop all --security-opt no-new-privileges \
+  --read-only --read-only-tmpfs=false \
+  --tmpfs /tmp:size=16m,noexec,nosuid,nodev \
+  -v pisati-state:/var/lib/pisati:noexec,nosuid,nodev \
+  --secret pisati-main-key,uid=65532,gid=65532,mode=0400 \
+  -e PISATI_SERVER_BASE_URL=https://blog.example.org \
+  -e PISATI_KEYS_MAIN_KEY_FILE=/run/secrets/pisati-main-key \
+  --entrypoint /usr/local/bin/pisati \
+  ghcr.io/pisati-platform/pisati:latest keys rotate
+systemctl --user start pisati.service
+```
+
 ## Next
 
 - [The reverse proxy](reverse-proxy.md): TLS, trusted proxies and

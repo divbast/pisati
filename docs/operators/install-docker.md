@@ -267,6 +267,16 @@ Run this way, a command has the same settings and the same main key as
 the site. [Keys and secrets](keys-and-secrets.md#commands-need-the-same-key)
 says why that matters.
 
+A few commands need Pisati stopped first: `restore`, `keys rewrap` and
+`keys rotate`. Stop Pisati, run the command in a container of its own,
+which gets the same settings, and start Pisati again:
+
+```bash
+docker compose stop pisati
+docker compose run --rm --entrypoint /usr/local/bin/pisati pisati keys rotate
+docker compose start pisati
+```
+
 ## Docker Swarm
 
 The project has not tested Pisati under Docker Swarm. A Swarm secret is
