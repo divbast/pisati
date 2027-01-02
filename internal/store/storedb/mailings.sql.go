@@ -139,7 +139,7 @@ func (q *Queries) AdminRecipientsAfter(ctx context.Context, arg AdminRecipientsA
 }
 
 const chunkRecipients = `-- name: ChunkRecipients :many
-SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id
+SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY tries, id
 `
 
 type ChunkRecipientsParams struct {
@@ -155,7 +155,8 @@ type ChunkRecipientsRow struct {
 }
 
 // ChunkRecipients returns the recipients of the chunk chunk of the
-// mailing mailing_id not yet settled, in the order they were stored.
+// mailing mailing_id not yet settled, those tried least first, so that one
+// the relay fails at never keeps the others from being sent.
 func (q *Queries) ChunkRecipients(ctx context.Context, arg ChunkRecipientsParams) ([]ChunkRecipientsRow, error) {
 	rows, err := q.db.QueryContext(ctx, chunkRecipients, arg.MailingID, arg.Chunk)
 	if err != nil {

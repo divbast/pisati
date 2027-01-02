@@ -99,8 +99,9 @@ VALUES (sqlc.arg(mailing_id), sqlc.arg(chunk), sqlc.narg(subscriber_id), sqlc.na
 
 -- name: ChunkRecipients :many
 -- ChunkRecipients returns the recipients of the chunk chunk of the
--- mailing mailing_id not yet settled, in the order they were stored.
-SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY id;
+-- mailing mailing_id not yet settled, those tried least first, so that one
+-- the relay fails at never keeps the others from being sent.
+SELECT id, subscriber_id, user_id, tries FROM mailing_recipients WHERE mailing_id = ? AND chunk = ? ORDER BY tries, id;
 
 -- name: DeleteMailingRecipient :execrows
 -- DeleteMailingRecipient deletes the recipient id, once its message is
