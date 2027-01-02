@@ -281,6 +281,7 @@ func noToken(t *testing.T, r mp.Request, err error) {
 
 func FuzzForm(f *testing.F) {
 	f.Add("h=entry&access_token[]=" + rand.Text())
+	f.Add("h=entry&access_token[][]=" + rand.Text())
 	f.Fuzz(func(t *testing.T, s string) {
 		v, err := url.ParseQuery(s)
 		if err == nil {

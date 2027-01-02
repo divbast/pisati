@@ -58,7 +58,9 @@ func ParseForm(v url.Values, l Limits) (Request, error) {
 			values = slices.Concat(values, v[key+"[]"])
 		}
 		name := strings.TrimSuffix(key, "[]")
-		if reserved(name) {
+		// A field spelt access_token[][] is still named as the token
+		// here, and is dropped like it.
+		if reserved(name) || isCredential(name) {
 			continue
 		}
 		if strings.HasPrefix(name, "mp-") {
