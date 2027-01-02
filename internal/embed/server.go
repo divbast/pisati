@@ -108,7 +108,8 @@ const busyRetrySeconds = "5"
 // statusOf returns the status that answers err: 200 for nil; 503, with a
 // Retry-After on w, for a post being drawn again; 404 for any post a
 // stranger may not read, a locked blog's among them, which says nothing of
-// why; and 500 for a fault of the server's, which it logs.
+// why; and 500 for any other error, which it logs as a fault of the
+// server's, unless the client has gone, which is none.
 func (s *server) statusOf(w http.ResponseWriter, r *http.Request, err error) int {
 	if err == nil {
 		return http.StatusOK
@@ -123,8 +124,10 @@ func (s *server) statusOf(w http.ResponseWriter, r *http.Request, err error) int
 	if refused || locked || moved || errors.Is(err, app.ErrSignInNeeded) {
 		return http.StatusNotFound
 	}
-	id, _ := httpx.RequestIDFrom(r.Context())
-	s.deps.Log.ErrorContext(r.Context(), "an embed request failed on the server", "request_id", id, "error", err)
+	if !errors.Is(err, context.Canceled) {
+		id, _ := httpx.RequestIDFrom(r.Context())
+		s.deps.Log.ErrorContext(r.Context(), "an embed request failed on the server", "request_id", id, "error", err)
+	}
 	return http.StatusInternalServerError
 }
 
