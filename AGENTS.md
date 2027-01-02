@@ -456,7 +456,9 @@ breaking change.
   container it starts runs under `harness.Contract("16m")`, the *exact*
   confinement the contract claims, `--security-opt no-new-privileges` and
   `--tmpfs /tmp:size=16m,noexec,nosuid,nodev` included, so a
-  check can never pass under looser settings than we ship. What CI proves
+  check can never pass under looser settings than we ship. The state volume
+  is mounted `noexec`, `nosuid` and `nodev` on Podman. Docker refuses these
+  flags for a volume, so there it is mounted without them. What CI proves
   is what ships. `TestContract` runs ci's contract suite against the image;
   `TestServes` and `TestStopsPromptly` are the app's own. Each serves through
   the harness's `Serve` (or `StartServing`, for a container that must be
