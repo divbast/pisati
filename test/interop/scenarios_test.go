@@ -335,6 +335,35 @@ func reactionsCount(t *testing.T, x *world) {
 	counts("the boost's undoing is counted", "", "")
 }
 
+// unfollow has the reader unfollow the blog, and waits until Pisati
+// answered the message that says so. A server may send a follow made right
+// after it side by side with that message: when the follow arrives first,
+// the message ends it. Pisati may hold no follow whose end would show the
+// arrival, so its log does.
+func (x *world) unfollow(t *testing.T) {
+	t.Helper()
+	received := func(ctx context.Context) int {
+		n := 0
+		for line := range strings.Lines(x.lab.Logs(ctx, "pisati", 10_000)) {
+			if strings.Contains(line, `"method":"POST"`) && strings.Contains(line, `/inbox"`) {
+				n++
+			}
+		}
+		return n
+	}
+	before := received(t.Context())
+	if before == 0 {
+		t.Fatal("pisati's log shows no message received, not even the reader's follow")
+	}
+	x.r.act(t, "/api/v1/accounts/"+x.acct.ID+"/unfollow")
+	await(t, "the unfollow is received", func(ctx context.Context) error {
+		if received(ctx) <= before {
+			return notYet("no message was received")
+		}
+		return nil
+	})
+}
+
 func unfollowing(t *testing.T, x *world) {
 	x.ensureFollowing(t)
 	x.r.act(t, "/api/v1/accounts/"+x.acct.ID+"/unfollow")
@@ -391,7 +420,7 @@ func (x *world) absent(t *testing.T, p post) {
 func (x *world) endFollow(t *testing.T, what string) {
 	t.Helper()
 	if !x.expect.rejectEndsFollow {
-		x.r.act(t, "/api/v1/accounts/"+x.acct.ID+"/unfollow")
+		x.unfollow(t)
 		what = "the reader unfollows, as its server kept the follow Pisati rejected"
 	}
 	x.awaitUnfollowed(t, what)
@@ -481,7 +510,7 @@ func blockedServer(t *testing.T, x *world) {
 	x.awaitFetched(t, "the post is fetched once the server is unblocked", p)
 	// The block removed the follower on Pisati alone, and sent the server
 	// nothing; it still has its account follow, so it unfollows first.
-	x.r.act(t, "/api/v1/accounts/"+x.acct.ID+"/unfollow")
+	x.unfollow(t)
 	x.awaitUnfollowed(t, "the reader unfollows")
 	x.follow(t, x.blog, x.acct)
 }
