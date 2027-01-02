@@ -165,10 +165,8 @@ func (m Message) build() (*gomail.Msg, error) {
 	case strings.ContainsAny(e.From.Name, "\r\n\x00") || strings.ContainsAny(m.Subject, "\r\n\x00"):
 		return nil, fmt.Errorf("%w: the sender's name or the subject holds a line break or a NUL", ErrMessage)
 	}
-	for _, h := range e.Headers {
-		if !fieldName(h.Name) || strings.ContainsAny(h.Value, "\r\n\x00") {
-			return nil, fmt.Errorf("%w: a header field has a name that is not one, or a line break in its value", ErrMessage)
-		}
+	if err := checkFields(e.Headers); err != nil {
+		return nil, err
 	}
 	msg := gomail.NewMsg(gomail.WithNoDefaultUserAgent(), gomail.WithCharset(charset))
 	// go-mail writes a text that looks encoded as it is, and a mail client
@@ -200,6 +198,20 @@ func (m Message) build() (*gomail.Msg, error) {
 	return msg, nil
 }
 
+// checkFields returns ErrMessage for a header field that cannot be written,
+// or that is one of the message's own.
+func checkFields(headers []mail.Header) error {
+	for _, h := range headers {
+		if !fieldName(h.Name) || strings.ContainsAny(h.Value, "\r\n\x00") {
+			return fmt.Errorf("%w: a header field has a name that is not one, or a line break in its value", ErrMessage)
+		}
+		if ownField(h.Name) {
+			return fmt.Errorf("%w: a header field is one the message writes itself", ErrMessage)
+		}
+	}
+	return nil
+}
+
 // messageID reports whether id is a Message-ID in angle brackets, with no
 // space, control character or further angle bracket.
 func messageID(id string) bool {
@@ -227,9 +239,21 @@ func fieldName(name string) bool {
 	return true
 }
 
+// ownField reports whether name is a header field that build writes, or
+// that a message must not have beside its own.
+func ownField(name string) bool {
+	name = strings.ToLower(name)
+	switch name {
+	case "from", "sender", "to", "cc", "bcc", "reply-to", "subject", "date", "message-id", "mime-version":
+		return true
+	}
+	return strings.HasPrefix(name, "content-")
+}
+
 // fold returns value folded for the field name: a CRLF and a space take the
 // place of a space wherever the line would pass maxLine, so that an
-// encoded word, or a quoted name, is never split; the first word goes to
+// encoded word is never split; a quoted name may be folded at a space in
+// it, which RFC 5322 allows; the first word goes to
 // a line of its own when it does not fit after the name. A word longer
 // than a line stays whole.
 func fold(name, value string) string {

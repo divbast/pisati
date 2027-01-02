@@ -319,7 +319,13 @@ func TestSendRefusesUnfitMessage(t *testing.T) {
 			m.Envelope.Headers = []mail.Header{{Name: "List-Id", Value: "a\nBcc: x@example.org"}}
 		},
 		"header name with colon": func(m *relay.Message) { m.Envelope.Headers = []mail.Header{{Name: "Bcc:", Value: "x"}} },
-		"no recipient":           func(m *relay.Message) { m.Envelope.To = mailkit.Address{} },
+		"a Bcc of its own": func(m *relay.Message) {
+			m.Envelope.Headers = []mail.Header{{Name: "Bcc", Value: "x@example.org"}}
+		},
+		"a content type of its own": func(m *relay.Message) {
+			m.Envelope.Headers = []mail.Header{{Name: "content-type", Value: "text/html"}}
+		},
+		"no recipient": func(m *relay.Message) { m.Envelope.To = mailkit.Address{} },
 	} {
 		m := message(t, "Notes", to, "")
 		change(&m)
