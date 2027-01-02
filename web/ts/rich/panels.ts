@@ -5,6 +5,7 @@ import type { Editor } from "@tiptap/core";
 import { selectedRect, selectionCell } from "@tiptap/pm/tables";
 import type { EditorState } from "@tiptap/pm/state";
 import { imageAllowed, linkAllowed } from "./nodes/stock.ts";
+import { adding } from "./selected.ts";
 
 export interface Editing extends Pick<Editor, "isActive" | "getAttributes" | "chain" | "on"> {
   readonly state: EditorState;
@@ -77,7 +78,7 @@ function address(panel: Panel, editor: Editing, schemes: readonly string[]) {
     // A selected image is changed where it is, so a link on it stays.
     return editor.isActive("image")
       ? editor.commands.updateAttributes("image", image)
-      : editor.commands.setImage(image);
+      : adding(editor).setImage(image);
   }
   const attrs = { href: value, title };
   if (editor.state.selection.empty && !editor.isActive("link")) {
@@ -158,7 +159,7 @@ function tableAction(panel: Panel, editor: Editing, action: string) {
     case "insert": {
       const cols = size(panel, "columns");
       const rows = size(panel, "rows");
-      return cols > 0 && rows > 0 && commands.insertTable({ rows, cols });
+      return cols > 0 && rows > 0 && adding(editor).insertTable({ rows, cols });
     }
     case "add-row":
       editor.view.dispatch(addRow(editor.state).tr);

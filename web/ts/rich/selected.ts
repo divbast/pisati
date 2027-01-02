@@ -39,7 +39,7 @@ export function line(state: EditorState) {
 /** Move the selection to its own end, with nothing selected. The
  * buttons that add a footnote or a block add it there: a writer who
  * selects the words a footnote is about means to keep them. */
-export function atEnd(state: EditorState) {
+function atEnd(state: EditorState) {
   const { $to } = state.selection;
   const near = $to.parent.inlineContent
     ? TextSelection.create(state.doc, $to.pos)
@@ -48,6 +48,14 @@ export function atEnd(state: EditorState) {
   // the next block, which an added block would replace. A gap adds it
   // between the two.
   return state.tr.setSelection(near instanceof TextSelection ? near : new GapCursor($to));
+}
+
+/** The editor's commands, for one that adds something: after what is
+ * selected, which the command would replace. They are read after the move,
+ * as they are made for the state at that time. */
+export function adding(editor: Editing) {
+  if (!editor.state.selection.empty) editor.view.dispatch(atEnd(editor.state));
+  return editor.commands;
 }
 
 /** Give every selected item a task box, or take it from each: as the

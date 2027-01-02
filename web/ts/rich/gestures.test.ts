@@ -19,6 +19,22 @@ function act(name: string) {
   document.querySelector<HTMLButtonElement>(`dialog[open] [data-rich-act="${name}"]`)?.click();
 }
 
+it.each(["image", "table"])("%s is added after the selected words", (name: string) => {
+  const { editor } = editing(post("keep this word here"));
+  editor.commands.setTextSelection({ from: 6, to: 10 });
+  button(name).click();
+  const src = document.querySelector<HTMLInputElement>('dialog[open] [data-rich-field="src"]');
+  if (src) src.value = "https://i.example/a.png";
+  act("insert");
+  const { doc } = editor.state;
+  expect(doc.textBetween(0, doc.content.size)).toBe("keep this word here");
+  let added = 0;
+  doc.descendants((node) => {
+    if (node.type.name === name) added++;
+  });
+  expect(added).toBe(1);
+});
+
 it.each(["footnote", "rule", "maths-block", "html-block", "more-line"])(
   "%s is added after the selected words and deletes none",
   (name: string) => {

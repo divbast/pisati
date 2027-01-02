@@ -7,7 +7,7 @@ import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { footnote } from "./footnotes.ts";
 import { rove } from "./keys.ts";
 import { panels, type Editing } from "./panels.ts";
-import { atEnd, formula, item, line as lineOf, task } from "./selected.ts";
+import { adding, formula, item, line as lineOf, task } from "./selected.ts";
 
 export type Command =
   | "bold"
@@ -130,9 +130,7 @@ const adds = "footnote rule maths-block html-block more-line no-signature email-
 function execute(editor: Editing, name: string) {
   // Let the selected formula take focus in its own view.
   if (name !== "maths-block") editor.view.focus();
-  if (adds.split(" ").includes(name) && !editor.state.selection.empty)
-    editor.view.dispatch(atEnd(editor.state));
-  const { commands } = editor;
+  const commands = adds.split(" ").includes(name) ? adding(editor) : editor.commands;
   switch (name) {
     case "bold":
       commands.toggleBold();
