@@ -245,10 +245,11 @@ export async function serve(
 /**
  * Draws three loopback ports, seeds a new state directory in dir with
  * given's users, and starts pisati serve with base and the settings that
- * name the ports, until it is healthy, logging to the descriptor log. Another process can take a port
- * between its draw and Pisati's listen, as Linux draws the source ports
- * of outgoing connections from the same range: Pisati then says so in
- * log and exits, and the ports are drawn again, up to portTries times.
+ * name the ports, until it is healthy, logging to the descriptor log.
+ * Another process can take a port between its draw and Pisati's listen,
+ * such as another worker of this suite that draws the same one: Pisati
+ * then says so in log and exits, and the ports are drawn again, up to
+ * portTries times.
  */
 async function launch(
   binary: string,
