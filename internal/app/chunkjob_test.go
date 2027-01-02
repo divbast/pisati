@@ -372,8 +372,8 @@ func cutoffMailOffByChunk(t *testing.T, w *mailingWorld, id, waiting int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Its last few minutes are enough: with mail off a
-	// chunk polls about every 30 s.
+	// Its last few minutes are enough: with mail off a chunk runs again
+	// every 10 minutes, and at the cut-off.
 	time.Sleep(app.NewsletterLife - 5*time.Minute)
 	for runs := 0; ; runs++ {
 		d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
@@ -794,9 +794,9 @@ func TestBulkWaitsForAccountMail(t *testing.T) {
 }
 
 // TestChunkWaitsWhileMailOff: with mail off, a chunk sends nothing and
-// snoozes, keeping its recipients until mail is on again or its cut-off,
-// each snooze twice the one before, from 30 s, so that a mailing's chunks
-// don't run every 30 s for a day.
+// snoozes, keeping its recipients until mail is on again or its cut-off.
+// Each snooze is 10 minutes, and no try is counted, so that the newsletter
+// goes soon after mail is on again.
 func TestChunkWaitsWhileMailOff(t *testing.T) {
 	t.Parallel()
 	w, _ := newMailingWorldAt(t)
@@ -809,17 +809,16 @@ func TestChunkWaitsWhileMailOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute} {
-		d, ok := snoozed(runChunk(t.Context(), wk, id, 0))
-		if !ok {
-			t.Fatalf("run %d of the chunk with mail off did not snooze", i+1)
-		}
-		if lo, hi := want*8/10, want*12/10; d < lo || d > hi {
-			t.Errorf("run %d snoozed %v, want %v ± 20%%", i+1, d, want)
+	for i := range 4 {
+		if d, ok := snoozed(runChunk(t.Context(), wk, id, 0)); !ok || d != 10*time.Minute {
+			t.Fatalf("run %d of the chunk with mail off = %v, want a snooze of 10 minutes", i+1, d)
 		}
 	}
 	if n := w.recipients(t); n != 2 {
 		t.Errorf("%d recipients wait, want both", n)
+	}
+	if n := w.id(t, `SELECT sum(tries) FROM mailing_recipients`); n != 0 {
+		t.Errorf("the recipients have %d tries, want none", n)
 	}
 }
 

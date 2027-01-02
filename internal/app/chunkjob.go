@@ -85,8 +85,8 @@ type ChunkDeps struct {
 // after its chunkBudget: it closes its connection and snoozes for
 // chunkPause, counting no try. The run
 // that settles a mailing's last recipient ends the mailing in its final
-// state. With mail off a chunk sends nothing, counts a try of each of its
-// recipients, and snoozes as above, until mail is on again or its
+// state. With mail off a chunk with recipients left sends nothing, counts
+// no try, and snoozes for mailOffPause, until mail is on again or its
 // cut-off.
 //
 // The chunk of an admin message sends each account left in it the one
@@ -178,10 +178,15 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 		return fmt.Errorf("a chunk's recipients cannot be read from the database: %w", err)
 	}
 	r := &chunkRun{w: w, m: m, sendBy: start.Add(chunkBudget)}
-	if !w.d.Mail.On {
-		return r.chunkMailOff(ctx, q, job.Args.Chunk, rows)
+	if len(rows) == 0 {
+		return r.after(ctx)
 	}
-	if len(rows) > 0 && m.Kind != mailingKindAdmin {
+	if !w.d.Mail.On {
+		// No try is counted: nothing was tried, and the tries would hold
+		// the newsletter back once mail is on again.
+		return r.snooze(mailOffPause)
+	}
+	if m.Kind != mailingKindAdmin {
 		reason, addresses, ok, err := w.gateNow(ctx, q, m)
 		if err != nil || !ok {
 			return err
@@ -191,30 +196,10 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 		}
 		r.addressesOff = !addresses
 	}
-	if len(rows) > 0 {
-		if err := r.prepare(ctx, q); err != nil {
-			return err
-		}
+	if err := r.prepare(ctx, q); err != nil {
+		return err
 	}
 	return r.chunkSend(ctx, job.Args.Chunk, rows)
-}
-
-// chunkMailOff runs the chunk of r's mailing with mail off, its
-// recipients rows: each run with mail off counts a try, through q, so
-// that the chunk backs off as one the relay keeps failing would.
-func (r *chunkRun) chunkMailOff(ctx context.Context, q *storedb.Queries, chunk int,
-	rows []storedb.ChunkRecipientsRow,
-) error {
-	if _, err := q.RetryChunkRecipients(ctx, storedb.RetryChunkRecipientsParams{
-		MailingID: r.m.ID, Chunk: int64(chunk),
-	}); err != nil {
-		return fmt.Errorf("a chunk's recipients' tries cannot be counted in the database: %w", err)
-	}
-	r.left = int64(len(rows))
-	for _, row := range rows {
-		r.tries = max(r.tries, row.Tries+1)
-	}
-	return r.after(ctx)
 }
 
 // chunkSend sends the chunk's recipients rows in turn, within the
@@ -334,11 +319,7 @@ func (r *chunkRun) after(ctx context.Context) error {
 		return err
 	}
 	if r.left > 0 {
-		wait := jobs.Backoff(int(r.tries), w.jitter)
-		if until := time.UnixMilli(r.m.CutoffAt).Sub(w.d.Clock()); until < wait {
-			wait = max(until, 0)
-		}
-		return river.JobSnooze(wait)
+		return r.snooze(jobs.Backoff(int(r.tries), w.jitter))
 	}
 	var end mailingEnd
 	err := w.d.Store.InTx(ctx, func(q *storedb.Queries) error {
@@ -351,6 +332,13 @@ func (r *chunkRun) after(ctx context.Context) error {
 	}
 	logEnd(ctx, w.d.Log, end)
 	return nil
+}
+
+// snooze returns the error that has River run the chunk again after wait,
+// at the latest at the mailing's cut-off.
+func (r *chunkRun) snooze(wait time.Duration) error {
+	until := time.UnixMilli(r.m.CutoffAt).Sub(r.w.d.Clock())
+	return river.JobSnooze(max(min(wait, until), 0))
 }
 
 // prepare reads, through q, what every message of the run shares: the

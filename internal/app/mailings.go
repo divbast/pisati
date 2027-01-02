@@ -69,6 +69,11 @@ const (
 	chunkPause  = time.Second
 )
 
+// mailOffPause is how long a chunk waits with mail off before it looks
+// again. Mail goes on only as pisati serve starts, so it is also the
+// longest a newsletter waits after that.
+const mailOffPause = 10 * time.Minute
+
 // sendMargin is what a run that sends mail, the dispatcher's or a
 // chunk's, keeps before the jobs' time limit. A run begins no connection
 // and no message after its budget, so the last one, which begins before
