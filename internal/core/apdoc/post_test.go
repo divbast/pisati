@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pisati-platform/pisati/internal/activitypub"
 	"github.com/pisati-platform/pisati/internal/core/account"
@@ -188,6 +189,7 @@ func TestPostRefuses(t *testing.T) {
 		{"no blog", func(in *apdoc.PostInput) { in.Blog = account.PublicID{} }, apdoc.ErrInput},
 		{"no post", func(in *apdoc.PostInput) { in.Post = account.PublicID{} }, apdoc.ErrInput},
 		{"no number", func(in *apdoc.PostInput) { in.Number = federation.ObjectNumber{} }, apdoc.ErrInput},
+		{"no time it became public", func(in *apdoc.PostInput) { in.Published = time.Time{} }, apdoc.ErrInput},
 		{"a tag without a name", func(in *apdoc.PostInput) { in.Tags[0].Name = "" }, apdoc.ErrInput},
 		{"a mention without a handle", func(in *apdoc.PostInput) { in.Mentions[0].Handle = "" }, apdoc.ErrInput},
 		{"content nested too deep", func(in *apdoc.PostInput) {
