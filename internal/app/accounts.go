@@ -163,9 +163,7 @@ type AccountsDeps struct {
 	Jobs     Jobs
 	Core     *render.Renderer
 	// Keyring opens the addresses an export holds: the account's own, and
-	// its blogs' reply-to and subscribers. It may be nil for Accounts that
-	// never export, as the command line's do: an export of an account that
-	// holds an address then fails, as a bug.
+	// its blogs' reply-to and subscribers.
 	Keyring *crypto.Keyring
 	// Mode is the site's mode: in single mode, no account is made once
 	// the site has one. The zero Mode is multi.
@@ -197,7 +195,7 @@ type Accounts struct {
 	jobs Jobs
 	// core finds the tags of the posts an export holds.
 	core *render.Renderer
-	// keys opens the addresses an export holds; nil for none.
+	// keys opens the addresses an export holds.
 	keys *crypto.Keyring
 	// mode is the site's mode.
 	mode site.Mode
@@ -217,7 +215,7 @@ type siteProvider struct {
 
 // NewAccounts returns the Accounts d describes, or an error naming each of
 // d's fields that is missing: a store Open did not return, or a nil
-// Sessions, SecurityLog, Clock, Rand or Logger; an error for a Provider
+// Sessions, SecurityLog, Clock, Rand, Logger, Core or Keyring; an error for a Provider
 // with an issuer but no name of 1 to config.MaxProviderNameChars
 // characters of text, which config refuses; and one for Ways that name
 // another provider than Provider, or one when Provider names none.
@@ -243,6 +241,9 @@ func NewAccounts(d AccountsDeps) (*Accounts, error) {
 	}
 	if d.Core == nil {
 		errs = append(errs, errors.New("app.NewAccounts was given no core renderer, "+bug))
+	}
+	if d.Keyring == nil {
+		errs = append(errs, errors.New("app.NewAccounts was given no keyring, "+bug))
 	}
 	var provider siteProvider
 	// The issuer as NewOIDC spells it, which is what a link stores.

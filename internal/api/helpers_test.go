@@ -8,11 +8,14 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +32,7 @@ import (
 	"github.com/pisati-platform/pisati/internal/core/blog"
 	"github.com/pisati-platform/pisati/internal/core/render"
 	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/crypto"
 	"github.com/pisati-platform/pisati/internal/httpx"
 	"github.com/pisati-platform/pisati/internal/maths"
 	"github.com/pisati-platform/pisati/internal/store"
@@ -162,7 +166,7 @@ func buildWorld(t testing.TB, byToken, byAddress httpx.LimiterOptions, limit fun
 	must("render.New", err)
 	w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: securityLog, Clock: w.clock.read, Rand: rand.Reader, Logger: log,
-		Ways: ways, Jobs: noJobs{}, Core: core, Mode: site.ModeMulti,
+		Ways: ways, Jobs: noJobs{}, Core: core, Keyring: newKeyring(t, s), Mode: site.ModeMulti,
 	})
 	must("NewAccounts", err)
 	w.settings, err = app.NewSettings(s, w.clock.read, log, site.ModeMulti, base)
@@ -186,6 +190,25 @@ func buildWorld(t testing.TB, byToken, byAddress httpx.LimiterOptions, limit fun
 	w.h, err = api.New(w.deps)
 	must("api.New", err)
 	return w
+}
+
+// newKeyring returns the keyring of s under a new main key.
+func newKeyring(t testing.TB, s *store.Store) *crypto.Keyring {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "main.key")
+	key := base64.StdEncoding.AppendEncode(nil, bytes.Repeat([]byte{7}, 32))
+	if err := os.WriteFile(path, append(key, '\n'), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	m, err := crypto.LoadMainKey(t.Context(), config.FromFile{Path: path}, nil, nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("LoadMainKey: %v", err)
+	}
+	k, err := crypto.OpenKeyring(t.Context(), s, m, app.SealedFields()...)
+	if err != nil {
+		t.Fatalf("OpenKeyring: %v", err)
+	}
+	return k
 }
 
 // makeUseCases makes w's Blogs and Posts, over a maths engine.

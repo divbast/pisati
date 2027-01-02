@@ -272,7 +272,7 @@ func TestSingleModeMakesOneAccount(t *testing.T) {
 	w := newWorld(t)
 	d := app.AccountsDeps{
 		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
-		Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+		Logger: slog.New(slog.DiscardHandler), Core: newCore(t), Keyring: w.keys,
 	}
 	multi, err := app.NewAccounts(d)
 	if err != nil {

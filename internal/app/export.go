@@ -171,7 +171,7 @@ type DataExport struct {
 	at       time.Time
 	store    *store.Store
 	core     *render.Renderer
-	// keys opens the addresses the export holds; nil for none.
+	// keys opens the addresses the export holds.
 	keys *crypto.Keyring
 	// host is the site's host, which a blog's fediverse handle ends with,
 	// "" for none.
@@ -361,8 +361,7 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 
 // gatherEmail returns, through q, the email address of the account user for
 // its export at now: its confirmed address, or, when it has none, the one
-// a change that has not run out waits to confirm; false for none. A key to
-// open them with is needed only when there is one.
+// a change that has not run out waits to confirm; false for none.
 func (a *Accounts) gatherEmail(ctx context.Context, q *storedb.Queries, user auth.UserID, now time.Time,
 ) (exportEmail, bool, error) {
 	sealed, assoc, confirmed, ok, err := shownAddress(ctx, q, user, now)
@@ -376,12 +375,8 @@ func (a *Accounts) gatherEmail(ctx context.Context, q *storedb.Queries, user aut
 	return exportEmail{Address: address, Confirmed: confirmed}, true, nil
 }
 
-// openForExport opens sealed, an address sealed for assoc, with keys,
-// which an export of an address needs: it is an error, a bug, when nil.
+// openForExport opens sealed, an address sealed for assoc, with keys.
 func openForExport(keys *crypto.Keyring, sealed, assoc []byte) (string, error) {
-	if keys == nil {
-		return "", errors.New("an export holds an address, and app.NewAccounts was given no keyring to open it with, " + bug)
-	}
 	plain, err := keys.Open(sealed, assoc)
 	if err != nil {
 		return "", fmt.Errorf("an address in the database cannot be opened: %w", err)

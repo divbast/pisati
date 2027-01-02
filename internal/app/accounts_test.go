@@ -19,6 +19,7 @@ import (
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
 	"github.com/pisati-platform/pisati/internal/core/site"
+	"github.com/pisati-platform/pisati/internal/crypto"
 	"github.com/pisati-platform/pisati/internal/store"
 	"github.com/pisati-platform/pisati/internal/store/storedb"
 	"github.com/pisati-platform/pisati/internal/testtier"
@@ -33,7 +34,9 @@ type world struct {
 	store    *store.Store
 	clock    *fakeClock
 	sessions *app.Sessions
-	log      *app.SecurityLog
+	// keys seals what the store holds sealed.
+	keys *crypto.Keyring
+	log  *app.SecurityLog
 	// logKey is the key log is chained under, and logs what it logs.
 	logKey   auth.LogKey
 	logs     *logBuffer
@@ -59,17 +62,18 @@ func newWorldWith(t *testing.T, jobsOn func(*store.Store) app.Jobs) *world {
 	key := newLogKey(t)
 	log, logs := newSecurityLog(t, s, key, clock.now)
 	accountLogs := &logBuffer{}
+	keys, _ := newKeyring(t, s)
 	accounts, err := app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: sessions, Log: log, Clock: clock.now, Rand: rand.Reader,
 		Logger: slog.New(slog.NewJSONHandler(accountLogs, nil)), Provider: testProvider(t), Ways: testWays(t),
-		Jobs: jobsOn(s), Core: newCore(t),
+		Jobs: jobsOn(s), Core: newCore(t), Keyring: keys,
 	})
 	if err != nil {
 		t.Fatalf("NewAccounts: %v", err)
 	}
 	return &world{
 		store: s, clock: clock, sessions: sessions, log: log, logKey: key, logs: logs, accounts: accounts,
-		accountLogs: accountLogs,
+		accountLogs: accountLogs, keys: keys,
 	}
 }
 
@@ -336,7 +340,7 @@ func createAccountFailingRand(t *testing.T, w *world) {
 	} {
 		accounts, err := app.NewAccounts(app.AccountsDeps{
 			Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rnd,
-			Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+			Logger: slog.New(slog.DiscardHandler), Core: newCore(t), Keyring: w.keys,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -871,7 +875,7 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 	w := newWorld(t)
 	full := app.AccountsDeps{
 		Store: w.store, Sessions: w.sessions, Log: w.log, Clock: w.clock.now, Rand: rand.Reader,
-		Logger: slog.New(slog.DiscardHandler), Core: newCore(t),
+		Logger: slog.New(slog.DiscardHandler), Core: newCore(t), Keyring: w.keys,
 	}
 	if _, err := app.NewAccounts(full); err != nil {
 		t.Fatalf("NewAccounts with every dependency: %v", err)
@@ -884,6 +888,7 @@ func TestNewAccountsRefusesMissingDeps(t *testing.T) {
 		"rand":     func(d *app.AccountsDeps) { d.Rand = nil },
 		"logger":   func(d *app.AccountsDeps) { d.Logger = nil },
 		"core":     func(d *app.AccountsDeps) { d.Core = nil },
+		"keyring":  func(d *app.AccountsDeps) { d.Keyring = nil },
 		"provider's name": func(d *app.AccountsDeps) {
 			d.Provider = testProvider(t)
 			d.Provider.Name = ""

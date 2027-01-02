@@ -122,7 +122,7 @@ func newWorldWith(t *testing.T, o worldOptions) *world {
 	must("render.New", err)
 	w.accounts, err = app.NewAccounts(app.AccountsDeps{
 		Store: s, Sessions: w.sessions, Log: securityLog, Clock: clock, Rand: rand.Reader, Logger: log, Ways: ways,
-		Jobs: queuedJobs{}, Core: core, Mode: o.mode,
+		Jobs: queuedJobs{}, Core: core, Keyring: keys, Mode: o.mode,
 	})
 	must("NewAccounts", err)
 	w.settings, err = app.NewSettings(s, clock, log, o.mode, base)
