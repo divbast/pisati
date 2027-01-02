@@ -21,7 +21,7 @@ concurrency:
 jobs:
   codeql:
     name: codeql
-    uses: pisati-platform/ci/.github/workflows/codeql.yml@fb8c5b2969d8a8d7134a1f5d716cbf9c214bb898 # v1.1.0
+    uses: pisati-platform/ci/.github/workflows/codeql.yml@07599c412c51af3be172f25fc2345d2c53c15b1c # v1.3.0
     with:
       languages: '["go","javascript-typescript","actions"]'
     permissions:
