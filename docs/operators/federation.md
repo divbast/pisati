@@ -40,11 +40,13 @@ how many accounts and posts it has. It is off by default.
 With federation on, Pisati makes `https` requests to other servers:
 
 - it delivers each new post of a blog to the servers of the blog's
-  followers;
+  followers, and later the post's changes and its deletion;
+- it answers a follow request, and tells followers' servers when a
+  blog's profile changes or the blog is deleted;
 - it fetches the accounts and keys of the remote people who follow a
   blog, or like or boost a post, to check their signatures;
 - when a post mentions someone as `@name@host`, it looks that account
-  up at `host`.
+  up at `host`, for the first 10 mentions of a post.
 
 Pisati signs these requests with a key of the blog, or of the site.
 
@@ -95,14 +97,18 @@ can block a server from a report about it.
   it nothing.
 - A block wins over the allow-list.
 - The allow-list is used only while `federation-mode` is `allow-list`.
+- The two lists together hold at most 10,000 domains.
 
 ## Servers that stop answering
 
-When a delivery to a server fails, Pisati tries again later. A server
-whose deliveries failed on 7 different days, with no delivery arriving
-between, is taken as gone: Pisati removes the followers your blogs have
-on it, and the deliveries still waiting for it. The days are counted in
-UTC, and many failures on one day count as one.
+When a delivery to a server fails, Pisati tries again later, with longer
+waits each time: 16 tries over about 2 days. Then it gives that delivery
+up.
+
+A server whose deliveries failed on 7 different days, with no delivery
+arriving between, is taken as gone: Pisati removes the followers your
+blogs have on it, and the deliveries still waiting for it. The days are
+counted in UTC, and many failures on one day count as one.
 
 Pisati writes one warning to its log when this happens, with the
 server's name and the number of followers removed:

@@ -20,6 +20,9 @@ All of these must hold:
 - the blog is public;
 - an admin has not suspended the blog, and your account is active.
 
+The admins can also let only servers on a list connect. Then only
+people on those servers can follow the blog.
+
 The blog's settings say which it is, under **Fediverse**: either "This
 blog's fediverse address is @name@host. People can follow it from
 Mastodon and other servers.", or the reason why the blog is not on the
@@ -41,19 +44,27 @@ the fediverse again.
 
 Pages of a blog are never sent. Only posts are.
 
+The message that a post is deleted is sent only when the blog was on the
+fediverse just before. When you first make the blog not public and then
+delete or unpublish a post, followers' servers are not told, and Pisati
+sends nothing about that post later either.
+
 What the other server does with a message is its own matter. Pisati
 cannot take a post back from a server that has it.
 
 ## A post published while the blog was off the fediverse
 
-**Such a post is never announced.** Pisati sends a post to followers at
-the moment it becomes public, and only when the blog is on the fediverse
-at that moment. When the blog comes onto the fediverse later, Pisati
-sends nothing for the posts that were published before.
+**Such a post is not announced by itself.** Pisati sends a post to
+followers at the moment it becomes public, and only when the blog is on
+the fediverse at that moment. When the blog comes onto the fediverse
+later, Pisati sends nothing for the posts that were published before.
 
 When you edit such a post later, Pisati sends the edit as a change of a
 post. A server that never received the post can ignore that change. So
 an edit is not a sure way to bring an older post to your followers.
+
+To send such a post as a new post, unpublish it and publish it again
+while the blog is on the fediverse.
 
 The same holds for the posts a blog had before the site turned
 federation on.
@@ -67,8 +78,13 @@ federation on.
 - A post **without a title** is sent as a note, like a post written on
   Mastodon, with its whole text.
 
+The text is sent in a simpler form than your blog shows. An image
+becomes a link to the image. A table becomes lines of text. A formula
+becomes its TeX source. Other special formatting is dropped, and the
+words stay.
+
 Hashtags in the post are sent as hashtags. Other servers may ask
-whether they may quote the post; Pisati does not answer them.
+whether they may quote the post; Pisati refuses each such request.
 
 ## Mentions
 

@@ -20,13 +20,19 @@ That folder must be on a mount with three options: `noexec`, so that no
 file on it can run as a program, and `nosuid` and `nodev`, so that
 set-user-ID bits and device files on it are ignored.
 
-Docker cannot give these options to a named volume. So the example
-stores the state in a folder of the host, and that folder lies on a
-filesystem that the host itself mounts with the three options.
+Docker refuses these options on an ordinary named volume. So the
+example stores the state in a folder of the host, and that folder lies
+on a filesystem that the host itself mounts with the three options.
 
 ## Prepare the host
 
 Run these commands as root.
+
+The steps are for Docker as it is usually installed: its daemon runs as
+root and does not map user IDs to other ones. The project has not tested
+rootless Docker or `userns-remap`. There, user 65532 in the container is
+another user on the host, so the owner of the folders and files below is
+not the right one.
 
 **1. Make a filesystem for the state, and mount it with the three
 options.** This example keeps the filesystem in one file. Choose the
@@ -267,9 +273,10 @@ Run this way, a command has the same settings and the same main key as
 the site. [Keys and secrets](keys-and-secrets.md#commands-need-the-same-key)
 says why that matters.
 
-A few commands need Pisati stopped first: `restore`, `keys rewrap` and
-`keys rotate`. Stop Pisati, run the command in a container of its own,
-which gets the same settings, and start Pisati again:
+A few commands need Pisati stopped first: `restore`, `migrate`,
+`keys rewrap` and `keys rotate`. Stop Pisati, run the command in a
+container of its own, which gets the same settings, and start Pisati
+again:
 
 ```bash
 docker compose stop pisati

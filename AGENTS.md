@@ -98,7 +98,7 @@ breaking change.
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
 | Volume | **one**, which the operator mounts at `/var/lib/pisati` for Pisati's state, `noexec,nosuid,nodev`; the image declares **no** `VOLUME` |
 | Required setting | `PISATI_SERVER_BASE_URL`, the site's address: `https://`, or `http://` on localhost, 127.0.0.1 or [::1] alone. It has no default |
-| Outbound network | **none** with the default settings. Federation, mail and writing apps can open outbound connections when enabled |
+| Outbound network | **none** with the default settings. Federation, mail, writing apps, sign-in through an OpenID Connect provider and the export of traces open outbound connections when they are set up |
 | Shell, package manager | **none** |
 | Processes | **one**, the app as PID 1: `pisati serve` |
 | Healthy | the shipped probe, `pisati health`: `GET /healthz` on 8081 answers **200** within 4 s, as it does while Pisati can read its database |
@@ -131,9 +131,9 @@ breaking change.
   record of why
 - **8080 serves the site, and 8081 only health and metrics.** 8080
   answers a path the site has no page for, `/index.php`, `/healthz` and
-  `/metrics` among them, with the site's HTML 404 page, and a path under
-  `/api/v1` that the API does not have with JSON problem details
-  (`application/problem+json`). 8081 answers
+  `/metrics` among them, with the site's HTML 404 page. While the `api`
+  setting is on, a path under `/api/v1` that the API does not have gets
+  JSON problem details (`application/problem+json`) instead. 8081 answers
   `/healthz` and `/metrics`, and the profiler only when `telemetry.pprof`
   is on, and an empty 404 to everything else, `/` and `/login` included.
   `TestServes` asks 8080 for `/index.php`, `/healthz` and a path nothing
@@ -319,7 +319,8 @@ breaking change.
 - `just slow` — the slow group, whole: `go-unit` (every Go test), `test`,
   `browser`, then every fuzz target for `TIME` (30 s unless given)
 - `just lagrange` — read the site's Gopher pages with Lagrange, the
-  Gopher browser (`go test -run '^TestLagrange$' ./cmd/pisati/`). It needs
+  Gopher browser. It runs `TestLagrange` in `./cmd/pisati/`, which is
+  skipped unless the recipe names the program in `LAGRANGE`. It needs
   Lagrange installed on a Mac, and no CI job runs it
 - `just mutation PATH` — mutation testing with gremlins, by hand and never
   a gate: reports the small code changes in the package at `PATH` that its

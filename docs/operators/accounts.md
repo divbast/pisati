@@ -23,6 +23,11 @@ owner's username. Pisati signs you in and asks how the owner signs in: a
 passkey, or a password with an authenticator app. When that is done, the
 setup page is gone, and the token has no further use.
 
+Finish this within 30 minutes. Until then, a second try with the token,
+from another browser for example, is answered with "This site is
+already set up." After 30 minutes Pisati deletes an owner that has not
+set up how it signs in, and the setup page takes the token again.
+
 **With a command.** With no setup token, every page of a new site
 answers "This site isn't set up yet". Make the owner with:
 
@@ -44,8 +49,13 @@ for itself, `owner` and `admin` among them.
 |---|---|
 | `user` | Write its own blogs. |
 | `trusted` | The same, and its posts may hold more kinds of HTML: inline styles, and frames and media from any `https` address. |
-| `admin` | Run the site with the owner: it can use the admin panel. |
-| `owner` | The one account that owns the site. |
+| `admin` | The same as `trusted`, and it runs the site with the owner: it can use the admin panel. |
+| `owner` | The one account that owns the site. It may do all that an admin may. |
+
+In the admin panel, only the owner can make an account an admin, take
+that role away, turn an admin off, sign an admin out or delete an admin,
+and move the ownership. No one can do any of this to their own account
+there, and no one but the owner acts on the owner's account.
 
 ## Make, change and remove accounts
 
@@ -67,8 +77,16 @@ for itself, `owner` and `admin` among them.
 | Delete an account, with everything it holds. This cannot be undone. | `pisati user delete bob` |
 
 - Without `--now`, a reset changes nothing until its link is used.
+- `pisati user reset bob` resets the password alone. The command refuses
+  when the account is not set up yet, has no password, or has no
+  authenticator app and no passkey beside the password. Its message
+  then names the command to run: `pisati user reset bob --methods`.
+- An account that is turned off cannot be reset. Turn it on first.
 - The owner cannot be turned off or deleted. Make another account the
-  owner first.
+  owner first. The new owner must be an account that is turned on and
+  has set up how it signs in.
+- An account that waits for approval cannot be turned off or on:
+  approve or decline it, as [Sign-up](#sign-up) shows.
 - A deleted account's username stays reserved. No new account can take
   it.
 
@@ -132,17 +150,30 @@ panel. The commands are:
 An applicant who has not finished setting up how they sign in is not on
 the list yet.
 
+Whoever makes an account for themselves, at `/signup`, with an
+invitation or through the sign-in provider, has 30 minutes to set up how
+they sign in. After that Pisati deletes the unfinished account, and its
+username is free again. An account made with `pisati user create` is
+never deleted this way.
+
 ### What a waiting applicant sees
 
 Tell your applicants this, because the site does not:
 
-- Straight after applying, the applicant sees a page that says the
-  application is waiting, and that they can sign in again later to see
-  whether it was approved.
+- After applying, the applicant sets up how they sign in. Then they see
+  a page that says the application is waiting, and that they can sign in
+  again later to see whether it was approved.
 - But until an admin approves the application, signing in gives the same
   answer as a wrong password. The applicant cannot tell "still waiting"
   from "wrong password". Pisati sends no message when an application is
   approved or declined.
+
+## A site for one writer
+
+With `site.mode` set to `single`, the site has one account, its owner.
+`pisati user create` refuses a second account, and `pisati invite
+create` refuses to make an invitation. The admin panel then has no
+Sign-ups, Accounts, Invites, Blogs and Site pages areas.
 
 ## The security log and `acknowledge-log`
 
@@ -168,17 +199,20 @@ stops.
 The owner and the admins find the admin panel at `/admin`. It has these
 areas:
 
+- **Overview**: how many sign-ups and reports wait for an admin.
 - **Sign-ups**: approve or decline the applications that wait.
 - **Accounts**: change a role, turn an account off or on, sign it out,
   delete it. **Ownership** moves the site to another owner.
 - **Invites**: every invitation, and a way to withdraw one.
 - **Blogs**: every blog and its posts, and a blog's standing.
 - **Reports**: the reports the site received, to close or open again.
+- **Search**: find an account, a blog or a post.
 - **Federation**: blocked and allowed servers.
 - **Settings**: the settings kept in the database, and the hosts posts
   may embed.
-- **Messages**: write to the site's accounts by email.
-- **Pages**: the site's "about" and "privacy" pages.
+- **Messages**: write to the site's accounts by email. Sending works
+  only when [mail](mail.md) is set up.
+- **Site pages**: the site's "about" and "privacy" pages.
 - **History**: who changed what in the panel and with the commands.
   Entries are kept for 365 days: see
   [Logs and metrics](logs-and-metrics.md#how-long-things-are-kept).

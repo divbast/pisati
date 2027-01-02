@@ -14,7 +14,8 @@ also need a reverse proxy in front of it that ends TLS: see
 
 The project's tests run the image under rootless Podman with the same
 confinement options as this unit. They do not start this unit file, and
-they give Pisati no secrets.
+they do not use Podman's secrets, so the unit's two `Secret=` lines are
+not tested.
 
 ## Before you start
 
@@ -75,8 +76,8 @@ and metrics pages, which are not for visitors.
 **The health check.** The image has a health check of its own, and
 Docker runs it. Podman does not: it reads no health check from an image
 that is published as an OCI index
-([podman#25454](https://github.com/containers/podman/issues/25454),
-[podman#18904](https://github.com/containers/podman/issues/18904)). So
+([podman#25454](https://github.com/podman-container-tools/podman/issues/25454),
+[podman#18904](https://github.com/podman-container-tools/podman/issues/18904)). So
 the unit gives Podman the same command. Keep it exactly as it is:
 
 - The image has no shell, so a health command written as a plain string
@@ -135,6 +136,10 @@ journalctl --user -u pisati.service
 podman logs systemd-pisati
 ```
 
+For a service of root, leave out `--user` here too. When Pisati did not
+start, read the journal: the unit removes its container when it stops,
+and `podman logs` then finds nothing.
+
 ## The first owner
 
 Open `https://blog.example.org/setup`, with your own address. Type the
@@ -166,10 +171,10 @@ Run this way, a command has the same settings and the same main key as
 the site. [Keys and secrets](keys-and-secrets.md#commands-need-the-same-key)
 says why that matters.
 
-A few commands need Pisati stopped first: `restore`, `keys rewrap` and
-`keys rotate`. Stop Pisati, run the command in a container of its own
-with the same options as the unit, and start Pisati again. The project
-has not run this command with Podman:
+A few commands need Pisati stopped first: `restore`, `migrate`,
+`keys rewrap` and `keys rotate`. Stop Pisati, run the command in a
+container of its own with the same options as the unit, and start
+Pisati again. The project has not run this command with Podman:
 
 ```bash
 systemctl --user stop pisati.service

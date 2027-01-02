@@ -23,6 +23,9 @@ signature on each before it builds anything.
 
 ## Set up
 
+Install [mise](https://mise.jdx.dev/) and
+[just](https://just.systems/) first. Then:
+
 ```bash
 just setup
 ```
@@ -31,7 +34,10 @@ This fetches `pisati-platform/ci` into `.ci/` at the commit the
 workflows pin, then installs the pinned tools from `mise.toml` and the
 front end's packages from `pnpm-lock.yaml`.
 
-`just build` builds the image as `localhost/pisati:dev`.
+`just build` builds the image as `localhost/pisati:dev` with Docker, and
+`ENGINE=podman just build` with Podman. The build pulls its base images
+from `dhi.io`, so log the engine in there first, for example with
+`docker login dhi.io`.
 
 Some recipes call GitHub and read a fine-grained personal access token
 from `GITHUB_TOKEN`. The
@@ -41,7 +47,11 @@ says which token, and how to pass it for one command.
 ## The dev server
 
 ```bash
-PISATI_SERVER_BASE_URL=http://localhost:7331 just dev
+mkdir -p /tmp/pisati-dev
+PISATI_SERVER_BASE_URL=http://localhost:7331 \
+PISATI_DEV_VITE_URL=http://localhost:5173 \
+PISATI_STORAGE_STATE_DIR=/tmp/pisati-dev \
+  just dev
 ```
 
 `just dev` runs Vite's dev server beside templ. templ writes the pages
@@ -49,13 +59,32 @@ again as their `.templ` files change, builds and starts Pisati again as
 Go files change, and serves Pisati through a proxy on port 7331, which
 reloads the browser.
 
+`just dev` sets no setting for you. Pisati needs these three:
+
+- `PISATI_SERVER_BASE_URL`: the proxy's address. See the first trap
+  below.
+- `PISATI_DEV_VITE_URL`: the address of Vite's dev server. With it,
+  pages load their styles and scripts from Vite. Pisati takes it only
+  when the base URL is on `localhost`, `127.0.0.1` or `[::1]` too. For
+  a Vite server on `https`, set `PISATI_DEV_VITE_CERT_FILE` and
+  `PISATI_DEV_VITE_KEY_FILE` as well, both of them.
+- `PISATI_STORAGE_STATE_DIR`: a folder that exists. The default,
+  `/var/lib/pisati`, is the container's.
+
+A new state folder has no owner, and every page answers "This site
+isn't set up yet". Make the owner with the same three settings, while
+`just dev` runs, and open the link the command prints:
+
+```bash
+go run ./cmd/pisati user create alice --role owner
+```
+
 Two traps:
 
 - **Set the base URL to the proxy's address, and open that address.**
-  `just dev` sets no setting for you. Pisati needs
-  `PISATI_SERVER_BASE_URL`, and the page's origin must be the site's
-  own. So set it to `http://localhost:7331`, and open
-  `http://localhost:7331` in the browser, not Pisati's own port.
+  The page's origin must be the site's own. So set the base URL to
+  `http://localhost:7331`, and open `http://localhost:7331` in the
+  browser, not Pisati's own port.
 - **Chrome sends no CSP reports over plain `http`.** In dev, a fault of
   the content security policy shows only in the browser's console, and
   never as a `csp violation` line in Pisati's log.
@@ -66,25 +95,26 @@ Two traps:
 |---|---|---|---|
 | `just static` | The compiler, the Go linters, the front end's checks, the lint of the API document and the licence headers. No test. | The tools of `just setup`. | By hand. Its gates are part of `just lint`. |
 | `just fast` | The Go tests that are not marked slow, and the front end's unit tests. | The same. | By hand, while you work. |
-| `just lint` | Every lint gate, the unit tests without the slow ones, the coverage floors, the advisory check and the secret scan. | A running Docker daemon that is logged in to dhi.io, and the token. | On every pull request. |
+| `just lint` | Every lint gate, the Go tests under the race detector without the slow ones, then every Go test once more for the coverage floors, the advisory check and the secret scan. | A running Docker daemon that is logged in to dhi.io, and the token. | On every pull request. |
 | `just ci` | `just lint`, then the image built and the acceptance suite run against it, then the scan of the image. | The same, and `skopeo`. | By hand before a push. A pull request runs the same gates. |
-| `just slow` | Every Go test, the acceptance suite, the browser suite, every fuzz target for 30 seconds, then the interop lab. | Docker with Compose. | By hand before a push. |
-| `just browser` | The browser suite: Chromium, Firefox and WebKit, with axe-core and screenshots. | The browsers, which the recipe fetches. | By hand. On GitHub only when someone starts `browser.yml`. |
+| `just slow` | Every Go test under the race detector, the acceptance suite, the browser suite, every fuzz target for 30 seconds, then the interop lab. | All that `just ci`, `just browser` and `just interop` need. | By hand before a push. |
+| `just browser` | The browser suite: Chromium, Firefox and WebKit, with axe-core and screenshots. | The browsers, which the recipe fetches. On Linux, their system libraries, which `playwright install-deps` installs as root. Docker or Podman, for the tests that send mail. | By hand. On GitHub only when someone starts `browser.yml`. |
 | `just fuzz` | Every fuzz target, 10 minutes each. | Nothing more. | By hand. On GitHub only when someone starts `fuzz.yml`. |
 | `just interop` | Pisati's image beside a Mastodon and a GoToSocial server, on a Docker network with no way out. | Docker with Compose, and the image from `just build`. | By hand. On GitHub only when someone starts `interop.yml`. |
 | `just lagrange` | Reads the site's Gopher pages with the Lagrange browser. | A Mac with Lagrange installed. | By hand only. No CI job runs it. |
 
-`slow-tests.yml` runs every Go test, the slow ones too, and also only
-when someone starts it.
+`slow-tests.yml` runs every Go test under the race detector, the slow
+ones too, and also only when someone starts it.
 
-A pull request's checks do not run the browser suite, the fuzz targets,
-the interop lab or the slow Go tests. Run the ones your change touches
-before you push.
+A pull request's checks do not run the browser suite, the fuzz targets
+or the interop lab, and they run the slow Go tests only without the race
+detector. Run the ones your change touches before you push.
 
 ## The pipeline
 
-Most workflows are short callers of a reusable workflow of
-`pisati-platform/ci`, at one pinned release of it.
+`build.yml`, `codeql.yml`, `renovate.yml` and `stall.yml` are short
+callers of a reusable workflow of `pisati-platform/ci`, at one pinned
+release of it.
 
 - `build.yml` runs on every pull request, in the merge queue and once a
   day: lint, the image built for amd64 and arm64 once every image the
@@ -93,8 +123,9 @@ Most workflows are short callers of a reusable workflow of
   is the one check that `main`'s ruleset requires. It publishes nothing.
 - `renovate.yml` runs Renovate, as below.
 - `stall.yml` runs once a day. It fails when a pull request of Renovate
-  stays open, red or unfinished for too long, or when Renovate itself
-  has stopped succeeding.
+  stays open, red or unfinished for too long, when Renovate itself has
+  stopped succeeding or could not look a dependency up, and when a job
+  both failed and passed on one commit.
 - `codeql.yml` and `scorecard.yml` run CodeQL and OpenSSF Scorecard
   after every merge to `main` and once a week.
 - `browser.yml`, `fuzz.yml`, `interop.yml` and `slow-tests.yml` run only
@@ -136,18 +167,21 @@ not merge by themselves:
 | A new Go minor or major on the `go` line of `go.mod` | It can turn on new vet checks and language changes. | Approve it on the Dependency Dashboard. |
 | Playwright and axe-core | New browser builds can move pixels in the screenshot baselines, and no pull request runs the browser suite. | Approve it, run `just browser`, have new baselines approved, then merge. |
 | The rich editor's packages and the CommonMark examples | The pull request writes its own expected results again, so its checks cannot judge them. | Read the diff, as below, then merge. |
+| Temml, which draws maths | The pull request copies Temml's new files into `internal/maths` and writes the expected drawings under `internal/maths/testdata/golden` again. | Read the diff of the expected drawings, then merge. |
 
 ### What to read in an update
 
-Three kinds of update can change what writers see without failing a
-check. Read them before they are merged.
+Three kinds of update can change what writers see. Read them before
+they are merged.
 
 **The rich editor's packages** (Tiptap, ProseMirror,
 `prosemirror-markdown`). Look at:
 
-- the diff of `internal/core/render/testdata/editor/`: `pad.txt` lists
-  the examples that open in the plain editor, and a new line there is a
-  loss for writers;
+- the diff of `internal/core/render/testdata/editor/`: it holds what
+  the editor makes of each example. `pad.txt` there lists the examples
+  that open in the plain editor. An update cannot add a line to it: the
+  test fails and names the example. To add the line by hand is to accept
+  a loss for writers;
 - link detection while typing: `web/ts/rich/rules.test.ts`,
   `write.test.ts` and `commands.test.ts` guard it;
 - paste, and what goes to the clipboard: `paste.test.ts` and

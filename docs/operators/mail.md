@@ -16,10 +16,14 @@ Pisati sends these kinds of mail:
 - to an account: security notices, such as a sign-in from a new browser
   or a changed password, and links to reset a password or confirm an
   email address;
+- to a writer: a post's newsletter as a test, a notice when an admin
+  hides or suspends one of their blogs, and the message that asks a
+  blog's reply-to address to confirm;
 - to a blog's subscribers: a post as a newsletter, and the message that
   asks a new subscriber to confirm;
 - to the owner and the admins: at most once a day, how many sign-ups and
-  reports are waiting;
+  reports are waiting, and a notice when an account reports a change of
+  its email address;
 - to the site's accounts: the service messages that admins write.
 
 ## Set up the relay
@@ -124,9 +128,10 @@ Mail does not wait for ever:
 - A newsletter that could not be sent within 24 hours is dropped. Mail
   about a post that arrives a day late is worse than none.
 - A security notice or a service message is dropped after 24 hours too.
-- A message with a link is dropped when its link ends: 30 minutes for a
-  password reset, 24 hours for a new account address, 72 hours for a
-  subscription.
+- A message that asks someone to reset or to confirm is dropped when
+  its link ends: 30 minutes for a password reset, 24 hours for a new
+  account address, 72 hours for a subscription or a blog's reply-to
+  address.
 
 ## Write to your users
 
@@ -142,6 +147,7 @@ pisati mail users --subject "About your account" --to bob \
 
 - The message goes to every active account that has a confirmed email
   address, or to one account with `--to`.
+- The subject has at most 200 characters.
 - The text is plain UTF-8, at most 64 KiB. It comes from the file, or
   from standard input when there is no `--file`. The file must be where
   the command can read it: in the examples, that is the state folder.

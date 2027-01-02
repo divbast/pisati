@@ -32,14 +32,14 @@ It is not a full list of messages.
 
 | Kind | Example of `msg` | Fields |
 |---|---|---|
-| Start and stop | `serving started`, `stopping`, `stopped` | The addresses Pisati listens on, and its version. |
+| Start and stop | `serving started`, `stopping`, `stopped` | At the start, the addresses Pisati listens on, and its version. |
 | Settings at start | `the site's settings at start` | Each setting kept in the database, with its value. |
-| Warnings about the set-up | `no trusted proxy is set`, `site not set up` | The setting, its effect, and how to fix it. |
+| Warnings about the set-up | `no trusted proxy is set`, `site not set up` | How to fix it and, for most, the setting and its effect. |
 | Requests | `request answered` | See below. |
 | Changes by admins and commands | `admin change`, `a site setting was changed` | The kind of change, who made it (an account's ID, or `command-line`), and what it changed. |
 | Sign-ins that were refused | `sign-in refused, and counted as a failed try for its name or its browser` | The account's ID, or a fixed word when no account has the name. Never the name or the password that was typed. |
 | Background jobs | `job will be tried again`, `job marked as failed: it will not be tried again` | The kind of job, its number, which try it was, and the error. |
-| Mail | `the relay failed`, `a message was refused by the relay and dropped` | The relay's host and port, and the step that failed. |
+| Mail | `the relay failed`, `a message was refused by the relay and dropped` | The step that failed. When the relay itself failed, also its host and port. |
 | Federation | `a server that failed on 7 different days lost its followers` | The server's host name, and how many followers were removed. |
 | Browser reports | `csp violation` | What a browser refused to load on a page, with the addresses cut short. |
 
@@ -66,15 +66,16 @@ The project's tests check that the log holds none of these:
   cookie;
 - the secret part of a one-time link or an invitation;
 - the part of an address after `?`, so no search words;
-- the username of an account. A line names an account by its ID, a
-  string of 26 letters and digits.
+- the username that was typed at a sign-in.
 
-The request line holds no visitor's address and no header. A setting
-that holds a secret is written as `[redacted]`.
+A line names an account by its ID, a string of 26 letters and digits,
+and not by its username. The request line holds no visitor's address
+and no header. A setting that holds a secret is written as `[redacted]`.
 
-The `path` field does hold the addresses of pages, and so the names of
-blogs and the addresses of posts that were read. Treat the log as
-personal data.
+The `path` field does hold the addresses of pages. So it holds the names
+of blogs and the addresses of posts that were read, and a username where
+an address has one: the admin panel's pages about one account do. Treat
+the log as personal data.
 
 ## Where to send logs
 
@@ -147,7 +148,7 @@ Pisati deletes these by itself, while it serves:
 | What | Kept for |
 |---|---|
 | A session | 1 hour without use, and 24 hours at most. |
-| An account that was made by sign-up, by an invitation or on the setup page, and never set up how it signs in | 30 minutes. An account made with `pisati user create` is kept. |
+| An account that was made by sign-up, by an invitation, through the sign-in provider or on the setup page, and never set up how it signs in | 30 minutes. An account made with `pisati user create` is kept. |
 | An entry of an account's security log | 90 days |
 | An entry of the admin panel's history | 365 days |
 | A closed report | 90 days |
@@ -155,10 +156,18 @@ Pisati deletes these by itself, while it serves:
 | A token that has ended | 30 days after its end |
 | A one-time link, a share link or a password-reset link | Until it expires |
 | A subscription that was never confirmed | 72 hours |
+| A blog's reply-to address that was never confirmed | 72 hours |
+| The record of a changed email address, with the old and the new address | 7 days, while its report link works |
+| A notice that an account sees about a change to it | 14 days |
+| The record that a reader typed a blog's password | 30 days |
+| The record of a browser that signed in | 365 days after its last sign-in |
+| A writing app's one-time code | 1 day |
+| The counts that limit failed sign-ins and mail | Until they no longer count |
+| Mail that could not be sent | See [Mail](mail.md#when-the-relay-is-down) |
 | A finished background job | 7 days |
 | A background job that failed or was cancelled | 30 days |
 | A remote account of the fediverse that nothing uses | 30 days |
-| A message to another server that could not be delivered | 30 days |
+| A message to another server that could not be delivered | Pisati tries 16 times, over about 2 days, then deletes it. One that is left for another reason goes after 30 days. |
 
 Accounts, blogs and posts are kept until someone deletes them.
 
@@ -180,7 +189,8 @@ Podman example names it in `pisati.container`.
 ## Traces
 
 Set `telemetry.otlp_endpoint` to the address of an OpenTelemetry
-collector, and Pisati sends traces and metrics to it over OTLP/HTTP:
+collector, and Pisati sends traces to it over OTLP/HTTP. Metrics are
+not sent there: they are only served at `/metrics`. For the setting,
 see [Settings](settings.md#telemetry). Without the setting, Pisati sends
 nothing.
 
@@ -199,8 +209,9 @@ running program to anyone who can reach that port.
 
 ## Exports stop after 30 minutes
 
-An account can download all of its data as one file. Pisati gives each
-such download 30 minutes. A download that is not complete by then is cut
+An account can download all of its data as one file, and a writer can
+download the list of a blog's subscribers. Pisati gives each such
+download 30 minutes. A download that is not complete by then is cut
 off, and Pisati shows no message about it: the person sees only a
 download that failed, or a file that is too short.
 

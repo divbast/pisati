@@ -24,14 +24,16 @@ filesystem.
 - **The API and writing apps.** Programs can read and write posts with a
   token, and writing apps that speak Micropub can post to a blog.
 
-Federation, mail, Gopher, the API and writing apps are off until the
-operator or an admin turns them on.
+Federation, mail, Gopher and writing apps are off until the operator or
+an admin turns them on. The API is on, and an admin can turn it off.
 
 ## State
 
 No image is published before the first release. Until then, build one
 yourself: `just setup`, then `just build`, which makes
-`localhost/pisati:dev`. Use that name wherever the pages name
+`localhost/pisati:dev` with Docker. For Podman, run
+`ENGINE=podman just build`. [Development](docs/development.md#set-up)
+says what the build needs. Use that name wherever the pages name
 `ghcr.io/pisati-platform/pisati:latest`.
 
 ## What the image keeps to
@@ -49,7 +51,7 @@ yourself: `just setup`, then `just build`, which makes
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
 | Volume | one, which the operator mounts at `/var/lib/pisati` for Pisati's state, `noexec,nosuid,nodev`; the image declares no `VOLUME` |
 | Required setting | `PISATI_SERVER_BASE_URL`, the site's address: `https://`, or `http://` on localhost, 127.0.0.1 or [::1] alone. It has no default |
-| Outbound network | none with the default settings. Federation, mail and writing apps can open outbound connections when enabled |
+| Outbound network | none with the default settings. Federation, mail, writing apps, sign-in through an OpenID Connect provider and the export of traces open outbound connections when they are set up |
 | Shell, package manager | none |
 | Processes | one, the app as PID 1: `pisati serve` |
 | Healthy | the shipped probe, `pisati health`: `GET /healthz` on 8081 answers 200 within 4 s, as it does while Pisati can read its database |

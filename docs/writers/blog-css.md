@@ -24,7 +24,10 @@ the class `blog-area`.
 
 - Every selector gets `.blog-area` in front of it.
 - `html`, `body` and `:root` at the start of a selector mean the blog's
-  area. So you can write `body` as you would on a site of your own.
+  area, when they stand alone there and a space or `>` follows: `body`,
+  `body p`, `body > p`. So you can write `body` as you would on a site
+  of your own. With anything joined to them, as in `body.dark p`,
+  `body:hover` or `body + p`, the selector is kept but matches nothing.
 - Comments are dropped.
 
 | You write | Pisati serves |
@@ -62,8 +65,10 @@ declaration alone and keeps the rest.
 
 ### Selectors
 
-A rule is removed when its selector holds a pseudo-class or a
-pseudo-element that is not on this list:
+A selector is removed when it holds a pseudo-class or a pseudo-element
+that is not on this list. In a list of selectors with commas, only that
+selector goes: `a:hover, p:has(img) { … }` is served as a rule for
+`a:hover` alone. A rule with no selector left is removed.
 
 - state: `:hover`, `:active`, `:focus`, `:focus-visible`,
   `:focus-within`, `:link`, `:visited`, `:any-link`, `:target`,
@@ -84,7 +89,10 @@ pseudo-element that is not on this list:
   `:first-line`, `:first-letter`.
 
 So `:has()` is removed, and so is every pseudo-class or pseudo-element
-that starts with `-webkit-` or `-moz-`:
+that starts with `-webkit-` or `-moz-`. Two more forms are removed: the
+`of` form of `:nth-child()`, as in `:nth-child(2 of .x)`, and a nested
+rule on `body` itself that uses a place pseudo-class or `+` or `~`, as
+in `body { &:first-child { … } }`:
 
 | You write | Pisati serves |
 |---|---|
@@ -134,8 +142,10 @@ A declaration is removed for everyone when its value holds one of these:
   `paint()`;
 - `if()`, `style()`;
 - `expression()`, and the properties `behavior` and `-moz-binding`;
-- `light-dark()`, except in a property that takes a colour, such as
-  `color` or `background-color`, with no `url()` beside it;
+- `light-dark()`, except in `color`, `fill`, `stroke` and a property
+  whose name ends in `-color`, such as `background-color`, with no
+  `url()` beside it. It is removed from `background`, from `border` and
+  from a custom property;
 - `var()`, `attr()` or `env()` together with `url()` in one value.
 
 `var()` alone is kept: `a { color: var(--accent); }` works.
@@ -146,7 +156,7 @@ A declaration is removed for everyone when its value holds one of these:
 |---|---|
 | `@media`, `@supports`, `@layer`, `@starting-style`, `@scope` | Kept. The rules inside are rewritten like any other. |
 | `@container` | Kept when it asks only for the size of the nearest container, such as `@container (min-width: 40em)`. Removed when it names a container or uses `style()`, `scroll-state()` or `anchored()`. |
-| `@keyframes`, `@counter-style`, `@font-palette-values` | Kept, unless the name starts with `pisati-`. |
+| `@keyframes`, `@counter-style`, `@font-palette-values` | Kept, unless the name starts with `pisati-`. A `@counter-style` is also removed when its name is one that CSS already has, such as `decimal` or `disc`. |
 | `@font-face` | Kept, with the limits below. |
 | `@import`, `@property`, `@namespace`, `@page` and every other | Removed. |
 

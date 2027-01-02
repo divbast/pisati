@@ -102,7 +102,9 @@ HTML "not found" page, with status 404. That also holds for `/healthz`
 and `/metrics`, which only port 8081 serves.
 
 Under `/api/v1`, a path that the API does not have is answered with
-status 404 and a JSON body of the type `application/problem+json`.
+status 404 and a JSON body of the type `application/problem+json`. That
+holds while the setting `api` is on, as it is on a new site. While it is
+off, every path under `/api/v1` gets the HTML "not found" page.
 
 ## Time limits
 
@@ -116,5 +118,5 @@ requests off earlier.
 | To write a response | 60 seconds |
 | An idle connection | 120 seconds |
 
-The download of an account's export may take up to 30 minutes: see
+The download of an export may take up to 30 minutes: see
 [Logs and metrics](logs-and-metrics.md#exports-stop-after-30-minutes).

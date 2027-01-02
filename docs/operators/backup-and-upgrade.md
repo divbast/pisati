@@ -28,9 +28,11 @@ pisati backup /var/lib/pisati/backup-new.db
   status 0. Any other end means there is no good backup.
 
 The install pages show how to run a Pisati command in the container. In
-the examples, the state folder is the only place in the container where
-a backup can be written. So write it there, as above, and then move it
-out of the state folder, from the host:
+the examples, the state folder is the only place in the container that
+can hold a backup: the rest cannot be written, except a `/tmp` of 16 MiB
+that is lost when the container stops. So write the backup to the state
+folder, as above, and then move it out of the state folder, from the
+host:
 
 - With the Docker example, the file appears on the host as
   `/srv/pisati/state/backup-new.db`.
@@ -38,12 +40,18 @@ out of the state folder, from the host:
   `podman volume inspect pisati-state --format '{{.Mountpoint}}'`
   prints. The project has not tested this.
 
-With Docker Compose, the two steps together:
+With Docker Compose, all steps together. Run them as root: no other user
+of the host can enter the state folder.
 
 ```bash
 docker compose exec pisati /usr/local/bin/pisati backup /var/lib/pisati/backup-new.db \
-  && mv /srv/pisati/state/backup-new.db "/var/backups/pisati-$(date +%F).db"
+  && mv /srv/pisati/state/backup-new.db /var/backups/pisati-new.db \
+  && mv /var/backups/pisati-new.db "/var/backups/pisati-$(date +%F-%H%M%S).db"
 ```
+
+The state folder is a filesystem of its own, so the first `mv` copies
+the file to the other disk. The second `mv` gives the copy its final
+name, and runs only when the copy is complete.
 
 Keep backups on another machine than the server.
 
@@ -58,9 +66,10 @@ normal way, it removes the file itself.
 Pisati has no command that checks a backup without restoring it. So:
 
 - **Count a backup as good only when `pisati backup` ended with status
-  0.** The command above does this: it gives the file its final name
-  only after the backup succeeded. A file that still has the temporary
-  name is not a backup. Delete it.
+  0.** The commands above do this: the file gets its final name only
+  after the backup succeeded and the copy out of the state folder is
+  complete. A file that still has one of the two temporary names is not
+  a backup. Delete it.
 - `pisati restore` checks a file before it changes anything, and leaves
   the database as it was when it refuses the file. It refuses a file
   that was cut short:
@@ -117,8 +126,9 @@ on a database that a newer one has updated, and changes nothing in it.
 To go back to the older version, restore the backup you made in step 1
 with the older Pisati.
 
-`pisati migrate` does the same update without serving the site. It
-prints the number of the layout before and after, for example:
+`pisati migrate` does the same update without serving the site. It needs
+Pisati stopped, as the install pages show. It prints the number of the
+layout before and after, for example:
 
 ```text
 schema 0 -> 12

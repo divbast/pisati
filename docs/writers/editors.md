@@ -31,9 +31,9 @@ Two things to know about switching:
   saved yet, Pisati refuses to switch, and says: "Save the post first.
   Switching editors now would lose your changes to the address, date,
   kind, menu place or blog."
-- **The earlier text is kept.** The first time the rich editor saves a
-  post that was written in the plain editor, Pisati keeps the text as it
-  was in the post's history. **Open in the plain editor** also saves
+- **The earlier text is kept.** When the rich editor saves a post whose
+  newest text was written in the plain editor, Pisati first keeps that
+  text in the post's history. **Open in the plain editor** also saves
   what you have written.
 
 ## When Pisati opens the plain editor
@@ -46,11 +46,12 @@ the rich editor opens a post, Pisati checks that the rich editor would
 write the same post back. When it would not, the post opens in the plain
 editor, with the message "This post has Markdown the rich editor can't
 keep exactly, so it is open in the plain editor." Your text is not
-changed. Some ways of nesting bold and italic marks cause this.
+changed. Some ways of nesting bold and italic marks cause this. So does
+a post that is too long, or nested too deeply, for the rich editor.
 
-HTML and other blocks that the rich editor cannot show as formatting do
-not cause it: they appear in the rich editor as source text that you can
-edit.
+Most HTML and other blocks that the rich editor cannot show as
+formatting do not cause it: they appear in the rich editor as source
+text that you can edit.
 
 **The blog's CSS shows white space.** When the blog's CSS sets
 `white-space` so that line breaks and spaces are shown as written, a
@@ -91,13 +92,14 @@ load the page again.
 
 ## Working in the rich editor
 
-- **Formulas.** The Maths button puts a formula in the text, and the
-  Maths block button a formula on lines of its own. A formula inside the
-  text must be on one line. A formula box that you leave empty is no
-  formula: nothing is saved for it. When maths is turned off for the
-  blog, the buttons say so.
-- **Undo** goes back as far as the text that was opened, and not
-  further. Earlier versions are in the post's history.
+- **Formulas.** The Maths button puts a formula in the text, and **Maths
+  block**, in the **More** menu, a formula on lines of its own. A
+  formula inside the text must be on one line. A formula box that you
+  leave empty is no formula: nothing is saved for it. When maths is
+  turned off for the blog, the buttons say so.
+- **Undo** takes back your last changes, at most 100 of them, and never
+  goes further back than the text that was opened. Earlier versions are
+  in the post's history.
 - **Files cannot be pasted or dropped** into the rich editor. Add an
   image by its address, with the Image button.
 - **Leaving the text with the keyboard.** The Tab key works inside the

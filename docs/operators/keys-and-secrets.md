@@ -58,8 +58,9 @@ database needs the key that was in use when the backup was made: see
 [Backups and upgrades](backup-and-upgrade.md#restore).
 
 When Pisati has a main key that does not fit its database, it does not
-start. It prints a line that begins like this, and then names where the
-key came from and where to put the right one:
+start. It prints a line that names where the key came from and where to
+put the right one. For a key from a file that a setting names, the line
+begins like this:
 
 ```text
 pisati: the main key in /run/secrets/pisati-main-key cannot decrypt the data keys in this database.
@@ -77,6 +78,12 @@ the OpenID Connect client secret and the mail relay's password.
   its log.
 - Pisati does not check who owns the file. But Pisati's user, 65532,
   must be able to read it.
+- The setup token, the client secret and the password are each one line
+  of at most 1 KiB.
+
+Pisati is stricter with the key that it makes itself. Neither the file
+`keys/main.key` nor its folder `keys` may be a symbolic link, and other
+users may have no access to them at all.
 
 So give a secret file mode `0400` and the owner 65532. Or give it mode
 `0440` and the group 65532, to let that group read it.
@@ -102,12 +109,14 @@ that follow from the rules above:
 
 ## Commands need the same key
 
-The commands that work with accounts, such as `pisati user create`, need
-the same main key as the running site. Run in the site's own container,
-they have it: both install pages show how, under "Run a Pisati command".
+The commands that work with accounts or with the site's settings need
+the same main key as the running site: `pisati user`, `pisati invite`,
+`pisati signup`, `pisati settings` and `pisati federation`. Run in the
+site's own container, they have it: both install pages show how, under
+"Run a Pisati command".
 
-A command that is run in another way, with no main key, on a database
-that a main key already protects, does nothing and prints:
+When such a command is run in another way, with no main key, on a
+database that a main key already protects, it does nothing and prints:
 
 ```text
 pisati: the database holds data keys that a main key encrypts, but this command was given no main key, and Pisati makes a main key only for a database that holds none. Give this command the same main key that pisati serve has: set keys.main_key_file (PISATI_KEYS_MAIN_KEY_FILE) to the file that holds it, or give it the credential pisati-main-key.
@@ -145,15 +154,27 @@ data itself is not encrypted again, so the command is quick.
      keys rewrap --new-main-key-file=/run/secrets/new-main-key
    ```
 
+   With Podman, make a second secret from the new file, for example
+   `pisati-new-main-key`. Then take the command of the Podman page, add
+   a second `--secret` line for it, and end the command with
+   `keys rewrap --new-main-key-file=/run/secrets/pisati-new-main-key`.
+   The project has not run this with Podman.
+
 4. Give Pisati the new key in place of the old one. In the Docker
    example, move the new file over `/etc/pisati/secrets/main-key`. With
    Podman, remove the secret `pisati-main-key` and make it again from
    the new file.
 5. Start Pisati.
 
-From step 3 on, the old key opens nothing. If Pisati made the old key,
-its file `keys/main.key` stays in the state folder. Pisati no longer
-uses it once `keys.main_key_file` is set, and you can delete it.
+From step 3 on, the old key no longer opens this database. It still
+opens every backup and every copy of the database that was made before
+step 3. Keep the old key for as long as you keep such a backup. If the
+old key may be known to someone else, make a new backup after step 3
+and destroy the older backups and copies: the old key and an old copy
+together still give the data keys, which the command does not change.
+
+If Pisati made the old key, its file `keys/main.key` stays in the state
+folder. Pisati no longer uses it once `keys.main_key_file` is set.
 
 ## Make a new data key
 

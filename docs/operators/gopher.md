@@ -63,10 +63,13 @@ not signed in. Gopher never shows more than that:
 
 - the top menu has the site's name and description, and a link to the
   site on the web; while the reader is on, it also has site search and
-  a list of blogs;
+  a list of blogs. On a site for one writer (`site.mode` is `single`),
+  the top menu is the blog's own menu;
 - each blog has a menu of its posts, with its archive, its tags and a
   search;
-- each post is plain text, in lines of at most 70 columns.
+- each post is plain text, in lines of at most 70 columns. Only a line
+  of code, and a word that cannot be broken, such as a long address, can
+  be longer.
 
 Only public blogs are served. A blog's writer can take the blog off
 Gopher in the blog's settings; a new blog is on. Gopher is not
@@ -77,6 +80,9 @@ On a site with `members-only` on, every request gets the same answer:
 ```text
 This site is for members only. It is not available over Gopher.
 ```
+
+Only `caps.txt`, which tells a client about the server, and the links
+that lead to the web are still answered.
 
 ## Text is UTF-8
 
@@ -92,6 +98,8 @@ Current clients read UTF-8.
 | Connections open at once | 32 |
 | Searches running at once | 2. One more is refused at once, and does not wait. |
 | Results of one search | 50, best first |
+| Length of a request | 4096 bytes |
 | Time to send a request | 10 seconds |
+| Time for one search | 2 seconds |
 | Time for a whole exchange | 60 seconds |
-| Width of text | 70 columns |
+| Width of text | 70 columns, but for code and for words that cannot be broken |

@@ -65,7 +65,8 @@ You give each secret as a file, in one of two ways:
 
 - Set the secret's `_file` setting to the full path of the file:
   `keys.main_key_file`, `setup.token_file`, `oidc.client_secret_file`
-  or `smtp.password_file`.
+  or `smtp.password_file`. Write the path in its shortest form: Pisati
+  refuses a path that holds `//`, `.` or `..`, or that ends in `/`.
 - Or put a file with a fixed name in the folder that the variable
   `CREDENTIALS_DIRECTORY` names, as systemd does for a service's
   credentials. The names are `pisati-main-key`, `pisati-setup-token`,
@@ -156,8 +157,9 @@ See [Logs and metrics](logs-and-metrics.md#traces).
 | `keys.main_key_file` | `PISATI_KEYS_MAIN_KEY_FILE` | The full path of the file that holds the main key. | None |
 
 - The main key file holds a key of 32 bytes written in base64: 44
-  characters, with one line break after them or none. This command
-  writes such a file:
+  characters, with one line feed after them or none. Pisati refuses a
+  line that ends as Windows editors end it, with a carriage return.
+  This command writes such a file:
 
   ```bash
   openssl rand -base64 32 > main-key
@@ -176,7 +178,7 @@ See [Logs and metrics](logs-and-metrics.md#traces).
 
 The setup token is at least 32 random bytes written in base64, which
 `openssl rand -base64 32` also writes. With a token, Pisati offers the
-setup page until the site has its first owner: see
+setup page until the site's first owner has set up how they sign in: see
 [Accounts](accounts.md#the-first-owner).
 
 ### `oidc`
@@ -207,12 +209,12 @@ These settings name the mail relay. Set none of them, or set
 | `smtp.host` | `PISATI_SMTP_HOST` | The relay's host name or IP address, with no scheme and no port. | None: no mail |
 | `smtp.port` | `PISATI_SMTP_PORT` | A port from 1 to 65535. | 465 for `tls`, 587 for `starttls` |
 | `smtp.security` | `PISATI_SMTP_SECURITY` | `tls` or `starttls`. | `tls` |
-| `smtp.username` | `PISATI_SMTP_USERNAME` | The user name the relay asks for. | None |
+| `smtp.username` | `PISATI_SMTP_USERNAME` | The user name the relay asks for: 1 to 256 characters of printable ASCII. | None |
 | `smtp.password` | `PISATI_SMTP_PASSWORD` | Nothing. Pisati refuses it: see [Secrets](#secrets). | — |
 | `smtp.password_file` | `PISATI_SMTP_PASSWORD_FILE` | The full path of the file that holds the relay's password. | None |
 | `smtp.sender` | `PISATI_SMTP_SENDER` | The address the site's mail comes from. | None |
 | `smtp.rate` | `PISATI_SMTP_RATE` | The most messages Pisati sends in a minute, from 1 to 6000. | `60` |
-| `smtp.ca_file` | `PISATI_SMTP_CA_FILE` | The full path of a file of PEM certificates that the relay's certificate may chain to, besides the system's. | None |
+| `smtp.ca_file` | `PISATI_SMTP_CA_FILE` | The full path of a file of PEM certificates that the relay's certificate may chain to, besides the system's. At most 1 MiB, and neither its group nor other users may be able to change it. | None |
 
 ### `gopher`
 
@@ -222,9 +224,9 @@ four. [Gopher](gopher.md) explains them.
 | Key | Variable | Takes | Default |
 |---|---|---|---|
 | `gopher.listen` | `PISATI_GOPHER_LISTEN` | The address and port Pisati listens on for Gopher, such as `:7070`. | None |
-| `gopher.host` | `PISATI_GOPHER_HOST` | The host name Gopher readers connect to. | None |
+| `gopher.host` | `PISATI_GOPHER_HOST` | The host name Gopher readers connect to, in ASCII and lower case, or an IP address. | None |
 | `gopher.port` | `PISATI_GOPHER_PORT` | The port Gopher readers connect to. | None |
-| `gopher.contact` | `PISATI_GOPHER_CONTACT` | A mail address for questions about the server. Gopher shows it to everyone. | None |
+| `gopher.contact` | `PISATI_GOPHER_CONTACT` | A mail address for questions about the server, in ASCII. Gopher shows it to everyone. | None |
 
 ### `auth`
 
@@ -278,6 +280,10 @@ pisati settings add embed-hosts player.example.org
 pisati settings remove embed-hosts player.example.org
 ```
 
+These commands need the site's database and its main key, as
+[Keys and secrets](keys-and-secrets.md#commands-need-the-same-key) says.
+`add` and `remove` also need `pisati serve` to have started once.
+
 | Name | Takes | Default | What it sets |
 |---|---|---|---|
 | `signup-mode` | `closed`, `approval` or `open` | `closed` | Who can sign up: see [Accounts](accounts.md#sign-up). |
@@ -295,7 +301,7 @@ pisati settings remove embed-hosts player.example.org
 | `subscriptions` | `on` or `off` | `on` | Readers can subscribe to blogs by email. Each blog's writer must also turn it on for the blog. |
 | `api` | `on` or `off` | `on` | Programs can use the API at `/api/v1` with a token. While it is off, no token works there. |
 | `apps` | `on` or `off` | `off` | Writers can let a writing app post to a blog. While it is on, Pisati fetches an app's address when a writer is asked to approve the app. While it is off, no app's token works. |
-| `embed-hosts` | A list of hosts, changed with `add` and `remove` | `open.spotify.com`, `player.vimeo.com`, `w.soundcloud.com`, `www.youtube-nocookie.com` | The hosts whose frames and media posts may embed. |
+| `embed-hosts` | A list of at most 50 hosts, changed with `add` and `remove` | `open.spotify.com`, `player.vimeo.com`, `w.soundcloud.com`, `www.youtube-nocookie.com` | The hosts whose frames and media posts may embed. |
 
 - `signup-mode`, `invites`, `blogs-per-account`, `reader` and `chorus`
   are used only in `multi` mode.
