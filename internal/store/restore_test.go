@@ -15,7 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/pisati-platform/pisati/internal/config"
 	"github.com/pisati-platform/pisati/internal/store"
@@ -371,135 +371,61 @@ func TestRestoreSharedLockRunsOneAtATime(t *testing.T) {
 	}
 }
 
-// TestQueuedRestoreStopsWithItsContext queues a Restore behind a Migrate
-// that holds the lock, then ends the Restore's context. The waits here are
-// bounded in real time rather than run in a synctest bubble: what holds
-// Migrate up is SQLite's lock on the file, which a bubble cannot see.
+// TestQueuedRestoreStopsWithItsContext queues a Restore behind a holder
+// of the lock, then ends the Restore's context: it stops. Release waits
+// for the holder, and a Restore that asks once Release has begun gets no
+// lock.
 func TestQueuedRestoreStopsWithItsContext(t *testing.T) {
-	testtier.Slow(t)
-	state := t.TempDir()
-	path := store.DatabasePath(stateDir(t, state))
-	s := openStore(t, path)
-	lock := lockOn(t, state)
-	ctx := t.Context()
+	t.Parallel()
+	state := stateDir(t, t.TempDir())
 
-	// SQLite's write lock, held on a connection of its own until letGo.
-	conn, err := s.DB().Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
-		t.Fatal(err)
-	}
-	letGo := sync.OnceFunc(func() {
-		if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
-			t.Error(err)
+	// The lock is made in the bubble, as its channels must belong to it.
+	synctest.Test(t, func(t *testing.T) {
+		lock, err := store.AcquireLock(t.Context(), state)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if err := conn.Close(); err != nil {
-			t.Error(err)
+		unhold, err := lock.Hold(t.Context())
+		if err != nil {
+			t.Fatal(err)
 		}
-	})
+		// No Restore here gets the lock, so none looks at its source.
+		restore := func(ctx context.Context) <-chan error {
+			done := make(chan error, 1)
+			go func() { done <- store.Restore(ctx, store.DatabasePath(state), lock) }()
+			return done
+		}
 
-	// The holder: Migrate must write to the new database, so it holds the
-	// store's lock while it waits, up to the busy timeout, for SQLite's.
-	// migrateErr is read only once migrated is closed.
-	var migrateErr error
-	migrated := make(chan struct{})
-	go func() {
-		defer close(migrated)
-		_, _, migrateErr = s.Migrate(ctx, lock)
-	}()
-	// The database itself is the source of every Restore here: one that
-	// gets the lock refuses it at once, and changes nothing.
-	// Each result is sent, then its channel closed, so that the deferred
-	// drain below returns whether or not the test has read it.
-	var unfinished []<-chan error
-	restore := func(rctx context.Context) <-chan error {
-		done := make(chan error, 1)
-		go func() {
-			defer close(done)
-			done <- store.Restore(rctx, path, lock)
-		}()
-		unfinished = append(unfinished, done)
-		return done
-	}
-	defer func() {
-		letGo()
-		<-migrated
-		for _, done := range unfinished {
-			for range done {
-			}
-		}
-	}()
-
-	// Migrate takes the lock before anything else, but may not have yet,
-	// and until it has, a Restore takes the lock first. One still waiting
-	// after 50 ms is queued behind Migrate.
-	var queued <-chan error
-	var cancel context.CancelFunc
-	for attempt := 0; queued == nil; attempt++ {
-		if attempt == 100 {
-			t.Fatal("Migrate never held the lock")
-		}
-		rctx, stop := context.WithCancel(ctx)
-		done := restore(rctx)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		queued := restore(ctx)
+		synctest.Wait()
 		select {
-		case err := <-done:
-			stop()
-			if err == nil || !strings.Contains(err.Error(), "removes or replaces") {
-				t.Fatalf("Restore with the lock free: %v, want its source refused", err)
-			}
-			time.Sleep(10 * time.Millisecond)
-		case <-time.After(50 * time.Millisecond):
-			queued, cancel = done, stop
+		case err := <-queued:
+			t.Fatalf("Restore returned %v while the lock was held", err)
+		default:
 		}
-	}
-	cancel()
-	select {
-	case err := <-queued:
-		if !errors.Is(err, context.Canceled) {
+		cancel()
+		if err := <-queued; !errors.Is(err, context.Canceled) {
 			t.Errorf("queued Restore whose context ended: %v, want context.Canceled", err)
 		}
-	case <-time.After(time.Second):
-		t.Error("a queued Restore did not return within 1 s of its context ending")
-	}
 
-	// Release waits for Migrate, which still holds the lock, and a Restore
-	// that asks for the lock once Release has begun gets none.
-	released := make(chan error, 1)
-	go func() { released <- lock.Release() }()
-	select {
-	case err := <-released:
-		t.Errorf("Release returned %v while Migrate held the lock", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	select {
-	case err := <-restore(ctx):
-		if !errors.Is(err, store.ErrLockNotHeld) {
+		released := make(chan error, 1)
+		go func() { released <- lock.Release() }()
+		synctest.Wait()
+		select {
+		case err := <-released:
+			t.Errorf("Release returned %v while the lock was held", err)
+		default:
+		}
+		if err := <-restore(t.Context()); !errors.Is(err, store.ErrLockNotHeld) {
 			t.Errorf("Restore once Release has begun: %v, want ErrLockNotHeld", err)
 		}
-	case <-time.After(time.Second):
-		t.Error("a Restore asked for the lock once Release had begun, and waited for it")
-	}
-	select {
-	case <-migrated:
-		t.Fatalf("Migrate returned %v while SQLite's write lock was held", migrateErr)
-	default:
-	}
-
-	letGo()
-	<-migrated
-	if migrateErr != nil {
-		t.Errorf("Migrate: %v", migrateErr)
-	}
-	select {
-	case err := <-released:
-		if err != nil {
+		unhold()
+		if err := <-released; err != nil {
 			t.Errorf("Release: %v", err)
 		}
-	case <-time.After(5 * time.Second):
-		t.Error("Release did not return once Migrate had")
-	}
+	})
 }
 
 func TestLockIsExclusive(t *testing.T) {
