@@ -218,8 +218,12 @@ func emailProblem(w http.ResponseWriter, l msg.Lang, err error, address, factor 
 		*address = msg.EmailInvalid(l)
 		return http.StatusOK
 	}
-	if inv, ok := errors.AsType[*app.InvalidError](err); ok && (inv.Field == app.FieldCurrentCode || inv.Field == app.FieldPasskey) {
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldCurrentCode {
 		*factor = msg.EmailWrongCode(l)
+		return http.StatusOK
+	}
+	if inv, ok := errors.AsType[*app.InvalidError](err); ok && inv.Field == app.FieldPasskey {
+		*factor = msg.PasskeyFailed(l)
 		return http.StatusOK
 	}
 	if held, ok := errors.AsType[*app.RateLimitedError](err); ok {
