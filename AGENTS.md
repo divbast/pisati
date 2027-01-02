@@ -177,7 +177,9 @@ breaking change.
   `PISATI_AUTOMERGE` is `enabled`; any other value stops that from the
   next run. A new major of pisati-platform/ci and a raise of `go.mod`'s
   `go` line wait for approval on the Dependency Dashboard first, and so do
-  Playwright and axe-core, which a person then merges by hand.
+  Playwright and axe-core, which a person then merges by hand. Updates of
+  Temml and of the editor's packages (Tiptap, ProseMirror) bring their
+  rewritten test files with them, and a person reads and merges those too.
   **Nothing is published:** `build.yml` has no publish job.
   `.github/workflows/stall.yml`, through pisati-platform/ci's `stall.yml`,
   fails each day that updates have stopped flowing: a Renovate PR open for

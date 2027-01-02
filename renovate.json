@@ -135,17 +135,51 @@
       }
     },
     {
-      "description": "cmd/gentemml copies Temml's build, its Latin Modern stylesheet with two edits, its script font and its \\cancelto arrow from the temml package in node_modules, which Renovate's lockfile update never fills, into internal/maths. A bump installs the locked packages, running no install script and no pnpmfile, then runs gentemml, and commits what it writes there alone, so Temml's files are committed in step with the package. gentemml fails, and so the PR's update, when either edit no longer fits the new stylesheet. latinmodernmath.woff2 beside them is committed by hand and is no package's. internal/maths/assets_test.go checks that temml.cjs is the full build, which holds mhchem's \\ce, and names no size, so a bump needs no hand edit there. A bump that changes what Temml draws does need one, which no task here makes: the golden files under internal/maths/testdata/golden are written again by go test ./internal/maths -run TestRendersCorpus -args -update-golden, and TestRendersCorpus fails until they are. Go and Node are the releases mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml; pnpm runs as the release packageManager names, which it switches to by itself.",
+      "description": "cmd/gentemml copies Temml's build, its Latin Modern stylesheet with two edits, its script font and its \\cancelto arrow from the temml package in node_modules, which Renovate's lockfile update never fills, into internal/maths. A bump installs the locked packages, running no install script and no pnpmfile, then runs gentemml, and commits what it writes there alone, so Temml's files are committed in step with the package. gentemml fails, and so the PR's update, when either edit no longer fits the new stylesheet. latinmodernmath.woff2 beside them is committed by hand and is no package's. internal/maths/assets_test.go checks that temml.cjs is the full build, which holds mhchem's \\ce, and names no size, so a bump needs no hand edit there. A bump that changes what Temml draws writes the golden files under internal/maths/testdata/golden again and commits them. Such a PR rewrites its own expected results, so it never automerges, and a person reads the diff. Go and Node are the releases mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml; pnpm runs as the release packageManager names, which it switches to by itself.",
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["temml"],
+      "groupName": "maths",
+      "automerge": false,
       "constraints": { "golang": "1.27.5", "node": "26.15.1" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
-          "go run ./cmd/gentemml"
+          "go run ./cmd/gentemml",
+          "go test ./internal/maths -run TestRendersCorpus -args -update-golden"
         ],
-        "fileFilters": ["internal/maths/temml.cjs", "internal/maths/assets/**"],
+        "fileFilters": [
+          "internal/maths/temml.cjs",
+          "internal/maths/assets/**",
+          "internal/maths/testdata/golden/**"
+        ],
+        "executionMode": "branch",
+        "installTools": { "golang": {}, "node": {}, "pnpm": {} }
+      }
+    },
+    {
+      "description": "The rich editor's packages and the CommonMark examples it is tested with. The fixtures under internal/core/render/testdata/editor hold what the editor makes of each example, so an update writes them again and commits them in the same PR. Such a PR rewrites its own expected results, so its checks cannot judge them: it never automerges, and a person reads the diff. The packages have a group of their own because one member that may not automerge holds its whole group. Go and Node are the releases mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["package.json"],
+      "matchDepNames": [
+        "@tiptap/core",
+        "@tiptap/extension-image",
+        "@tiptap/extension-table",
+        "@tiptap/pm",
+        "@tiptap/starter-kit",
+        "prosemirror-markdown",
+        "commonmark-spec"
+      ],
+      "groupName": "editor",
+      "automerge": false,
+      "constraints": { "golang": "1.27.5", "node": "26.15.1" },
+      "postUpgradeTasks": {
+        "commands": [
+          "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
+          "go run ./cmd/editorfixtures"
+        ],
+        "fileFilters": ["internal/core/render/testdata/editor/**"],
+        "executionMode": "branch",
         "installTools": { "golang": {}, "node": {}, "pnpm": {} }
       }
     },
@@ -164,7 +198,7 @@
       "commitMessagePrefix": "tools:"
     },
     {
-      "description": "Node as mise.toml installs it and as the lucide-static and temml tasks' constraints pin it, which Renovate updates as well, move in one PR, so the tasks run the Node that is used locally and in CI. The pins follow containerbase's build of each release, which comes hours or a day after Node's own, so the group opens only once it holds two updates or more: mise.toml's update alone waits for the pins.",
+      "description": "Node as mise.toml installs it and as the lucide-static, temml and editor tasks' constraints pin it, which Renovate updates as well, move in one PR, so the tasks run the Node that is used locally and in CI. The pins follow containerbase's build of each release, which comes hours or a day after Node's own, so the group opens only once it holds two updates or more: mise.toml's update alone waits for the pins.",
       "matchManagers": ["mise", "renovate-config"],
       "matchDepNames": ["core:node", "node"],
       "groupName": "node",
