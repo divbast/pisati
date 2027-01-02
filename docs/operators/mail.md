@@ -71,7 +71,9 @@ pisati mail test you@example.org
 
 The command sends one test message through the relay. It prints each
 step as it passes. When a step fails, it prints why and ends with status
-1. It needs no database, so you can run it while Pisati runs.
+1. It needs no database, so you can run it while Pisati runs. The
+project's tests run this command against a test relay. It was not run
+against a real mail provider.
 
 ## SPF, DKIM and DMARC
 

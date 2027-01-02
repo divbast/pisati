@@ -167,7 +167,7 @@ Pisati deletes these by itself, while it serves:
 | A finished background job | 7 days |
 | A background job that failed or was cancelled | 30 days |
 | A remote account of the fediverse that nothing uses | 30 days |
-| A message to another server that could not be delivered | Pisati tries 16 times, over about 2 days, then deletes it. One that is left for another reason goes after 30 days. |
+| A message to another server that could not be delivered | Until Pisati gives the delivery up: see [Federation](federation.md#servers-that-stop-answering). One that is left for another reason goes after 30 days. |
 
 Accounts, blogs and posts are kept until someone deletes them.
 

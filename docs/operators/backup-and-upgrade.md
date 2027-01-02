@@ -38,7 +38,12 @@ host:
   `/srv/pisati/state/backup-new.db`.
 - With the Podman example, it is in the volume's folder, which
   `podman volume inspect pisati-state --format '{{.Mountpoint}}'`
-  prints. The project has not tested this.
+  prints. With rootless Podman, that folder and the file belong to a
+  user ID that Podman maps, so your own user cannot read them directly.
+  `podman unshare` runs a command that can, for example
+  `podman unshare cp`. **The project has not tested a backup's way out
+  of the volume, or a restore, with Podman.** Try both on your own
+  system before you rely on them.
 
 With Docker Compose, all steps together. Run them as root: no other user
 of the host can enter the state folder.
@@ -87,7 +92,7 @@ pages show for a stopped Pisati, and start Pisati again.
 With the Docker example, as root on the host:
 
 ```bash
-cp /var/backups/pisati-2027-01-02.db /srv/pisati/state/restore.db
+cp /var/backups/pisati-2027-01-02-031500.db /srv/pisati/state/restore.db
 chown 65532:65532 /srv/pisati/state/restore.db
 docker compose stop pisati
 docker compose run --rm --entrypoint /usr/local/bin/pisati pisati \
@@ -95,6 +100,12 @@ docker compose run --rm --entrypoint /usr/local/bin/pisati pisati \
 docker compose start pisati
 rm /srv/pisati/state/restore.db
 ```
+
+With the Podman example, put the file into the volume's folder, and use
+the command for a stopped Pisati from the
+[Podman page](install-podman.md#run-a-pisati-command), with
+`restore /var/lib/pisati/restore.db` as its last words. The project has
+not tested this.
 
 Before it changes anything, `restore` checks that the file is a whole
 database that Pisati made, and that this Pisati knows its layout. It
@@ -121,14 +132,14 @@ it at that moment is not to be trusted.
 When a newer Pisati starts, it updates the layout of the database by
 itself, before it serves anything.
 
-**There is no way back but the backup.** An older Pisati does not start
+**The backup is the only way back.** An older Pisati does not start
 on a database that a newer one has updated, and changes nothing in it.
 To go back to the older version, restore the backup you made in step 1
 with the older Pisati.
 
 `pisati migrate` does the same update without serving the site. It needs
 Pisati stopped, as the install pages show. It prints the number of the
-layout before and after, for example:
+layout before and after. On a new database, for example:
 
 ```text
 schema 0 -> 12

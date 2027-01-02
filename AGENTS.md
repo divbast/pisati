@@ -315,9 +315,11 @@ breaking change.
   `vp test`. Run it before every commit
 - `just static` — the compiler, Go lint and the front end's checks:
   `go-gates`, then `fe-static` (the front end's suppression check, `vp
-  check` and Stylelint), then `reuse lint`. Run it before every commit
+  check` and Stylelint), then `api-lint`, then `reuse lint`. Run it
+  before every commit
 - `just slow` — the slow group, whole: `go-unit` (every Go test), `test`,
-  `browser`, then every fuzz target for `TIME` (30 s unless given)
+  `browser`, then every fuzz target for `TIME` (30 s unless given), then
+  `interop`
 - `just lagrange` — read the site's Gopher pages with Lagrange, the
   Gopher browser. It runs `TestLagrange` in `./cmd/pisati/`, which is
   skipped unless the recipe names the program in `LAGRANGE`. It needs

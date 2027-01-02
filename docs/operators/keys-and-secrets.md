@@ -41,8 +41,8 @@ folder. Anyone who gets a copy of that folder, such as a copy of the
 whole volume, has both. They can then read everything Pisati encrypted,
 and can test guessed passwords against the password hashes.
 
-When the key is kept apart, a copy of the state folder or of the
-database is not enough for either.
+When the key is kept apart, someone who has only a copy of the state
+folder or of the database can do neither of the two.
 
 To move from a key that Pisati made to one that you give, follow
 [Change the main key](#change-the-main-key).
@@ -139,9 +139,14 @@ data itself is not encrypted again, so the command is quick.
 
 1. Make the new key file, as
    [`keys.main_key_file`](settings.md#keys) describes, with the mode and
-   owner that [Secret files](#secret-files) names.
-2. Stop Pisati.
-3. Run the command in a container that has both keys: the usual
+   owner that [Secret files](#secret-files) names. **Copy the new key to
+   a safe place that is not the server, now.** After step 4, only the
+   new key opens the database.
+2. Check that you have a copy of the old key in a safe place too. Every
+   backup that was made before this change needs the old key. Step 5
+   removes the old key from the server.
+3. Stop Pisati.
+4. Run the command in a container that has both keys: the usual
    settings, which give it the key in use, and the new key's file. Each
    install page shows how to run a command while Pisati is stopped. With
    Docker Compose, for a new key in
@@ -160,18 +165,24 @@ data itself is not encrypted again, so the command is quick.
    `keys rewrap --new-main-key-file=/run/secrets/pisati-new-main-key`.
    The project has not run this with Podman.
 
-4. Give Pisati the new key in place of the old one. In the Docker
+5. Give Pisati the new key in place of the old one. In the Docker
    example, move the new file over `/etc/pisati/secrets/main-key`. With
    Podman, remove the secret `pisati-main-key` and make it again from
    the new file.
-5. Start Pisati.
+6. Start Pisati.
 
-From step 3 on, the old key no longer opens this database. It still
+From step 4 on, the old key no longer opens this database. It still
 opens every backup and every copy of the database that was made before
-step 3. Keep the old key for as long as you keep such a backup. If the
-old key may be known to someone else, make a new backup after step 3
-and destroy the older backups and copies: the old key and an old copy
-together still give the data keys, which the command does not change.
+step 4. Keep the old key for as long as you keep such a backup.
+
+**If someone else may know the old key**, the change of the main key is
+not enough. The command does not change the data keys. Someone who has
+the old key and an older copy of the database has those data keys, and
+can read what that copy holds. To protect what is written from now on:
+
+1. Change the main key, as above.
+2. Make a new data key, as the next section shows.
+3. Make a new backup, and destroy the older backups and copies.
 
 If Pisati made the old key, its file `keys/main.key` stays in the state
 folder. Pisati no longer uses it once `keys.main_key_file` is set.

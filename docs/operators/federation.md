@@ -69,7 +69,7 @@ with:
 | Mode | The site federates with |
 |---|---|
 | `open` | Every server that is not blocked. This is the default. |
-| `allow-list` | Only the servers on the allow-list, and of those none that is blocked. |
+| `allow-list` | Only the servers on the allow-list, except blocked ones. |
 
 ```bash
 pisati settings set federation-mode allow-list

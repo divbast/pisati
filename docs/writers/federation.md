@@ -49,7 +49,7 @@ fediverse just before. When you first make the blog not public and then
 delete or unpublish a post, followers' servers are not told, and Pisati
 sends nothing about that post later either.
 
-What the other server does with a message is its own matter. Pisati
+Each server decides for itself what it does with a message. Pisati
 cannot take a post back from a server that has it.
 
 ## A post published while the blog was off the fediverse

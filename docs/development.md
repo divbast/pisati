@@ -180,8 +180,8 @@ they are merged.
 - the diff of `internal/core/render/testdata/editor/`: it holds what
   the editor makes of each example. `pad.txt` there lists the examples
   that open in the plain editor. An update cannot add a line to it: the
-  test fails and names the example. To add the line by hand is to accept
-  a loss for writers;
+  test fails and names the example. Add the line by hand only when you
+  accept that writers lose the rich editor for such posts;
 - link detection while typing: `web/ts/rich/rules.test.ts`,
   `write.test.ts` and `commands.test.ts` guard it;
 - paste, and what goes to the clipboard: `paste.test.ts` and

@@ -36,7 +36,7 @@ yourself: `just setup`, then `just build`, which makes
 says what the build needs. Use that name wherever the pages name
 `ghcr.io/pisati-platform/pisati:latest`.
 
-## What the image keeps to
+## How the image runs
 
 | Property | Value |
 |---|---|

@@ -78,9 +78,10 @@ there, and no one but the owner acts on the owner's account.
 
 - Without `--now`, a reset changes nothing until its link is used.
 - `pisati user reset bob` resets the password alone. The command refuses
-  when the account is not set up yet, has no password, or has no
-  authenticator app and no passkey beside the password. Its message
-  then names the command to run: `pisati user reset bob --methods`.
+  when a new password alone would not let the account sign in: for
+  example, when the account is not set up yet or has no password. Its
+  message then names the command to run:
+  `pisati user reset bob --methods`.
 - An account that is turned off cannot be reset. Turn it on first.
 - The owner cannot be turned off or deleted. Make another account the
   owner first. The new owner must be an account that is turned on and
@@ -151,10 +152,12 @@ An applicant who has not finished setting up how they sign in is not on
 the list yet.
 
 Whoever makes an account for themselves, at `/signup`, with an
-invitation or through the sign-in provider, has 30 minutes to set up how
-they sign in. After that Pisati deletes the unfinished account, and its
-username is free again. An account made with `pisati user create` is
-never deleted this way.
+invitation or through the sign-in provider, has the same 30 minutes as
+the first owner to set up how they sign in. After that Pisati deletes
+the unfinished account, and its username is free again. An account made
+with `pisati user create` is never deleted this way.
+[Logs and metrics](logs-and-metrics.md#how-long-things-are-kept) lists
+everything that Pisati deletes by age.
 
 ### What a waiting applicant sees
 
