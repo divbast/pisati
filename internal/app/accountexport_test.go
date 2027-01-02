@@ -43,6 +43,7 @@ type exportedDoc struct {
 	Invites           []exportedInvite   `json:"invites"`
 	Sessions          []exportedSession  `json:"sessions"`
 	Tokens            []exportedToken    `json:"tokens"`
+	DeletedBlogs      []string           `json:"deleted_blogs"`
 	SecurityLog       []exportedLogEntry `json:"security_log"`
 	Email             *exportedEmail     `json:"email"`
 	SecurityLogIntact bool               `json:"security_log_intact"`
@@ -663,5 +664,35 @@ func TestWriteZipFailsInEachPart(t *testing.T) {
 	}
 	if err := e.WriteZip(t.Context(), &shortWriter{left: whole.Len()}, readme); err != nil {
 		t.Errorf("WriteZip to a writer that takes the whole zip: %v", err)
+	}
+}
+
+// TestExportListsDeletedBlogs: an account's export names each blog the
+// account deleted, whose name Pisati keeps with it, and an account that
+// deleted none has an empty list.
+func TestExportListsDeletedBlogs(t *testing.T) {
+	t.Parallel()
+	w := newBlogWorld(t)
+	w.perAccount(t, "2")
+	alice, bob := w.writer(t, "alice", account.RoleUser), w.writer(t, "bob", account.RoleUser)
+	notes, err := w.blogs.Make(t.Context(), w.sess(t, alice), "notes")
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if err := w.blogs.Delete(t.Context(), w.sess(t, alice), notes.PublicID, "notes"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	deleted := func(value string) []string {
+		e, err := w.accounts.Export(t.Context(), loaded(t, w.sessions, value, "the exporting session"))
+		if err != nil {
+			t.Fatalf("Export: %v", err)
+		}
+		return unzip(t, e).document(t).DeletedBlogs
+	}
+	if got := deleted(alice.value); !slices.Equal(got, []string{"notes"}) {
+		t.Errorf("alice's deleted_blogs = %q, want notes", got)
+	}
+	if got := deleted(bob.value); got == nil || len(got) != 0 {
+		t.Errorf("bob's deleted_blogs = %#v, want an empty list", got)
 	}
 }

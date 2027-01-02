@@ -1162,6 +1162,7 @@ func TestExportReadme(t *testing.T) {
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
 		"still open, your sessions and your security log, with the sign-in method each change was about. " +
 		"editor: the editor you chose for writing, pad or rich. " +
+		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
 		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
 		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
 		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +

@@ -37,10 +37,11 @@ const exportDate = "20060102"
 // exportDocument is account.json, the account's data as its export holds
 // it: its username, public ID, role and state, when it was made, the note
 // it wrote as it applied, left out when it wrote none, its email address,
-// left out when it has none, the names and dates
-// of its passkeys, its editor choice, its link to the site's provider, left out when it has
+// left out when it has none, the names and dates of its passkeys, its
+// editor choice, its link to the site's provider, left out when it has
 // none, the invites it made that still work, its live sessions, its live
-// tokens, and its security log within SecurityLogRetention, oldest first.
+// tokens, the names of the blogs it deleted, and its security log within
+// SecurityLogRetention, oldest first.
 // SecurityLogIntact is false when the log's chain does not hold, as when
 // the database was changed outside Pisati. It holds no secret: no hash,
 // key, code, token, credential ID or public key, and no provider's
@@ -59,6 +60,7 @@ type exportDocument struct {
 	Invites           []exportInvite  `json:"invites"`
 	Sessions          []exportSession `json:"sessions"`
 	Tokens            []exportToken   `json:"tokens"`
+	DeletedBlogs      []string        `json:"deleted_blogs"`
 	SecurityLog       []exportEvent   `json:"security_log"`
 	SecurityLogIntact bool            `json:"security_log_intact"`
 }
@@ -295,7 +297,7 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		Username: acct.Username.String(), PublicID: acct.PublicID.String(), Role: acct.Role.String(),
 		State: acct.State.String(), Created: acct.Created.UTC(),
 		Passkeys: []exportPasskey{}, Invites: []exportInvite{}, Sessions: []exportSession{}, Tokens: []exportToken{},
-		SecurityLog: []exportEvent{},
+		DeletedBlogs: []string{}, SecurityLog: []exportEvent{},
 	}
 	note, err := q.ApplicationNote(ctx, int64(acct.ID))
 	if err != nil {
@@ -326,6 +328,9 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		return exportDocument{}, err
 	}
 	if err := gatherTokens(ctx, q, acct.ID, now, &doc); err != nil {
+		return exportDocument{}, err
+	}
+	if err := gatherDeletedBlogs(ctx, q, acct.ID, &doc); err != nil {
 		return exportDocument{}, err
 	}
 	events, found, err := a.log.allIn(ctx, q, acct.ID)
@@ -447,6 +452,17 @@ func gatherSessions(ctx context.Context, q *storedb.Queries, user auth.UserID, c
 			LastSeen: time.UnixMilli(r.LastSeenAt).UTC(), Current: r.PublicID == current.String(),
 		})
 	}
+	return nil
+}
+
+// gatherDeletedBlogs adds to doc, through q, the name of each blog the
+// account user deleted.
+func gatherDeletedBlogs(ctx context.Context, q *storedb.Queries, user auth.UserID, doc *exportDocument) error {
+	names, err := q.BlogTombstonesOf(ctx, int64(user))
+	if err != nil {
+		return fmt.Errorf("the names of the account's deleted blogs cannot be read from the database: %w", err)
+	}
+	doc.DeletedBlogs = append(doc.DeletedBlogs, names...)
 	return nil
 }
 

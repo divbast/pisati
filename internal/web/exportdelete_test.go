@@ -71,7 +71,8 @@ type webExport struct {
 		LastUsed time.Time `json:"last_used"`
 		Ends     time.Time `json:"ends"`
 	} `json:"tokens"`
-	SecurityLog []struct {
+	DeletedBlogs []string `json:"deleted_blogs"`
+	SecurityLog  []struct {
 		At      time.Time `json:"at"`
 		Kind    string    `json:"kind"`
 		Method  string    `json:"method"`
