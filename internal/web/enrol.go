@@ -319,11 +319,17 @@ func (s *Site) totpPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // showTOTP answers with status and the page that sets up an
-// authenticator app, saying what problems holds.
+// authenticator app, saying what problems holds. StartTOTP refuses while
+// the browser's flow is a passkey's ceremony, which a link on another
+// site must not end; a link of the site's own page, as Sec-Fetch-Site
+// says, is its user's choice, and begins a set-up beside it.
 func (s *Site) showTOTP(w http.ResponseWriter, r *http.Request, status int, problems totpProblems) {
 	sess, _ := SessionFrom(r.Context())
 	flow, _ := flowToken(r, s.flows)
 	setup, c, err := s.enrolment.StartTOTP(r.Context(), sess, flow)
+	if _, refused := errors.AsType[*app.ForbiddenError](err); refused && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+		setup, c, err = s.enrolment.StartTOTP(r.Context(), sess, auth.Token{})
+	}
 	if _, refused := errors.AsType[*app.ForbiddenError](err); refused {
 		redirectTo(w, enrolPath)
 		return
