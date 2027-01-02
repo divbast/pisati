@@ -37,10 +37,12 @@ export function fileEvents(form: HTMLFormElement) {
       return true;
     },
     drop(
-      _view: unknown,
+      view: { readonly dragging: unknown },
       event: Pick<Event, "preventDefault"> & { readonly dataTransfer: Transfer },
     ) {
-      return reject(event.dataTransfer, event);
+      // The editor moves what was dragged from it itself. Chromium can add
+      // the picture's file to an image's drag.
+      return view.dragging === null && reject(event.dataTransfer, event);
     },
   };
 }

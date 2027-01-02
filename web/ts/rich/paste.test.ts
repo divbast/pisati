@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import every from "../../../internal/core/richdoc/testdata/every.json";
 import { markdown } from "./open.ts";
 import { schema } from "./schema.ts";
+import { fileEvents } from "./files.ts";
 import { editing, post } from "./richfixture.ts";
 import { cleanPasted, hasFiles } from "./paste.ts";
 
@@ -280,4 +281,14 @@ it("pastes a spreadsheet's cells when a picture of them comes along", () => {
   expect(editor.state.doc.firstChild?.type.name).toBe("table");
   expect(editor.state.doc.textContent).toBe("NameAgeAnn30");
   expect(form.querySelector("[data-rich-note]")?.textContent).toBe("");
+});
+
+it("leaves the editor's own drag to the editor, file or not", () => {
+  const { form } = editing();
+  const data = new DataTransfer();
+  data.setData("text/html", '<img src="https://i.example/a.png">');
+  data.items.add(new File(["image"], "a.png", { type: "image/png" }));
+  const event = Object.assign(new Event("drop", { cancelable: true }), { dataTransfer: data });
+  expect(fileEvents(form).drop({ dragging: {} }, event)).toBe(false);
+  expect(event.defaultPrevented).toBe(false);
 });
