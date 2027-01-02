@@ -31,23 +31,24 @@ const exportReadme = "This export holds two files."
 // exportedDoc is account.json as the tests read it, strictly: a field it
 // does not name fails the decoding.
 type exportedDoc struct {
-	Username          string             `json:"username"`
-	PublicID          string             `json:"public_id"`
-	Role              string             `json:"role"`
-	State             string             `json:"state"`
-	Editor            string             `json:"editor"`
-	Created           time.Time          `json:"created"`
-	ApplicationNote   string             `json:"application_note"`
-	Passkeys          []exportedPasskey  `json:"passkeys"`
-	Provider          *exportedProvider  `json:"provider"`
-	Invites           []exportedInvite   `json:"invites"`
-	Sessions          []exportedSession  `json:"sessions"`
-	Tokens            []exportedToken    `json:"tokens"`
-	DeletedBlogs      []string           `json:"deleted_blogs"`
-	SecurityLog       []exportedLogEntry `json:"security_log"`
-	Email             *exportedEmail     `json:"email"`
-	SecurityLogIntact bool               `json:"security_log_intact"`
-	LogProvenFrom     time.Time          `json:"security_log_proven_from"`
+	Username          string                 `json:"username"`
+	PublicID          string                 `json:"public_id"`
+	Role              string                 `json:"role"`
+	State             string                 `json:"state"`
+	Editor            string                 `json:"editor"`
+	Created           time.Time              `json:"created"`
+	ApplicationNote   string                 `json:"application_note"`
+	Passkeys          []exportedPasskey      `json:"passkeys"`
+	Provider          *exportedProvider      `json:"provider"`
+	Invites           []exportedInvite       `json:"invites"`
+	Sessions          []exportedSession      `json:"sessions"`
+	Tokens            []exportedToken        `json:"tokens"`
+	Subscriptions     []exportedSubscription `json:"subscriptions"`
+	DeletedBlogs      []string               `json:"deleted_blogs"`
+	SecurityLog       []exportedLogEntry     `json:"security_log"`
+	Email             *exportedEmail         `json:"email"`
+	SecurityLogIntact bool                   `json:"security_log_intact"`
+	LogProvenFrom     time.Time              `json:"security_log_proven_from"`
 }
 
 // exportedPasskey is one passkey of exportedDoc; LastUsed is nil when the
@@ -56,6 +57,13 @@ type exportedPasskey struct {
 	Name     string     `json:"name"`
 	Created  time.Time  `json:"created"`
 	LastUsed *time.Time `json:"last_used"`
+}
+
+// exportedSubscription is one blog the account subscribes to by email.
+type exportedSubscription struct {
+	Blog       string    `json:"blog"`
+	Title      string    `json:"title"`
+	Subscribed time.Time `json:"subscribed"`
 }
 
 // exportedProvider is the link to the site's provider of exportedDoc.

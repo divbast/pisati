@@ -20,6 +20,16 @@ LIMIT sqlc.arg(most);
 -- provider's account at issuer: no row when it is linked to none there.
 SELECT created_at FROM oidc_identities WHERE user_id = ? AND issuer = ?;
 
+-- name: SubscriptionsOf :many
+-- SubscriptionsOf returns the blogs the account user_id gets by email, as
+-- a member who subscribed, the earliest first: each one's name and title,
+-- and when the subscription was confirmed. subscribers_by_user serves it.
+SELECT b.name, b.title, s.confirmed_at
+FROM subscribers AS s
+JOIN blogs AS b ON b.id = s.blog_id
+WHERE s.user_id = sqlc.arg(user_id) AND s.confirmed_at IS NOT NULL
+ORDER BY s.confirmed_at, s.id;
+
 -- name: ExportBlogsOfUser :many
 -- ExportBlogsOfUser returns at most most of the blogs of the account
 -- user_id, oldest first, for its export: each one's settings as its

@@ -719,7 +719,8 @@ func (english) exportReadme() string {
 	return "This export holds account.json, this README and a folder, blogs. account.json has your account's " +
 		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
-		"still open, your sessions and your security log, with the sign-in method each change was about. " +
+		"still open, your sessions, the blogs you subscribe to by email, and your security log, with the sign-in " +
+		"method each change was about. " +
 		"editor: the editor you chose for writing, pad for the plain editor or rich for the rich editor. " +
 		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
 		"security_log_intact says whether your security log is still as Pisati wrote it. If the log was changed " +
