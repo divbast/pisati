@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
@@ -217,12 +218,18 @@ func (t *logTx) acknowledge(ctx context.Context, acct account.Account, by Actor)
 
 // chainFound is what a check of one account's chain found: the account's
 // public ID, whether its chain is broken, and if so the number of the
-// first entry Pisati cannot vouch for. The zero chainFound is a chain
-// that holds, or no account.
+// first entry Pisati cannot vouch for; and the highest number of the
+// entries that are not proven, whether the chain holds or not, as an
+// operator acknowledged that they were changed, 0 for none. The zero
+// chainFound is a chain that holds, or no account.
 type chainFound struct {
 	publicID string
 	broken   bool
 	first    auth.LogSeq
+	unproven auth.LogSeq
+	// provenFrom is when the first entry after those happened, as allIn
+	// finds it among the entries it reads, while the chain holds.
+	provenFrom time.Time
 }
 
 // checkIn checks the chain of user, in the transaction q runs in, reading
@@ -251,7 +258,11 @@ func (l *SecurityLog) checkIn(ctx context.Context, q *storedb.Queries, user auth
 		}
 	}
 	first, broken := check.End()
-	return chainFound{publicID: stored.publicID, broken: broken, first: first}, nil
+	found := chainFound{publicID: stored.publicID, broken: broken, first: first}
+	if stored.head.Acknowledged {
+		found.unproven = stored.head.Swept
+	}
+	return found, nil
 }
 
 // report writes the operator's record of f, a chain that does not hold, as

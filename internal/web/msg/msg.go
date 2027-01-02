@@ -2634,6 +2634,10 @@ func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
 // to make new blogs again.
 func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
 
+// EventUnproven says of an entry of the log that it is not proven, as the
+// log was changed outside Pisati after it was written.
+func EventUnproven(l Lang) string { return l.text().eventUnproven() }
+
 // EventLogAcknowledged tells of the operator acknowledging that the log
 // was changed outside Pisati.
 func EventLogAcknowledged(l Lang) string { return l.text().eventLogAcknowledged() }

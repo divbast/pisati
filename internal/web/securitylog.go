@@ -13,9 +13,11 @@ import (
 // logLine is one entry of the security log as the page lists it, each
 // part in the catalogue's words: what happened, when, from which browser
 // and system, "" for the operator's, which have none, and who did it, "" for
-// events from app servers and ended tokens, which name neither.
+// events from app servers and ended tokens, which name neither; and
+// whether it is not proven.
 type logLine struct {
 	text, when, agent, by string
+	unproven              bool
 }
 
 // logLines returns events, the account's security log, as the page lists
@@ -28,7 +30,7 @@ func (s *Site) logLines(l msg.Lang, events []app.Event) ([]logLine, error) {
 		if err != nil {
 			return nil, err
 		}
-		line := logLine{text: text, when: msg.DateTime(l, e.At)}
+		line := logLine{text: text, when: msg.DateTime(l, e.At), unproven: e.Unproven}
 		switch e.Actor {
 		case app.ActorAccount:
 			// A call using a token or exchanging a code does not come

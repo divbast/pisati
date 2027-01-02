@@ -415,6 +415,9 @@ func (e Event) ofProvider() bool {
 // method-added or method-removed, and the Detail its kind names, who did
 // it, and from which browser and system. The log records no IP address.
 // An operator's action has no browser: its Agent is the zero Agent.
+// Unproven, which only reading the log sets, says that the operator
+// acknowledged that the log was changed outside Pisati after e: e may not
+// be as Pisati wrote it.
 type Event struct {
 	At     time.Time
 	Kind   EventKind
@@ -423,6 +426,8 @@ type Event struct {
 	Detail EventDetail
 	Actor  Actor
 	Agent  auth.Agent
+
+	Unproven bool
 }
 
 // check returns an error unless e is an event that the log records, as
@@ -802,8 +807,8 @@ func nullable(s string) sql.NullString {
 // returns the events all the same, writing nothing: the operator hears of
 // a broken chain from CheckChains, once a day, however often the page is
 // viewed. But it leaves out those it cannot read at or after
-// the first entry the chain cannot vouch for, as someone may have changed
-// them. An event it cannot read that the chain vouches for, while it holds
+// the first entry the chain cannot vouch for, and those not proven, as
+// someone may have changed them. An event it cannot read that the chain vouches for, while it holds
 // or before its first bad entry, is an error, as Pisati wrote it, and
 // writes none such.
 // An account with no events, or no account, has an empty log.
@@ -836,13 +841,17 @@ func (l *SecurityLog) List(ctx context.Context, user auth.UserID) ([]Event, erro
 // readable returns the events rows hold, in their order, as a check of
 // their account's chain found it: while the chain is broken it leaves out
 // a row it cannot read at or after the first entry the chain cannot vouch
-// for, as someone may have changed it; any other row it cannot read is an
-// error, as Pisati wrote it, and writes none such.
+// for, as someone may have changed it, and it always leaves out one it
+// cannot read among those that are not proven, the others of which it
+// marks Unproven; any other row it cannot read is an error, as Pisati
+// wrote it, and writes none such.
 func readable(rows []storedb.AllSecurityEventsRow, found chainFound) ([]Event, error) {
 	events := make([]Event, 0, len(rows))
 	for _, r := range rows {
 		e, err := eventOf(r)
-		if err != nil && found.broken && auth.LogSeq(r.Seq) >= found.first {
+		seq := auth.LogSeq(r.Seq)
+		e.Unproven = seq <= found.unproven
+		if err != nil && (e.Unproven || found.broken && seq >= found.first) {
 			continue
 		}
 		if err != nil {
@@ -871,6 +880,11 @@ func (l *SecurityLog) allIn(ctx context.Context, q *storedb.Queries, user auth.U
 	events, err := readable(rows, found)
 	if err != nil {
 		return nil, chainFound{}, err
+	}
+	for _, r := range rows {
+		if !found.broken && found.unproven > 0 && auth.LogSeq(r.Seq) == found.unproven+1 {
+			found.provenFrom = time.UnixMilli(r.At).UTC()
+		}
 	}
 	return events, found, nil
 }

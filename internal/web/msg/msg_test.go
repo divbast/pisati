@@ -1163,7 +1163,9 @@ func TestExportReadme(t *testing.T) {
 		"still open, your sessions and your security log, with the sign-in method each change was about. " +
 		"editor: the editor you chose for writing, pad or rich. " +
 		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
-		"security_log_intact says whether your security log is still as Pisati wrote it. It holds no passwords, " +
+		"security_log_intact says whether your security log is still as Pisati wrote it. If the log was changed " +
+		"outside Pisati and the site's operator has confirmed this, security_log_proven_from says from when the log " +
+		"is proven again. Each entry before that time has unproven: true. It holds no passwords, " +
 		"codes or keys. blogs has a folder for each of your blogs. In it, blog.json has the blog's settings, without " +
 		"its password, and style.css its custom CSS. Its posts are in posts and its pages in pages, one Markdown " +
 		"file each, in every state: draft, scheduled and published. Each file starts with a block between two --- " +
@@ -1918,6 +1920,7 @@ func TestAddressEventTextsApproved(t *testing.T) {
 		"EventAddressReported": {msg.EventAddressReported(en), "Email change reported as not yours, and undone"},
 		"EventPasswordReset":   {msg.EventPasswordReset(en), "Password reset with an emailed link"},
 		"EventNewBlogsAllowed": {msg.EventNewBlogsAllowed(en), "New blogs allowed again"},
+		"EventUnproven":        {msg.EventUnproven(en), "Not proven"},
 		"EventLogAcknowledged": {msg.EventLogAcknowledged(en), "This log was changed outside Pisati. Entries before this one are not proven"},
 	} {
 		if c.got != c.want {

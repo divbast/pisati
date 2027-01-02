@@ -47,6 +47,7 @@ type exportedDoc struct {
 	SecurityLog       []exportedLogEntry `json:"security_log"`
 	Email             *exportedEmail     `json:"email"`
 	SecurityLogIntact bool               `json:"security_log_intact"`
+	LogProvenFrom     time.Time          `json:"security_log_proven_from"`
 }
 
 // exportedPasskey is one passkey of exportedDoc; LastUsed is nil when the
@@ -98,14 +99,15 @@ type exportedToken struct {
 
 // exportedLogEntry is one event of exportedDoc's security log.
 type exportedLogEntry struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Method  string    `json:"method"`
-	Factor  string    `json:"factor"`
-	Detail  string    `json:"detail"`
-	Actor   string    `json:"actor"`
-	Browser string    `json:"browser"`
-	System  string    `json:"system"`
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind"`
+	Method   string    `json:"method"`
+	Factor   string    `json:"factor"`
+	Detail   string    `json:"detail"`
+	Actor    string    `json:"actor"`
+	Browser  string    `json:"browser"`
+	System   string    `json:"system"`
+	Unproven bool      `json:"unproven"`
 }
 
 // unzipped is an export as its zip holds it: the zip's own bytes, and
@@ -518,6 +520,35 @@ func TestExportLeavesOutAnEventItCannotRead(t *testing.T) {
 		if e.Kind == "role-changed" {
 			t.Error("the export holds the event it cannot read")
 		}
+	}
+}
+
+// TestExportOfAnAcknowledgedLog: once the operator acknowledged a changed
+// log, the export marks each entry from before as not proven, leaves out
+// one it cannot read, and says from when the log is proven again.
+func TestExportOfAnAcknowledgedLog(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := w.fiveEvents(t)
+	exec(t, w.store, `UPDATE security_events SET kind = 'role-changed' WHERE user_id = ? AND seq = 3`, a.ID)
+	w.clock.set(w.clock.now().Add(time.Hour))
+	acknowledged := w.clock.now()
+	if !w.acknowledge(t, a) {
+		t.Fatal("the changed log was not acknowledged")
+	}
+	doc := w.export(t, renew(t, w.sessions, a.ID).Value).document(t)
+	if doc.SecurityLogIntact {
+		t.Error("security_log_intact is true while entries are not proven")
+	}
+	if !doc.LogProvenFrom.Equal(acknowledged) {
+		t.Errorf("security_log_proven_from = %v, want the acknowledgement's time, %v", doc.LogProvenFrom, acknowledged)
+	}
+	var unproven []bool
+	for _, e := range doc.SecurityLog {
+		unproven = append(unproven, e.Unproven)
+	}
+	if want := []bool{true, true, true, true, false, false}; !slices.Equal(unproven, want) {
+		t.Errorf("unproven = %v, want %v: the four old entries it can read, the acknowledgement and the export", unproven, want)
 	}
 }
 

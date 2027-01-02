@@ -265,6 +265,32 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 	}
 }
 
+// TestLogPageMarksUnprovenEntries: once the operator acknowledged a changed
+// log, the page says of each entry from before that it is not proven.
+func TestLogPageMarksUnprovenEntries(t *testing.T) {
+	t.Parallel()
+
+	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	clock := newTestClock(at)
+	p := newPisati(t, options{clock: clock.now})
+	vic := p.account("vic", account.RoleUser)
+	p.storeEvents(vic, at.Add(time.Minute), []loggedEvent{{kind: "exported", actor: "operator-cli"}})
+	clock.set(at.Add(time.Hour))
+	if did, err := p.accounts.AcknowledgeLog(t.Context(), app.ActorOperatorCLI, vic.Username); err != nil || !did {
+		t.Fatalf("AcknowledgeLog = %v, %v", did, err)
+	}
+	_, doc := p.page("/account", http.StatusOK, p.signIn(vic, auth.MethodPasskey, firefoxOnMac))
+	lines := logLines(t, doc)
+	if len(lines) != 3 {
+		t.Fatalf("the log has the lines %q, want 3", lines)
+	}
+	for i, line := range lines {
+		if got := strings.HasSuffix(line, " | Not proven"); got != (i > 0) {
+			t.Errorf("line %d is %q; only those before the acknowledgement are not proven", i, line)
+		}
+	}
+}
+
 // TestLogPageShowsTheNewest200: of 201 entries, the page lists the newest
 // 200, the newest first.
 func TestLogPageShowsTheNewest200(t *testing.T) {

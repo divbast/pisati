@@ -43,7 +43,10 @@ const exportDate = "20060102"
 // tokens, the names of the blogs it deleted, and its security log within
 // SecurityLogRetention, oldest first.
 // SecurityLogIntact is false when the log's chain does not hold, as when
-// the database was changed outside Pisati. It holds no secret: no hash,
+// the database was changed outside Pisati, and while it holds an entry
+// that is not proven, as the operator acknowledged such a change: then
+// LogProvenFrom is when the first entry after those happened, left out
+// when the chain does not hold again. It holds no secret: no hash,
 // key, code, token, credential ID or public key, and no provider's
 // account ID. Every time is in UTC.
 type exportDocument struct {
@@ -63,6 +66,7 @@ type exportDocument struct {
 	DeletedBlogs      []string        `json:"deleted_blogs"`
 	SecurityLog       []exportEvent   `json:"security_log"`
 	SecurityLogIntact bool            `json:"security_log_intact"`
+	LogProvenFrom     time.Time       `json:"security_log_proven_from,omitzero"`
 }
 
 // exportEmail is the account's email address as its export holds it: its
@@ -132,16 +136,18 @@ type exportToken struct {
 // each value as the database spells it: when, what, the method of a
 // sign-in, the sign-in method a change added or removed, the detail its
 // kind names, who did it, and the browser and system of an event the
-// account made. A value the event has none of is left out.
+// account made, and that it is not proven, for one that is not. A value
+// the event has none of is left out.
 type exportEvent struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Method  string    `json:"method,omitempty"`
-	Factor  string    `json:"factor,omitempty"`
-	Detail  string    `json:"detail,omitempty"`
-	Actor   string    `json:"actor"`
-	Browser string    `json:"browser,omitempty"`
-	System  string    `json:"system,omitempty"`
+	At       time.Time `json:"at"`
+	Kind     string    `json:"kind"`
+	Method   string    `json:"method,omitempty"`
+	Factor   string    `json:"factor,omitempty"`
+	Detail   string    `json:"detail,omitempty"`
+	Actor    string    `json:"actor"`
+	Browser  string    `json:"browser,omitempty"`
+	System   string    `json:"system,omitempty"`
+	Unproven bool      `json:"unproven,omitempty"`
 }
 
 // DataExport is an account's export, as Export began it: account.json,
@@ -338,11 +344,14 @@ func (a *Accounts) gather(ctx context.Context, q *storedb.Queries, ops *opLog, a
 		return exportDocument{}, err
 	}
 	ops.add(func(ctx context.Context) { a.log.report(ctx, found) })
-	doc.SecurityLogIntact = !found.broken
+	doc.SecurityLogIntact, doc.LogProvenFrom = !found.broken, found.provenFrom
 	for _, e := range events {
 		x := exportEvent{
 			At: e.At.UTC(), Kind: e.Kind.String(), Method: e.Method.String(), Factor: e.Factor.String(),
-			Detail: e.Detail.String(), Actor: e.Actor.String(),
+			Detail: e.Detail.String(), Actor: e.Actor.String(), Unproven: e.Unproven,
+		}
+		if e.Unproven {
+			doc.SecurityLogIntact = false
 		}
 		// The command line has no browser: the log records one for the
 		// account's own events alone.
