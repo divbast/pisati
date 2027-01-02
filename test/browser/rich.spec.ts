@@ -42,6 +42,9 @@ test("the first autosave and an explicit save keep the rich editor", async ({ pa
   await page.keyboard.insertText("Water");
   await expect(editor(page).locator("strong")).toHaveText("Water");
   await saved;
+  // The first autosave gives the post its address, once the page has
+  // read the answer. A reload before that opens a new, empty post.
+  await expect(page).toHaveURL(/\/posts\/[a-z2-7]+\/edit$/u);
   await page.reload();
   await expect(editor(page).locator("strong")).toHaveText("Water");
   await send(page, "save");
@@ -279,6 +282,7 @@ test("a rich post keeps its formatting through autosave, reload and publication"
   await dialog.getByRole("button", { name: "Insert" }).click();
   await expect(area.locator("table")).toBeVisible();
   await saved;
+  await expect(page).toHaveURL(/\/posts\/[a-z2-7]+\/edit$/u);
   await page.reload();
   await expect(area.locator("h2")).toHaveText("At the river");
   await expect(area.locator("strong")).toHaveText("High water");
