@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -829,7 +830,13 @@ var everyKind = []kindCase{
 	{kind: mail.KindReplyToConfirm, token: `SELECT token FROM blog_reply_to`, setUp: func(t *testing.T, w *mailWorld) app.OutboxMessage {
 		blog := w.blog(t, anaOf(t, w), mail.FormatText)
 		w.pendingReplyTo(t, blog, "ana@example.org")
-		return app.OutboxMessage{Kind: mail.KindReplyToConfirm, Blog: blog}
+		addr, err := mailkit.ParseAddress("ana@example.org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.OutboxMessage{
+			Kind: mail.KindReplyToConfirm, Blog: blog, Detail: hex.EncodeToString(w.mailKeys(t).AddressLookup(addr)),
+		}
 	}},
 }
 
@@ -1127,6 +1134,41 @@ func TestDispatchDropsSuspendedBlogs(t *testing.T) {
 			w, _ := newMailWorldAt(t)
 			w.put(t, everyKind[slices.IndexFunc(everyKind, func(c kindCase) bool { return c.kind == kind })].setUp(t, w))
 			w.exec(t, `UPDATE blogs SET standing = 'suspended'`)
+			f := &fakeRelay{}
+			if err := dispatch(t, w.worker(t, f, "relay.example", 465)); err != nil {
+				t.Fatalf("Work: %v", err)
+			}
+			if len(f.sent) != 0 {
+				t.Errorf("sent %d messages, want none", len(f.sent))
+			}
+			if n := w.outbox(t); n != 0 {
+				t.Errorf("%d messages wait, want none", n)
+			}
+		})
+	}
+}
+
+// TestDispatchDropsClosedSubscriptions: the confirmation of a subscription
+// that waits while its blog stops offering subscriptions by address is
+// deleted unsent.
+func TestDispatchDropsClosedSubscriptions(t *testing.T) {
+	t.Parallel()
+	for _, closed := range []string{
+		`UPDATE blogs SET mail_on = 0`,
+		`UPDATE blogs SET visibility = 'private'`,
+		`UPDATE site_settings SET subscriptions = 0`,
+		`UPDATE site_settings SET members_only = 1`,
+	} {
+		t.Run(closed, func(t *testing.T) {
+			t.Parallel()
+			w, _ := newMailWorldAt(t)
+			w.put(t, everyKind[slices.IndexFunc(everyKind, func(c kindCase) bool {
+				return c.kind == mail.KindSubscribeConfirm
+			})].setUp(t, w))
+			if n := w.outbox(t); n != 1 {
+				t.Fatalf("%d messages wait before the change, want the confirmation", n)
+			}
+			w.exec(t, closed)
 			f := &fakeRelay{}
 			if err := dispatch(t, w.worker(t, f, "relay.example", 465)); err != nil {
 				t.Fatalf("Work: %v", err)

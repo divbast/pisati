@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -142,15 +143,15 @@ type MailText interface {
 	Admin(site, subject, text string) (MailParts, error)
 }
 
-// DispatchDeps is what NewDispatchWorker builds a DispatchWorker from,
-// each required: the store whose outbox it sends; Keys, which open the
+// DispatchDeps is what NewDispatchWorker builds a DispatchWorker from, each
+// required: the store whose outbox it sends; Keys, which open the
 // addresses; MailKeys, under which the unsubscribe link of a test of a
-// newsletter is made; Relay; Pacer, the site's one budget of messages;
-// Text, which writes each message; Mail, how the site sends mail; Mode,
-// the site's mode, which says where a post's address is; Jobs, which
-// queues the worker's next run (jobs.Running in Pisati); Clock; Rand, the
-// source of tokens, Message-IDs and the backoff's jitter (crypto/rand's
-// Reader in Pisati); and Log, the operator's log.
+// newsletter is made, and a reply-to address is known again; Relay; Pacer,
+// the site's one budget of messages; Text, which writes each message; Mail,
+// how the site sends mail; Mode, the site's mode, which says where a post's
+// address is; Jobs, which queues the worker's next run (jobs.Running in
+// Pisati); Clock; Rand, the source of tokens, Message-IDs and the backoff's
+// jitter (crypto/rand's Reader in Pisati); and Log, the operator's log.
 type DispatchDeps struct {
 	Store    *store.Store
 	Keys     *crypto.Keyring
@@ -552,6 +553,11 @@ func (w *DispatchWorker) build(ctx context.Context, q *storedb.Queries, k mail.K
 	clear(plain)
 	if err != nil {
 		return prepared{}, false, unbuildablef("an address in the database is not one, %s: %w", bug, err)
+	}
+	if k == mail.KindReplyToConfirm && row.Detail != hex.EncodeToString(w.d.MailKeys.AddressLookup(addr)) {
+		// The writer has changed the address since: the new one has a
+		// message of its own.
+		return prepared{}, false, nil
 	}
 	var b builder
 	switch k.Group() {

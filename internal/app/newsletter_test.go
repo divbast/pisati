@@ -594,6 +594,7 @@ func TestReplyToConfirm(t *testing.T) {
 	exec(t, w.s, `UPDATE blog_reply_to SET token = ?, expires_at = ? WHERE blog_id = ?`, digest,
 		w.now().Add(app.ReplyToLinkLife).UnixMilli(), int64(ana.blog.ID))
 
+	w.publicBlog(t, ana)
 	envelope := func(what string) string {
 		t.Helper()
 		exec(t, w.s, `DELETE FROM mail_outbox`)
@@ -705,4 +706,26 @@ func (*newsWorld) fmtNull(n sql.NullInt64) string {
 		return "null"
 	}
 	return time.UnixMilli(n.Int64).UTC().Format(time.RFC3339)
+}
+
+// TestReplyToConfirmationKeepsItsAddress: a confirmation that waits while
+// the writer changes the reply-to address does not go to the new one,
+// which gets its own alone.
+func TestReplyToConfirmationKeepsItsAddress(t *testing.T) {
+	t.Parallel()
+	w := newNewsWorld(t)
+	ana := w.writer(t, "ana", account.RoleUser)
+	w.publicBlog(t, ana)
+	for _, address := range []string{"a@example.org", "b@example.org"} {
+		form := offered()
+		form.ReplyTo = address
+		w.save(t, ana, form)
+	}
+	f := &fakeRelay{}
+	if err := dispatch(t, w.mail.worker(t, f, "relay.example", 465)); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if got := f.sentTo(); !slices.Equal(got, []string{"reply-to-confirm b@example.org"}) {
+		t.Errorf("sent %v, want one message, to b@example.org", got)
+	}
 }

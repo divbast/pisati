@@ -6,6 +6,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -406,13 +407,16 @@ func (n *Newsletter) saveReplyTo(ctx context.Context, q *storedb.Queries, ops *o
 	// The window decides whether a link goes, for an address that waits as
 	// for a new one: a link that was held back goes once the window has
 	// passed, and the one that was sent is left working until then.
-	w, err := openWindow(ctx, q, mail.WindowReplyTo, n.d.Keys.AddressLookup(addr), now)
+	lookup := n.d.Keys.AddressLookup(addr)
+	w, err := openWindow(ctx, q, mail.WindowReplyTo, lookup, now)
 	if err != nil {
 		return err
 	}
 	if w.admits() {
 		w.take()
-		if err := n.d.Mail.queue(ctx, q, ops, OutboxMessage{Kind: mail.KindReplyToConfirm, Blog: blogID}); err != nil {
+		if err := n.d.Mail.queue(ctx, q, ops, OutboxMessage{
+			Kind: mail.KindReplyToConfirm, Blog: blogID, Detail: hex.EncodeToString(lookup),
+		}); err != nil {
 			return err
 		}
 	}
