@@ -235,6 +235,7 @@ var messages = map[string]func(msg.Lang) string{
 	"DiffRemoved":            msg.DiffRemoved,
 	"DiffAdded":              msg.DiffAdded,
 	"NoChanges":              msg.NoChanges,
+	"OnlySpacingChanged":     msg.OnlySpacingChanged,
 	"RestoreButton":          msg.RestoreButton,
 	"RestoreHint":            msg.RestoreHint,
 	"LandingSignIn":          msg.LandingSignIn,
@@ -1507,9 +1508,12 @@ func TestHistoryTextsApproved(t *testing.T) {
 		"CompareTitle":      {msg.CompareTitle(en, "D"), "Changes since D"},
 		"DiffRemoved":       {msg.DiffRemoved(en), "Removed"},
 		"DiffAdded":         {msg.DiffAdded(en), "Added"},
-		"NoChanges":         {msg.NoChanges(en), "This version is the same as the current text."},
-		"RestoreButton":     {msg.RestoreButton(en), "Restore this version"},
-		"RestoreHint":       {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
+		"OnlySpacingChanged": {
+			msg.OnlySpacingChanged(en), "Only blank lines or line endings are different. The words are the same.",
+		},
+		"NoChanges":     {msg.NoChanges(en), "This version is the same as the current text."},
+		"RestoreButton": {msg.RestoreButton(en), "Restore this version"},
+		"RestoreHint":   {msg.RestoreHint(en), "Restoring puts this text in the editor. Nothing changes for readers until you publish."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)

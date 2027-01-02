@@ -1823,6 +1823,10 @@ func DiffRemoved(l Lang) string { return l.text().diffRemoved() }
 // for a screen reader.
 func DiffAdded(l Lang) string { return l.text().diffAdded() }
 
+// OnlySpacingChanged says a version's text differs from the current text
+// in blank lines or line endings alone.
+func OnlySpacingChanged(l Lang) string { return l.text().onlySpacingChanged() }
+
 // NoChanges says a version's text is the current text.
 func NoChanges(l Lang) string { return l.text().noChanges() }
 

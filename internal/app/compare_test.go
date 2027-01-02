@@ -104,6 +104,7 @@ func stillClock() time.Time { return time.Unix(0, 0) }
 func TestCompareWords(t *testing.T) {
 	t.Parallel()
 
+	const spacing = "one more blank line"
 	long := "The quick brown fox jumps over the lazy dog, and then it runs far away into the hills, where " +
 		"nobody ever sees it again."
 	for name, tc := range map[string]struct {
@@ -167,6 +168,10 @@ func TestCompareWords(t *testing.T) {
 			old: "One.\n\nTwo.", now: "One.\n\nTwo.",
 			want: [][]part{{{kind: app.DiffSame}, {app.DiffSame, "One."}}, {{kind: app.DiffSame}, {app.DiffSame, "Two."}}},
 		},
+		spacing: {
+			old: "a\n\nb", now: "a\n\n\nb",
+			want: [][]part{{{kind: app.DiffSame}, {app.DiffSame, "a"}}, {{kind: app.DiffSame}, {app.DiffSame, "b"}}},
+		},
 		"both empty": {old: "", now: "", want: [][]part{}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -178,6 +183,9 @@ func TestCompareWords(t *testing.T) {
 			wantSides(t, name, c, tc.old, tc.now)
 			if got := c.Same(); got != (tc.old == tc.now) {
 				t.Errorf("Compare(%q, %q).Same() = %t", tc.old, tc.now, got)
+			}
+			if got := c.SpacingOnly(); got != (name == spacing) {
+				t.Errorf("Compare(%q, %q).SpacingOnly() = %t", tc.old, tc.now, got)
 			}
 		})
 	}

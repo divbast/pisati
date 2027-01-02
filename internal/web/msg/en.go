@@ -1122,8 +1122,12 @@ func (english) compareLink() string               { return "Compare with now" }
 func (english) compareTitle(d string) string      { return "Changes since " + d }
 func (english) diffRemoved() string               { return "Removed" }
 func (english) diffAdded() string                 { return "Added" }
-func (english) noChanges() string                 { return "This version is the same as the current text." }
-func (english) restoreButton() string             { return "Restore this version" }
+func (english) onlySpacingChanged() string {
+	return "Only blank lines or line endings are different. The words are the same."
+}
+
+func (english) noChanges() string     { return "This version is the same as the current text." }
+func (english) restoreButton() string { return "Restore this version" }
 
 func (english) restoreHint() string {
 	return "Restoring puts this text in the editor. Nothing changes for readers until you publish."
