@@ -302,6 +302,11 @@ func TestFormOnlyWhenOffered(t *testing.T) {
 		}
 	}
 	_, doc := p.page("/ana/hello", http.StatusOK)
+	for _, f := range subscribeForms(doc) { // the post's and the footer's
+		if name, ok := attr(f, "aria-labelledby"); ok {
+			t.Errorf("a subscribe form is a region named by %q; a page with two would have two of one name", name)
+		}
+	}
 	body := one(t, byAttr(doc, "div", "class", "post-body"), "post bodies")
 	if n := len(subscribeForms(body)); n != 1 {
 		t.Errorf("the post shows %d subscribe forms where it marks one, want 1", n)
