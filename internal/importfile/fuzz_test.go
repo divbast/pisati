@@ -100,8 +100,19 @@ func FuzzTags(f *testing.F) {
 			prefix += "\n\n"
 		}
 		added, ok := strings.CutPrefix(d.Text, prefix)
+		if !ok {
+			// Open code is closed first, by a fence on a line of its own.
+			var fence string
+			added, ok = strings.CutPrefix(d.Text, strings.TrimRight(read, "\n")+"\n")
+			fence, added, _ = strings.Cut(added, "\n\n")
+			ok = ok && len(fence) >= 3 && (strings.Trim(fence, "`") == "" || strings.Trim(fence, "~") == "")
+		}
 		if !ok || added == "" {
-			t.Fatalf("text = %q; want %q followed by hashtags", d.Text, prefix)
+			t.Fatalf("text = %q; want %q, or its open code closed, followed by hashtags", d.Text, prefix)
+		}
+		held, err := in(d.Text, d.Font)
+		if err != nil {
+			t.Fatal(err)
 		}
 		for word := range strings.SplitSeq(added, " ") {
 			name, ok := strings.CutPrefix(word, "#")
@@ -114,6 +125,11 @@ func FuzzTags(f *testing.F) {
 			}
 			if len(got) != 1 || render.TagKey(got[0]) != render.TagKey(name) {
 				t.Errorf("added word %q gives tags %q; want one matching hashtag", word, got)
+			}
+			if len(held) < render.MaxTags && !slices.ContainsFunc(held, func(tag string) bool {
+				return render.TagKey(tag) == render.TagKey(name)
+			}) {
+				t.Errorf("text = %q holds the tags %q, and not the added %q", d.Text, held, name)
 			}
 		}
 	})
