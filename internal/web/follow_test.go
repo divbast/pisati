@@ -46,8 +46,8 @@ func followLimiter(t *testing.T, rate float64, burst int) *httpx.Limiter {
 }
 
 // wantContinue fails the test unless rec is the page that holds one link,
-// "Continue to your server", to href: 200, with no Location, no script and
-// nothing kept by a cache.
+// "Continue to your server", to href, in the frame of ann's blog, under
+// its title: 200, with no Location, no script and nothing kept by a cache.
 func wantContinue(t *testing.T, rec *httptest.ResponseRecorder, href string) {
 	t.Helper()
 	if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" {
@@ -71,6 +71,12 @@ func wantContinue(t *testing.T, rec *httptest.ResponseRecorder, href string) {
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") {
 		t.Errorf("policy %q does not keep form-action 'self'", csp)
+	}
+	if h := text(one(t, all(doc, "h1"), "headings")); h != "Ann" {
+		t.Errorf("the heading is %q, want the blog's title", h)
+	}
+	if n := len(classed(doc, "blog-frame")); n != 1 {
+		t.Errorf("%d blog frames, want the page in the blog's", n)
 	}
 }
 
@@ -147,8 +153,12 @@ func TestFollowFormRefusesBadTemplates(t *testing.T) {
 				t.Fatalf("POST /_/follow = %d, Location %q; want 200 and none", rec.Code, rec.Header().Get("Location"))
 			}
 			l := msg.English
-			got := text(mainOf(t, parse(t, rec)))
-			for _, want := range []string{msg.FollowManualTitle(l, "ann"), msg.FollowManualBody(l, blogHandle), msg.FollowManualBack(l)} {
+			doc := parse(t, rec)
+			if n := len(classed(doc, "blog-frame")); n != 1 {
+				t.Errorf("%d blog frames, want the page in the blog's", n)
+			}
+			got := text(mainOf(t, doc))
+			for _, want := range []string{msg.FollowManualTitle(l, "Ann"), msg.FollowManualBody(l, blogHandle), msg.FollowManualBack(l)} {
 				if !strings.Contains(got, want) {
 					t.Errorf("the fallback page = %q, lacks %q", got, want)
 				}
