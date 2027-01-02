@@ -86,7 +86,7 @@ type Exchange struct {
 }
 
 // Observer is told of each connection and exchange, from the goroutine
-// serving it. Its methods must be safe for concurrent use and must not
+// serving it, and of each error accepting one. Its methods must be safe for concurrent use and must not
 // block.
 type Observer interface {
 	// Opened is a connection accepted within the cap.
@@ -97,6 +97,9 @@ type Observer interface {
 	Refused()
 	// Done is the exchange on a connection, once it has ended.
 	Done(ctx context.Context, e Exchange)
+	// AcceptFailed is an error accepting a connection that Serve takes as
+	// passing: it accepts again after wait.
+	AcceptFailed(err error, wait time.Duration)
 }
 
 // Messages are the texts of the errors the server writes itself. Each is
@@ -240,7 +243,8 @@ const (
 // own, until ln is closed. It returns nil once Shutdown has begun, ln
 // closed, and otherwise the error that closed ln. Any accept error other
 // than net.ErrClosed, such as running out of file descriptors, passes:
-// Serve waits a short, growing time and accepts again, until Shutdown.
+// Serve tells the Observer, waits a short, growing time and accepts again,
+// until Shutdown.
 func (s *Server) Serve(ln net.Listener) error {
 	s.mu.Lock()
 	if s.stopping {
@@ -262,6 +266,7 @@ func (s *Server) Serve(ln net.Listener) error {
 				s.mu.Unlock()
 				return fmt.Errorf("gopherserver: accept: %w", err)
 			}
+			s.o.Observer.AcceptFailed(err, retry)
 			select {
 			case <-time.After(retry):
 			case <-s.stopped:

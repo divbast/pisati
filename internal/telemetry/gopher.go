@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"strconv"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -44,7 +45,8 @@ const noRequest = "none"
 // connections open, in pisati.gopher.connections; and it counts the
 // refusals by the cap that refused them, in pisati.gopher.refusals:
 // connections, for the observer's Refused, and searches, for Busy. It logs
-// one record for each request, and one more for a handler's panic.
+// one record for each request, one more for a handler's panic, and one for
+// each error that kept a connection from being accepted.
 //
 // No instrument and no record holds a request's search words, which the
 // server never passes on, nor any part of a request it could not read:
@@ -127,6 +129,14 @@ func (g Gopher) Refused() {
 // Busy counts a search refused, over the cap of searches at once.
 func (g Gopher) Busy() {
 	g.refusals.Add(context.Background(), 1, g.bySearches)
+}
+
+// AcceptFailed logs err, which kept a new connection from being accepted,
+// and the wait before the next try. No instrument counts it: a process out
+// of file descriptors cannot serve /metrics either.
+func (g Gopher) AcceptFailed(err error, wait time.Duration) {
+	g.log.Error("a new gopher connection could not be accepted, so Pisati waits and tries again",
+		"wait", wait.String(), "error", err.Error())
 }
 
 // Done records the exchange e: it counts and times it, logs it with its

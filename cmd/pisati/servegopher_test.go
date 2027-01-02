@@ -429,6 +429,7 @@ func (quietObserver) Opened()                                     {}
 func (quietObserver) Closed()                                     {}
 func (quietObserver) Refused()                                    {}
 func (quietObserver) Done(context.Context, gopherserver.Exchange) {}
+func (quietObserver) AcceptFailed(error, time.Duration)           {}
 
 // otlpCollector is a stand-in OTLP/HTTP collector: it keeps the body of
 // every export serve sends it.
