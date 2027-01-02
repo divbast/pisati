@@ -96,7 +96,7 @@ templ adminBlogContent(l msg.Lang, v adminBlogView) {
 			} else {
 				<ul class="admin-list">
 					for _, p := range v.b.Posts {
-						<li><a href={ templ.SafeURL(adminPostPath(v.b.Row.Name, p.ID)) }>{ p.Title }</a></li>
+						<li><a href={ templ.SafeURL(adminPostPath(v.b.Row.Name, p.ID)) }>{ shownTitle(p.Title) }</a></li>
 					}
 				</ul>
 			}

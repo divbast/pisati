@@ -185,12 +185,13 @@ func hitDate(h app.Hit) (string, string) {
 	return msg.DateTimeIn(msg.English, h.Date), h.Date.Format(time.RFC3339)
 }
 
-// hitTitle returns the title h is shown by: its own, Untitled for none.
-func hitTitle(h app.Hit) string {
-	if h.Title == "" {
+// shownTitle returns what a post whose title is title is shown by: its
+// title, Untitled for none.
+func shownTitle(title string) string {
+	if title == "" {
 		return msg.Untitled(msg.English)
 	}
-	return h.Title
+	return title
 }
 
 // searchLimited serves r through the search limiter, with next.
@@ -235,7 +236,7 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 	v := searchViewOf(asked, res, action, func(h app.Hit) searchResultView {
 		date, datetime := hitDate(h)
 		return searchResultView{
-			title: hitTitle(h), href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: h.Slug}),
+			title: shownTitle(h.Title), href: address.Path(s.mode, address.Post{Blog: a.Blog, Slug: h.Slug}),
 			date: date, datetime: datetime, snippet: h.Snippet,
 		}
 	})
@@ -276,7 +277,7 @@ func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 	v := searchViewOf(asked, res, action, func(h app.Hit) searchResultView {
 		date, datetime := hitDate(h)
 		return searchResultView{
-			title: hitTitle(h), href: address.Path(s.mode, address.Post{Blog: h.Blog, Slug: h.Slug}),
+			title: shownTitle(h.Title), href: address.Path(s.mode, address.Post{Blog: h.Blog, Slug: h.Slug}),
 			blogTitle: msg.ReaderIn(l, h.BlogTitle), blogHref: address.Path(s.mode, address.BlogHome{Blog: h.Blog}),
 			date: date, datetime: datetime, snippet: h.Snippet,
 		}
@@ -318,7 +319,7 @@ func (s *Site) ownSearch(w http.ResponseWriter, r *http.Request) {
 	v := searchViewOf(asked, res, ownSearchPath, func(h app.Hit) searchResultView {
 		date, datetime := hitDate(h)
 		rv := searchResultView{
-			title: hitTitle(h), href: padPath(h.Post), blogTitle: h.BlogTitle, state: stateText(h.State),
+			title: shownTitle(h.Title), href: padPath(h.Post), blogTitle: h.BlogTitle, state: stateText(h.State),
 			date: date, datetime: datetime, snippet: h.Snippet,
 		}
 		if h.Kind == post.KindPage {

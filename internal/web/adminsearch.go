@@ -156,7 +156,7 @@ func (s *Site) searchPosts(r *http.Request, v *adminSearchView, page address.Pag
 	for _, h := range res.Hits {
 		date, datetime := hitDate(h)
 		v.posts = append(v.posts, searchResultView{
-			title: hitTitle(h), href: adminPostPath(h.Blog, h.Post), blogTitle: h.BlogTitle,
+			title: shownTitle(h.Title), href: adminPostPath(h.Blog, h.Post), blogTitle: h.BlogTitle,
 			date: date, datetime: datetime, snippet: h.Snippet, lang: h.Lang, dir: h.Dir.String(), titled: h.Title != "",
 		})
 	}

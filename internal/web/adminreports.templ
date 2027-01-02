@@ -83,7 +83,7 @@ templ reportContent(l msg.Lang, v reportView) {
 			for _, p := range v.item.Posts {
 				<li>
 					if p.Readable {
-						<a href={ templ.SafeURL(adminPostPath(v.item.Blog.Name, p.ID)) }>{ p.Title }</a>
+						<a href={ templ.SafeURL(adminPostPath(v.item.Blog.Name, p.ID)) }>{ shownTitle(p.Title) }</a>
 					} else {
 						{ msg.AdminReportUnreadable(l) }
 					}

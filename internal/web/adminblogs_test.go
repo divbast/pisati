@@ -148,6 +148,34 @@ func TestAdminPostPage(t *testing.T) {
 	}
 }
 
+// TestUntitledPostNamedInPanel: a post with no title and no words to make
+// one from, as one image is, has a name on its blog's page, on a report's
+// and on its own.
+func TestUntitledPostNamedInPanel(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	olive := p.signIn(p.account("olive", account.RoleOwner), auth.MethodPasskey, firefoxOnMac)
+	wanda := p.writer("wanda", account.RoleUser)
+	id := p.publish(wanda, "picture", app.Edit{Text: "![](https://example.com/a.png)", Date: post.NoDate{}})
+	report := p.report(wanda, "example.social", "", id)
+	want := msg.Untitled(msg.English)
+	target := "/admin/blogs/wanda/" + id.String()
+	for _, from := range []string{"/admin/blogs/wanda", "/admin/reports/" + report.String()} {
+		_, doc := p.page(from, http.StatusOK, olive)
+		if got := text(one(t, byAttr(doc, "a", "href", target), from+": links to the post")); got != want {
+			t.Errorf("%s: the link to the post reads %q, want %q", from, got, want)
+		}
+	}
+	_, doc := p.page(target, http.StatusOK, olive)
+	if got := text(one(t, all(doc, "h1"), "headings")); got != want {
+		t.Errorf("the post's page is headed %q, want %q", got, want)
+	}
+	if got := text(one(t, all(doc, "title"), "titles")); !strings.HasPrefix(got, want) {
+		t.Errorf("the post's page is titled %q, want it to start with %q", got, want)
+	}
+}
+
 // TestSingleUserHasNoBlogPages: a single-user site's panel has no list of
 // blogs and no blog page, which answer as missing pages do; its reports
 // have their page; its search stays, for posts alone: a search of accounts
