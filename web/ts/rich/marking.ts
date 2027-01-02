@@ -191,11 +191,17 @@ function flanks(sequence: readonly Run[], left: string, right: string): readonly
   ];
 }
 
-// Backticks and dollars are valid in an email local part. A reference
-// ends the preceding text before goldmark can link across the delimiter.
-function mailbox(node: PMNode): boolean {
-  if (node.type.name === "maths") return String(node.attrs["tex"]).includes("@");
-  return node.marks.some((mark) => mark.type.name === "code") && node.textContent.includes("@");
+// Backticks, dollars and stars are valid in an email local part, so an
+// address can start in the text before index and go on through all the
+// code and maths there. A reference ends the text before goldmark links.
+function mailbox(parent: PMNode, index: number): boolean {
+  for (let i = index; i < parent.childCount; i++) {
+    const { type, attrs, marks, textContent } = parent.child(i);
+    const maths = type.name === "maths";
+    if (!maths && !marks.some((mark) => mark.type.name === "code")) return false;
+    if ((maths ? String(attrs["tex"]) : textContent).includes("@")) return true;
+  }
+  return false;
 }
 
 // A digit after a formula would stop its last dollar from closing it.
@@ -207,7 +213,7 @@ function needed(parent: PMNode, start: boolean): boolean[] {
     const other = parent.maybeChild(start ? i - 1 : i + 1);
     if (start) return other?.type.name === "maths" && /^\d/u.test(node.textContent);
     if (other?.type.name === "hardBreak") return node.textContent.endsWith("\\");
-    return other !== null && /\S$/u.test(node.textContent) && mailbox(other);
+    return /\S$/u.test(node.textContent) && mailbox(parent, i + 1);
   });
 }
 
