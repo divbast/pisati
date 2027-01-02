@@ -157,6 +157,10 @@ func TestSMTPTable(t *testing.T) {
 			`that has a port or brackets in it. ` + hostFix + hostHidden},
 		{"host with a space", "PISATI_SMTP_HOST", "mail example", `smtp.host (PISATI_SMTP_HOST) is set to a value ` +
 			`that is neither a host name nor an IP address. ` + hostFix + hostHidden},
+		{"host that is every address", "PISATI_SMTP_HOST", "0.0.0.0", `smtp.host (PISATI_SMTP_HOST) is set to a value that ` +
+			`is an address that stands for every address of this machine, not for a relay. ` + hostFix + hostHidden},
+		{"host that is every IPv6 address", "PISATI_SMTP_HOST", "::", `smtp.host (PISATI_SMTP_HOST) is set to a value that ` +
+			`is an address that stands for every address of this machine, not for a relay. ` + hostFix + hostHidden},
 		{"port zero", "PISATI_SMTP_PORT", "0", `smtp.port (PISATI_SMTP_PORT) is set to "0", which is not a port. ` + portFix},
 		{"port too big", "PISATI_SMTP_PORT", "65536", `smtp.port (PISATI_SMTP_PORT) is set to "65536", which is not a ` +
 			`port. ` + portFix},
@@ -170,6 +174,9 @@ func TestSMTPTable(t *testing.T) {
 		{"user name with an accent", "PISATI_SMTP_USERNAME", "café", `smtp.username (PISATI_SMTP_USERNAME) is set to a ` +
 			`value that is empty, or holds a character that a user name does not hold, such as a tab or a letter with an ` +
 			`accent. ` + userFix + `. Pisati does not show the value, because a user name may be a secret`},
+		{"user name ending with a space", "PISATI_SMTP_USERNAME", "pisati ", `smtp.username (PISATI_SMTP_USERNAME) is set to a ` +
+			`value that starts or ends with a space. ` + userFix + `. Pisati does not show the value, because a user name ` +
+			`may be a secret`},
 		{"user name too long", "PISATI_SMTP_USERNAME", strings.Repeat("u", 257), `smtp.username (PISATI_SMTP_USERNAME) is ` +
 			`set to a value that is longer than 256 characters. ` + userFix + `. Pisati does not show the value, because a ` +
 			`user name may be a secret`},
