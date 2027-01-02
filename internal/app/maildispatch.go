@@ -400,12 +400,13 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		return err
 	}
 	sendErr := r.conn.Send(ctx, p.msg)
+	if sendErr == nil {
+		// The relay has the message: that is recorded even when Pisati
+		// stops now, or its recipient would get it twice.
+		return errors.Join(r.settleSend(context.WithoutCancel(ctx), kind, row, p, nil), ctx.Err())
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
-	}
-	if errors.Is(sendErr, relay.ErrMessage) {
-		r.errs = append(r.errs, fmt.Errorf("a message of kind %s could not be written, %s: %w", kind, bug, sendErr))
-		return w.retry(ctx, row)
 	}
 	return r.settleSend(ctx, kind, row, p, sendErr)
 }
@@ -432,6 +433,10 @@ func (r *run) dropPastCutoff(ctx context.Context, q *storedb.Queries, kind mail.
 // kind, which the relay answered with sendErr.
 func (r *run) settleSend(ctx context.Context, kind mail.Kind, row storedb.MailOutbox, p prepared, sendErr error) error {
 	w := r.w
+	if errors.Is(sendErr, relay.ErrMessage) {
+		r.errs = append(r.errs, fmt.Errorf("a message of kind %s could not be written, %s: %w", kind, bug, sendErr))
+		return w.retry(ctx, row)
+	}
 	switch outcomeOf(sendErr).(type) {
 	case mail.Accepted:
 		return w.sent(ctx, row, p)

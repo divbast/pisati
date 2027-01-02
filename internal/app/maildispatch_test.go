@@ -448,6 +448,23 @@ func TestDispatchSnoozesOnRelayFault(t *testing.T) {
 	}
 }
 
+// TestDispatchSettlesWhatWasAccepted: a message the relay accepted just as
+// Pisati stops leaves the outbox, so that it does not go twice.
+func TestDispatchSettlesWhatWasAccepted(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailWorldAt(t)
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: anaOf(t, w)})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	wk := w.worker(t, &stoppingRelay{stop: cancel}, "relay.example", 465)
+	if err := wk.Work(ctx, &river.Job[app.DispatchArgs]{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("the stopped run = %v, want context.Canceled", err)
+	}
+	if n := w.outbox(t); n != 0 {
+		t.Errorf("%d messages wait, want none: the relay has the one", n)
+	}
+}
+
 // TestDispatchRechecksReceiver: an account disabled between the queueing
 // and the send gets no reset link, but still gets its new-browser alert.
 func TestDispatchRechecksReceiver(t *testing.T) {

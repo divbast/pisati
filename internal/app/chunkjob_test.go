@@ -121,6 +121,62 @@ func TestChunkResumesAfterLastMark(t *testing.T) {
 	}
 }
 
+// stoppingRelay accepts every message, and stops the run as it accepts one.
+type stoppingRelay struct {
+	fakeRelay
+
+	stop context.CancelFunc
+}
+
+func (r *stoppingRelay) Open(ctx context.Context) (app.RelayConn, error) {
+	c, err := r.fakeRelay.Open(ctx)
+	return stoppingConn{RelayConn: c, stop: r.stop}, err
+}
+
+// stoppingConn is a connection to a stoppingRelay.
+type stoppingConn struct {
+	app.RelayConn
+
+	stop context.CancelFunc
+}
+
+func (c stoppingConn) Send(ctx context.Context, m relay.Message) error {
+	defer c.stop()
+	return c.RelayConn.Send(ctx, m)
+}
+
+// TestChunkSettlesWhatWasAccepted: a message the relay accepted just as
+// Pisati stops is recorded as sent, so that the next run does not send it
+// again.
+func TestChunkSettlesWhatWasAccepted(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	w.readers(t, 2)
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f := &stoppingRelay{stop: cancel}
+	wk := w.chunkWorker(t, f, nil)
+	if err := runChunk(ctx, wk, id, 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("the stopped chunk = %v, want context.Canceled", err)
+	}
+	if n := w.recipients(t); n != 1 {
+		t.Errorf("%d recipients wait after the stop, want the one not sent", n)
+	}
+	if err := runChunk(t.Context(), wk, id, 0); err != nil {
+		t.Fatalf("the chunk run again: %v", err)
+	}
+	if n := f.sentCount(); n != 2 {
+		t.Errorf("the relay was given %d messages, want one for each reader", n)
+	}
+	if got := w.row(t, id); got != (mailingRow{state: "sent", total: 2, sent: 2}) {
+		t.Errorf("the mailing is %+v, want sent to 2", got)
+	}
+}
+
 // TestOneRecipientsFailureDelaysNoOther: a 451 for one recipient leaves
 // it waiting, with a try counted, while the others get theirs; the chunk
 // snoozes, and its next run tries that recipient alone.

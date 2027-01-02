@@ -454,8 +454,8 @@ func (r *chunkRun) oneAccount(ctx context.Context, row storedb.ChunkRecipientsRo
 	return r.deliver(ctx, row, msg, to{addr: addr})
 }
 
-// deliver sends msg to t, opening the run's connection when it has none,
-// takes the pacer's budget, and settles row by the relay's answer.
+// deliver sends msg to rcpt, opening the run's connection when it has
+// none, takes the pacer's budget, and settles row by the relay's answer.
 func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, msg relay.Message, rcpt to) error {
 	w := r.w
 	if r.conn == nil {
@@ -480,9 +480,21 @@ func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, 
 		return errPastCutoff
 	}
 	sendErr := r.conn.Send(ctx, msg)
+	if sendErr == nil {
+		// The relay has the message: that is recorded even when Pisati
+		// stops now, or its reader would get it twice.
+		return errors.Join(r.answered(context.WithoutCancel(ctx), row, rcpt, nil), ctx.Err())
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	return r.answered(ctx, row, rcpt, sendErr)
+}
+
+// answered settles row, whose message to rcpt the relay answered with
+// sendErr.
+func (r *chunkRun) answered(ctx context.Context, row storedb.ChunkRecipientsRow, rcpt to, sendErr error) error {
+	w := r.w
 	if errors.Is(sendErr, relay.ErrMessage) {
 		r.errs = append(r.errs, fmt.Errorf("a mailing's message could not be written, %s: %w", bug, sendErr))
 		return r.drop(ctx, row, 0)
