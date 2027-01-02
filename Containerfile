@@ -3,7 +3,7 @@
 
 # The app's own version, stamped into the binary and the image's version label
 # x-release-please-start-version
-ARG PISATI_VERSION=0.1.0
+ARG PISATI_VERSION=1.0.0-rc.1
 # x-release-please-end
 # Every image below is a Docker Hardened Image on Debian 13, pinned by
 # digest, and CI verifies Docker's signature on each before anything is
