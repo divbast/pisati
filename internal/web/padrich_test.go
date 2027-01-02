@@ -300,7 +300,7 @@ func TestRichSaveRefusedIsShown(t *testing.T) {
 	u := p.writer("uma", account.RoleUser)
 	id, f := deepPad(t, p, u)
 	before := p.view(u, id).Copy
-	const problem = `The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose "Open in the plain editor".`
+	const problem = `The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is still on this page. To save it, choose "Open in the plain editor".`
 	wantJSON(t, p.post(autosavePath(id), f, u.cookie), http.StatusConflict, `{"field":"form","problem":`+jsonString(t, problem)+"}", "rich autosave")
 	f.Set("do", "save")
 	w := p.post(postPath(id), f, u.cookie)

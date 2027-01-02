@@ -242,7 +242,7 @@ func (english) richCodeFont() string {
 }
 
 func (english) richSaveRefused() string {
-	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain editor\"."
+	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is still on this page. To save it, choose \"Open in the plain editor\"."
 }
 
 func (english) richDifferent() string {

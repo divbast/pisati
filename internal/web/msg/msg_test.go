@@ -1007,7 +1007,7 @@ func TestRichTextsApproved(t *testing.T) {
 		"OpenRich":            {msg.OpenRich(en), "Open in the rich editor"},
 		"OpenPad":             {msg.OpenPad(en), "Open in the plain editor"},
 		"RichCodeFont":        {msg.RichCodeFont(en), "Posts in the Code font are always written in the plain editor."},
-		"RichSaveRefused":     {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain editor\"."},
+		"RichSaveRefused":     {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is still on this page. To save it, choose \"Open in the plain editor\"."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
