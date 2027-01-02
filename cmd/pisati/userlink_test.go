@@ -4,10 +4,12 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -90,7 +92,20 @@ func TestUserCreatePrintsLink(t *testing.T) {
 	if all, hashed := storedLinks(t, s.state, tok); all != 1 || hashed != 1 {
 		t.Errorf("the database holds %d links, %d of them the token's SHA-256; want the one, by its hash", all, hashed)
 	}
-	if n := query(t, s.state, `SELECT count(*) FROM one_time_links WHERE instr(token_hash, ?) > 0`, tok); n != 0 {
+	raw, err := base64.RawURLEncoding.DecodeString(tok)
+	if err != nil {
+		t.Fatalf("the token is not base64url: %v", err)
+	}
+	digest := sha256.Sum256(raw)
+	db := store.DatabasePath(stateDir(t, s.state))
+	disk := readFile(t, db)
+	if _, err := os.Stat(db + "-wal"); err == nil {
+		disk = append(disk, readFile(t, db+"-wal")...)
+	}
+	if !bytes.Contains(disk, digest[:]) {
+		t.Fatal("the search does not find the link's hash, so it proves nothing")
+	}
+	if bytes.Contains(disk, []byte(tok)) || bytes.Contains(disk, raw) {
 		t.Error("the database holds the token itself")
 	}
 
