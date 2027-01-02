@@ -534,6 +534,31 @@ func TestChunkPausesAtBudget(t *testing.T) {
 	})
 }
 
+// TestChunkPauseKeepsErrors: a chunk that pauses at its budget returns the
+// error of a message it could not build, which River logs before it runs
+// the job again.
+func TestChunkPauseKeepsErrors(t *testing.T) {
+	t.Parallel()
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		keys, _ := newKeyring(t, s)
+		w := newMailingWorld(t, s, keys, time.Now)
+		w.readers(t, 50)
+		w.exec(t, `UPDATE subscribers SET address = x'00' WHERE id = (SELECT min(id) FROM subscribers)`)
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		pacer, err := app.NewPacer(10, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = runChunk(t.Context(), w.chunkWorker(t, &fakeRelay{}, pacer), id, 0)
+		if err == nil || !strings.Contains(err.Error(), "cannot be opened") {
+			t.Fatalf("the chunk = %v, want the error of the address it could not open", err)
+		}
+	})
+}
+
 // TestUnsubscribeBeforeNextChunk: a subscriber who unsubscribes after the
 // first chunk went gets nothing from the second.
 func TestUnsubscribeBeforeNextChunk(t *testing.T) {

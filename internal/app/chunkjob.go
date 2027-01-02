@@ -223,8 +223,7 @@ func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.Chun
 ) error {
 	for i, row := range rows {
 		if r.w.d.Clock().Sub(start) >= chunkBudget {
-			r.close()
-			return river.JobSnooze(chunkPause)
+			return r.pause()
 		}
 		err := r.one(ctx, row)
 		if errors.Is(err, errPastCutoff) {
@@ -233,7 +232,7 @@ func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.Chun
 		}
 		if err != nil {
 			r.close()
-			return err
+			return errors.Join(append(r.errs, err)...)
 		}
 		if r.fault {
 			// The recipients after the one in hand wait with their tries.
@@ -246,6 +245,17 @@ func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.Chun
 	}
 	r.close()
 	return r.after(ctx)
+}
+
+// pause closes the connection of a run whose budget has run out, and
+// returns the errors of messages that could not be built, which River
+// records before it runs the job again, or else a snooze for chunkPause.
+func (r *chunkRun) pause() error {
+	r.close()
+	if err := errors.Join(r.errs...); err != nil {
+		return err
+	}
+	return river.JobSnooze(chunkPause)
 }
 
 // errPastCutoff is what one returns when the mailing's cut-off has come
