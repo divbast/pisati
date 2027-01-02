@@ -37,6 +37,38 @@ func (tokenParsers) ParserOptions(_ *parser.Config) []parser.Option {
 	)}
 }
 
+// boxGuardPriority puts boxGuard before goldmark's task boxes (0).
+const boxGuardPriority = -1
+
+// boxGuard leaves a task box only before white space or the line's end, as
+// GitHub does: goldmark takes one whatever follows, so that a list item
+// that starts with a link named x would lose the link. It hands what is
+// no box to the link parser, which the box's parser comes before.
+type boxGuard struct{}
+
+// ParserOptions implements parser.Extension.
+func (boxGuard) ParserOptions(_ *parser.Config) []parser.Option {
+	return []parser.Option{
+		parser.WithInlineParsers(util.Prioritized[parser.InlineParser](boxGuard{}, boxGuardPriority)),
+	}
+}
+
+// Trigger implements parser.InlineParser.
+func (boxGuard) Trigger() []byte { return []byte{'['} }
+
+// Parse implements parser.InlineParser.
+func (boxGuard) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node { //nolint:ireturn // goldmark's parser.InlineParser fixes this signature
+	item, ok := parent.Parent().(*ast.ListItem)
+	if !ok || item.FirstChild() != parent || parent.HasChildren() {
+		return nil
+	}
+	line, _ := block.PeekLine()
+	if len(line) < 4 || !util.IsSpace(line[1]) && line[1] != 'x' && line[1] != 'X' || line[2] != ']' || util.IsSpace(line[3]) {
+		return nil
+	}
+	return parser.NewLinkParser().Parse(parent, block, pc)
+}
+
 // newBodyParser returns the parser of a post's body: CommonMark,
 // strikethrough, task lists and autolinks (email addresses among them),
 // footnotes, the typographer, hashtags and mentions, with GFM's tables
@@ -47,6 +79,7 @@ func newBodyParser(tables, maths parser.Extension) parser.Parser { //nolint:iret
 		tables,
 		extension.NewStrikethroughParser(),
 		extension.NewTaskListItemParser(),
+		boxGuard{},
 		extension.NewLinkifyParser(),
 		extension.NewFootnoteParser(),
 		extension.NewTypographerParser(),
