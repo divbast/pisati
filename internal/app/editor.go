@@ -15,7 +15,8 @@ import (
 	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
-// ErrEditorBusy reports that the editor can retry an interrupted drawing.
+// ErrEditorBusy reports that the editor can ask again for a drawing the
+// server had no time for.
 var ErrEditorBusy = errors.New("the editor's drawing could not be made in time")
 
 // EditorDocument is the document to edit and whether its blog has maths on.
@@ -24,7 +25,9 @@ type EditorDocument struct {
 	Maths bool
 }
 
-// EditorDocument opens text in the writer's blog with maths and code drawings.
+// EditorDocument opens text in the writer's blog with maths and code
+// drawings. What was not drawn in time has none, and the editor shows its
+// source.
 func (p *Posts) EditorDocument(ctx context.Context, s Session, blog account.PublicID, text string, f render.Font,
 ) (EditorDocument, error) {
 	if err := p.Made(); err != nil {
@@ -35,11 +38,10 @@ func (p *Posts) EditorDocument(ctx context.Context, s Session, blog account.Publ
 		return EditorDocument{}, err
 	}
 	m := mathsOf(row.Maths)
-	var outcome mathsOutcome
 	d, err := p.renderer.core.Document(render.DocumentInput{Text: text, Font: f, Maths: m, Draw: true},
-		p.renderer.mathsIn(ctx, "blog", blog, &outcome))
-	if err := editorDrawingError(outcome, err); err != nil {
-		return EditorDocument{}, err
+		p.renderer.mathsIn(ctx, "blog", blog, new(mathsOutcome)))
+	if err != nil {
+		return EditorDocument{}, editorTextError(err)
 	}
 	return EditorDocument{Doc: d, Maths: m == render.MathsOn}, nil
 }
@@ -67,10 +69,9 @@ func (p *Posts) EditorKept(ctx context.Context, s Session, blog account.PublicID
 		return false, err
 	}
 	in.Text, in.Font = text, f
-	var outcome mathsOutcome
-	kept, err := p.renderer.core.Kept(in, written, p.renderer.mathsIn(ctx, "blog", blog, &outcome))
-	if err := editorDrawingError(outcome, err); err != nil {
-		return false, err
+	kept, err := p.renderer.core.Kept(in, written)
+	if err != nil {
+		return false, editorTextError(err)
 	}
 	return kept, nil
 }
@@ -125,7 +126,9 @@ type EditorDraw struct {
 	Source, Info string
 }
 
-// EditorDraw draws one expression or code block in the writer's blog.
+// EditorDraw draws one expression or code block in the writer's blog. An
+// expression too slow to draw is answered as plain, as asking again would
+// not help; one there was no time for, with ErrEditorBusy.
 func (p *Posts) EditorDraw(ctx context.Context, s Session, blog account.PublicID, d EditorDraw) (render.Drawing, error) {
 	if err := p.Made(); err != nil {
 		return render.Drawing{}, err
@@ -155,22 +158,23 @@ func (p *Posts) EditorDraw(ctx context.Context, s Session, blog account.PublicID
 	}
 	var outcome mathsOutcome
 	drawing, err := p.renderer.core.DrawMaths(d.Source, form, p.renderer.mathsIn(ctx, "blog", blog, &outcome))
-	if err := editorDrawingError(outcome, err); err != nil {
+	if err != nil {
 		return render.Drawing{}, err
+	}
+	if outcome == mathsTransient {
+		return render.Drawing{}, ErrEditorBusy
 	}
 	return drawing, nil
 }
 
-func editorDrawingError(outcome mathsOutcome, err error) error {
-	// A text the editor can never open is refused whatever else happened:
-	// answering busy would have the page ask again for ever.
+// editorTextError returns err, the core's for a text, as the refusal of a
+// text the editor can never open when it is one.
+func editorTextError(err error) error {
 	switch {
 	case errors.Is(err, render.ErrTextTooLong), errors.Is(err, render.ErrDocumentTooLarge):
 		return &InvalidError{Field: FieldText, Reason: TooLong}
 	case errors.Is(err, render.ErrTooDeep):
 		return fmt.Errorf("%w: %w", &InvalidError{Field: FieldText, Reason: Malformed}, err)
-	case outcome == mathsTransient || errors.Is(err, render.ErrHighlightBudget):
-		return ErrEditorBusy
 	default:
 		return err
 	}

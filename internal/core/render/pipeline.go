@@ -302,15 +302,7 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 // lasts; else n stays plain.
 func (w *walk) highlightBlock(n *ast.CodeBlock) {
 	b := w.highlight.budget
-	if b == nil {
-		return
-	}
-	if b.spent() {
-		// A block that would stay plain even with time left does not
-		// prevent a comparison. Publishing can skip the lookup.
-		if b.mode == comparePage && !b.interrupted {
-			_, b.interrupted = lexerOf(n, w.source)
-		}
+	if b == nil || b.spent() {
 		return
 	}
 	l, ok := lexerOf(n, w.source)

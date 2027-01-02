@@ -489,7 +489,7 @@ func TestDocumentKeepsStyledWhitespace(t *testing.T) {
 		checkDocument(t, r, "before\n\n"+block+"\n\nafter", render.MathsOff,
 			before, richdoc.Kept{Source: block}, after)
 		in := input(t, block, render.TrustRich)
-		if ok, err := r.Kept(in, block, nil); !ok || err != nil {
+		if ok, err := r.Kept(in, block); !ok || err != nil {
 			t.Errorf("unchanged %q: kept=%t, err=%v", block, ok, err)
 		}
 	}
@@ -510,7 +510,7 @@ func TestDocumentKeepsStyledWhitespace(t *testing.T) {
 	}
 	for _, value := range []string{"pre", "pre-wrap", "pre-line"} {
 		in := input(t, "<span style='white-space:"+value+"'>a\nb</span>", render.TrustRich)
-		if ok, err := r.Kept(in, strings.ReplaceAll(in.Text, "\n", " "), nil); ok || err != nil {
+		if ok, err := r.Kept(in, strings.ReplaceAll(in.Text, "\n", " ")); ok || err != nil {
 			t.Errorf("newline in %q: kept=%t, err=%v", in.Text, ok, err)
 		}
 	}

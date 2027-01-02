@@ -99,19 +99,11 @@ func renderCodeBlock(w io.Writer, source []byte, node ast.Node, entering bool, _
 }
 
 // budget is the time one render's highlighting has left, of
-// HighlightBudget, read from its clock, and what the render does when
-// it runs out. It is not safe for concurrent use: each render makes its
-// own.
+// HighlightBudget, read from its clock. It is not safe for concurrent
+// use: each render makes its own.
 type budget struct {
 	now      Clock
 	deadline time.Time
-	// mode is the kind of render. A page for readers shows code the
-	// budget cut short without colours; a comparison must not, as two
-	// pages cut short at different places would differ for no reason.
-	mode renderMode
-	// interrupted records that the budget ran out during a block, for
-	// a comparison to answer ErrHighlightBudget.
-	interrupted bool
 }
 
 // newBudget returns HighlightBudget from now on, read from clock.
@@ -135,7 +127,6 @@ func (b *budget) spent() bool {
 // HighlightBudget by that much.
 func (h highlighter) highlight(l codeLexer, code string, b *budget) (string, bool) {
 	if b.spent() {
-		b.interrupted = true
 		return "", false
 	}
 	tokens, err := l.lexer.Tokenise(code)
@@ -147,7 +138,6 @@ func (h highlighter) highlight(l codeLexer, code string, b *budget) (string, boo
 		for t := range tokens {
 			if b.spent() {
 				expired = true
-				b.interrupted = true
 				return
 			}
 			if !yield(t) {

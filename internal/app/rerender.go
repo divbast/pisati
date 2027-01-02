@@ -510,7 +510,7 @@ func (r *Renderer) drawBatch(ctx context.Context, read batch, embeds render.Embe
 // undrawn for a reason that passes.
 func anyTransient(revs []renderedRevision) bool {
 	for _, r := range revs {
-		if r.maths == mathsTransient {
+		if r.maths != mathsSettled {
 			return true
 		}
 	}
@@ -522,7 +522,7 @@ func anyTransient(revs []renderedRevision) bool {
 func transientPosts(revs []renderedRevision) []int64 {
 	var out []int64
 	for _, r := range revs {
-		if r.maths == mathsTransient && !slices.Contains(out, r.in.PostID) {
+		if r.maths != mathsSettled && !slices.Contains(out, r.in.PostID) {
 			out = append(out, r.in.PostID)
 		}
 	}

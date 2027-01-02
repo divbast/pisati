@@ -122,28 +122,30 @@ func samePage(a, b Output, sp Spaces) bool {
 }
 
 // Kept reports whether written gives the same page and editor document
-// as in.Text. Both pages draw their maths with m, without mention links.
+// as in.Text. It draws no maths and no code, so it never runs out of time:
+// one source gives one drawing, and the pages are compared with each
+// formula as its TeX, without mention links, and the documents with each
+// block's code and language.
 // With in.Spaces SpacesShown the pages' text must match space for space,
 // so a paragraph of several lines is not kept by one line.
-// An interrupted highlight returns ErrHighlightBudget.
-func (r *Renderer) Kept(in Input, written string, m Maths) (bool, error) {
+func (r *Renderer) Kept(in Input, written string) (bool, error) {
 	if in.Font == FontCode {
 		return false, ErrNoDocument
 	}
 	in.Mentions = MentionLinks{}
-	_, original, err := r.renderPage(in, m, comparePage)
+	_, original, err := r.renderPage(in, MathsFunc(drawNone), nil)
 	if err != nil {
 		return false, err
 	}
 	source := DocumentInput{Text: in.Text, Font: in.Font, Maths: in.Maths}
 	in.Text = written
-	_, rewrite, err := r.renderPage(in, m, comparePage)
+	_, rewrite, err := r.renderPage(in, MathsFunc(drawNone), nil)
 	if err != nil {
 		return false, err
 	}
 
 	// Even invisible source such as an unused link definition belongs
-	// to the writer. Compare fresh documents without drawing twice more.
+	// to the writer, so the documents must match too.
 	a, err := r.Document(source, nil)
 	if err != nil {
 		return false, err
@@ -154,4 +156,9 @@ func (r *Renderer) Kept(in Input, written string, m Maths) (bool, error) {
 		return false, err
 	}
 	return samePage(original, rewrite, in.Spaces) && a.Same(b), nil
+}
+
+// drawNone draws none of spans, which the page then shows as their TeX.
+func drawNone(spans []MathSpan) []MathResult {
+	return make([]MathResult, len(spans))
 }

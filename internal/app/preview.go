@@ -394,7 +394,7 @@ func (p *Posts) drawWorking(ctx context.Context, read func(*storedb.Queries) (st
 	if p.afterDraw != nil {
 		p.afterDraw()
 	}
-	if outcome == mathsTransient {
+	if outcome != mathsSettled {
 		return drawn, true, nil
 	}
 	kept, err := p.keepWorking(ctx, read, r, cols, stamp)
