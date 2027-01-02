@@ -78,7 +78,11 @@ type Sources struct {
 // missing. Decoding a file stops at its first syntax or type error, so a
 // file with one is reported once, at that error, and none of its settings
 // are used; no setting is then reported missing, as that file may hold
-// it. A refused secret it holds before the error is still reported.
+// it. A refused secret it holds before the error is still reported. A
+// file, or pisati.toml.d itself, that is there but cannot be read, as one
+// this user has no permission for, one that is not a regular file or one
+// that is too large, is also reported once: none of its settings are
+// used, and no setting is then reported missing.
 //
 // A secret is never given in place: keys.main_key, setup.token or
 // oidc.client_secret in any source is an error. The main key comes from the file keys.main_key_file
