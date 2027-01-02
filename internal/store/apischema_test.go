@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"testing"
@@ -17,51 +16,22 @@ import (
 	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
-// TestAPISchema: the API's migration keeps every row of the two tables it
-// makes again, with their indexes, and their checks take the spellings it
-// adds; the site's API switch starts on; a token's checks hold; and a
+// TestAPISchema: the security log and the mail take the kinds the API
+// writes, and no other; the site's API switch starts on; a token's checks hold; and a
 // token goes with its account, a limited token's blogs with the token and
 // with the blog, and each child's foreign key leads an index.
 func TestAPISchema(t *testing.T) {
 	t.Parallel()
-	path := dbPath(t)
-	lock := lockOn(t, filepath.Dir(path))
-	old := openStore(t, path, store.WithMigrations(migrationsBefore(t, "00009")))
-	if _, to, err := old.Migrate(t.Context(), lock); err != nil || to != 8 {
-		t.Fatalf("Migrate to stage 7a's schema = %d, %v; want 8", to, err)
-	}
-	if err := insertUser(t, old, 1, "alice", "user"); err != nil {
+	s := migratedStore(t, dbPath(t))
+	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
 		t.Fatal(err)
 	}
-	mustInsert(t, old, "blogs", blogRow(1, 1, "notes"))
-	for seq, kind := range []string{"account-created", "new-blogs-allowed"} {
-		exec(t, old, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, detail, at)
-			VALUES (1, ?, zeroblob(32), randomblob(32), ?, 'admin', 'x', ?)`, seq+1, kind, 10+seq)
-	}
-	exec(t, old, `INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('admin-digest', 1, 1, 9, 2)`)
-	tables := []string{"security_events", "mail_outbox"}
-	want := map[string][]string{}
-	for _, table := range tables {
-		want[table] = slices.Concat(tableRows(t, old, table), tableIndexes(t, old, table))
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
 
-	s := openStore(t, path)
-	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 8 || to != newestVersion {
-		t.Fatalf("Migrate = %d, %d, %v; want 8, %d, nil", from, to, err, newestVersion)
-	}
-	for _, table := range tables {
-		if got := slices.Concat(tableRows(t, s, table), tableIndexes(t, s, table)); !slices.Equal(got, want[table]) {
-			t.Errorf("%s after the migration:\n%q\nwant\n%q", table, got, want[table])
-		}
-	}
-
-	t.Run("the log and the mail take the new kinds, and no other", func(t *testing.T) {
+	t.Run("the log and the mail take the API's kinds, and no other", func(t *testing.T) {
 		for i, kind := range []string{"token-made", "token-revoked", "tokens-ended", "token-refused"} {
 			exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-				VALUES (1, ?, zeroblob(32), zeroblob(32), ?, 'account', 20)`, 3+i, kind)
+				VALUES (1, ?, zeroblob(32), zeroblob(32), ?, 'account', 20)`, 1+i, kind)
 		}
 		exec(t, s, `INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('token-made', 1, 1, 9, 2)`)
 		refusedBy(t, s,

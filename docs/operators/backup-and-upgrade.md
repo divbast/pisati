@@ -142,5 +142,5 @@ Pisati stopped, as the install pages show. It prints the number of the
 layout before and after. On a new database, for example:
 
 ```text
-schema 0 -> 12
+schema 0 -> 1
 ```

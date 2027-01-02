@@ -341,9 +341,8 @@ func migrateWith(t *testing.T, state string, fsys fs.FS) {
 	}
 }
 
-// migrationsUpTo returns Pisati's migrations up to the version, by
-// name, last.
-func migrationsUpTo(t *testing.T, last string) fstest.MapFS {
+// ownMigrations returns the migrations Pisati is built with.
+func ownMigrations(t *testing.T) fstest.MapFS {
 	t.Helper()
 	ours := os.DirFS(filepath.Join("..", "..", "internal", "store", "migrations"))
 	names, err := fs.Glob(ours, "*.sql")
@@ -352,9 +351,6 @@ func migrationsUpTo(t *testing.T, last string) fstest.MapFS {
 	}
 	fsys := fstest.MapFS{}
 	for _, name := range names {
-		if name > last {
-			continue
-		}
 		data, err := fs.ReadFile(ours, name)
 		if err != nil {
 			t.Fatal(err)
@@ -367,20 +363,25 @@ func migrationsUpTo(t *testing.T, last string) fstest.MapFS {
 func TestUserCommandsRefuseOldSchema(t *testing.T) {
 	testtier.Slow(t)
 	s := newEmptySite(t)
-	migrateWith(t, s.state, migrationsUpTo(t, "00001_init.sql"))
+	// A database that Pisati made and never migrated: its schema is at
+	// version 0.
+	db, err := store.Open(t.Context(), store.DatabasePath(stateDir(t, s.state)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range accountCommands() {
 		wantRefused(t, s.run(t, args...), "pisati: the database's schema is older than this Pisati's. Run pisati migrate, "+
 			"or start pisati serve once, then try again.")
 	}
-	if n := query(t, s.state, `SELECT max(version_id) FROM goose_db_version`); n != 1 {
-		t.Errorf("the schema is at version %d after the refusals, want 1", n)
-	}
-	if n := query(t, s.state, `SELECT count(*) FROM sqlite_schema WHERE name = 'users'`); n != 0 {
-		t.Error("a refused command made the table of users")
+	if n := query(t, s.state, `SELECT count(*) FROM sqlite_schema`); n != 0 {
+		t.Errorf("the refused commands made %d tables and indexes, want none", n)
 	}
 
 	newer := newEmptySite(t)
-	fsys := migrationsUpTo(t, "99999")
+	fsys := ownMigrations(t)
 	fsys["99999_newer.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nCREATE TABLE newer (id INTEGER PRIMARY KEY) STRICT;\n")}
 	migrateWith(t, newer.state, fsys)
 	for _, args := range accountCommands() {

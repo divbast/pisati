@@ -5,12 +5,10 @@ package store_test
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,10 +17,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
-	"github.com/pisati-platform/pisati/internal/app"
-	"github.com/pisati-platform/pisati/internal/core/auth"
 	"github.com/pisati-platform/pisati/internal/core/render"
 	"github.com/pisati-platform/pisati/internal/store"
 	"github.com/pisati-platform/pisati/internal/store/storedb"
@@ -30,7 +25,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 12
+const newestVersion store.SchemaVersion = 1
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -388,9 +383,9 @@ func TestMigrateRefusesNewerRiverSchema(t *testing.T) {
 	ctx := t.Context()
 
 	// The job tables a newer Pisati's River brought past this one's, on a
-	// database whose own schema is older, so that a step of it would
+	// database whose own schema is one step behind, so that the step would
 	// show.
-	old, err := store.Open(ctx, path, store.WithMigrations(stageZeroMigrations(t)))
+	old, err := store.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +398,7 @@ func TestMigrateRefusesNewerRiverSchema(t *testing.T) {
 	}
 	before := checksum(t, path)
 
-	s, err := store.Open(ctx, path)
+	s, err := store.Open(ctx, path, store.WithMigrations(newerMigrations(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +631,7 @@ func cssRow(blog int64) row {
 	}
 }
 
-func TestMigrateToBlogs(t *testing.T) {
+func TestBlogsSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	path := dbPath(t)
@@ -1068,105 +1063,6 @@ func TestMigrateToBlogs(t *testing.T) {
 	})
 }
 
-func TestMigrateKeepsTheSecurityLog(t *testing.T) {
-	t.Parallel()
-	path := dbPath(t)
-	lock := lockOn(t, filepath.Dir(path))
-	ctx := t.Context()
-
-	stageOne := stageZeroMigrations(t)
-	data, err := fs.ReadFile(os.DirFS("migrations"), "00002_accounts.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stageOne["00002_accounts.sql"] = &fstest.MapFile{Data: data}
-	old, err := store.Open(ctx, path, store.WithMigrations(stageOne))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, to, err := old.Migrate(ctx, lock); err != nil || to != 2 {
-		t.Fatalf("Migrate to stage 1's schema = %d, %v; want 2", to, err)
-	}
-
-	// An account whose log holds three events, chained under key as
-	// Pisati chains them: each over the account, its number, the MAC
-	// before it and every other column, and the head over the last.
-	var raw [32]byte
-	copy(raw[:], "a key the security log is chained")
-	key, err := auth.NewLogKey(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := insertUser(t, old, 1, "alice", "user"); err != nil {
-		t.Fatal(err)
-	}
-	var prev auth.LogMAC
-	for seq, kind := range []string{"account-created", "signed-in", "exported"} {
-		at := int64(1000 + seq)
-		entry := auth.LogEntry{User: 1, Seq: auth.LogSeq(seq + 1), Prev: prev, At: at, Fields: []auth.LogField{
-			auth.LogText(kind), {}, {}, {}, auth.LogText("account"), {}, {},
-		}}
-		mac, err := key.Sign(entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-		exec(t, old, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at) VALUES (1, ?, ?, ?, ?, 'account', ?)`,
-			seq+1, prev.Bytes(), mac.Bytes(), kind, at)
-		prev = mac
-	}
-	headMAC, err := key.Sign(auth.LogHead{User: 1, Seq: 3, Last: prev})
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec(t, old, `UPDATE users SET log_seq = 3, log_mac = ?, log_head_mac = ? WHERE id = 1`, prev.Bytes(), headMAC.Bytes())
-	indexes := func(s *store.Store) []string {
-		return schemaRows(t, s, `SELECT name || ' ' || sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'security_events'
-			AND sql IS NOT NULL ORDER BY name`)
-	}
-	events := func(s *store.Store) []string {
-		return schemaRows(t, s, `SELECT quote(id) || quote(user_id) || quote(seq) || quote(prev_mac) || quote(mac) || quote(kind)
-			|| quote(method) || quote(factor) || quote(detail) || quote(actor) || quote(agent_browser) || quote(agent_system)
-			|| quote(at) FROM security_events ORDER BY id`)
-	}
-	wantIndexes, wantEvents := indexes(old), events(old)
-	if len(wantIndexes) != 2 || len(wantEvents) != 3 {
-		t.Fatalf("stage 1's log: indexes %q, events %q", wantIndexes, wantEvents)
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	s := openStore(t, path)
-	if from, to, err := s.Migrate(ctx, lock); err != nil || from != 2 || to != newestVersion {
-		t.Fatalf("Migrate = %d, %d, %v; want 2, %d, nil", from, to, err, newestVersion)
-	}
-	if got := events(s); !slices.Equal(got, wantEvents) {
-		t.Errorf("the events after the migration:\n%q\nwant\n%q", got, wantEvents)
-	}
-	if got := indexes(s); !slices.Equal(got, wantIndexes) {
-		t.Errorf("the log's indexes after the migration:\n%q\nwant\n%q", got, wantIndexes)
-	}
-	var warnings bytes.Buffer
-	log, err := app.NewSecurityLog(app.SecurityLogDeps{
-		Store: s, Key: key, Clock: func() time.Time { return time.UnixMilli(5000) }, Rand: rand.Reader,
-		Logger: slog.New(slog.NewJSONHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn})),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n, err := log.CheckChains(ctx); err != nil || n != 0 || warnings.Len() != 0 {
-		t.Errorf("CheckChains = %d, %v, logging %q; want no chain broken", n, err, warnings.String())
-	}
-	for _, kind := range []string{"share-made", "share-withdrawn", "log-acknowledged", "provider-replaced"} {
-		exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-			VALUES (1, (SELECT max(seq) + 1 FROM security_events), zeroblob(32), zeroblob(32), ?, 'account', 9)`, kind)
-	}
-	if _, err := s.DB().ExecContext(ctx, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-		VALUES (1, 99, zeroblob(32), zeroblob(32), 'shared', 'account', 9)`); err == nil {
-		t.Error("an event of a kind outside the set was stored")
-	}
-}
-
 // schemaRows returns the one text column query returns from s, row by
 // row.
 func schemaRows(t *testing.T, s *store.Store, query string) []string {
@@ -1325,12 +1221,12 @@ func TestBlogQueriesDecide(t *testing.T) {
 	})
 }
 
-// TestMigrateTo4: stage 3's migration gives the site and each blog their
-// reading settings, at their defaults and checked against their sets;
-// keeps the unlocks of password blogs and the search documents with their
-// blogs and posts; starts the search state at no version; and adds the
-// indexes the reading pages walk.
-func TestMigrateTo4(t *testing.T) {
+// TestReadingSchema: the site and each blog have their reading settings,
+// at their defaults and checked against their sets; the unlocks of
+// password blogs and the search documents stay with their blogs and
+// posts; the search state starts at no version; and the indexes the
+// reading pages walk are there.
+func TestReadingSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	path := dbPath(t)
