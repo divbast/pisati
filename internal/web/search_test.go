@@ -322,6 +322,28 @@ func TestSearchTooSlowIs503(t *testing.T) {
 	})
 }
 
+// TestSearchBadPageSearchesNothing: a page parameter that names no page is
+// 404 before any search runs: one that ran here would end as 503.
+func TestSearchBadPageSearchesNothing(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	searchBlog(p)
+	p.readerOn()
+	holdDatabase(t, p)
+	synctest.Test(t, func(t *testing.T) {
+		for _, path := range []string{"/uma/search", "/read/search"} {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, searchFor(path, "sanderlings")+"&page=x", nil)
+			r.Host = host
+			w := httptest.NewRecorder()
+			p.h.ServeHTTP(w, r)
+			if w.Code != http.StatusNotFound {
+				t.Errorf("%s with a page that is no number = %d, want 404", path, w.Code)
+			}
+		}
+	})
+}
+
 func TestSearchIsNeverCachedOrIndexed(t *testing.T) {
 	t.Parallel()
 

@@ -211,6 +211,10 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 		s.serverError(w, r, err)
 		return
 	}
+	if asked.badPage {
+		s.notFound(w, r)
+		return
+	}
 	res, err := s.search.InBlog(r.Context(), s.asking(r, a.Blog), a.Blog, asked.query, asked.page)
 	if errors.Is(err, app.ErrSearchSlow) {
 		// The blog's frame is not read yet: the page is Pisati's own.
@@ -220,10 +224,6 @@ func (s *Site) blogSearch(w http.ResponseWriter, r *http.Request, a address.Blog
 	}
 	if err != nil {
 		s.readingFailed(w, r, err)
-		return
-	}
-	if asked.badPage {
-		s.notFound(w, r)
 		return
 	}
 	l := msg.English
@@ -258,6 +258,10 @@ func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if asked.badPage {
+		s.notFound(w, r)
+		return
+	}
 	res, err := s.search.Site(r.Context(), s.asker(r), asked.query, asked.page)
 	status := http.StatusOK
 	switch {
@@ -265,9 +269,6 @@ func (s *Site) readerSearch(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusServiceUnavailable
 	case err != nil:
 		s.readingFailed(w, r, err)
-		return
-	case asked.badPage:
-		s.notFound(w, r)
 		return
 	}
 	l := msg.English
@@ -300,6 +301,10 @@ func (s *Site) ownSearch(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	if asked.badPage {
+		s.notFound(w, r)
+		return
+	}
 	res, err := s.search.Own(r.Context(), sess, asked.query, asked.page)
 	status := http.StatusOK
 	switch {
@@ -307,9 +312,6 @@ func (s *Site) ownSearch(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusServiceUnavailable
 	case err != nil:
 		s.WriteError(w, r, err)
-		return
-	case asked.badPage:
-		s.notFound(w, r)
 		return
 	}
 	l := msg.English
