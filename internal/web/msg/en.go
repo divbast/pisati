@@ -228,7 +228,7 @@ func (english) dateTime(t time.Time) string { return t.UTC().Format("2 January 2
 
 func (english) writingHeading() string  { return "Writing" }
 func (english) editorLegend() string    { return "Editor" }
-func (english) editorPadLabel() string  { return "Plain pad: you write Markdown as text" }
+func (english) editorPadLabel() string  { return "Plain editor: you write Markdown as text" }
 func (english) editorRichLabel() string { return "Rich editor: you see the formatting while you write" }
 
 func (english) editorHelp() string {
@@ -236,13 +236,13 @@ func (english) editorHelp() string {
 		"You can open any post in the other editor from the writing page."
 }
 func (english) openRich() string { return "Open in the rich editor" }
-func (english) openPad() string  { return "Open in the plain pad" }
+func (english) openPad() string  { return "Open in the plain editor" }
 func (english) richCodeFont() string {
 	return "Posts in the Code font are always written in the plain editor."
 }
 
 func (english) richSaveRefused() string {
-	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."
+	return "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain editor\"."
 }
 
 func (english) richDifferent() string {
@@ -262,7 +262,7 @@ func (english) richFiles() string {
 }
 
 func (english) richReadBack() string {
-	return "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."
+	return "Some formatting here can't be saved exactly as shown. Open the post in the plain editor to see the saved text."
 }
 
 func (english) richSwitchRefused() string {
@@ -716,7 +716,7 @@ func (english) exportReadme() string {
 		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
 		"still open, your sessions and your security log, with the sign-in method each change was about. " +
-		"editor: the editor you chose for writing, pad or rich. " +
+		"editor: the editor you chose for writing, pad for the plain editor or rich for the rich editor. " +
 		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
 		"security_log_intact says whether your security log is still as Pisati wrote it. If the log was changed " +
 		"outside Pisati and the site's operator has confirmed this, security_log_proven_from says from when the log " +

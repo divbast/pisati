@@ -72,7 +72,7 @@ test("switching editors carries unsaved text in both directions", async ({ page 
   await clickAndLoad(page, page.getByRole("button", { name: "Open in the rich editor" }));
   await expect(editor(page)).toHaveText("Before switching");
   await editor(page).fill("After switching");
-  await clickAndLoad(page, page.getByRole("button", { name: "Open in the plain pad" }));
+  await clickAndLoad(page, page.getByRole("button", { name: "Open in the plain editor" }));
   await expect(page.locator("#text")).toBeVisible();
   await expect(page.locator("#text")).toHaveValue(/After switching/u);
 });

@@ -152,7 +152,7 @@ richTest(
     await expectOrder(
       page,
       browserName,
-      writingStops(page, [command(page, "bold"), editor(page)], "Open in the plain pad"),
+      writingStops(page, [command(page, "bold"), editor(page)], "Open in the plain editor"),
     );
   },
 );

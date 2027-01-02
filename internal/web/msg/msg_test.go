@@ -937,7 +937,7 @@ func TestRichTextsApproved(t *testing.T) {
 		"RichOneLine":         {msg.RichOneLine(en), "A formula inside the text must be on one line. Use a maths block for a formula with several lines."},
 		"RichTyped":           {msg.RichTyped(en), "The plain editor stays open because you started writing. Load the page again to use the rich editor."},
 		"RichSwitchRefused":   {msg.RichSwitchRefused(en), "Save the post first. Switching editors now would lose your changes to the address, date, kind, menu place or blog."},
-		"RichReadBack":        {msg.RichReadBack(en), "Some formatting here can't be saved exactly as shown. Open the post in the plain pad to see the saved text."},
+		"RichReadBack":        {msg.RichReadBack(en), "Some formatting here can't be saved exactly as shown. Open the post in the plain editor to see the saved text."},
 		"RichFormatting":      {msg.RichFormatting(en), "Formatting"},
 		"RichBold":            {msg.RichBold(en), "Bold"},
 		"RichItalic":          {msg.RichItalic(en), "Italic"},
@@ -1005,9 +1005,9 @@ func TestRichTextsApproved(t *testing.T) {
 		"RichHeadingFour":     {msg.RichHeadingFour(en), "Heading 4"},
 		"RichHeadingFive":     {msg.RichHeadingFive(en), "Heading 5"},
 		"OpenRich":            {msg.OpenRich(en), "Open in the rich editor"},
-		"OpenPad":             {msg.OpenPad(en), "Open in the plain pad"},
+		"OpenPad":             {msg.OpenPad(en), "Open in the plain editor"},
 		"RichCodeFont":        {msg.RichCodeFont(en), "Posts in the Code font are always written in the plain editor."},
-		"RichSaveRefused":     {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain pad\"."},
+		"RichSaveRefused":     {msg.RichSaveRefused(en), "The rich editor's changes couldn't be saved, because this post's earlier text can't be kept in its history. Your text is kept in this browser. To save it, choose \"Open in the plain editor\"."},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s(English) = %q, want %q", name, c.got, c.want)
@@ -1022,7 +1022,7 @@ func TestEditorPreferenceTextsApproved(t *testing.T) {
 	for name, c := range map[string]struct{ got, want string }{
 		"WritingHeading":  {msg.WritingHeading(en), "Writing"},
 		"EditorLegend":    {msg.EditorLegend(en), "Editor"},
-		"EditorPadLabel":  {msg.EditorPadLabel(en), "Plain pad: you write Markdown as text"},
+		"EditorPadLabel":  {msg.EditorPadLabel(en), "Plain editor: you write Markdown as text"},
 		"EditorRichLabel": {msg.EditorRichLabel(en), "Rich editor: you see the formatting while you write"},
 		"EditorHelp":      {msg.EditorHelp(en), "Posts are stored as Markdown with either editor. You can open any post in the other editor from the writing page."},
 		"EditorSaved":     {msg.EditorSaved(en), "Your editor choice is saved."},
@@ -1170,7 +1170,7 @@ func TestExportReadme(t *testing.T) {
 		"username, public ID, role and state, when it was made, the note you wrote when you applied, the names and " +
 		"dates of your passkeys, the provider you sign in with and when you linked it, the invites you made that are " +
 		"still open, your sessions and your security log, with the sign-in method each change was about. " +
-		"editor: the editor you chose for writing, pad or rich. " +
+		"editor: the editor you chose for writing, pad for the plain editor or rich for the rich editor. " +
 		"deleted_blogs has the names of the blogs you deleted. These names stay reserved, and no one can use them again. " +
 		"security_log_intact says whether your security log is still as Pisati wrote it. If the log was changed " +
 		"outside Pisati and the site's operator has confirmed this, security_log_proven_from says from when the log " +

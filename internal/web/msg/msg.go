@@ -457,7 +457,7 @@ func WritingHeading(l Lang) string { return l.text().writingHeading() }
 // EditorLegend names the editor choices.
 func EditorLegend(l Lang) string { return l.text().editorLegend() }
 
-// EditorPadLabel describes the plain pad.
+// EditorPadLabel describes the plain editor.
 func EditorPadLabel(l Lang) string { return l.text().editorPadLabel() }
 
 // EditorRichLabel describes the rich editor.
@@ -469,7 +469,7 @@ func EditorHelp(l Lang) string { return l.text().editorHelp() }
 // OpenRich labels the switch to the rich editor.
 func OpenRich(l Lang) string { return l.text().openRich() }
 
-// OpenPad labels the switch to the plain pad.
+// OpenPad labels the switch to the plain editor.
 func OpenPad(l Lang) string { return l.text().openPad() }
 
 // RichCodeFont explains why Code posts open in the pad.
@@ -478,7 +478,7 @@ func RichCodeFont(l Lang) string { return l.text().richCodeFont() }
 // RichSaveRefused explains how to save when the earlier copy cannot be kept.
 func RichSaveRefused(l Lang) string { return l.text().richSaveRefused() }
 
-// RichDifferent explains why the original Markdown opened in the plain pad.
+// RichDifferent explains why the original Markdown opened in the plain editor.
 func RichDifferent(l Lang) string { return l.text().richDifferent() }
 
 // RichFailed explains how to retry opening the editor.
@@ -496,7 +496,7 @@ func RichReadBack(l Lang) string { return l.text().richReadBack() }
 // RichSwitchRefused refuses a switch of editor that would lose settings not yet saved.
 func RichSwitchRefused(l Lang) string { return l.text().richSwitchRefused() }
 
-// RichTyped says why the plain pad stayed when the writer typed while the post was opening.
+// RichTyped says why the plain editor stayed when the writer typed while the post was opening.
 func RichTyped(l Lang) string { return l.text().richTyped() }
 
 // RichOneLine refuses a line break in a formula inside the text.

@@ -598,7 +598,7 @@ func (pf padForm) switchKeeps(saved padValues) error {
 	return nil
 }
 
-// save runs run with the form's edit. "Open in the plain pad" is the way
+// save runs run with the form's edit. "Open in the plain editor" is the way
 // out of the rich editor, so it is never refused for an earlier text that
 // cannot be kept: only then is the text saved as the pad's own, which
 // keeps nothing first.

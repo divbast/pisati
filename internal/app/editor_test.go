@@ -143,7 +143,7 @@ func TestEditorKeptSeesTheBlogsLineBreaks(t *testing.T) {
 	}
 }
 
-// The page takes a refusal to mean "open in the plain pad" and any other
+// The page takes a refusal to mean "open in the plain editor" and any other
 // failure to mean "try again", which would never help here.
 func TestEditorRefusesTextNestedTooDeep(t *testing.T) {
 	t.Parallel()
