@@ -990,3 +990,26 @@ func TestOneBadAddressHoldsBackNoOneElse(t *testing.T) {
 		t.Errorf("the other chunk, with the relay back = %v, want it done", err)
 	}
 }
+
+// TestChunkStopsWhenTheRelayCloses: a relay that answers a recipient with
+// 421 is closing, whoever the recipient is: the run stops, and logs it,
+// rather than connect again for each of the others.
+func TestChunkStopsWhenTheRelayCloses(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	f := &addressRelay{}
+	for _, a := range w.readers(t, 3) {
+		f.answer(a, &relay.RefusalError{Reply: mailkit.ParseReply(421, "4.3.2 closing"), Stage: mail.StageRcpt})
+	}
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snoozed(runChunk(t.Context(), w.chunkWorker(t, f, nil), id, 0)); !ok {
+		t.Error("the chunk with the relay closing does not snooze")
+	}
+	if len(f.sent) != 1 {
+		t.Errorf("the relay was given %d messages, want it left alone after the first", len(f.sent))
+	}
+	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "@example.org")
+}
