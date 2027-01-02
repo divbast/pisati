@@ -81,8 +81,9 @@ type ChunkDeps struct {
 //
 // A run that leaves recipients snoozes, never fails, for jobs.Backoff of
 // their most tries, at the latest until the cut-off, so that River's
-// limit on tries never ends a chunk before it. A run that has sent for
-// chunkBudget closes its connection and snoozes for chunkPause. The run
+// limit on tries never ends a chunk before it. A run begins no message
+// after its chunkBudget: it closes its connection and snoozes for
+// chunkPause, counting no try. The run
 // that settles a mailing's last recipient ends the mailing in its final
 // state. With mail off a chunk sends nothing, counts a try of each of its
 // recipients, and snoozes as above, until mail is on again or its
@@ -143,6 +144,8 @@ type chunkRun struct {
 	site    string
 	replyTo mailkit.Address
 	conn    RelayConn
+	// sendBy is when the run's budget ends: it begins no message then.
+	sendBy time.Time
 	// left is how many recipients the run leaves for a later one, and
 	// tries the most tries of any of them.
 	left, tries int64
@@ -174,7 +177,7 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 	if err != nil {
 		return fmt.Errorf("a chunk's recipients cannot be read from the database: %w", err)
 	}
-	r := &chunkRun{w: w, m: m}
+	r := &chunkRun{w: w, m: m, sendBy: start.Add(chunkBudget)}
 	if !w.d.Mail.On {
 		return r.chunkMailOff(ctx, q, job.Args.Chunk, rows)
 	}
@@ -193,7 +196,7 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 			return err
 		}
 	}
-	return r.chunkSend(ctx, job.Args.Chunk, rows, start)
+	return r.chunkSend(ctx, job.Args.Chunk, rows)
 }
 
 // chunkMailOff runs the chunk of r's mailing with mail off, its
@@ -215,17 +218,18 @@ func (r *chunkRun) chunkMailOff(ctx context.Context, q *storedb.Queries, chunk i
 }
 
 // chunkSend sends the chunk's recipients rows in turn, within the
-// chunk's budget from start, and settles the run: it snoozes the job
+// chunk's budget, and settles the run: it snoozes the job
 // when the budget runs out, cuts the chunk off once the mailing's cut-off
 // passes, and leaves the rest for a later run after a fault.
-func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.ChunkRecipientsRow,
-	start time.Time,
-) error {
+func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.ChunkRecipientsRow) error {
 	for i, row := range rows {
-		if r.w.d.Clock().Sub(start) >= chunkBudget {
+		if !r.w.d.Clock().Before(r.sendBy) {
 			return r.pause()
 		}
 		err := r.one(ctx, row)
+		if errors.Is(err, errBudgetSpent) {
+			return r.pause()
+		}
 		if errors.Is(err, errPastCutoff) {
 			r.close()
 			return errors.Join(append(r.errs, r.w.cutOff(ctx, r.m, chunk))...)
@@ -389,7 +393,8 @@ type to struct {
 
 // one sends the recipient row its newsletter, or drops it, and settles
 // it. It returns an error only for what ends the run: the database
-// failing, ctx ending, or errPastCutoff, with row left unsent.
+// failing, ctx ending, or errPastCutoff or errBudgetSpent, with row left
+// unsent.
 func (r *chunkRun) one(ctx context.Context, row storedb.ChunkRecipientsRow) error {
 	if r.m.Kind == mailingKindAdmin {
 		return r.oneAccount(ctx, row)
@@ -459,7 +464,7 @@ func (r *chunkRun) oneAccount(ctx context.Context, row storedb.ChunkRecipientsRo
 func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, msg relay.Message, rcpt to) error {
 	w := r.w
 	if r.conn == nil {
-		c, err := w.d.Relay.Open(ctx)
+		c, err := openRelay(ctx, w.d.Relay)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -469,7 +474,7 @@ func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, 
 		}
 		r.conn = c
 	}
-	if err := w.d.Pacer.Take(ctx, PriorityBulk); err != nil {
+	if err := takeTurn(ctx, w.d.Pacer, PriorityBulk, w.d.Clock, r.sendBy); err != nil {
 		return err
 	}
 	// The last moment before the message goes: the pacer may have waited.

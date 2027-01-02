@@ -33,9 +33,10 @@ import (
 // at most, over one connection: as a newsletter's chunk.
 const dispatchBatch = 50
 
-// dispatchBudget is how long one run of the dispatcher sends before it
-// stops and queues itself again, so that at a low rate a run never meets
-// the jobs' time limit, as sendMargin says: as a newsletter's chunk.
+// dispatchBudget is how long after its start one run of the dispatcher may
+// begin a message: then it stops and queues itself again, so that at a low
+// rate a run never meets the jobs' time limit, as sendMargin says: as a
+// newsletter's chunk.
 const dispatchBudget = 150 * time.Second
 
 // The paths of the links account and blog messages carry, each followed
@@ -239,6 +240,8 @@ func NewDispatchWorker(d DispatchDeps) (*DispatchWorker, error) {
 type run struct {
 	w    *DispatchWorker
 	conn RelayConn
+	// sendBy is when the run's budget ends: it begins no message then.
+	sendBy time.Time
 	// fault is set when the relay failed, with faulted the message in
 	// hand then.
 	fault   bool
@@ -256,14 +259,19 @@ func (w *DispatchWorker) Work(ctx context.Context, _ *river.Job[DispatchArgs]) e
 	if err != nil {
 		return fmt.Errorf("the messages due cannot be read from the database's outbox: %w", err)
 	}
-	r := &run{w: w}
+	r := &run{w: w, sendBy: start.Add(dispatchBudget)}
 	more := len(rows) == dispatchBatch
 	for _, row := range rows {
-		if w.d.Clock().Sub(start) >= dispatchBudget {
+		if !w.d.Clock().Before(r.sendBy) {
 			more = true
 			break
 		}
-		if err := r.one(ctx, row); err != nil {
+		err := r.one(ctx, row)
+		if errors.Is(err, errBudgetSpent) {
+			more = true
+			break
+		}
+		if err != nil {
 			r.close()
 			return err
 		}
@@ -360,7 +368,7 @@ type prepared struct {
 
 // one sends the message row, or drops it, and records what came of it.
 // It returns an error only for what ends the run: the database failing,
-// or ctx ending.
+// ctx ending, or errBudgetSpent, with row left unsent.
 func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 	w := r.w
 	q := w.d.Store.Queries()
@@ -385,7 +393,7 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		return w.delete(ctx, row)
 	}
 	if r.conn == nil {
-		c, err := w.d.Relay.Open(ctx)
+		c, err := openRelay(ctx, w.d.Relay)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -396,7 +404,7 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		}
 		r.conn = c
 	}
-	if err := w.d.Pacer.Take(ctx, PriorityAccount); err != nil {
+	if err := takeTurn(ctx, w.d.Pacer, PriorityAccount, w.d.Clock, r.sendBy); err != nil {
 		return err
 	}
 	sendErr := r.conn.Send(ctx, p.msg)

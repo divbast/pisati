@@ -664,6 +664,46 @@ func TestChunkPauseKeepsErrors(t *testing.T) {
 	})
 }
 
+// TestChunkBeginsNoMessagePastBudget: a chunk that waits for its turn as
+// its budget runs out pauses then, and begins no message later, so that
+// the jobs' time limit never cuts a send off.
+func TestChunkBeginsNoMessagePastBudget(t *testing.T) {
+	t.Parallel()
+	inBubble(t, func(t *testing.T, s *store.Store) {
+		keys, _ := newKeyring(t, s)
+		w := newMailingWorld(t, s, keys, time.Now)
+		w.readers(t, 4)
+		id := w.news(t)
+		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+			t.Fatal(err)
+		}
+		pacer, err := app.NewPacer(1, time.Now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := &timedRelay{}
+		wk := w.chunkWorker(t, f, pacer)
+		start := time.Now()
+		err = runChunk(t.Context(), wk, id, 0)
+		if d, ok := snoozed(err); !ok || d != time.Second {
+			t.Fatalf("the chunk = %v, want a snooze of 1 s", err)
+		}
+		if took := time.Since(start); took != 150*time.Second {
+			t.Errorf("the chunk paused after %v, want 2 minutes 30 seconds", took)
+		}
+		if len(f.at) != 3 { // at 0, 60 and 120 s
+			t.Errorf("the chunk began %d messages, want 3", len(f.at))
+		}
+		if n := w.id(t, `SELECT count(*) FROM mailing_recipients WHERE tries > 0`); n != 0 {
+			t.Errorf("%d recipients have a try counted for the pause, want none", n)
+		}
+		untilDone(t, wk, id)
+		if got := w.row(t, id); got != (mailingRow{state: "sent", total: 4, sent: 4}) {
+			t.Errorf("the mailing is %+v, want sent to 4", got)
+		}
+	})
+}
+
 // TestUnsubscribeBeforeNextChunk: a subscriber who unsubscribes after the
 // first chunk went gets nothing from the second.
 func TestUnsubscribeBeforeNextChunk(t *testing.T) {
@@ -716,7 +756,7 @@ func TestBulkWaitsForAccountMail(t *testing.T) {
 		if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
 			t.Fatal(err)
 		}
-		pacer, err := app.NewPacer(1, time.Now)
+		pacer, err := app.NewPacer(2, time.Now)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -61,18 +61,19 @@ const NewsletterChunk = 50
 // recipientBatch is how many subscribers a snapshot reads at a time.
 const recipientBatch = 500
 
-// chunkBudget is how long a chunk sends before it closes its connection
-// and pauses for chunkPause, so that at a low rate it never meets the
-// jobs' time limit, as sendMargin says.
+// chunkBudget is how long after its start a chunk may begin a message:
+// then it closes its connection and pauses for chunkPause, so that at a
+// low rate it never meets the jobs' time limit, as sendMargin says.
 const (
 	chunkBudget = 150 * time.Second
 	chunkPause  = time.Second
 )
 
 // sendMargin is what a run that sends mail, the dispatcher's or a
-// chunk's, keeps before the jobs' time limit: a message it begins as its
-// budget ends may take relay.DefaultMessageTimeout, and the run still
-// has sendMargin left to close its connection and record what was sent.
+// chunk's, keeps before the jobs' time limit. A run begins no connection
+// and no message after its budget, so the last one, which begins before
+// it ends, may take relay.DefaultMessageTimeout, and the run still has
+// sendMargin left to record it and close its connection.
 // So budget + relay.DefaultMessageTimeout + sendMargin must stay under
 // jobs.DefaultJobTimeout, for each budget. The constants below fail to
 // compile when it does not: a constant below zero has no uint.
@@ -82,6 +83,36 @@ const (
 	_ = uint(jobs.DefaultJobTimeout - (chunkBudget + relay.DefaultMessageTimeout + sendMargin) - 1)
 	_ = uint(jobs.DefaultJobTimeout - (dispatchBudget + relay.DefaultMessageTimeout + sendMargin) - 1)
 )
+
+// errBudgetSpent is what a run comes to when its budget ends before the
+// message in hand began: the message is left, with no try counted.
+var errBudgetSpent = errors.New("the run's time to send has passed")
+
+// openRelay opens a connection to r, within relay.DefaultMessageTimeout, so
+// that a slow relay cannot use up the job's time.
+func openRelay(ctx context.Context, r Relay) (RelayConn, error) {
+	ctx, cancel := context.WithTimeout(ctx, relay.DefaultMessageTimeout)
+	defer cancel()
+	return r.Open(ctx)
+}
+
+// takeTurn waits for pc to let one message of priority p go, and spends its
+// budget. It returns errBudgetSpent when the message cannot begin before
+// sendBy, by clock.
+func takeTurn(ctx context.Context, pc *Pacer, p Priority, clock func() time.Time, sendBy time.Time) error {
+	turn, cancel := context.WithTimeout(ctx, sendBy.Sub(clock()))
+	defer cancel()
+	if err := pc.Take(turn, p); err != nil {
+		if ctx.Err() == nil && turn.Err() != nil {
+			return errBudgetSpent
+		}
+		return err
+	}
+	if !clock().Before(sendBy) {
+		return errBudgetSpent
+	}
+	return nil
+}
 
 // unsubscribePath is the path of a newsletter's unsubscribe link,
 // followed by its token.
