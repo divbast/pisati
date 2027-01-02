@@ -93,7 +93,7 @@ func TestGoToSocialFlagStored(t *testing.T) {
 }
 
 // TestReportSplitPerBlog: a report naming two blogs is stored once for
-// each, with that blog's posts alone.
+// each, with that blog's posts alone, and logged on one line.
 func TestReportSplitPerBlog(t *testing.T) {
 	t.Parallel()
 	w := newInboxWorld(t, "social.example")
@@ -119,6 +119,20 @@ func TestReportSplitPerBlog(t *testing.T) {
 	if len(posts) != 2 || len(posts[w.ann.blog.PublicID]) != 1 || posts[w.ann.blog.PublicID][0] != w.post ||
 		len(posts[bob.blog.PublicID]) != 1 || posts[bob.blog.PublicID][0] != bobsPost {
 		t.Errorf("the reports' posts by blog are %v", posts)
+	}
+	var lines int
+	for line := range strings.Lines(w.logs.String()) {
+		m := fedDoc(t, []byte(line))
+		if fedMember(m, "msg") != "a server reported one or more blogs" {
+			continue
+		}
+		lines++
+		if blogs, ok := m["blogs"].([]any); !ok || len(blogs) != 2 {
+			t.Errorf("the report's line names %v, want both blogs", m["blogs"])
+		}
+	}
+	if lines != 1 {
+		t.Errorf("%d lines for one report, want 1", lines)
 	}
 }
 
@@ -179,7 +193,7 @@ func TestReportLimits(t *testing.T) {
 	var dropped bool
 	for line := range strings.Lines(w.logs.String()) {
 		m := fedDoc(t, []byte(line))
-		if fedMember(m, "msg") == "a report was dropped: too many open reports from this server" {
+		if fedMember(m, "msg") == "a report was dropped for some or all of its blogs: too many open reports from this server" {
 			dropped = fedMember(m, "host") == "social.example" && m["open"] == float64(admin.MaxOpenReportsPerServer)
 		}
 	}

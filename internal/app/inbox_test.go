@@ -12,6 +12,7 @@ import (
 	"encoding/json/v2"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -861,9 +862,10 @@ func TestReportLogNamesNoComment(t *testing.T) {
 			t.Errorf("a log line names the report's comment or account: %s", line)
 		}
 		m := fedDoc(t, []byte(line))
-		if fedMember(m, "msg") == "a server reported a blog" {
+		if fedMember(m, "msg") == "a server reported one or more blogs" {
 			found = true
-			if fedMember(m, "host") != "social.example" || fedMember(m, "blog") != w.ann.blog.PublicID.String() {
+			blogs, ok := m["blogs"].([]any)
+			if !ok || fedMember(m, "host") != "social.example" || !slices.Equal(blogs, []any{w.ann.blog.PublicID.String()}) {
 				t.Errorf("the report's record is %s, want the host and ann's blog", line)
 			}
 		}

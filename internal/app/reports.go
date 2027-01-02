@@ -26,12 +26,12 @@ import (
 // ReportsShown is how many reports a page of the panel's reports shows.
 const ReportsShown = 50
 
-// The operator's log lines of reports. Neither holds a report's comment
-// or the account that sent it: the server's host, and the blog or the
-// count, alone.
+// The operator's log lines of reports, at most one of each for a report.
+// Neither holds a report's comment or the account that sent it: the
+// server's host, and the blogs or the count, alone.
 const (
-	reportStored  = "a server reported a blog"
-	reportDropped = "a report was dropped: too many open reports from this server"
+	reportStored  = "a server reported one or more blogs"
+	reportDropped = "a report was dropped for some or all of its blogs: too many open reports from this server"
 )
 
 // ReportState is whether a report is open or closed. String spells each
@@ -150,15 +150,17 @@ func (r *Reports) Made() error {
 // store stores d, a report from the server at host, through q in the
 // inbox's transaction, at now: one open report for each blog of d's that
 // is there, with those of d's posts that are that blog's, read from each
-// post itself, and d's comment. A report past the admin.MaxOpenReportsPerServer
-// open reports host has is dropped, and the operator's log is told,
-// through ops, with host and the count.
+// post itself, and d's comment. At the first blog past the
+// admin.MaxOpenReportsPerServer open reports host may have, the rest of d
+// is dropped. The operator's log is told, through ops, in one line of the
+// blogs stored, and in one of the rest dropped, with the count.
 func (r *Reports) store(ctx context.Context, q *storedb.Queries, ops *opLog, host string, d federation.StoreReport,
 	now time.Time,
 ) error {
 	if err := r.Made(); err != nil {
 		return err
 	}
+	var stored []string
 	for _, b := range d.Blogs {
 		row, ok, err := inboxBlog(ctx, q, b)
 		if err != nil {
@@ -175,7 +177,7 @@ func (r *Reports) store(ctx context.Context, q *storedb.Queries, ops *opLog, hos
 			ops.add(func(ctx context.Context) {
 				r.logger.WarnContext(ctx, reportDropped, "host", host, "open", open)
 			})
-			continue
+			break
 		}
 		public, err := newReportID(r.rnd)
 		if err != nil {
@@ -190,9 +192,11 @@ func (r *Reports) store(ctx context.Context, q *storedb.Queries, ops *opLog, hos
 		if err := reportPosts(ctx, q, id, b, d.Posts); err != nil {
 			return err
 		}
-		blogID := b.String()
+		stored = append(stored, b.String())
+	}
+	if len(stored) > 0 {
 		ops.add(func(ctx context.Context) {
-			r.logger.WarnContext(ctx, reportStored, "host", host, "blog", blogID)
+			r.logger.WarnContext(ctx, reportStored, "host", host, "blogs", stored)
 		})
 	}
 	return nil
