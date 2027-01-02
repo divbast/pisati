@@ -281,6 +281,8 @@ func TestEncodeRefuses(t *testing.T) {
 		"unknown quote policy":           &activitypub.Object{Type: activitypub.Note, Quote: 7},
 		"unknown flag":                   &activitypub.Actor{Type: activitypub.Person, Indexable: 9},
 		"former type unknown":            &activitypub.Object{Type: activitypub.Tombstone, FormerType: "Page"},
+		"a year past 9999":               &activitypub.Object{Type: activitypub.Note, Published: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)},
+		"a year before 0000":             &activitypub.Actor{Type: activitypub.Person, Published: time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC)},
 		"invalid UTF-8":                  &activitypub.Object{Type: activitypub.Note, Content: "\xff"},
 		"objects on a Like":              &activitypub.Activity{Type: activitypub.Like, Objects: []activitypub.IRI{{}}},
 		"content on a Like":              &activitypub.Activity{Type: activitypub.Like, Content: "x"},
