@@ -504,7 +504,7 @@ func wantNotAdmitted(t *testing.T, err error) {
 		t.Errorf("verify: %v, want NotAdmittedError for social.example", err)
 		return
 	}
-	wantErr(t, "verify", err, na)
+	wantNoSenderText(t, "verify", err)
 }
 
 // signedWithoutDigest returns a POST to the site's inbox carrying body, with

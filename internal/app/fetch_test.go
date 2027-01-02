@@ -152,13 +152,20 @@ func handleOf(t testing.TB, s string) webfinger.Handle {
 }
 
 // wantErr fails the test unless err wraps kind, and unless its text names
-// no account: no path of one, and no user name.
+// no account, as wantNoSenderText says.
 func wantErr(t *testing.T, what string, err, kind error) {
 	t.Helper()
 	if !errors.Is(err, kind) {
 		t.Errorf("%s: %v, want an error wrapping %v", what, err, kind)
 		return
 	}
+	wantNoSenderText(t, what, err)
+}
+
+// wantNoSenderText fails the test if err's text holds an address, an
+// account's name or a key.
+func wantNoSenderText(t *testing.T, what string, err error) {
+	t.Helper()
 	for _, s := range []string{"/users/", "alice", "@", "BEGIN"} {
 		if strings.Contains(err.Error(), s) {
 			t.Errorf("%s: the error %q holds %q", what, err, s)
