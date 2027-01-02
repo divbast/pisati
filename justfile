@@ -747,8 +747,4 @@ ci:
 # what the editor writes. Read the diff: pad.txt lists the posts the rich
 # editor does not open, and this never adds a line to it
 editor-fixtures:
-    UPDATE_FIXTURES=1 pnpm exec vp test run web/ts/rich/proof.test.ts -t 'the examples are the specification'
-    go test ./internal/core/render -run '^TestEditorDocumentsFixture$' -args -update
-    UPDATE_FIXTURES=1 pnpm exec vp test run web/ts/rich/proof.test.ts -t 'as committed'
-    go test ./internal/core/render -run '^TestRewriteNeverChangesAPage$' -args -update
-    go test ./internal/core/render -run '^TestWrittenDocumentsComeBack$'
+    go run ./cmd/editorfixtures
