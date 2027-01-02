@@ -189,6 +189,19 @@ func (q *Queries) DeleteSweptSecurityEvents(ctx context.Context, arg DeleteSwept
 	return result.RowsAffected()
 }
 
+const highestSecurityEvent = `-- name: HighestSecurityEvent :one
+SELECT CAST(coalesce(max(seq), 0) AS INTEGER) FROM security_events WHERE user_id = ?
+`
+
+// HighestSecurityEvent returns the highest number of an event stored in
+// the security log of user_id, 0 when it has none.
+func (q *Queries) HighestSecurityEvent(ctx context.Context, userID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, highestSecurityEvent, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertNotice = `-- name: InsertNotice :one
 INSERT INTO notices (public_id, user_id, kind, agent_browser, agent_system, withdrawn_by, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)

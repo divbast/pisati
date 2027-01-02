@@ -226,6 +226,7 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 		{"app-approved", "", "", "Pen", by, "", "", `Approved the app "Pen"`},
 		you("app-signed-in", "", "", "Pen", `Let the app "Pen" know that you own a blog`),
 		{"token-code-reused", "", "", "Pen", by, "", "", `The token of the app "Pen" was ended, because its sign-in code was used twice`},
+		operator("log-acknowledged", "", "This log was changed outside Pisati. Entries before this one are not proven"),
 	}
 	from := at.Add(time.Minute)
 	p.storeEvents(vic, from, events)
@@ -258,7 +259,8 @@ func TestLogPageReadsEveryKind(t *testing.T) {
 	if records := p.chainRecords(); len(records) != 0 {
 		t.Errorf("the broken chain was recorded %v as the page read it, want nothing", records)
 	}
-	if strings.Contains(strings.ToLower(text(doc)), "changed outside") {
+	// The one it says it of is the log-acknowledged above.
+	if strings.Count(strings.ToLower(text(doc)), "changed outside") != 1 {
 		t.Error("the page tells the visitor of the broken chain, which it has no text for")
 	}
 }

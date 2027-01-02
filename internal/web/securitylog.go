@@ -142,6 +142,8 @@ func (s *Site) eventText(l msg.Lang, e app.Event) (string, error) {
 	case app.EventTokenRefused:
 		name, _ := e.Detail.Token()
 		text = msg.EventTokenRefused(l, name.String())
+	case app.EventLogAcknowledged:
+		text = msg.EventLogAcknowledged(l)
 	}
 	if text == "" {
 		return "", fmt.Errorf("an event of the kind %d, which web cannot word, which is a bug in Pisati", e.Kind)

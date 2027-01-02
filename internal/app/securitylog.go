@@ -136,6 +136,10 @@ const (
 	EventAppSignedIn
 	// EventTokenCodeReused records an app token ended by code reuse.
 	EventTokenCodeReused
+	// EventLogAcknowledged is the operator's word that the log was changed
+	// outside Pisati: the chain begins again at it, and the entries before
+	// it are not proven. Only acknowledge adds it.
+	EventLogAcknowledged
 )
 
 // String returns k as the database spells it, as in method-added; "" for
@@ -214,6 +218,8 @@ func (k EventKind) String() string {
 		return "token-code-reused"
 	case EventTokenRefused:
 		return "token-refused"
+	case EventLogAcknowledged:
+		return "log-acknowledged"
 	}
 	return ""
 }
@@ -236,7 +242,7 @@ func (k EventKind) Notice() (NoticeKind, bool) {
 		EventExported, EventRoleChanged, EventDisabled, EventEnabled, EventBecameOwner, EventGaveOwnership,
 		EventApproved, EventShareMade, EventShareWithdrawn, EventAddressReported, EventNewBlogsAllowed,
 		EventTokenMade, EventTokenRevoked, EventTokensEnded, EventTokenRefused,
-		EventAppApproved, EventAppSignedIn, EventTokenCodeReused:
+		EventAppApproved, EventAppSignedIn, EventTokenCodeReused, EventLogAcknowledged:
 	}
 	return 0, false
 }

@@ -1173,6 +1173,53 @@ func (a *Accounts) SignOutEveryone(ctx context.Context, by Actor) (int, error) {
 	}
 }
 
+// AcknowledgeLog accepts, by, that the security log of the account u was
+// changed outside Pisati: its chain holds again from a new entry on, which
+// says so, and the entries before it stay, not proven. It returns false,
+// and changes nothing, when the log holds. No account u is a
+// *NotFoundError. Only the operator with the command line may, as by: any
+// other actor is a bug, and an error.
+func (a *Accounts) AcknowledgeLog(ctx context.Context, by Actor, u account.Username) (bool, error) {
+	if by != ActorOperatorCLI {
+		return false, fmt.Errorf("app.Accounts.AcknowledgeLog was given the actor %d, which may not acknowledge a "+
+			"security log, %s", by, bug)
+	}
+	did := false
+	err := a.change(ctx, u, func(_ *sql.Tx, _ *storedb.Queries, log *logTx, acct account.Account) error {
+		var err error
+		did, err = log.acknowledge(ctx, acct, by)
+		return err
+	})
+	return did && err == nil, err
+}
+
+// AcknowledgeLogs acknowledges, by, the security log of every account
+// whose log does not hold, as AcknowledgeLog does, each in a transaction
+// of its own, in the order of their usernames; calls each with the
+// account's username after each; and returns how many it acknowledged. It
+// takes the write lock only for those. It stops at the first error, its
+// own or each's, and returns it with how many it had acknowledged.
+func (a *Accounts) AcknowledgeLogs(ctx context.Context, by Actor, each func(account.Username) error) (int, error) {
+	n := 0
+	err := a.List(ctx, func(acct account.Account) error {
+		var found chainFound
+		if err := a.store.InReadTx(ctx, func(q *storedb.Queries) error {
+			var err error
+			found, err = a.log.checkIn(ctx, q, acct.ID)
+			return err
+		}); err != nil || !found.broken {
+			return err
+		}
+		did, err := a.AcknowledgeLog(ctx, by, acct.Username)
+		if err != nil || !did {
+			return err
+		}
+		n++
+		return each(acct.Username)
+	})
+	return n, err
+}
+
 // signOut ends every session of the account id, whose public ID is
 // public, and forgets every browser it signed in from, as revokeDevices
 // does, through q, and records signed-out-everywhere, by, through log, in

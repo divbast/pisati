@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
 	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
@@ -91,7 +92,7 @@ func headIn(ctx context.Context, q *storedb.Queries, user auth.UserID) (storedHe
 	}
 	last, _ := auth.ParseLogMAC(r.LogMac)
 	mac, _ := auth.ParseLogMAC(r.LogHeadMac)
-	h := auth.LogHead{User: user, Seq: auth.LogSeq(r.LogSeq), Last: last, Swept: auth.LogSeq(r.LogSwept)}
+	h := auth.LogHead{User: user, Seq: auth.LogSeq(r.LogSeq), Last: last, Swept: auth.LogSeq(r.LogSwept), Acknowledged: r.LogAcknowledged != 0}
 	return storedHead{publicID: r.PublicID, head: h, mac: mac}, true, nil
 }
 
@@ -100,6 +101,9 @@ func headIn(ctx context.Context, q *storedb.Queries, user auth.UserID) (storedHe
 // the zero m none.
 func setHead(ctx context.Context, q *storedb.Queries, h auth.LogHead, m auth.LogMAC) error {
 	p := storedb.SetSecurityLogHeadParams{ID: int64(h.User), Seq: int64(h.Seq), Swept: int64(h.Swept)}
+	if h.Acknowledged {
+		p.Acknowledged = 1
+	}
 	if h.Seq > 0 {
 		p.Mac = h.Last.Bytes()
 	}
@@ -136,19 +140,11 @@ func (l *SecurityLog) append(ctx context.Context, q *storedb.Queries, user auth.
 	h := stored.head
 	begins := stored.mac == (auth.LogMAC{}) && h == (auth.LogHead{User: user}) && kind == EventAccountCreated
 	holds := begins || l.key.Verify(h, stored.mac)
-	e := c.entry(user, h.Seq+1, h.Last)
-	mac, err := l.key.Sign(e)
+	mac, err := l.insertEntry(ctx, q, c.entry(user, h.Seq+1, h.Last), c)
 	if err != nil {
 		return err
 	}
-	if err := q.InsertSecurityEvent(ctx, storedb.InsertSecurityEventParams{
-		UserID: int64(user), Seq: int64(e.Seq), PrevMac: e.Prev.Bytes(), Mac: mac.Bytes(), Kind: c.Kind, Method: c.Method,
-		Factor: c.Factor, Detail: c.Detail, Actor: c.Actor, AgentBrowser: c.AgentBrowser, AgentSystem: c.AgentSystem,
-		At: c.At,
-	}); err != nil {
-		return err
-	}
-	next := auth.LogHead{User: user, Seq: e.Seq, Last: mac, Swept: h.Swept}
+	next := auth.LogHead{User: user, Seq: h.Seq + 1, Last: mac, Swept: h.Swept, Acknowledged: h.Acknowledged}
 	nextMAC := stored.mac
 	if holds {
 		if nextMAC, err = l.key.Sign(next); err != nil {
@@ -156,6 +152,67 @@ func (l *SecurityLog) append(ctx context.Context, q *storedb.Queries, user auth.
 		}
 	}
 	return setHead(ctx, q, next, nextMAC)
+}
+
+// insertEntry stores e, whose columns are c, in the transaction q runs in,
+// with its MAC under l's key, which it returns.
+func (l *SecurityLog) insertEntry(ctx context.Context, q *storedb.Queries, e auth.LogEntry, c eventColumns) (auth.LogMAC,
+	error,
+) {
+	mac, err := l.key.Sign(e)
+	if err != nil {
+		return auth.LogMAC{}, err
+	}
+	return mac, q.InsertSecurityEvent(ctx, storedb.InsertSecurityEventParams{
+		UserID: int64(e.User), Seq: int64(e.Seq), PrevMac: e.Prev.Bytes(), Mac: mac.Bytes(), Kind: c.Kind, Method: c.Method,
+		Factor: c.Factor, Detail: c.Detail, Actor: c.Actor, AgentBrowser: c.AgentBrowser, AgentSystem: c.AgentSystem,
+		At: c.At,
+	})
+}
+
+// logAcknowledged is the operator's record of a security log acknowledged,
+// with the account's public ID and the number of the entry its chain
+// begins again at.
+const logAcknowledged = "security log acknowledged as changed outside Pisati"
+
+// acknowledge has the chain of acct begin again, in the transaction, when
+// it does not hold, and reports whether it did: it adds an entry of the
+// kind EventLogAcknowledged, by by, which follows none, and a head,
+// signed, that says so. The entries before it stay as they are, and are
+// signed by no one again: they are not proven. The new entry's number is
+// past the head and past every entry stored, as someone may have added one
+// past the head.
+func (t *logTx) acknowledge(ctx context.Context, acct account.Account, by Actor) (bool, error) {
+	found, err := t.log.checkIn(ctx, t.q, acct.ID)
+	if err != nil || !found.broken {
+		return false, err
+	}
+	stored, _, err := headIn(ctx, t.q, acct.ID)
+	if err != nil {
+		return false, err
+	}
+	highest, err := t.q.HighestSecurityEvent(ctx, int64(acct.ID))
+	if err != nil {
+		return false, fmt.Errorf("the account's security log cannot be read from the database: %w", err)
+	}
+	seq := max(stored.head.Seq, auth.LogSeq(highest)) + 1
+	c := eventColumns{Kind: EventLogAcknowledged.String(), Actor: by.String(), At: t.log.clock().UnixMilli()}
+	mac, err := t.log.insertEntry(ctx, t.q, c.entry(acct.ID, seq, auth.LogMAC{}), c)
+	if err != nil {
+		return false, fmt.Errorf("the acknowledgement cannot be added to the security log: %w", err)
+	}
+	head := auth.LogHead{User: acct.ID, Seq: seq, Last: mac, Swept: seq - 1, Acknowledged: true}
+	headMAC, err := t.log.key.Sign(head)
+	if err != nil {
+		return false, err
+	}
+	if err := setHead(ctx, t.q, head, headMAC); err != nil {
+		return false, err
+	}
+	t.ops.add(func(ctx context.Context) {
+		t.log.logger.InfoContext(ctx, logAcknowledged, "account", found.publicID, "entry", int64(seq))
+	})
+	return true, nil
 }
 
 // chainFound is what a check of one account's chain found: the account's
@@ -284,7 +341,9 @@ func (l *SecurityLog) sweepBatch(ctx context.Context, q *storedb.Queries, before
 // moves on to the last one deleted, and the head is signed again only when
 // it held, and the events deleted were the chain's start, each whole: so
 // the sweep never vouches for a chain someone changed, and the change
-// stays found once the events that showed it are gone.
+// stays found once the events that showed it are gone. An Acknowledged
+// head keeps its mark until the sweep moves past the entries that are not
+// proven, which are then all gone.
 func (l *SecurityLog) sweepAccount(ctx context.Context, q *storedb.Queries, user auth.UserID, before, most int64) (int64, error) {
 	rows, err := q.SweepableSecurityEvents(ctx, storedb.SweepableSecurityEventsParams{
 		UserID: int64(user), Before: before, Most: most,
@@ -305,6 +364,7 @@ func (l *SecurityLog) sweepAccount(ctx context.Context, q *storedb.Queries, user
 	// A number past the head is one someone added; the head never says
 	// more were swept than it holds.
 	next.Swept = max(next.Swept, min(auth.LogSeq(through), next.Seq))
+	next.Acknowledged = next.Acknowledged && next.Swept == stored.head.Swept
 	nextMAC := stored.mac
 	if _, broken := check.Broken(); !broken {
 		if nextMAC, err = l.key.Sign(next); err != nil {

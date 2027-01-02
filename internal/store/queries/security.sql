@@ -19,6 +19,11 @@ UPDATE users SET log_seq = sqlc.arg(seq), log_mac = sqlc.arg(mac), log_swept = s
     log_acknowledged = sqlc.arg(acknowledged), log_head_mac = sqlc.arg(head_mac)
 WHERE id = sqlc.arg(id);
 
+-- name: HighestSecurityEvent :one
+-- HighestSecurityEvent returns the highest number of an event stored in
+-- the security log of user_id, 0 when it has none.
+SELECT CAST(coalesce(max(seq), 0) AS INTEGER) FROM security_events WHERE user_id = ?;
+
 -- name: ChainSecurityEvents :many
 -- ChainSecurityEvents returns at most most of the events in the security
 -- log of user_id numbered after after, in the order of their numbers,

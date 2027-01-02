@@ -2634,6 +2634,10 @@ func EventPasswordReset(l Lang) string { return l.text().eventPasswordReset() }
 // to make new blogs again.
 func EventNewBlogsAllowed(l Lang) string { return l.text().eventNewBlogsAllowed() }
 
+// EventLogAcknowledged tells of the operator acknowledging that the log
+// was changed outside Pisati.
+func EventLogAcknowledged(l Lang) string { return l.text().eventLogAcknowledged() }
+
 // EventAppApproved describes the app's security event.
 func EventAppApproved(l Lang, name string) string { return l.text().eventAppApproved(name) }
 

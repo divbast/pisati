@@ -1713,6 +1713,10 @@ func (english) eventAddressReported() string { return "Email change reported as 
 func (english) eventPasswordReset() string   { return "Password reset with an emailed link" }
 func (english) eventNewBlogsAllowed() string { return "New blogs allowed again" }
 
+func (english) eventLogAcknowledged() string {
+	return "This log was changed outside Pisati. Entries before this one are not proven"
+}
+
 func (english) eventAppApproved(name string) string { return `Approved the app "` + name + `"` }
 
 func (english) eventAppSignedIn(name string) string {
