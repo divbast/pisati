@@ -112,7 +112,7 @@ func checked(t *testing.T, doc *html.Node, id string) bool {
 
 // wantProblem fails the test unless the field id of doc is marked as at
 // fault, as SC 3.3.1 asks: aria-invalid true, and described first by an
-// alert beside it that says problem.
+// alert beside it that says problem, which no hint says again.
 func wantProblem(t *testing.T, doc *html.Node, id, problem string) {
 	t.Helper()
 	f := field(t, doc, id)
@@ -128,6 +128,11 @@ func wantProblem(t *testing.T, doc *html.Node, id, problem string) {
 	if role, _ := attr(alert, "role"); role != "alert" || text(alert) != problem || alert.Parent != f.Parent {
 		t.Errorf("the field %s is described first by %q (role %q), want the alert %q beside it", id, text(alert), role,
 			problem)
+	}
+	for p := range f.Parent.ChildNodes() {
+		if p != alert && p.Data == "p" && text(p) == problem {
+			t.Errorf("the field %s says %q twice", id, problem)
+		}
 	}
 }
 

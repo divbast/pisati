@@ -4,6 +4,7 @@
 package web
 
 import (
+	"slices"
 	"strconv"
 
 	"github.com/pisati-platform/pisati/internal/app"
@@ -26,11 +27,18 @@ type fieldView struct {
 
 // describedBy returns what describes f, as describedBy gives it.
 func (f fieldView) describedBy() string {
-	ids := make([]string, 0, len(f.hints))
-	for _, h := range f.hints {
+	shown := f.shownHints()
+	ids := make([]string, 0, len(shown))
+	for _, h := range shown {
 		ids = append(ids, h.id)
 	}
 	return describedBy(f.id, f.problem, ids...)
+}
+
+// shownHints returns f's hints without one that says what its problem
+// says already.
+func (f fieldView) shownHints() []hint {
+	return slices.DeleteFunc(slices.Clone(f.hints), func(h hint) bool { return h.text == f.problem })
 }
 
 // choice is one choice of a group of radio buttons: the value it sends,
@@ -213,7 +221,7 @@ templ textInput(f fieldView, attrs templ.Attributes) {
 				aria-invalid="true"
 			}
 		/>
-		for _, h := range f.hints {
+		for _, h := range f.shownHints() {
 			<p id={ h.id }>{ h.text }</p>
 		}
 	</div>
@@ -237,7 +245,7 @@ templ textArea(f fieldView, rows int) {
 				aria-invalid="true"
 			}
 		>{ "\n" + f.value }</textarea>
-		for _, h := range f.hints {
+		for _, h := range f.shownHints() {
 			<p id={ h.id }>{ h.text }</p>
 		}
 	</div>
