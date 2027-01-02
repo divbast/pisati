@@ -128,6 +128,16 @@ linters:
         - pattern: '^reflect\.DeepEqual$'
           pkg: '^reflect$'
           msg: compare secrets in internal/core/auth in constant time, with crypto/subtle
+        # depguard sees packages, not functions, so these two keep the core
+        # from a timer and from reading folders. They hold in internal/core
+        # alone: the exclusion rule that names their msgs drops these
+        # findings everywhere else.
+        - pattern: '^time\.AfterFunc$'
+          pkg: '^time$'
+          msg: 'internal/core runs nothing on a timer: the shell does'
+        - pattern: '^filepath\.(Glob|Walk|WalkDir)$'
+          pkg: '^path/filepath$'
+          msg: 'internal/core reads no folder: the shell does'
         # Every route of the site is registered with web.Route, which
         # declares who may use it, whether it is isolated and its body
         # limit in one place. Registering on a mux, or on
@@ -231,6 +241,8 @@ linters:
               desc: the core does no I/O
             - pkg: database/sql/driver$
               desc: the core does no I/O
+            - pkg: io/ioutil$
+              desc: the core does no I/O
             - pkg: log$
               desc: the core does not log
             - pkg: log/slog$
@@ -276,6 +288,12 @@ linters:
               desc: the core does no I/O
             - pkg: os/user$
               desc: the core does no I/O
+            - pkg: plugin$
+              desc: the core loads no code
+            - pkg: syscall$
+              desc: the core makes no system call
+            - pkg: unsafe$
+              desc: the core stays memory-safe
         # internal/core/admin, who may do what in the admin panel, imports
         # the standard library, internal/core/account, for an account's
         # role, and internal/core/closed, for its closed sets, and nothing
@@ -1046,6 +1064,11 @@ linters:
       # their msg, are dropped, and every other forbidigo finding is kept.
       - path-except: '^internal/core/auth/'
         text: 'compare secrets in internal/core/auth in constant time, with crypto/subtle'
+        linters:
+          - forbidigo
+      # forbidigo's rules on timers and folders hold only in internal/core.
+      - path-except: '^internal/core/'
+        text: 'internal/core (runs nothing on a timer|reads no folder): the shell does'
         linters:
           - forbidigo
       # Route is the one place a route of the site is registered, and
