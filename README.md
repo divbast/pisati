@@ -29,12 +29,15 @@ an admin turns them on. The API is on, and an admin can turn it off.
 
 ## State
 
-No image is published before the first release. Until then, build one
-yourself: `just setup`, then `just build`, which makes
-`localhost/pisati:dev` with Docker. For Podman, run
-`ENGINE=podman just build`. [Development](docs/development.md#set-up)
-says what the build needs. Use that name wherever the pages name
-`ghcr.io/pisati-platform/pisati:latest`.
+Pisati is published as release candidates, which are for trying it out. A
+site's data may be lost between two candidates, and before version 1.0.0.
+The [releases](https://github.com/pisati-platform/pisati/releases) say what
+each one changes.
+
+`ghcr.io/pisati-platform/pisati:rc` is always the newest candidate, and
+each one also has a tag of its own, such as `1.0.0-rc.1`. The tag `latest`
+comes with version 1.0.0. Until then, write `rc` wherever a page says
+`latest`.
 
 ## How the image runs
 

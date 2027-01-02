@@ -112,6 +112,58 @@ Change these values in the unit before the first start:
 - The line `#Environment=PISATI_SERVER_TRUSTED_PROXIES=`: remove the `#`
   and add your reverse proxy's address.
 
+## Check the image
+
+Every published image is signed. Before the first start you can check who
+built the image, from which commit and how it was built, and what is in
+it. You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+3 or newer, on any machine. You need no account.
+
+Set the version you want to check, and the three options that say who must
+have signed it:
+
+```bash
+image=ghcr.io/pisati-platform/pisati:1.0.0-rc.1
+signer=(
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity-regexp '^https://github\.com/pisati-platform/ci/\.github/workflows/app-publish\.yml@'
+  --certificate-github-workflow-repository pisati-platform/pisati
+)
+```
+
+**The signature** shows that the image was built by Pisati's own release
+workflow on GitHub, and that nobody changed it after that:
+
+```bash
+cosign verify "${signer[@]}" "$image"
+```
+
+**The build record** names the commit the image was built from, and the run
+that built it:
+
+```bash
+cosign verify-attestation --type slsaprovenance1 "${signer[@]}" "$image"
+```
+
+**The list of contents** (the SBOM, in the SPDX format) names every package
+in the image. Each architecture has its own, signed for that
+architecture's digest. This prints the digests:
+
+```bash
+podman manifest inspect "$image"
+```
+
+Copy the `digest` that stands beside your `architecture`, `amd64` or
+`arm64`, and put it in the place of the one here:
+
+```bash
+cosign verify-attestation --type https://spdx.dev/Document/v2.3 "${signer[@]}" \
+  ghcr.io/pisati-platform/pisati@sha256:9d7043363ff3541cec63f5ee9be63858a71faa8cd01eba64b1b760ae63ad819c
+```
+
+Each command ends with an error when the check fails. Then do not start the
+image.
+
 ## Start it
 
 For a rootless service:

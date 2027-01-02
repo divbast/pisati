@@ -145,8 +145,11 @@ of that commit, so `pr-title.yml` checks that it follows
 
 [release-please](https://github.com/googleapis/release-please) keeps one
 pull request open, which holds the next release: its version, and the list
-of changes since the last one, written from the commits on `main`. To
-release, merge that pull request. Nothing else makes a release.
+of changes since the last one, written from the commits on `main`. Merging
+it makes the release, and nothing else does. `release-queue.yml` merges it
+once a day when its checks are green, so a change that ships is released
+within a day with no person in it. A commit that ships nothing, such as a
+`docs` or a `test`, makes no release on its own.
 
 The run of that merge does all the rest. It puts the tag on the commit,
 makes the GitHub Release, builds the image again from that commit, tests
