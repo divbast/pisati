@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pisati-platform/pisati/internal/app"
+	"github.com/pisati-platform/pisati/internal/config"
 	"github.com/pisati-platform/pisati/internal/core/account"
 	"github.com/pisati-platform/pisati/internal/core/auth"
 )
@@ -906,5 +907,20 @@ func TestSignInEndsTheBrowsersSetUp(t *testing.T) {
 	w.attempt(t, wrong)
 	if _, live, err := w.flows.Load(t.Context(), kept, app.FlowTOTPSetup); err != nil || !live {
 		t.Errorf("after a wrong password the browser's set-up loads %t, %v; want it kept", live, err)
+	}
+}
+
+// TestChangePasswordWhilePasswordsAreOff: no password is changed while
+// password sign-in is off, whoever calls.
+func TestChangePasswordWhilePasswordsAreOff(t *testing.T) {
+	t.Parallel()
+	ways := testWays(t)
+	ways.Passwords = config.PasswordSignInOff
+	w := newManageWorldWays(t, newCheapVerifier(t), ways)
+	alice, _, _ := w.alice(t)
+	sess := loaded(t, w.sessions, w.signedIn(t, alice), "alice's session")
+	_, err := w.manage.ChangePassword(t.Context(), sess, aliceTyped, newPhrase, newPhrase, app.DeviceCookie{})
+	if _, ok := errors.AsType[*app.NotFoundError](err); !ok {
+		t.Errorf("ChangePassword = %v, want *app.NotFoundError", err)
 	}
 }
