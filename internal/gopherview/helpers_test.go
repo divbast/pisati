@@ -152,7 +152,7 @@ func newWorldWith(t *testing.T, o worldOptions) *world {
 	})
 	must("NewUnlocks", err)
 	fed, err := app.NewFederation(app.FederationDeps{
-		Store: s, Keyring: keys, Clock: clock, Rand: rand.Reader, Log: log, Base: base, Mode: o.mode,
+		Store: s, Keyring: keys, Clock: clock, Rand: rand.Reader, Log: log, Base: base,
 	})
 	must("NewFederation", err)
 	w.reading, err = app.NewReading(app.ReadingDeps{

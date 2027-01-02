@@ -51,7 +51,7 @@ func newFedDocsWorld(t *testing.T) *fedDocsWorld {
 	var err error
 	w.fed, err = app.NewFederation(app.FederationDeps{
 		Store: w.s, Keyring: w.keys, Clock: w.now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
-		Base: baseURL(t, httpsBase), Mode: site.ModeMulti, NewKey: fedDocsKey,
+		Base: baseURL(t, httpsBase), NewKey: fedDocsKey,
 	})
 	if err != nil {
 		t.Fatalf("NewFederation: %v", err)

@@ -89,7 +89,7 @@ func (w *delivWorld) rig(t *testing.T, change func(*outbound.Options), hosts ...
 	var err error
 	w.sender, err = app.NewFederation(app.FederationDeps{
 		Store: w.s, Keyring: w.keys, Clock: w.clock, Rand: deterministicRand{}, Log: log, Base: baseURL(t, httpsBase),
-		Mode: site.ModeMulti, NewKey: fedDocsKey,
+		NewKey: fedDocsKey,
 	})
 	if err != nil {
 		t.Fatal(err)

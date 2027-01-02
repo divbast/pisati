@@ -71,7 +71,7 @@ func (w *readingWorld) newReading(t *testing.T, start time.Time) *app.Reading {
 	t.Helper()
 	fed, err := app.NewFederation(app.FederationDeps{
 		Store: w.s, Keyring: w.keys, Clock: w.now, Rand: rand.Reader, Log: slog.New(slog.DiscardHandler),
-		Base: baseURL(t, httpsBase), Mode: site.ModeMulti,
+		Base: baseURL(t, httpsBase),
 	})
 	if err != nil {
 		t.Fatalf("NewFederation: %v", err)

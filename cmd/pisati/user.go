@@ -349,7 +349,7 @@ func useCases(ctx context.Context, h Host, db *store.Store, cfg config.Config, c
 		return nil, err
 	}
 	fed, err := app.NewFederation(app.FederationDeps{
-		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL, Mode: cfg.Site.Mode,
+		Store: db, Keyring: keyring, Clock: h.Clock, Rand: h.Rand, Log: log, Base: cfg.Server.BaseURL,
 	})
 	if err != nil {
 		return nil, err

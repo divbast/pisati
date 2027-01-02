@@ -53,7 +53,6 @@ func newHistoryWorld(t *testing.T) *historyWorld {
 	keys, _ := newKeyring(t, w.store)
 	if h.fed, err = app.NewFederation(app.FederationDeps{
 		Store: w.store, Keyring: keys, Clock: w.clock.now, Rand: rand.Reader, Log: log, Base: baseURL(t, httpsBase),
-		Mode: site.ModeMulti,
 	}); err != nil {
 		t.Fatal(err)
 	}

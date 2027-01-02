@@ -502,7 +502,7 @@ func (p *pisati) newPisatiReading(t testing.TB, o options, base config.BaseURL, 
 	}
 	started := o.clock()
 	if p.fed, err = app.NewFederation(app.FederationDeps{
-		Store: o.store, Keyring: p.keys, Clock: o.clock, Rand: rand.Reader, Log: log, Base: base, Mode: o.mode,
+		Store: o.store, Keyring: p.keys, Clock: o.clock, Rand: rand.Reader, Log: log, Base: base,
 		NewKey: actorKey,
 	}); err != nil {
 		t.Fatalf("NewFederation: %v", err)
