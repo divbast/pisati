@@ -59,6 +59,9 @@ COPY --from=build /out/pisati /usr/local/bin/pisati
 # The lockfile of the npm packages that built the stylesheets and scripts
 # compiled into the binary: the image holds no node_modules that names them
 COPY --from=web /src/pnpm-lock.yaml /usr/share/doc/pisati/pnpm-lock.yaml
+# The text of every licence of what is in the image. Most of them ask that
+# it goes where the program goes.
+COPY LICENSES/ /usr/share/doc/pisati/LICENSES/
 # The state directory, empty, and Pisati's user's alone. The root is
 # read-only, so Pisati refuses to start until a volume is mounted here; an
 # empty volume starts out with this directory's owner and mode. It is
