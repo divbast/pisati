@@ -111,11 +111,15 @@ func relayRoots() namedSecret {
 // to: the system's, and those of the PEM file at path, which is read as
 // secretfile reads one, of at most relayRootsMax bytes, and holds at least
 // one certificate. With path "", it returns the system's alone. Each refusal
-// names the file and what to do.
+// names the file and what to do. So does the error of a system whose
+// certificates cannot be read: with none, every relay's would be refused,
+// and nothing would say why.
 func loadRelayRoots(ctx context.Context, path string) (*x509.CertPool, error) {
 	pool, err := x509.SystemCertPool()
 	if err != nil {
-		pool = x509.NewCertPool()
+		return nil, explain.New(err, "Pisati cannot read the system's certificates, which it uses to check the mail relay's "+
+			"certificate: %s. Check that the file SSL_CERT_FILE names, or the directory SSL_CERT_DIR names, exists and that "+
+			"Pisati can read it. If you don't need these variables, remove them", reason(err))
 	}
 	if path == "" {
 		return pool, nil

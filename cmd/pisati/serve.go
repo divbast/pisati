@@ -116,9 +116,13 @@ func serve(ctx context.Context, h Host, l *life) (err error) {
 	token, tokenErr := loadSetupToken(ctx, cfg.Setup.Token, creds, log)
 	secret, secretErr := loadClientSecret(ctx, cfg.OIDC.ClientSecret, creds, log)
 	// The mail relay's password and the roots its certificate may chain to
-	// are read there too, the zero Secret with mail off.
+	// are read there too, the zero Secret and no roots with mail off.
 	relayPassword, passwordErr := loadSMTPPassword(ctx, cfg.SMTP.Password, creds, log)
-	roots, rootsErr := loadRelayRoots(ctx, cfg.SMTP.CAFile)
+	var roots *x509.CertPool
+	var rootsErr error
+	if cfg.SMTP.On() {
+		roots, rootsErr = loadRelayRoots(ctx, cfg.SMTP.CAFile)
+	}
 	if err := errors.Join(tokenErr, secretErr, passwordErr, rootsErr); err != nil {
 		return ignoreStop(ctx, err)
 	}
