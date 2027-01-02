@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: BSD-2-Clause
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# Checks that a pull request's title is a Conventional Commits subject,
+# through pisati-platform/ci's pr-title.yml. The merge queue squashes, and
+# the title becomes the commit on main that release-please reads.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, reopened, edited, synchronize]
+  # The ruleset asks the queue for the same checks as the pull request
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pr-title:
+    name: pr-title
+    uses: pisati-platform/ci/.github/workflows/pr-title.yml@3809cf11fb55eaf624fa178d38582ae6c4069b44 # v1.4.0
+    permissions:
+      pull-requests: read # read the title as it is now
