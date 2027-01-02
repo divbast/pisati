@@ -17,7 +17,8 @@ import (
 type TagLink struct {
 	// Name is the tag as the post wrote it, without the #.
 	Name string
-	// Href is the blog's page of the tag.
+	// Href is the blog's page of the tag, as an IRI: https, with any
+	// letter outside ASCII percent-encoded.
 	Href string
 }
 
@@ -25,7 +26,7 @@ type TagLink struct {
 type MentionLink struct {
 	// Handle is the mention as written, as in @alice@example.org.
 	Handle string
-	// Actor is the account's actor address.
+	// Actor is the account's actor address, as an IRI, as TagLink.Href is.
 	Actor string
 }
 
@@ -46,7 +47,7 @@ type PostInput struct {
 	// ContentHTML is the post's content as its feeds carry it, before
 	// Content makes it fit for other servers.
 	ContentHTML string
-	// URL is the post's page.
+	// URL is the post's page, as an IRI, as TagLink.Href is.
 	URL string
 	// Lang is the language tag of the post's text; "" for none.
 	Lang string
