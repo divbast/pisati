@@ -110,6 +110,15 @@ it("leaves composition alone", () => {
   expect(first()?.childCount).toBe(1);
   expect(first()?.textContent).toBe("# **a** $x$ #tag https://example.org ");
 });
+it.each(["blur", "submit"])("leaves a word being composed alone on %s", (end: string) => {
+  const { type, dom, form, first } = editing();
+  dom.dispatchEvent(new CompositionEvent("compositionstart"));
+  type("#tag");
+  if (end === "blur") dom.dispatchEvent(new FocusEvent("blur"));
+  else form.dispatchEvent(new Event("submit"));
+  expect(first()?.childCount).toBe(1);
+  expect(first()?.firstChild?.text).toBe("#tag");
+});
 it("immediately settles bold over a hashtag", () => {
   const { editor, type, first } = editing();
   type("#tag a");
