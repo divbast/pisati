@@ -209,6 +209,16 @@ func TestLoadRelayRoots(t *testing.T) {
 	}
 }
 
+// TestNoSystemCertificates: Go returns an empty set and no error for a
+// system that has no certificates, as with SSL_CERT_FILE naming a file that
+// does not exist, and Pisati says so.
+func TestNoSystemCertificates(t *testing.T) {
+	err := checkSystemRoots(x509.NewCertPool(), nil)
+	if err == nil || !strings.Contains(err.Error(), "none was found. Check that the file SSL_CERT_FILE names") {
+		t.Errorf("with no certificate: %v, want it refused", err)
+	}
+}
+
 // TestServeReportsEveryRelayFile: a setup token file, a password file and a
 // CA file that serve cannot use are all refused at one start, before the
 // state directory is touched, and none shows what it holds.

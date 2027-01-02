@@ -112,17 +112,12 @@ func relayRoots() namedSecret {
 // secretfile reads one, of at most relayRootsMax bytes, and holds at least
 // one certificate. With path "", it returns the system's alone. Each refusal
 // names the file and what to do. So does the error of a system whose
-// certificates cannot be read: with none, every relay's would be refused,
-// and nothing would say why.
+// certificates cannot be read, or that has none when path is "": every
+// relay's would be refused, and nothing would say why.
 func loadRelayRoots(ctx context.Context, path string) (*x509.CertPool, error) {
 	pool, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, explain.New(err, "Pisati cannot read the system's certificates, which it uses to check the mail relay's "+
-			"certificate: %s. Check that the file SSL_CERT_FILE names, or the directory SSL_CERT_DIR names, exists and that "+
-			"Pisati can read it. If you don't need these variables, remove them", reason(err))
-	}
-	if path == "" {
-		return pool, nil
+	if err != nil || path == "" {
+		return pool, checkSystemRoots(pool, err)
 	}
 	where := "the CA file " + path + ", which " + smtpCASetting + " names"
 	c, err := secretfile.FromFile(ctx, path, relayRoots().rules(where))
@@ -135,4 +130,19 @@ func loadRelayRoots(ctx context.Context, path string) (*x509.CertPool, error) {
 			"-----END CERTIFICATE-----", where)
 	}
 	return pool, nil
+}
+
+// checkSystemRoots returns nil when pool, the system's certificates as
+// x509.SystemCertPool returned it with err, holds any; or an error that
+// says what to do. Go returns no error for files that do not exist.
+func checkSystemRoots(pool *x509.CertPool, err error) error {
+	if err == nil {
+		if !pool.Equal(x509.NewCertPool()) {
+			return nil
+		}
+		err = errors.New("none was found")
+	}
+	return explain.New(err, "Pisati cannot read the system's certificates, which it uses to check the mail relay's "+
+		"certificate: %s. Check that the file SSL_CERT_FILE names, or the directory SSL_CERT_DIR names, exists and that "+
+		"Pisati can read it. If you don't need these variables, remove them", reason(err))
 }
