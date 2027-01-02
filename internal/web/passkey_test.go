@@ -798,3 +798,28 @@ func TestAutofillSpendsNoSignIn(t *testing.T) {
 		t.Error("the button's options were never held back past the sign-in's limit")
 	}
 }
+
+// TestPasskeyNameFieldsNameTheirPasskey: each passkey's name field is
+// named by its label and by the passkey's line, so that a screen reader
+// tells two of them apart.
+func TestPasskeyNameFieldsNameTheirPasskey(t *testing.T) {
+	t.Parallel()
+	p := newPisati(t, options{})
+	alice := p.account("alice", account.RoleUser)
+	p.passkey(alice)
+	p.passkey(alice)
+	_, doc := p.page("/account", http.StatusOK, p.signIn(alice, auth.MethodPasskey, firefoxOnMac))
+	infos, err := p.passkeys.List(t.Context(), alice.ID)
+	if err != nil || len(infos) != 2 {
+		t.Fatalf("List = %v, %v; want two passkeys", infos, err)
+	}
+	for _, info := range infos {
+		id := info.ID.String()
+		field := one(t, byAttr(doc, "input", "id", "rename-"+id), "the name field")
+		if by, _ := attr(field, "aria-labelledby"); by != "rename-"+id+"-label passkey-"+id {
+			t.Errorf("the name field of %s is labelled by %q", id, by)
+		}
+		one(t, byAttr(doc, "label", "id", "rename-"+id+"-label"), "the field's label")
+		one(t, byAttr(doc, "p", "id", "passkey-"+id), "the passkey's line")
+	}
+}
