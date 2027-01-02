@@ -226,8 +226,8 @@ breaking change.
 - **Every PR reaches main through the merge queue,** Renovate's and a
   person's alike: `main` refuses a push. The queue runs `build.yml` on the
   PR merged with main and with every PR ahead of it, so what it tests is
-  what main becomes, and it merges with a merge commit, which keeps the
-  branch's signed commits. A merge to main therefore builds nothing again.
+  what main becomes, and it squashes the PR into one commit, which GitHub
+  signs. A merge to main therefore builds nothing again.
   A PR that fails there leaves the queue, and `build.yml`'s `merge-queue`
   job sets the failing status `merge-queue` on its head commit, which
   stays red until the next push to the branch

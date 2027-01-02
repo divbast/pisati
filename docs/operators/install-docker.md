@@ -191,6 +191,8 @@ addresses, not names, so Caddy's address must not change.
 
 Change these values before the first start:
 
+- `latest` in the `image` line of the `pisati` service: write `rc`, or a
+  version such as `1.0.0-rc.1`. The tag `latest` comes with version 1.0.0.
 - `blog.example.org`, in two places: `PISATI_SERVER_BASE_URL` in
   `compose.yaml`, and the first line of the `Caddyfile`. With no
   address, Pisati does not start, and prints:
