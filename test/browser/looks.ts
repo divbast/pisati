@@ -244,6 +244,11 @@ export async function expectEveryLook(
 export async function typeNewPassword(page: Page, password: string): Promise<void> {
   await page.locator("#new-password").fill(password);
   await page.locator("#new-password-again").fill(password);
+  // Firefox scrolls a field that got the focus into view a frame after
+  // the focus, and not at all once the focus has gone. The page must be
+  // where that scroll leaves it: Firefox draws a screenshot of the whole
+  // page a part of a pixel apart at another place.
+  await settle(page);
   await page.locator("#new-password-again").blur();
   await expect(page.locator("#new-password-strength")).toHaveText(/^Strength: [a-z ]+$/u);
 }
