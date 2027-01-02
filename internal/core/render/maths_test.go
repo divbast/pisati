@@ -29,6 +29,12 @@ func TestMathSwap(t *testing.T) {
 			t.Fatalf("MathsFailed %d", out.MathsFailed)
 		}
 	})
+	t.Run("display maths in a link", func(t *testing.T) {
+		h := renderMaths(t, r, "[$$z$$](https://example.org)").Body.String()
+		if want := `<span class="math-box"><math display="block"><mtext>z</mtext></math></span></a>`; !strings.Contains(h, want) {
+			t.Fatalf("body %q, want %q in it", h, want)
+		}
+	})
 	t.Run("not drawn", func(t *testing.T) {
 		out := renderMaths(t, r, "a $fail$ b\n\n```math\nfail\n```")
 		want := `<p>a <code class="math-failed">fail</code> b</p>` + "\n" + `<code class="math-failed">fail</code>` + "\n"

@@ -224,7 +224,7 @@ const (
 	// outsideLink is a node no link or image holds.
 	outsideLink place = iota
 	// insideLink is a node inside a link's or an image's text, where a
-	// hashtag or a mention is only text.
+	// hashtag or a mention is only text, and maths takes no focus.
 	insideLink
 )
 
@@ -244,7 +244,7 @@ func (w *walk) node(n ast.Node, p place) {
 		w.nosig = true
 	}
 	if m, ok := n.(mathsNode); ok {
-		w.placeMaths(n, m)
+		w.placeMaths(n, m, p)
 		return
 	}
 	switch n := n.(type) {
@@ -275,9 +275,9 @@ func (w *walk) node(n ast.Node, p place) {
 	}
 }
 
-// placeMaths records maths node n, which is m, and puts a placeholder in
-// its place; past MaxMathSpans, it puts the TeX in its place instead.
-func (w *walk) placeMaths(n ast.Node, m mathsNode) {
+// placeMaths records maths node n, which is m and at p, and puts a
+// placeholder in its place; past MaxMathSpans, it puts the TeX in its place instead.
+func (w *walk) placeMaths(n ast.Node, m mathsNode, p place) {
 	if len(w.spans) >= MaxMathSpans {
 		w.undrawn++
 		n.Parent().ReplaceChild(n, newUndrawn(n, m.MathTeX()))
@@ -293,7 +293,7 @@ func (w *walk) placeMaths(n ast.Node, m mathsNode) {
 	if block {
 		tag = blockTag(class)
 	}
-	w.spans = append(w.spans, placedSpan{span: MathSpan{TeX: m.MathTeX(), Mode: mode}, tag: tag, block: block})
+	w.spans = append(w.spans, placedSpan{span: MathSpan{TeX: m.MathTeX(), Mode: mode}, tag: tag, block: block, inLink: p == insideLink})
 	n.Parent().ReplaceChild(n, newPlaceholder(n, class))
 }
 
