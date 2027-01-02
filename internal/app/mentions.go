@@ -188,8 +188,8 @@ func (w *ResolveMentionsWorker) foundBefore(ctx context.Context, id post.ID) (ma
 
 // mentionsOf returns the mentions to look up of the post id, the first
 // maxMentionLookups of its public revision, and that revision; and false
-// when there is nothing to look up: federation is off, or the post is
-// not public.
+// when there is nothing to look up: federation is off, the post is not
+// public, or the blog is not on the fediverse.
 func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]render.Mention, int64, bool, error) {
 	var mentions []render.Mention
 	var rev int64
@@ -208,6 +208,9 @@ func (w *ResolveMentionsWorker) mentionsOf(ctx context.Context, id post.ID) ([]r
 		}
 		if row.Kind != post.KindPost.String() || row.State != post.StateName(post.Published{}) || row.PublicRevision == 0 {
 			return nil
+		}
+		if on, err := federatesIn(ctx, q, row.Visibility, row.WriterState, row.Standing); err != nil || !on {
+			return err
 		}
 		if mentions, err = publicMentions(ctx, q, w.renderer.core, row.PublicRevision); err != nil {
 			return err

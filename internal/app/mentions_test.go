@@ -455,6 +455,24 @@ func TestNoLookupWhileFederationIsOff(t *testing.T) {
 	}
 }
 
+// TestNoLookupForAHiddenBlog: a lookup queued before the blog was hidden
+// asks no server and stores nothing.
+func TestNoLookupForAHiddenBlog(t *testing.T) {
+	t.Parallel()
+	w := newMentionWorld(t)
+	w.rig(t, "social.example")
+	w.verse.Account("social.example", "alice")
+	_, row := w.mentioning(t, "Hi @alice@social.example.")
+	w.settle(t, w.ann, func(f *app.SettingsForm) { f.Visibility = "unlisted" })
+	w.resolveNow(t, row)
+	if n := len(w.verse.Requests()); n != 0 {
+		t.Errorf("%d requests to other servers, want none", n)
+	}
+	if n := w.count(t, `SELECT count(*) FROM post_mentions WHERE post_id = ?`, row); n != 0 {
+		t.Errorf("%d mentions stored, want none", n)
+	}
+}
+
 // TestBlockedMentionIsNotNotified: an account the blog blocks gets no
 // inbox and no tag, though its mention is linked; an account on a blocked
 // server, and one on a server the allow-list leaves out, are not looked
