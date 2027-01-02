@@ -4,6 +4,7 @@
 package web_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -229,6 +230,22 @@ func TestRefusalUnknown(t *testing.T) {
 	}
 	if recs := p.records(); len(recs) != 1 || recs[0]["level"] != "ERROR" {
 		t.Errorf("logged %v, want the bug once, at ERROR", recs)
+	}
+}
+
+// TestServerErrorQuietWhenTheClientIsGone: a page that cannot be read
+// because its visitor left is no error of the server's, whatever the read
+// fails with, and is logged nowhere.
+func TestServerErrorQuietWhenTheClientIsGone(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	r := httptest.NewRequestWithContext(gone, http.MethodGet, "/", nil)
+	p.site.WriteError(httptest.NewRecorder(), r, errors.New("sqlite3: interrupted"))
+	if recs := p.records(); len(recs) != 0 {
+		t.Errorf("logged for a request whose client had gone: %v", recs)
 	}
 }
 
