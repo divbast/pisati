@@ -6,8 +6,8 @@ import { undoDepth, redoDepth } from "@tiptap/pm/history";
 import { NodeSelection, type EditorState } from "@tiptap/pm/state";
 import { footnote } from "./footnotes.ts";
 import { rove } from "./keys.ts";
-import { formula, panels, type Editing } from "./panels.ts";
-import { atEnd, item, line as lineOf, task } from "./selected.ts";
+import { panels, type Editing } from "./panels.ts";
+import { atEnd, formula, item, line as lineOf, task } from "./selected.ts";
 
 export type Command =
   | "bold"
@@ -76,12 +76,25 @@ export function toolbarState(state: EditorState, maths: boolean): Status {
   };
 }
 
+// The line that says why the button did nothing goes once it works. It
+// never takes the place of the warning that the editor stopped saving.
+function addMaths(form: HTMLFormElement, editor: Editing) {
+  const note = form.querySelector("[data-rich-note]") ?? form.ownerDocument.createElement("p");
+  const { richMathsSelection, richInTable, richStopped } = form.dataset;
+  const made = formula(editor.state);
+  if (typeof made === "string") {
+    if (note.textContent !== richStopped) note.textContent = form.dataset[made] ?? "";
+    return;
+  }
+  if ([richMathsSelection, richInTable].includes(note.textContent)) note.textContent = "";
+  editor.view.dispatch(made);
+}
+
 function more(editor: Editing, name: string) {
   const { commands } = editor;
   switch (name) {
-    case "maths":
     case "footnote": {
-      const tr = name === "maths" ? formula(editor.state) : footnote(editor.state);
+      const tr = footnote(editor.state);
       if (tr) editor.view.dispatch(tr);
       return tr !== null;
     }
@@ -116,7 +129,7 @@ const adds = "footnote rule maths-block html-block more-line no-signature email-
 
 function execute(editor: Editing, name: string) {
   // Let the selected formula take focus in its own view.
-  if (name !== "maths-block" && name !== "maths") editor.view.focus();
+  if (name !== "maths-block") editor.view.focus();
   if (adds.split(" ").includes(name) && !editor.state.selection.empty)
     editor.view.dispatch(atEnd(editor.state));
   const { commands } = editor;
@@ -265,6 +278,7 @@ export function toolbar(
       const name = button?.dataset["richDo"];
       if (name === undefined || name === "heading" || name === "more") return;
       if (name === "image" || name === "link" || name === "table") open(name);
+      else if (name === "maths") addMaths(form, editor);
       else execute(editor, name);
     },
     { signal },

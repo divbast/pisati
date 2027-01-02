@@ -372,6 +372,7 @@ func TestRichPage(t *testing.T) {
 		"-plain":            msg.RichPlain(msg.English),
 		"-not-one":          msg.RichNotOne(msg.English),
 		"-in-table":         msg.RichInTable(msg.English),
+		"-maths-selection":  msg.RichMathsSelection(msg.English),
 		"-maths-off":        msg.RichMathsOff(msg.English),
 		"-language":         msg.RichLanguage(msg.English),
 		"-html":             msg.RichHTML(msg.English),

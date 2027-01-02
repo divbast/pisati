@@ -682,6 +682,10 @@ func RichNotOne(l Lang) string { return l.text().richNotOne() }
 // RichInTable explains how to write a vertical bar in a table formula.
 func RichInTable(l Lang) string { return l.text().richInTable() }
 
+// RichMathsSelection says why the maths button did nothing with the
+// selection.
+func RichMathsSelection(l Lang) string { return l.text().richMathsSelection() }
+
 // RichMathsOff explains why a blog has no maths button available.
 func RichMathsOff(l Lang) string { return l.text().richMathsOff() }
 

@@ -3,9 +3,8 @@
 
 import type { Editor } from "@tiptap/core";
 import { selectedRect, selectionCell } from "@tiptap/pm/tables";
-import { NodeSelection, type EditorState } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import { imageAllowed, linkAllowed } from "./nodes/stock.ts";
-import { oneExpression } from "./mathsrule.ts";
 
 export interface Editing extends Pick<Editor, "isActive" | "getAttributes" | "chain" | "on"> {
   readonly state: EditorState;
@@ -277,19 +276,4 @@ export function panels(
     const panel = dialogs.find((dialog: Panel) => dialog.dataset["richPanel"] === name);
     if (panel) show(panel, editor);
   };
-}
-
-export function formula(state: EditorState) {
-  const { selection, schema, tr } = state;
-  const { $from, from, to } = selection;
-  if (!$from.sameParent(selection.$to)) return null;
-  const tex = state.doc.textBetween(from, to);
-  if (
-    !selection.empty &&
-    (tex.length !== to - from ||
-      !oneExpression(tex, "inline", $from.parent.type.name.startsWith("table")))
-  )
-    return null;
-  tr.replaceSelectionWith(schema.node("maths", { tex }), false);
-  return tr.setSelection(NodeSelection.create(tr.doc, from));
 }

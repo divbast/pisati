@@ -70,7 +70,7 @@ const insert = '<button data-rich-act="insert">Insert</button>';
 const title = '<input data-rich-field="title">';
 
 export function editing(doc = post(""), maths = true) {
-  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell" data-rich-tex="TeX" data-rich-own-line="own line" data-rich-stale="stale" data-rich-code-stale="colours" data-rich-one-line="line" data-rich-not-one="one" data-rich-language="Language" data-rich-plain="plain"
+  document.body.innerHTML = `<form data-rich-schemes="https mailto" data-rich-maths-off="off" data-rich-marker-more="excerpt" data-rich-html="source" data-rich-in-table="cell" data-rich-maths-selection="selection" data-rich-tex="TeX" data-rich-own-line="own line" data-rich-stale="stale" data-rich-code-stale="colours" data-rich-one-line="line" data-rich-not-one="one" data-rich-language="Language" data-rich-plain="plain"
     data-rich-footnote="Footnote {label}" data-rich-footnote-missing="missing" data-rich-footnote-unused="unused">
     <div data-rich-toolbar role="toolbar">${buttons("bold italic strike heading bullet-list ordered-list task-list quote code maths link image table footnote rule more undo redo")}</div>
     <div data-rich-menu="heading" id="rich-menu-heading" role="menu" popover>${buttons("heading-0 heading-2")}</div>

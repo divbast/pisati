@@ -349,6 +349,10 @@ func (english) richNotOne() string {
 func (english) richInTable() string {
 	return "In a table, a formula can't hold \"|\". Write \\vert in its place."
 }
+
+func (english) richMathsSelection() string {
+	return "The Maths button can't use this selection. Select only text, in one paragraph, with no $ and no space at its start or end."
+}
 func (english) richMathsOff() string        { return "Maths is turned off for this blog." }
 func (english) richLanguage() string        { return "Language" }
 func (english) richHTML() string            { return "HTML, shown as source" }

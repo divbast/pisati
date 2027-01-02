@@ -313,6 +313,7 @@ func richScriptData(l msg.Lang) templ.Attributes {
 		"data-rich-plain":            msg.RichPlain(l),
 		"data-rich-not-one":          msg.RichNotOne(l),
 		"data-rich-in-table":         msg.RichInTable(l),
+		"data-rich-maths-selection":  msg.RichMathsSelection(l),
 		"data-rich-maths-off":        msg.RichMathsOff(l),
 		"data-rich-language":         msg.RichLanguage(l),
 		"data-rich-html":             msg.RichHTML(l),
