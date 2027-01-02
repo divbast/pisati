@@ -239,3 +239,37 @@ func TestEmbedHostChangeRerenders(t *testing.T) {
 		t.Errorf("after the host was added again the stored page holds %s", html)
 	}
 }
+
+// TestStaleSitePageStoredOnce: a page left stale by a change of the embed
+// hosts made without the site's pages, as the command line makes one, is
+// stored when its first reader draws it, as the version it was.
+func TestStaleSitePageStoredOnce(t *testing.T) {
+	t.Parallel()
+	w := newPagesWorld(t, site.ModeMulti)
+	ctx := t.Context()
+	if err := w.pages.Save(ctx, w.panelAdmin(t, "ada"), app.PagePrivacy, frames, 0); err != nil {
+		t.Fatal(err)
+	}
+	cli, err := app.NewSettings(w.s, w.now, slog.New(slog.DiscardHandler), site.ModeMulti, baseURL(t, httpsBase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	vimeo, err := render.ParseEmbedHost("player.vimeo.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cli.RemoveEmbedHost(ctx, app.ByOperator{}, w.jobs, vimeo); err != nil {
+		t.Fatal(err)
+	}
+	const held = `SELECT count(*) FROM site_pages WHERE which = 'privacy' AND version = 1 AND html LIKE '%vimeo%'`
+	if count(t, w.s, held) != 1 {
+		t.Fatal("the page is not stale")
+	}
+	if got, ok, err := w.pages.Public(ctx, app.PagePrivacy); err != nil || !ok || len(got.FrameOrigins) != 0 {
+		t.Errorf("Public = %v, %t, %v; want the page with no frames", got.FrameOrigins, ok, err)
+	}
+	const fresh = `SELECT count(*) FROM site_pages WHERE which = 'privacy' AND version = 1 AND html NOT LIKE '%vimeo%'`
+	if count(t, w.s, fresh) != 1 {
+		t.Error("the page drawn again was not stored")
+	}
+}

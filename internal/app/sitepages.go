@@ -110,6 +110,7 @@ type SitePages struct {
 	clock    func() time.Time
 	renderer *Renderer
 	history  *AdminHistory
+	logger   *slog.Logger
 	mode     site.Mode
 }
 
@@ -130,7 +131,7 @@ func NewSitePages(d SitePagesDeps) (*SitePages, error) {
 	}
 	p := &SitePages{
 		store: d.Store, clock: d.Clock, renderer: d.Renderer, history: newAdminHistory(d.Store, d.Clock, d.Logger),
-		mode: d.Mode,
+		logger: d.Logger, mode: d.Mode,
 	}
 	d.Settings.pages = p
 	return p, nil
@@ -346,17 +347,48 @@ func (p *SitePages) redrawIn(ctx context.Context, q *storedb.Queries, embeds ren
 		if err != nil {
 			return err
 		}
-		if _, err := q.SetSitePageRender(ctx, storedb.SetSitePageRenderParams{
-			Which: which.String(), Stamp: cols.stamp.String(), HTML: cols.html, ExcerptHTML: cols.excerpt,
-			Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths,
-			NeedsCode: cols.code, NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
-			SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
-			RendererVersion: int64(render.CurrentVersion), RenderedRole: cols.role,
-		}); err != nil {
-			return fmt.Errorf("a site page drawn again cannot be stored in the database: %w", err)
+		if err := storeRender(ctx, q, which, cols); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// storeRender stores cols, a render of the page which drawn again,
+// through q.
+func storeRender(ctx context.Context, q *storedb.Queries, which SitePage, cols renderColumns) error {
+	if _, err := q.SetSitePageRender(ctx, storedb.SetSitePageRenderParams{
+		Which: which.String(), Stamp: cols.stamp.String(), HTML: cols.html, ExcerptHTML: cols.excerpt,
+		Summary: cols.summary, DisplayTitle: cols.title, Tags: cols.tags, NeedsMaths: cols.maths,
+		NeedsCode: cols.code, NeedsStyles: cols.styles, FrameOrigins: cols.frames, MediaOrigins: cols.media,
+		SignatureHidden: cols.signatureHidden, MathsFailed: cols.mathsFailed,
+		RendererVersion: int64(render.CurrentVersion), RenderedRole: cols.role,
+	}); err != nil {
+		return fmt.Errorf("a site page drawn again cannot be stored in the database: %w", err)
+	}
+	return nil
+}
+
+// keepRender stores cols, which a reader of the page which had drawn from
+// its text at version, so that the next reader finds it. It stores nothing
+// when the page or the embed hosts changed meanwhile. The reader has the
+// page already, so a failure is logged alone.
+func (p *SitePages) keepRender(ctx context.Context, which SitePage, version int64, cols renderColumns) {
+	err := inTx(ctx, p.store, func(q *storedb.Queries, _ *opLog) error {
+		now, _, err := textOf(ctx, q, which)
+		if err != nil {
+			return err
+		}
+		embeds, err := loadEmbeds(ctx, q)
+		if err != nil || now.Version != version || cols.stamp != p.stamp(embeds) {
+			return err
+		}
+		return storeRender(ctx, q, which, cols)
+	})
+	if err != nil && !errors.Is(err, context.Canceled) {
+		p.logger.WarnContext(ctx, "a page of the site was drawn again but could not be saved, so the next visit draws it again",
+			"page", which.String(), "error", err)
+	}
 }
 
 // Public returns the page which as its readers see it, and true; or false
@@ -364,7 +396,8 @@ func (p *SitePages) redrawIn(ctx context.Context, q *storedb.Queries, embeds ren
 // pages. It is readable by anyone, a members-only site's visitors with no
 // session too. The render kept is served while it is fresh, by Fresh's rule,
 // for the renderer and the embed hosts now; any other is drawn again from
-// the page's text, so a page never shows a host that has left the list.
+// the page's text, and stored, so a page never shows a host that has left
+// the list.
 func (p *SitePages) Public(ctx context.Context, which SitePage) (RenderedPage, bool, error) {
 	if err := p.Made(); err != nil {
 		return RenderedPage{}, false, err
@@ -406,6 +439,7 @@ func (p *SitePages) Public(ctx context.Context, which SitePage) (RenderedPage, b
 	if err != nil {
 		return RenderedPage{}, false, err
 	}
+	p.keepRender(ctx, which, row.Version, cols)
 	out.HTML, out.NeedsStyles = StoredHTML{s: cols.html}, cols.styles == 1
 	out.FrameOrigins, out.MediaOrigins = strings.Fields(cols.frames), strings.Fields(cols.media)
 	return out, true, nil
