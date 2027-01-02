@@ -4,6 +4,7 @@
 package render
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -88,9 +89,9 @@ func AddLineTags(text string, font Font, words []string, tagsIn func(string, Fon
 // written after it is read as one: a space, when own, the hashtags of
 // text's final line, holds any; else a blank line; or either after the
 // fence that closes the text's open code. It reads a hashtag that text
-// does not hold at each place, and returns false when none reads it. A
-// text that holds MaxTags has no room for one more to be read, so its
-// place is not checked.
+// does not hold at each place, and returns false when none reads it, or
+// the text would be too long with it. A text that holds MaxTags has no
+// room for one more to be read, so its place is not checked.
 func tagPlace(text string, own []string, font Font, tagsIn func(string, Font) ([]string, error)) (string, bool, error) {
 	base := strings.TrimRight(text, "\n")
 	before := base + "\n\n"
@@ -111,6 +112,9 @@ func tagPlace(text string, own []string, font Font, tagsIn func(string, Font) ([
 	}
 	for _, place := range []string{before, closeFence(base, "`"), closeFence(base, "~")} {
 		got, err := tagsIn(place+"#"+probe, font)
+		if errors.Is(err, ErrTextTooLong) {
+			return "", false, nil
+		}
 		if err != nil || slices.ContainsFunc(got, is) {
 			return place, true, err
 		}
