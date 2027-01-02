@@ -101,6 +101,7 @@ func TestParseSignature(t *testing.T) {
 		{in: "one\r\ntwo\rthree\n", want: "one\ntwo\nthree\n"},
 		{in: "    indented code", want: "    indented code"},
 		{in: "bad \xff byte", want: "bad \uFFFD byte"},
+		{in: "one\x00two\x1bthree\x7ffour\u0085five\tsix\n", want: "one two three four five\tsix\n"},
 	} {
 		got, err := blog.ParseSignature(c.in)
 		if err != nil || got.String() != c.want {

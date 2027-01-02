@@ -6,6 +6,7 @@ package blog
 import (
 	"errors"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/pisati-platform/pisati/internal/core/account"
@@ -224,12 +225,18 @@ type Signature struct {
 
 // ParseSignature returns s as a Signature. It reads each CR LF pair, and
 // each carriage return alone, as one line feed, as a browser sends a
-// form's line breaks as CR LF; and replaces each byte that is not UTF-8
-// with U+FFFD. It returns ErrSignatureLength when what is left has more
+// form's line breaks as CR LF; replaces each byte that is not UTF-8 with
+// U+FFFD; and reads each other control character but a tab as a space, as
+// pages, feeds and emails hold the signature. It returns ErrSignatureLength when what is left has more
 // than MaxSignatureChars characters.
 func ParseSignature(s string) (Signature, error) {
 	t := strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\r\n", "\n")
-	t = strings.ReplaceAll(t, "\r", "\n")
+	t = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return ' '
+		}
+		return r
+	}, strings.ReplaceAll(t, "\r", "\n"))
 	if utf8.RuneCountInString(t) > MaxSignatureChars {
 		return Signature{}, ErrSignatureLength
 	}
