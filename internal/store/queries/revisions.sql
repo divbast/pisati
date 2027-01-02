@@ -27,8 +27,8 @@ UPDATE revisions SET role = 'saved' WHERE post_id = sqlc.arg(post_id) AND role =
 
 -- name: PrunableRevisions :many
 -- PrunableRevisions returns what pruning reads of each revision of the
--- post post_id: its ID, its role and when it was saved.
-SELECT id, role, saved_at FROM revisions WHERE post_id = ? ORDER BY number;
+-- post post_id: its ID and its role.
+SELECT id, role FROM revisions WHERE post_id = ? ORDER BY number;
 
 -- name: DeleteRevision :execrows
 -- DeleteRevision deletes the revision id of the post post_id, and returns

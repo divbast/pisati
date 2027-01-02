@@ -182,17 +182,16 @@ func (q *Queries) NewestRevision(ctx context.Context, postID int64) (NewestRevis
 }
 
 const prunableRevisions = `-- name: PrunableRevisions :many
-SELECT id, role, saved_at FROM revisions WHERE post_id = ? ORDER BY number
+SELECT id, role FROM revisions WHERE post_id = ? ORDER BY number
 `
 
 type PrunableRevisionsRow struct {
-	ID      int64
-	Role    string
-	SavedAt int64
+	ID   int64
+	Role string
 }
 
 // PrunableRevisions returns what pruning reads of each revision of the
-// post post_id: its ID, its role and when it was saved.
+// post post_id: its ID and its role.
 func (q *Queries) PrunableRevisions(ctx context.Context, postID int64) ([]PrunableRevisionsRow, error) {
 	rows, err := q.db.QueryContext(ctx, prunableRevisions, postID)
 	if err != nil {
@@ -202,7 +201,7 @@ func (q *Queries) PrunableRevisions(ctx context.Context, postID int64) ([]Prunab
 	var items []PrunableRevisionsRow
 	for rows.Next() {
 		var i PrunableRevisionsRow
-		if err := rows.Scan(&i.ID, &i.Role, &i.SavedAt); err != nil {
+		if err := rows.Scan(&i.ID, &i.Role); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

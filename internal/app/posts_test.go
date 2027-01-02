@@ -537,6 +537,27 @@ func TestPublishScheduleUpdateUnpublish(t *testing.T) {
 	}
 }
 
+// TestPruneKeepsTheNewestWhenTheClockStepsBack: with the history full, a
+// save made after the clock stepped back is kept, though every other
+// revision has a later time.
+func TestPruneKeepsTheNewestWhenTheClockStepsBack(t *testing.T) {
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	public := w.create(t, alice, text("first"), app.HowSave)
+	var id int64
+	if err := w.s.DB().QueryRowContext(t.Context(), "SELECT id FROM posts WHERE public_id = ?", public.String()).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	addRevisions(t, w.s, id, post.RevisionsKept, "old", 1, account.RoleUser)
+	exec(t, w.s, "UPDATE revisions SET saved_at = ? WHERE post_id = ?", ms(w.now().Add(time.Hour)), id)
+	w.saved(t, alice, public, 1, text("the newest words"), app.HowSave)
+	revs := w.revisions(t, public)
+	if got := revs[len(revs)-1].body; got != "the newest words" {
+		t.Errorf("the newest revision holds %q, want the text just saved", got)
+	}
+}
+
 // TestPruneKeepsPublicAndScheduled: 52 saves of a published post keep
 // the 50 newest saved revisions and the public one; 52 of a scheduled
 // post keep the 50 newest and the scheduled one.
