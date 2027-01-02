@@ -298,6 +298,7 @@ func TestUserResetRefused(t *testing.T) {
 	execIn(t, s.state, `INSERT INTO passkeys (public_id, user_id, credential_id, credential, name, created_at)
 		VALUES ('p1', ?, x'01', x'00', 'Passkey', 1)`, erik.ID)
 	makeAccount(t, s, "fay", account.RoleUser, account.StateDisabled)
+	makeAccount(t, s, "gus", account.RoleUser, account.StateActive)
 	for _, tc := range []struct {
 		args []string
 		line string
@@ -307,6 +308,8 @@ func TestUserResetRefused(t *testing.T) {
 			"signs in."},
 		{[]string{"erik"}, "pisati: the password of erik cannot be reset alone, because erik has no password. Run " +
 			"pisati user reset erik --methods instead, which resets every way erik signs in."},
+		{[]string{"gus"}, "pisati: the account gus is not set up yet, so it has no password to reset. Run pisati user " +
+			"reset gus --methods instead, which makes a new link to set it up."},
 		{[]string{"fay", "--methods"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +
 			"on first, with pisati user enable fay, then run this command again."},
 		{[]string{"fay", "--now"}, "pisati: the account fay is turned off, so it could not use a reset link. Turn it " +

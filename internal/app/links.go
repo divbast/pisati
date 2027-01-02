@@ -136,6 +136,10 @@ var (
 	// ErrResetNoPassword is ErrResetNeedsMethods for an account with no
 	// password: it wraps ErrResetNeedsMethods.
 	ErrResetNoPassword = fmt.Errorf("%w: the account has no password", ErrResetNeedsMethods)
+	// ErrResetNotSetUp is ErrResetNeedsMethods for an account with no way
+	// to sign in at all, as one whose first link ran out: it wraps
+	// ErrResetNeedsMethods.
+	ErrResetNotSetUp = fmt.Errorf("%w: the account is not set up yet", ErrResetNeedsMethods)
 	// ErrResetNoSecondFactor is ErrResetNeedsMethods for an account with a
 	// password and nothing beside it that a reset of the password alone
 	// keeps as a second factor, no authenticator app and no passkey: it

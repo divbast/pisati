@@ -340,11 +340,12 @@ func (a *Accounts) CreateWithLink(ctx context.Context, by Actor, n NewAccount) (
 // beside a new password may have one: its authenticator app, or a passkey
 // or a provider that proves two factors without the password it has; any
 // other, one with a password alone or with no password, is a *ConflictError
-// wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor or
-// ErrResetNoPassword, which say which, and ResetMethods serves it; so is
+// wrapping ErrResetNeedsMethods, through ErrResetNoSecondFactor,
+// ErrResetNoPassword or, for one with no way to sign in at all,
+// ErrResetNotSetUp, which say which, and ResetMethods serves it; so is
 // one whose link would set up nothing while the site lets an account
 // sign in as its ways say, as PasswordResetSetsUpNothing says, through
-// ErrResetSetsUpNothing, which is judged before the other two. An
+// ErrResetSetsUpNothing, which is judged before the others. An
 // account turned off, which could not use the link, is a *ConflictError
 // wrapping ErrResetTurnedOff, and no account u a *NotFoundError. A k that is
 // none of the kinds, an at that is none of the times, and an actor but the
@@ -414,6 +415,8 @@ func (a *Accounts) resetPasswordRefusal(found account.Account) error {
 	switch {
 	case kept:
 		return nil
+	case found.Missing() == account.MissingFirstMethod:
+		return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetNotSetUp)
 	case !found.Methods.Password:
 		return fmt.Errorf("%w: %w", &ConflictError{}, ErrResetNoPassword)
 	}
