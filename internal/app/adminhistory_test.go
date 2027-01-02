@@ -540,6 +540,24 @@ func TestDeletedTargetShowsPublicID(t *testing.T) {
 	}
 }
 
+// TestHistoryShowsAnyStoredReason: a reason stored before its rule was
+// made stricter is shown as it was written, and refuses no page.
+func TestHistoryShowsAnyStoredReason(t *testing.T) {
+	t.Parallel()
+	w := newHistoryWorld(t)
+	olga := w.create(t, "olga", account.RoleOwner, app.OriginCLI)
+	uma := w.create(t, "uma", account.RoleUser, app.OriginCLI)
+	if err := w.accounts.Disable(t.Context(), app.ByOperator{}, uma.Username); err != nil {
+		t.Fatal(err)
+	}
+	const old = "Spam\u202elinks" // admin.NewReason refuses it
+	exec(t, w.store, `UPDATE admin_history SET reason = ?`, old)
+	page, err := w.history.Page(t.Context(), w.adminOf(t, olga, auth.MethodPasskey).Session, 0)
+	if err != nil || len(page.Entries) == 0 || page.Entries[0].Reason != old {
+		t.Errorf("Page = %+v, %v; want its first entry with the reason %q", page.Entries, err, old)
+	}
+}
+
 // TestHistorySweep: the sweep deletes the entries admin.HistoryKept old,
 // and keeps the younger.
 func TestHistorySweep(t *testing.T) {

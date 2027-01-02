@@ -2753,8 +2753,8 @@ func (english) adminHistoryDetail(e app.Entry) string {
 			detail = ` to "` + e.New + `"`
 		}
 	}
-	if why := e.Reason.String(); why != "" {
-		detail += `: "` + why + `"`
+	if e.Reason != "" {
+		detail += `: "` + e.Reason + `"`
 	}
 	return detail
 }
