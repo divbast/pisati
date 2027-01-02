@@ -84,9 +84,7 @@ async function stillClock(page: Page): Promise<void> {
  * submitted as a click would, through the theme script, with no pointer
  * over it and no focus on it. The system's colour scheme stays light, as
  * startLight sets it: a chosen theme fixes the page's color-scheme, so the
- * system's is not seen. It is not changed here either: in Playwright's
- * Firefox, a change of it after axe-core and a full-page screenshot have
- * run on a page crashes that page, now and then.
+ * system's is not seen.
  */
 export async function showTheme(page: Page, theme: Theme): Promise<void> {
   await page.evaluate((chosen: string) => {
@@ -111,9 +109,6 @@ export async function showTheme(page: Page, theme: Theme): Promise<void> {
  * send again; or, for a page reached by its address, by the theme cookie
  * and a reload, as the reader's next visit gets it, after which again
  * does to the page what the test did to it, such as filling a field.
- * In Playwright's Firefox, a theme changed in place, once axe-core and a
- * full-page screenshot have run, crashes a page that has a script and a
- * section named by its heading, as the enrolment and security pages have.
  * "attributes" is for a page with no script that answers a form whose
  * answer depends on the clock, which a reload would send again: the page
  * is never loaded again, and the attributes the theme form's answer
