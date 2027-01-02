@@ -8,15 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"github.com/pisati-platform/pisati/internal/core/mail"
 	"github.com/pisati-platform/pisati/internal/store"
@@ -72,21 +69,10 @@ func wantNamed(t *testing.T, err error, words ...string) {
 	}
 }
 
-// stageZeroMigrations is what Pisati's first release was built with: its
-// first migration alone.
-func stageZeroMigrations(t *testing.T) fstest.MapFS {
-	t.Helper()
-	data, err := fs.ReadFile(os.DirFS("migrations"), "00001_init.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return fstest.MapFS{"00001_init.sql": &fstest.MapFile{Data: data}}
-}
-
-func TestMigrateToAccounts(t *testing.T) {
+func TestAccountsSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
-	f := newMigrateToAccounts(t)
+	f := newAccountsSchema(t)
 	t.Run("the site's settings start as the defaults, in one row", f.siteSettingsDefaults)
 	t.Run("a notice names a browser and system exactly when its kind does", f.noticeBrowserAndSystem)
 	t.Run("one owner at most", f.oneOwner)
@@ -97,14 +83,14 @@ func TestMigrateToAccounts(t *testing.T) {
 	t.Run("each child's foreign key leads an index", f.foreignKeysIndexed)
 }
 
-// migrateToAccounts is what the cases of TestMigrateToAccounts share.
-type migrateToAccounts struct {
+// accountsSchema is what the cases of TestAccountsSchema share.
+type accountsSchema struct {
 	path string
 	s    *store.Store
 }
 
-// newMigrateToAccounts makes the fixture of TestMigrateToAccounts.
-func newMigrateToAccounts(t *testing.T) *migrateToAccounts {
+// newAccountsSchema makes the fixture of TestAccountsSchema.
+func newAccountsSchema(t *testing.T) *accountsSchema {
 	t.Helper()
 
 	path := dbPath(t)
@@ -112,12 +98,12 @@ func newMigrateToAccounts(t *testing.T) *migrateToAccounts {
 	if from, to, err := migrate(t, s, path); err != nil || from != 0 || to != newestVersion {
 		t.Fatalf("Migrate = %d, %d, %v; want 0, %d, nil", from, to, err, newestVersion)
 	}
-	return &migrateToAccounts{path: path, s: s}
+	return &accountsSchema{path: path, s: s}
 }
 
 // siteSettingsDefaults checks that the site's settings start as the
 // defaults, in one row.
-func (f *migrateToAccounts) siteSettingsDefaults(t *testing.T) {
+func (f *accountsSchema) siteSettingsDefaults(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
 
@@ -166,7 +152,7 @@ func (f *migrateToAccounts) siteSettingsDefaults(t *testing.T) {
 
 // noticeBrowserAndSystem checks that a notice names a browser and system
 // exactly when its kind does.
-func (f *migrateToAccounts) noticeBrowserAndSystem(t *testing.T) {
+func (f *accountsSchema) noticeBrowserAndSystem(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 9, "nora", "user"); err != nil {
@@ -238,7 +224,7 @@ func (f *migrateToAccounts) noticeBrowserAndSystem(t *testing.T) {
 
 // oneOwner checks that the users table holds one owner at most, any number
 // of admins, and no role outside the set.
-func (f *migrateToAccounts) oneOwner(t *testing.T) {
+func (f *accountsSchema) oneOwner(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 1, "alice", "owner"); err != nil {
@@ -261,7 +247,7 @@ func (f *migrateToAccounts) oneOwner(t *testing.T) {
 
 // accountDeleteCascades checks that deleting an account deletes every row
 // of it, but its tombstone.
-func (f *migrateToAccounts) accountDeleteCascades(t *testing.T) {
+func (f *accountsSchema) accountDeleteCascades(t *testing.T) {
 	s := f.s
 
 	// Alice (1) and Bob (2) each get a row in every table that holds
@@ -322,7 +308,7 @@ func (f *migrateToAccounts) accountDeleteCascades(t *testing.T) {
 
 // oneLinkPerPurpose checks that an account has one link at most, of the
 // three purposes.
-func (f *migrateToAccounts) oneLinkPerPurpose(t *testing.T) {
+func (f *accountsSchema) oneLinkPerPurpose(t *testing.T) {
 	s := f.s
 
 	if err := insertUser(t, s, 21, "lina", "user"); err != nil {
@@ -343,7 +329,7 @@ func (f *migrateToAccounts) oneLinkPerPurpose(t *testing.T) {
 }
 
 // inviteUses checks that invites count their uses within their bounds.
-func (f *migrateToAccounts) inviteUses(t *testing.T) {
+func (f *accountsSchema) inviteUses(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
 
@@ -367,7 +353,7 @@ func (f *migrateToAccounts) inviteUses(t *testing.T) {
 
 // deletedAccountIDNotReused checks that a deleted account's ID is never
 // given again.
-func (f *migrateToAccounts) deletedAccountIDNotReused(t *testing.T) {
+func (f *accountsSchema) deletedAccountIDNotReused(t *testing.T) {
 	s := f.s
 	ctx := t.Context()
 
@@ -391,7 +377,7 @@ func (f *migrateToAccounts) deletedAccountIDNotReused(t *testing.T) {
 }
 
 // foreignKeysIndexed checks that each child's foreign key leads an index.
-func (f *migrateToAccounts) foreignKeysIndexed(t *testing.T) {
+func (f *accountsSchema) foreignKeysIndexed(t *testing.T) {
 	s := f.s
 
 	for _, c := range []struct{ table, column string }{
@@ -514,23 +500,6 @@ func TestCheckSchema(t *testing.T) {
 		s := migratedStore(t, dbPath(t))
 		if err := s.CheckSchema(t.Context()); err != nil {
 			t.Errorf("CheckSchema: %v, want nil", err)
-		}
-	})
-
-	t.Run("older", func(t *testing.T) {
-		path := dbPath(t)
-		old := openStore(t, path, store.WithMigrations(stageZeroMigrations(t)))
-		if _, _, err := migrate(t, old, path); err != nil {
-			t.Fatal(err)
-		}
-		before := checksum(t, path)
-		s := openStore(t, path)
-		err := s.CheckSchema(t.Context())
-		if !errors.Is(err, store.ErrSchemaOlder) || errors.Is(err, store.ErrSchemaNewer) {
-			t.Errorf("CheckSchema: %v, want ErrSchemaOlder", err)
-		}
-		if checksum(t, path) != before {
-			t.Error("CheckSchema changed the database")
 		}
 	})
 
@@ -1140,47 +1109,16 @@ func (f *federationSchema) actorDeleteRemovesOutbox(t *testing.T) {
 	}
 }
 
-// beforeMail is what stage 4's Pisati was built with: every migration
-// before mail's.
-func beforeMail(t *testing.T) fstest.MapFS {
-	t.Helper()
-	return migrationsBefore(t, "00006")
-}
-
-// migrationsBefore is every one of Pisati's migrations whose file name
-// sorts before first: what the Pisati before first's was built with.
-func migrationsBefore(t *testing.T, first string) fstest.MapFS {
-	t.Helper()
-	ours := os.DirFS("migrations")
-	names, err := fs.Glob(ours, "*.sql")
-	if err != nil || len(names) == 0 {
-		t.Fatalf("Pisati's migrations: %v, %v", names, err)
-	}
-	fsys := fstest.MapFS{}
-	for _, name := range names {
-		if name >= first {
-			continue
-		}
-		data, err := fs.ReadFile(ours, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fsys[name] = &fstest.MapFile{Data: data}
-	}
-	return fsys
-}
-
 // TestMailSchema: the tables mail needs, each STRICT, with its columns'
 // defaults and checks, its keys, and what goes with what it belongs to: a
 // user's address, address changes, reset token, outbox rows, blogs'
 // subscribers, mailings and their recipients go with the user; a post's
 // mailing goes with the post; a subscriber's recipient rows go with the
-// subscriber. The rebuilt notices keep every session's dismissals.
+// subscriber.
 func TestMailSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
 	f := newMailSchema(t)
-	t.Run("a dismissal outlives the migration", f.dismissalSurvivesMigration)
 	f.openMigratedStore(t)
 	t.Run("the site offers subscriptions, and each blog starts with its newsletter off", f.subscriptionDefaults)
 	f.makeUsersBlogsAndPosts(t)
@@ -1227,47 +1165,6 @@ func newMailSchema(t *testing.T) *mailSchema {
 	t.Helper()
 
 	return &mailSchema{}
-}
-
-// dismissalSurvivesMigration checks that a dismissal outlives the
-// migration.
-func (f *mailSchema) dismissalSurvivesMigration(t *testing.T) {
-	path := dbPath(t)
-	lock := lockOn(t, filepath.Dir(path))
-	old, err := store.Open(t.Context(), path, store.WithMigrations(beforeMail(t)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, to, err := old.Migrate(t.Context(), lock); err != nil || to != 5 {
-		t.Fatalf("Migrate to stage 4's schema = %d, %v; want 5", to, err)
-	}
-	if err := insertUser(t, old, 1, "alice", "user"); err != nil {
-		t.Fatal(err)
-	}
-	session, err := insertSessionRow(t, old, 1, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec(t, old, `INSERT INTO notices (id, public_id, user_id, kind, created_at, expires_at)
-		VALUES (7, 'n7', 1, 'recovery', 1, 99)`)
-	exec(t, old, `INSERT INTO notice_dismissals (notice_id, session_id) VALUES (7, ?)`, session)
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s := openStore(t, path)
-	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 5 || to != newestVersion {
-		t.Fatalf("Migrate = %d, %d, %v; want 5, %d", from, to, err, newestVersion)
-	}
-	if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals WHERE notice_id = 7 AND session_id = ?`, session); n != 1 {
-		t.Fatalf("%d dismissals after the migration, want the one made before", n)
-	}
-	if n := countRows(t, s, `SELECT count(*) FROM pragma_foreign_key_list('notice_dismissals') WHERE "table" = 'notices'`); n != 1 {
-		t.Errorf("notice_dismissals refers to notices %d times, want once", n)
-	}
-	exec(t, s, `DELETE FROM notices WHERE id = 7`)
-	if n := countRows(t, s, `SELECT count(*) FROM notice_dismissals`); n != 0 {
-		t.Errorf("%d dismissals of a deleted notice are left", n)
-	}
 }
 
 // openMigratedStore opens a migrated store.

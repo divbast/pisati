@@ -5,7 +5,6 @@ package store_test
 
 import (
 	"database/sql"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,23 +16,35 @@ import (
 	"github.com/pisati-platform/pisati/internal/store/storedb"
 )
 
-// TestAdminSchema: the admin panel's migration keeps every row of the two
-// tables it makes again, with their indexes, and their checks take the
-// spellings it adds; each blog starts in normal standing and each
+// TestAdminSchema: the security log and the mail take the kinds the admin
+// panel writes, and no other; each blog starts in normal standing and each
 // account with new blogs allowed and the daily email on; a report's
 // state and closing time agree, and it goes with its blog; the history
 // takes exactly the kinds the panel records, and outlives what it names;
 // and each child's foreign key leads an index.
 func TestAdminSchema(t *testing.T) {
 	t.Parallel()
-	s := rebuiltKeepsRows(t)
-	for id, name := range map[int64]string{2: "bob", 3: "cat"} {
+	s := migratedStore(t, dbPath(t))
+	for id, name := range map[int64]string{1: "alice", 2: "bob", 3: "cat"} {
 		if err := insertUser(t, s, id, name, "admin"); err != nil {
 			t.Fatal(err)
 		}
 	}
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
 	mustInsert(t, s, "posts", postRow(1, 1, "first"))
 	mustInsert(t, s, "posts", postRow(2, 1, "second"))
+
+	t.Run("the log and the mail take the panel's kinds, and no other", func(t *testing.T) {
+		exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+			VALUES (1, 1, zeroblob(32), zeroblob(32), 'new-blogs-allowed', 'admin', 20)`)
+		for _, kind := range []string{"blog-standing", "admin-digest"} {
+			exec(t, s, `INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES (?, 1, 1, 9, 2)`, kind)
+		}
+		refusedBy(t, s,
+			`INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
+				VALUES (1, 2, zeroblob(32), zeroblob(32), 'signed-in', 'robot', 20)`,
+			`INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('digest', 1, 1, 9, 2)`)
+	})
 
 	t.Run("a blog starts in normal standing, which is one of three", func(t *testing.T) {
 		if got := schemaRows(t, s, `SELECT standing || '|' || standing_reason || '|' || quote(standing_at)
@@ -168,74 +179,6 @@ func TestAdminSchema(t *testing.T) {
 			}
 		}
 	})
-}
-
-// rebuiltKeepsRows makes a store at the schema before the admin panel's,
-// with rows in the two tables its migration makes again, migrates it,
-// checks that each row and index is as it was and that each table takes
-// the spellings the migration adds, and returns it.
-func rebuiltKeepsRows(t *testing.T) *store.Store {
-	t.Helper()
-	path := dbPath(t)
-	lock := lockOn(t, filepath.Dir(path))
-	old := openStore(t, path, store.WithMigrations(migrationsBefore(t, "00008")))
-	if _, to, err := old.Migrate(t.Context(), lock); err != nil || to != 7 {
-		t.Fatalf("Migrate to stage 6's schema = %d, %v; want 7", to, err)
-	}
-	if err := insertUser(t, old, 1, "alice", "user"); err != nil {
-		t.Fatal(err)
-	}
-	mustInsert(t, old, "blogs", blogRow(1, 1, "notes"))
-	for seq, kind := range []string{"account-created", "role-changed"} {
-		exec(t, old, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, detail, at)
-			VALUES (1, ?, zeroblob(32), randomblob(32), ?, 'operator-cli', 'admin', ?)`, seq+1, kind, 10+seq)
-	}
-	exec(t, old, `INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('reset', 1, 1, 9, 2)`)
-	exec(t, old, `INSERT INTO mail_outbox (kind, blog_id, detail, created_at, cutoff_at, tries, next_at)
-		VALUES ('reply-to-confirm', 1, 'x', 3, 9, 2, 4)`)
-	tables := []string{"security_events", "mail_outbox"}
-	want := map[string][]string{}
-	for _, table := range tables {
-		want[table] = slices.Concat(tableRows(t, old, table), tableIndexes(t, old, table))
-	}
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	s := openStore(t, path)
-	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 7 || to != newestVersion {
-		t.Fatalf("Migrate = %d, %d, %v; want 7, %d, nil", from, to, err, newestVersion)
-	}
-	for _, table := range tables {
-		if got := slices.Concat(tableRows(t, s, table), tableIndexes(t, s, table)); !slices.Equal(got, want[table]) {
-			t.Errorf("%s after the migration:\n%q\nwant\n%q", table, got, want[table])
-		}
-	}
-	exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-		VALUES (1, 3, zeroblob(32), zeroblob(32), 'new-blogs-allowed', 'admin', 20)`)
-	for _, kind := range []string{"blog-standing", "admin-digest"} {
-		exec(t, s, `INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES (?, 1, 1, 9, 2)`, kind)
-	}
-	refusedBy(t, s,
-		`INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
-			VALUES (1, 4, zeroblob(32), zeroblob(32), 'signed-in', 'robot', 20)`,
-		`INSERT INTO mail_outbox (kind, user_id, created_at, cutoff_at, next_at) VALUES ('digest', 1, 1, 9, 2)`)
-	return s
-}
-
-// tableRows returns each row of table, every column quoted, by ID.
-func tableRows(t *testing.T, s *store.Store, table string) []string {
-	t.Helper()
-	cols := schemaRows(t, s, `SELECT 'quote(' || name || ')' FROM pragma_table_info('`+table+`') ORDER BY cid`)
-	return schemaRows(t, s, `SELECT `+strings.Join(cols, ` || ',' || `)+` FROM `+table+` ORDER BY id`)
-}
-
-// tableIndexes returns the name and SQL of each index of table that
-// Pisati made.
-func tableIndexes(t *testing.T, s *store.Store, table string) []string {
-	t.Helper()
-	return schemaRows(t, s, `SELECT name || ' ' || sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = '`+
-		table+`' AND sql IS NOT NULL ORDER BY name`)
 }
 
 // checkList returns the spellings the CHECK of table's column lists, as

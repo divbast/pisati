@@ -21,7 +21,7 @@ func TestMigrateCommand(t *testing.T) {
 	testtier.Slow(t)
 	withUmask(t)
 	s := newEmptySite(t)
-	for _, want := range []string{"schema 0 -> 12\n", "schema 12 -> 12\n"} {
+	for _, want := range []string{"schema 0 -> 1\n", "schema 1 -> 1\n"} {
 		if r := s.run(t, "migrate"); r.code != 0 || r.stdout != want || r.stderr != "" {
 			t.Errorf("pisati migrate = %d, %q, %q; want 0, %q and nothing on stderr", r.code, r.stdout, r.stderr, want)
 		}

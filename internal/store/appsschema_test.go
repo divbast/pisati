@@ -4,54 +4,35 @@
 package store_test
 
 import (
-	"path/filepath"
-	"slices"
 	"testing"
 
-	"github.com/pisati-platform/pisati/internal/store"
 	"github.com/pisati-platform/pisati/internal/testtier"
 )
 
 func TestAppsSchema(t *testing.T) {
 	testtier.Slow(t)
 	t.Parallel()
-	path := dbPath(t)
-	lock := lockOn(t, filepath.Dir(path))
-	old := openStore(t, path, store.WithMigrations(migrationsBefore(t, "00010")))
-	if _, to, err := old.Migrate(t.Context(), lock); err != nil || to != 9 {
-		t.Fatalf("old schema = %d, %v", to, err)
-	}
-	if err := insertUser(t, old, 1, "alice", "user"); err != nil {
+	s := migratedStore(t, dbPath(t))
+	if err := insertUser(t, s, 1, "alice", "user"); err != nil {
 		t.Fatal(err)
 	}
-	mustInsert(t, old, "blogs", blogRow(1, 1, "notes"))
-	mustInsert(t, old, "posts", postRow(1, 1, "first"))
-	exec(t, old, `INSERT INTO api_tokens (id, public_id, user_id, name, digest, may_read, may_create, may_update, may_delete,
+	mustInsert(t, s, "blogs", blogRow(1, 1, "notes"))
+	mustInsert(t, s, "posts", postRow(1, 1, "first"))
+	exec(t, s, `INSERT INTO api_tokens (id, public_id, user_id, name, digest, may_read, may_create, may_update, may_delete,
  all_blogs, created_at, expires_at) VALUES (1,'a',1,'first',zeroblob(32),1,0,0,0,0,1,2)`)
-	exec(t, old, `INSERT INTO api_token_blogs VALUES (1,1)`)
-	exec(t, old, `INSERT INTO security_events (user_id,seq,prev_mac,mac,kind,actor,at)
+	exec(t, s, `INSERT INTO api_token_blogs VALUES (1,1)`)
+	exec(t, s, `INSERT INTO security_events (user_id,seq,prev_mac,mac,kind,actor,at)
  VALUES (1,1,zeroblob(32),randomblob(32),'account-created','account',1)`)
-	events := tableRows(t, old, "security_events")
-	if err := old.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s := openStore(t, path)
-	if from, to, err := s.Migrate(t.Context(), lock); err != nil || from != 9 || to != newestVersion {
-		t.Fatalf("migration %d to %d: %v", from, to, err)
-	}
 	if countRows(t, s, `SELECT count(*) FROM users WHERE id=1 AND editor='pad'`) != 1 {
-		t.Fatal("existing account did not keep the pad")
+		t.Fatal("a new account does not start with the pad")
 	}
 	if countRows(t, s, `SELECT count(*) FROM posts WHERE id=1 AND rich=0`) != 1 {
-		t.Fatal("existing post was marked as written in the rich editor")
+		t.Fatal("a new post is marked as written in the rich editor")
 	}
 	refusedBy(t, s, `UPDATE users SET editor='other'`, `UPDATE posts SET rich=2`)
-	if !slices.Equal(events, tableRows(t, s, "security_events")) {
-		t.Fatal("security log changed")
-	}
 	if countRows(t, s, `SELECT count(*) FROM api_token_blogs tb JOIN api_tokens t ON t.id=tb.token_id
  WHERE t.public_id='a' AND tb.blog_id=1 AND t.may_draft=0 AND t.app_client_id IS NULL AND t.app_name IS NULL`) != 1 {
-		t.Fatal("lost limited token")
+		t.Fatal("the limited token is not as it was made")
 	}
 	exec(t, s, `UPDATE api_tokens SET may_read=0, may_draft=1`)
 	refusedBy(t, s, `UPDATE api_tokens SET may_draft=0`, `UPDATE api_tokens SET app_name='only'`)
