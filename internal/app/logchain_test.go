@@ -27,7 +27,9 @@ import (
 // does not hold.
 const chainBroken = "security log no longer matches what Pisati wrote, at or after the entry named here: this " +
 	"happens when the database file is changed outside Pisati. If no one changed it by hand, compare the database " +
-	"with a backup, and restore one with pisati restore if needed"
+	"with a backup, and restore one with pisati restore if needed. If you know why it changed and want to keep the " +
+	"database, run pisati user acknowledge-log: the warning then stops. pisati user list shows which account has the " +
+	"ID named here"
 
 // logDeps returns what w's security log is built from, its logger
 // discarding what it logs.

@@ -27,16 +27,17 @@ import (
 
 // userCmd is pisati user.
 type userCmd struct {
-	Create        userCreateCmd        `cmd:"" help:"Make an account, and print a one-time link that sets it up, for you to give to its user. The link works once, for 24 hours. The account has no way to sign in until its user uses the link."`
-	Reset         userResetCmd         `cmd:"" help:"Reset how an account signs in, and print a one-time link that sets it up again, for you to give to its user. Without --methods, only the password is reset, and the account keeps its authenticator app and its passkeys. Without --now, nothing changes until the link is used: until then, every way the account signs in now keeps working. With --now, the reset happens at once: every session of the account ends, and what was reset stops working. Use --now when you think someone else can sign in to the account."`
-	List          userListCmd          `cmd:"" help:"List every account: its username, role and state, and when it was made."`
-	Show          userShowCmd          `cmd:"" help:"Show one account: its role and state, when it was made, and how it signs in."`
-	Role          userRoleCmd          `cmd:"" help:"Give an account the role admin, trusted or user. The site's owner changes only with pisati user transfer-owner."`
-	Disable       userDisableCmd       `cmd:"" help:"Turn an account off: it can no longer sign in, and every one of its sessions ends. The site's owner cannot be turned off."`
-	Enable        userEnableCmd        `cmd:"" help:"Turn an account that was turned off on again, so that it can sign in."`
-	TransferOwner userTransferOwnerCmd `cmd:"" help:"Make an active account the site's owner. The account that owned the site becomes an admin."`
-	SignOut       userSignOutCmd       `cmd:"" help:"Sign an account out everywhere: end every one of its sessions, and forget each browser it signed in from. With --all instead of a username, sign every account out."`
-	Delete        userDeleteCmd        `cmd:"" help:"Delete an account at once, with everything it holds: its ways to sign in, its sessions, its security log, and the invites it made. This cannot be undone. Its username stays reserved, so no account can take it again. The site's owner cannot be deleted: make another account the owner first, with pisati user transfer-owner."`
+	Create         userCreateCmd         `cmd:"" help:"Make an account, and print a one-time link that sets it up, for you to give to its user. The link works once, for 24 hours. The account has no way to sign in until its user uses the link."`
+	Reset          userResetCmd          `cmd:"" help:"Reset how an account signs in, and print a one-time link that sets it up again, for you to give to its user. Without --methods, only the password is reset, and the account keeps its authenticator app and its passkeys. Without --now, nothing changes until the link is used: until then, every way the account signs in now keeps working. With --now, the reset happens at once: every session of the account ends, and what was reset stops working. Use --now when you think someone else can sign in to the account."`
+	List           userListCmd           `cmd:"" help:"List every account: its username, role and state, and when it was made."`
+	Show           userShowCmd           `cmd:"" help:"Show one account: its role and state, when it was made, and how it signs in."`
+	Role           userRoleCmd           `cmd:"" help:"Give an account the role admin, trusted or user. The site's owner changes only with pisati user transfer-owner."`
+	Disable        userDisableCmd        `cmd:"" help:"Turn an account off: it can no longer sign in, and every one of its sessions ends. The site's owner cannot be turned off."`
+	Enable         userEnableCmd         `cmd:"" help:"Turn an account that was turned off on again, so that it can sign in."`
+	TransferOwner  userTransferOwnerCmd  `cmd:"" help:"Make an active account the site's owner. The account that owned the site becomes an admin."`
+	SignOut        userSignOutCmd        `cmd:"" help:"Sign an account out everywhere: end every one of its sessions, and forget each browser it signed in from. With --all instead of a username, sign every account out."`
+	AcknowledgeLog userAcknowledgeLogCmd `cmd:"" help:"Accept that an account's security log was changed outside Pisati, once you know why. Its entries up to now stay, marked as not proven. The log is proven again from a new entry on, and the daily warning stops. With --all instead of a username, do this for every account whose log was changed."`
+	Delete         userDeleteCmd         `cmd:"" help:"Delete an account at once, with everything it holds: its ways to sign in, its sessions, its security log, and the invites it made. This cannot be undone. Its username stays reserved, so no account can take it again. The site's owner cannot be deleted: make another account the owner first, with pisati user transfer-owner."`
 }
 
 // userListCmd is pisati user list.
@@ -74,6 +75,12 @@ type userSignOutCmd struct {
 	All      bool   `help:"Sign every account out, rather than one."`
 }
 
+// userAcknowledgeLogCmd is pisati user acknowledge-log.
+type userAcknowledgeLogCmd struct {
+	Username string `arg:"" optional:"" help:"The account's username."`
+	All      bool   `help:"Do this for every account whose log was changed, rather than one."`
+}
+
 // userDeleteCmd is pisati user delete.
 type userDeleteCmd struct {
 	Username string `arg:"" help:"The account's username."`
@@ -87,6 +94,18 @@ func (c userSignOutCmd) Validate() error {
 		return errors.New("give the username of one account, or --all, but not both")
 	case !c.All && c.Username == "":
 		return errors.New("give the username of the account to sign out, or --all to sign every account out")
+	}
+	return nil
+}
+
+// Validate refuses a command line as userSignOutCmd's does.
+func (c userAcknowledgeLogCmd) Validate() error {
+	switch {
+	case c.All && c.Username != "":
+		return errors.New("give the username of one account, or --all, but not both")
+	case !c.All && c.Username == "":
+		return errors.New("give the username of the account whose security log to acknowledge, or --all for every " +
+			"account whose log was changed")
 	}
 	return nil
 }
@@ -561,13 +580,13 @@ func (userListCmd) Run(ctx context.Context, h Host) error {
 		listed := 0
 		err := st.accounts.List(ctx, func(a account.Account) error {
 			if listed == 0 {
-				if _, err := io.WriteString(h.Stdout, listLine("Username", "Role", "State", "Created")); err != nil {
+				if _, err := io.WriteString(h.Stdout, listLine("Username", "Role", "State", "Created", "ID")); err != nil {
 					return err
 				}
 			}
 			listed++
 			_, err := io.WriteString(h.Stdout, listLine(a.Username.String(), a.Role.String(), a.State.String(),
-				when(a.Created)))
+				when(a.Created), a.PublicID.String()))
 			return err
 		})
 		if err != nil || listed > 0 {
@@ -578,9 +597,10 @@ func (userListCmd) Run(ctx context.Context, h Host) error {
 	})
 }
 
-// listLine returns one line of pisati user list: the username, role and
-// state, each padded to the widest its column can be, and the time.
-func listLine(username, role, state, created string) string {
+// listLine returns one line of pisati user list: the username, role, state
+// and time, each padded to the widest its column can be, and the public
+// ID, which the operator's log names an account by.
+func listLine(username, role, state, created, id string) string {
 	roles, states := 0, 0
 	for r := account.RoleUser; r.String() != ""; r++ {
 		roles = max(roles, len(r.String()))
@@ -588,7 +608,8 @@ func listLine(username, role, state, created string) string {
 	for st := account.StatePending; st.String() != ""; st++ {
 		states = max(states, len(st.String()))
 	}
-	return fmt.Sprintf("%-*s  %-*s  %-*s  %s\n", account.MaxUsernameChars, username, roles, role, states, state, created)
+	return fmt.Sprintf("%-*s  %-*s  %-*s  %-*s  %s\n", account.MaxUsernameChars, username, roles, role, states, state,
+		len("30 September 2026, 14:05 UTC"), created, id)
 }
 
 // held is whether an account holds a sign-in method, as pisati user show
@@ -775,6 +796,43 @@ func sessionsEnded(n int) string {
 		return "1 session"
 	}
 	return fmt.Sprintf("%d sessions", n)
+}
+
+// Run acknowledges that the security log of the account c names, or of
+// every account whose log no longer holds with --all, was changed outside
+// Pisati, and says so in a line for each, as it is done; or that nothing
+// changed.
+func (c userAcknowledgeLogCmd) Run(ctx context.Context, h Host) error {
+	return withAccounts(ctx, h, func(st *accountsState) error {
+		say := func(u account.Username) error {
+			_, err := fmt.Fprintf(h.Stdout, "Acknowledged the changed security log of the account %s. Its entries up to now "+
+				"stay, marked as not proven. The log is proven again from the new entry on.\n", u)
+			return err
+		}
+		if c.All {
+			n, err := st.accounts.AcknowledgeLogs(ctx, app.ActorOperatorCLI, say)
+			if err != nil || n > 0 {
+				return err
+			}
+			_, err = io.WriteString(h.Stdout, "Every security log is as Pisati wrote it. Nothing changed.\n")
+			return err
+		}
+		u, err := parseUsernameArg(c.Username)
+		if err != nil {
+			return err
+		}
+		did, err := st.accounts.AcknowledgeLog(ctx, app.ActorOperatorCLI, u)
+		switch {
+		case isNotFound(err):
+			return notFound(u)
+		case err != nil:
+			return err
+		case did:
+			return say(u)
+		}
+		_, err = fmt.Fprintf(h.Stdout, "The security log of the account %s is as Pisati wrote it. Nothing changed.\n", u)
+		return err
+	})
 }
 
 // Run deletes the account c names, at once, and says so in one line that
