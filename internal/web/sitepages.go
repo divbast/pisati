@@ -4,8 +4,6 @@
 package web
 
 import (
-	"context"
-	"errors"
 	"net/http"
 
 	"github.com/pisati-platform/pisati/internal/app"
@@ -49,7 +47,7 @@ func sitePageAt(m site.Mode, path string) (app.SitePage, bool) {
 func (s *Site) footerLinks(r *http.Request) []footerLink {
 	about, privacy, err := s.sitePages.Linked(r.Context())
 	if err != nil {
-		if !errors.Is(err, context.Canceled) {
+		if r.Context().Err() == nil {
 			s.log.ErrorContext(r.Context(), "the site's pages could not be looked up, so the footer links to none", "error", err)
 		}
 		markPrivate(r)

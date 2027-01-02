@@ -104,7 +104,7 @@ func SessionMiddleware(sessions *app.Sessions, bad *BadCookies, log *slog.Logger
 			}
 			ctx := r.Context()
 			loadErr := func(err error) {
-				if sessionAnswerFailed(w, err) {
+				if sessionAnswerFailed(ctx, w) {
 					log.ErrorContext(ctx, loadFailed, "error", err)
 				}
 			}
@@ -163,7 +163,7 @@ func rotateSession(w http.ResponseWriter, r *http.Request, next http.Handler, se
 		return app.Session{}, false
 	}
 	if err != nil {
-		if sessionAnswerFailed(w, err) {
+		if sessionAnswerFailed(ctx, w) {
 			log.ErrorContext(ctx, rotateFailed, "error", err)
 		}
 		return app.Session{}, false
@@ -173,7 +173,7 @@ func rotateSession(w http.ResponseWriter, r *http.Request, next http.Handler, se
 	t, _ := auth.ParseToken(rotated.Value)
 	sess, ok, err := sessions.Load(ctx, t)
 	if err != nil {
-		if sessionAnswerFailed(w, err) {
+		if sessionAnswerFailed(ctx, w) {
 			log.ErrorContext(ctx, loadFailed, "error", err)
 		}
 		return app.Session{}, false
@@ -203,11 +203,12 @@ func sessionMiddlewareCookie(sessions *app.Sessions, bad *BadCookies, log *slog.
 	return name
 }
 
-// sessionAnswerFailed answers 500 for err, and reports whether it did,
-// for the caller to log: not when the client has gone, as there is no one
-// to answer then, and nothing went wrong to log.
-func sessionAnswerFailed(w http.ResponseWriter, err error) bool {
-	if errors.Is(err, context.Canceled) {
+// sessionAnswerFailed answers 500, and reports whether it did, for the
+// caller to log: not when ctx, the request's, has ended, as there is no
+// one to answer then, and nothing went wrong to log. It asks ctx, not the
+// error: a statement cut off with its request fails with SQLite's own.
+func sessionAnswerFailed(ctx context.Context, w http.ResponseWriter) bool {
+	if ctx.Err() != nil {
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")

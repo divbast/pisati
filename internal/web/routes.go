@@ -5,7 +5,6 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1045,7 +1044,7 @@ func (s *Site) siteSettingsChanged(r *http.Request) (site.Settings, time.Time) {
 	logged := inPolicy && served.siteRead
 	set, changed, err := s.siteSettingsRead(r)
 	if err != nil {
-		if !logged && !errors.Is(err, context.Canceled) {
+		if !logged && r.Context().Err() == nil {
 			s.log.ErrorContext(r.Context(), "the site's settings could not be read, so the page shows the defaults",
 				"error", err)
 		}
