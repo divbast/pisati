@@ -41,7 +41,7 @@ permissions: {}
 jobs:
   renovate:
     name: renovate
-    uses: pisati-platform/ci/.github/workflows/renovate.yml@07599c412c51af3be172f25fc2345d2c53c15b1c # v1.3.0
+    uses: pisati-platform/ci/.github/workflows/renovate.yml@3809cf11fb55eaf624fa178d38582ae6c4069b44 # v1.4.0
     with:
       automerge: ${{ vars.PISATI_AUTOMERGE == 'enabled' }}
       # The DHI login, without which dhi.io answers nothing: Renovate looks

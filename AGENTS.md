@@ -35,9 +35,40 @@ from where.
 
 **No other AI/LLM attribution in any format may appear in a git message.**
 
-Linux-kernel style: a `subsystem: short description` subject under 75 characters in imperative
-mood ("fix", not "fixed" or "fixes"), a blank line, then a body wrapped at ~75 columns saying
-why the change is needed rather than only what it does.
+[Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+`type(area): subject`, such as `fix(editor): keep the cursor in place`. The
+area is optional. The subject is in imperative mood ("fix", not
+"fixed" or "fixes"). Then a blank line, and a body wrapped at ~75 columns
+saying why the change is needed rather than only what it does.
+
+The types, and no others. Pick one by what a person who runs or uses Pisati
+notices: the first four are listed in the release notes and lead to a
+release, the others do neither.
+
+- `feat`: something new that a person can use
+- `fix`: a fault repaired, or a dependency in the image updated
+- `perf`: the same result, faster or with less memory
+- `revert`: an earlier change taken back
+- `docs`: documentation alone
+- `test`: tests alone
+- `refactor`: code rewritten, with the same behaviour
+- `build`: how the image is built
+- `ci`: the workflows
+- `chore`: everything else, such as an update of a tool
+
+A pull request is squashed, and **its title becomes the first line of the
+commit on main**. So the title follows the same form, and `pr-title.yml`
+checks it. Keep the title at 65 characters or fewer, since GitHub adds the
+pull request's number.
+
+release-please reads the whole message of each commit on main. So never
+write a `Release-As:` line in a commit's body, and never start a paragraph
+there like a subject, such as `fix: …`, unless it should be a second entry
+in the release notes.
+
+A change after which a person who runs Pisati must do something has a `!`
+before the colon, in the pull request's title too, and a
+`BREAKING CHANGE: <what to do>` line directly above the two lines below.
 
 These two lines MUST end EVERY body:
 
@@ -49,7 +80,7 @@ examples such as `Assisted-by: <Claude:claude-4.6-opus>` for Claude Opus 4.6
 and `<Claude:claude-5-fable>` for Claude 5 Fable.
 
 - Sign every commit (`git commit -S`); main accepts only verified
-  signatures. The merge queue's merge commits are signed by GitHub
+  signatures. The merge queue squashes, and GitHub signs the squashed commit
 - Write commit messages as if a human wrote them, and say why, not what
 
 ## CRITICAL: No AI Attribution in Pull Requests

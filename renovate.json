@@ -207,7 +207,6 @@
       "description": "A registry IANA has changed is downloaded again in the PR that moves its date. Both files are, as each command is exact, and an unchanged one stays as it is. The PR may automerge: TestRefusesEveryRegistryRange, which no task rewrites, fails when IANA lists a range Pisati does not refuse.",
       "matchDepNames": ["iana-ipv4-special-registry", "iana-ipv6-special-registry"],
       "groupName": "IANA registries",
-      "commitMessagePrefix": "outbound:",
       "postUpgradeTasks": {
         "commands": [
           "curl -fsS -o internal/outbound/testdata/iana-ipv4-special-registry-1.csv https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv",
@@ -228,16 +227,14 @@
       "matchManagers": ["mise", "renovate-config"],
       "matchDepNames": ["core:go", "golang"],
       "groupName": "go",
-      "minimumGroupSize": 2,
-      "commitMessagePrefix": "tools:"
+      "minimumGroupSize": 2
     },
     {
       "description": "Node as mise.toml installs it and as the lucide-static, temml and editor tasks' constraints pin it, which Renovate updates as well, move in one PR, so the tasks run the Node that is used locally and in CI. The pins follow containerbase's build of each release, which comes hours or a day after Node's own, so the group opens only once it holds two updates or more: mise.toml's update alone waits for the pins.",
       "matchManagers": ["mise", "renovate-config"],
       "matchDepNames": ["core:node", "node"],
       "groupName": "node",
-      "minimumGroupSize": 2,
-      "commitMessagePrefix": "tools:"
+      "minimumGroupSize": 2
     },
     {
       "description": "Playwright and axe-core never merge by themselves. A new Playwright brings new builds of Chromium, Firefox and WebKit, which can move pixels in the approved screenshot baselines, and a new axe-core can find what the last one did not, and no pull request's checks run the browser suite. So an update waits for approval on the Dependency Dashboard, and once approved it does not automerge: a person runs just browser, has any new baselines approved, and merges it. They have a group of their own because Renovate holds a whole group for approval when one member needs it: in the preset's toolchain group, they would hold every other tool's update as well.",
@@ -252,6 +249,37 @@
       "groupName": "browser tests",
       "dependencyDashboardApproval": true,
       "automerge": false
+    },
+    {
+      "description": "What ends up in the image is a fix, so that its update leads to a release. Everything else Renovate moves is a chore, which does not.",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["Containerfile"],
+      "matchDepNames": ["dhi.io/static", "dhi.io/golang"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "The Go modules compiled into the binary",
+      "matchManagers": ["gomod"],
+      "matchFileNames": ["go.mod"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "The packages a page loads",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["package.json"],
+      "matchDepTypes": ["dependencies"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Its icons are compiled into the binary",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["lucide-static"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "A refreshed lock file can change the packages a page loads",
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "semanticCommitType": "fix"
     }
   ]
 }

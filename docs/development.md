@@ -132,9 +132,11 @@ release of it.
   when someone starts them.
 
 `main` takes changes only from its merge queue, which tests each pull
-request on top of `main` and of the ones ahead of it. The queue merges
-with a merge commit, which GitHub signs, because `main` accepts only
-signed commits.
+request on top of `main` and of the ones ahead of it. The queue squashes
+a pull request into one commit, which GitHub signs, because `main` accepts
+only signed commits. The title of the pull request becomes the first line
+of that commit, so `pr-title.yml` checks that it follows
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
 ## Dependency updates
 
