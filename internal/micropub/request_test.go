@@ -246,6 +246,13 @@ func TestConfigJSON(t *testing.T) {
 	check(t, string(b), `{"type":["h-entry"],"properties":{"name":["Lake"]}}`, err)
 }
 
+// TestJSONDropsBothTokenNames: a credential among the properties of a JSON
+// request is no property, under either of the names a form gives it.
+func TestJSONDropsBothTokenNames(t *testing.T) {
+	got, err := mp.ParseJSON([]byte(`{"type":["h-entry"],"properties":{"name":["lake"],"access_token":["x"],"access_token[]":["x"]}}`), limits)
+	check(t, got, mp.Create{Type: "h-entry", Props: mp.Properties{"name": {mp.Text("lake")}}}, err)
+}
+
 func noToken(t *testing.T, r mp.Request, err error) {
 	t.Helper()
 	if err != nil {
@@ -264,8 +271,10 @@ func noToken(t *testing.T, r mp.Request, err error) {
 		t.Fatal("unknown request")
 	}
 	for _, p := range props {
-		if _, ok := p["access_token"]; ok {
-			t.Fatal("credential property")
+		for _, name := range []string{"access_token", "access_token[]"} {
+			if _, ok := p[name]; ok {
+				t.Fatal("credential property")
+			}
 		}
 	}
 }
