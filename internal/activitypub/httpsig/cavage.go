@@ -307,7 +307,7 @@ func (s Signature) checkDates(r Request, now time.Time, w Window) error {
 	if s.created.set && !within(time.Unix(s.created.unix, 0), now, w) {
 		return refuse(ErrDate, "created outside the window")
 	}
-	if s.expires.set && now.After(time.Unix(s.expires.unix, 0)) {
+	if s.expires.set && !time.Unix(s.expires.unix, 0).After(now) {
 		return refuse(ErrDate, "signature expired")
 	}
 	return nil

@@ -202,6 +202,9 @@ func TestVerifyCavageRefusals(t *testing.T) {
 		{"expired", func(t *testing.T) (httpsig.Request, []byte) {
 			return handSigned(t, "hs2019", all, 0, "expires="+strconv.FormatInt(clock.Add(-time.Second).Unix(), 10))
 		}, clock, nil, httpsig.ErrDate},
+		{"expires now", func(t *testing.T) (httpsig.Request, []byte) {
+			return handSigned(t, "hs2019", all, 0, "expires="+strconv.FormatInt(clock.Unix(), 10))
+		}, clock, nil, httpsig.ErrDate},
 		{`algorithm="ed25519"`, func(t *testing.T) (httpsig.Request, []byte) {
 			return handSigned(t, "ed25519", all, 0)
 		}, clock, nil, httpsig.ErrAlgorithm},

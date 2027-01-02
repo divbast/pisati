@@ -138,7 +138,7 @@ func Parse(r Request) (Signature, error) {
 //   - a headers list covering (request-target), host and date, and digest
 //     when r is a POST or body is not empty (ErrCoverage);
 //   - one Date field inside w around now, a created parameter, when given,
-//     inside w too, and an expires parameter, when given, not before now
+//     inside w too, and an expires parameter, when given, after now
 //     (ErrDate);
 //   - when digest is covered, a Digest field that matches body, as
 //     CheckLegacyDigest reads it (ErrDigest);
