@@ -137,10 +137,12 @@ func TestSubscribeMarkOnlyTopLevel(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := renderText(t, r, tc.text, tc.trust)
-			if got := strings.Count(out.Body.String(), render.SubscribePlaceholder); got != tc.want {
+			body := out.Body.String()
+			if got := strings.Count(body, render.SubscribePlaceholder); got != tc.want {
 				t.Errorf("Body of %q holds the placeholder %d times, want %d: %s", tc.text, got, tc.want, out.Body)
 			}
-			if strings.Contains(out.Body.String(), "subscribe-") || strings.Contains(out.Body.String(), "emailsub") && tc.want > 0 {
+			// A mark shown as code is escaped, and no leftover.
+			if strings.Contains(body, "subscribe-") || strings.Contains(body, "<!--emailsub") {
 				t.Errorf("Body of %q holds a leftover: %s", tc.text, out.Body)
 			}
 		})
