@@ -239,6 +239,12 @@ const (
 	lastRetry  = time.Second
 )
 
+// drainTimeout is how long an answered connection may stay open until its
+// client closes it. What a client sends after its request comes with it or
+// right after, and an answer still on its way is not cut: it is written
+// whole, and the system sends the rest.
+const drainTimeout = 5 * time.Second
+
 // Serve accepts connections on ln and serves each in a goroutine of its
 // own, until ln is closed. It returns nil once Shutdown has begun, ln
 // closed, and otherwise the error that closed ln. Any accept error other
@@ -436,14 +442,17 @@ func (s *Server) serve(ctx context.Context, r gopher.Request) (b []byte, failure
 
 // drain closes conn's writing half, where it can be, and reads what the
 // client sent after its request, up to MaxRequestBytes more, until the
-// client closes, the exchange's deadline or Shutdown. Closing
-// with bytes unread would reset the connection, and a client may lose an
-// answer it has not read yet: a web browser sends headers after the
-// line.
+// client closes, drainTimeout has passed, the exchange's deadline, end, or
+// Shutdown. Closing with bytes unread would reset the connection, and a
+// client may lose an answer it has not read yet: a web browser sends
+// headers after the line.
 func (s *Server) drain(conn net.Conn, br *bufio.Reader, limit *io.LimitedReader, end time.Time) {
 	cw, ok := conn.(interface{ CloseWrite() error })
 	if !ok || cw.CloseWrite() != nil {
 		return
+	}
+	if last := s.o.Now().Add(drainTimeout); last.Before(end) {
+		end = last
 	}
 	if conn.SetReadDeadline(end) != nil || !s.advance(conn, answered) {
 		return

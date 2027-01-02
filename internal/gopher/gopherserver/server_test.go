@@ -634,6 +634,31 @@ func TestShutdownClosesAnsweredConnections(t *testing.T) {
 	})
 }
 
+// TestAnsweredConnectionIsClosed: a client that takes its answer and never
+// closes holds its slot for 5 s, not for the whole exchange's time.
+func TestAnsweredConnectionIsClosed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		obs := &observer{}
+		ln := newPipeListener()
+		ln.halfClose = true
+		start(t, options(text("hello\n", nil), obs), ln)
+		c := ln.dial(t)
+		began := time.Now()
+		b := ask(t, c, "/a\r\n")
+		if took := time.Since(began); took != 5*time.Second {
+			t.Errorf("the server closed after %v, want 5s", took)
+		}
+		synctest.Wait()
+		obs.wantExchanges(t, gopherserver.Exchange{
+			Request: gopher.Request{Selector: "/a", Ask: gopher.Plain{}},
+			Outcome: gopherserver.Answered, Bytes: len(b),
+		})
+		if _, closed, _ := obs.counts(); closed != 1 {
+			t.Errorf("%d connections are told closed, want 1", closed)
+		}
+	})
+}
+
 func TestShutdownClosesWaitingConnections(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		got := make(chan gopher.Request, 1)
