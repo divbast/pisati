@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# The daily release, through pisati-platform/ci: puts the release pull
+# request in the merge queue when its checks are green. It does so only
+# while the repository variable PISATI_AUTOMERGE is `enabled`. Beside it, a
+# release whose image did not get published is run again.
+name: release-queue
+
+on:
+  schedule:
+    # After Renovate's daily run and the daily build, whose updates and
+    # whose result the release then holds.
+    - cron: '43 22 * * *'
+  # Releases at once what would wait for the daily run.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  queue:
+    name: queue
+    uses: pisati-platform/ci/.github/workflows/release-queue.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    with:
+      automerge: ${{ vars.PISATI_AUTOMERGE == 'enabled' }}
+    secrets:
+      RENOVATE_APP_PRIVATE_KEY: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+    # release-queue.yml works through the App's token.
+    permissions: {}
+
+  # Nothing else publishes a release whose run failed: a later push is
+  # another commit.
+  retry:
+    name: retry
+    uses: pisati-platform/ci/.github/workflows/publish-retry.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    with:
+      image: ghcr.io/pisati-platform/pisati
+    permissions:
+      actions: write # run the release's failed jobs again
+      contents: read # read the newest release and its commit
+      packages: read # ask whether the image is published

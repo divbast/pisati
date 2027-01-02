@@ -203,6 +203,13 @@ Change these values before the first start:
   change the range, the two `ipv4_address` lines and
   `PISATI_SERVER_TRUSTED_PROXIES` together.
 
+## Check the image
+
+Every published image is signed. To check it before the first start, see
+[Check the image](install-podman.md#check-the-image). With Docker, write
+`docker manifest inspect` for `podman manifest inspect`. The other commands
+are the same.
+
 ## Start it
 
 In the folder that holds the two files:

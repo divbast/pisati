@@ -6,8 +6,9 @@
 Pisati is a secure, minimalist, federated blogging platform written in Go,
 derived from WriteFreely by Musing Studio. It ships as a container image
 that runs at zero Linux capabilities, with no new privileges, on a
-read-only root filesystem as a non-root user. Nothing is published to
-ghcr.io yet. Pisati lives in the GitHub organisation `pisati-platform`,
+read-only root filesystem as a non-root user. Release candidates are
+published as `ghcr.io/pisati-platform/pisati:rc` and by version; `latest`
+comes with 1.0.0. Pisati lives in the GitHub organisation `pisati-platform`,
 whose settings, rulesets and Renovate wiring live in `pisati-platform/infra`.
 
 - Run `just fast` and `just static` before every commit. Run `just ci` and
