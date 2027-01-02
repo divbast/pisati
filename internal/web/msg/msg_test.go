@@ -2386,8 +2386,8 @@ func TestTokenTextsApproved(t *testing.T) {
 	const tail = "\n\nIf this wasn't you, revoke it and change your password:\nhttps://blog.example/account/tokens"
 	for name, c := range map[string]struct{ got, want string }{
 		"TokensTitle": {msg.TokensTitle(en), "Tokens"},
-		"TokensIntro": {msg.TokensIntro(en), "A token lets a program read your blogs and write your posts through " +
-			"the API. It can't change your account, and it never signs anyone in."},
+		"TokensIntro": {msg.TokensIntro(en), "A token lets a program or a writing app read your blogs and write your " +
+			"posts. It can't change your account, and it never signs anyone in."},
 		"TokensNone":             {msg.TokensNone(en), "You have no tokens."},
 		"TokenScopes":            {msg.TokenScopes(en, readCreate), "read, create"},
 		"TokenAllBlogs":          {msg.TokenAllBlogs(en), "all blogs"},

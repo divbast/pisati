@@ -1764,7 +1764,7 @@ func (english) eventTokenRefused(name string) string {
 
 func (english) tokensTitle() string { return "Tokens" }
 func (english) tokensIntro() string {
-	return "A token lets a program read your blogs and write your posts through the API. It can't change your " +
+	return "A token lets a program or a writing app read your blogs and write your posts. It can't change your " +
 		"account, and it never signs anyone in."
 }
 func (english) tokensNone() string              { return "You have no tokens." }
