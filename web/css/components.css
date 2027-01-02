@@ -5,7 +5,7 @@
  * The parts pages share, by their semantic classes: the skip link, the
  * header, and the theme switch in it; the QR code and the key of an
  * authenticator app's set-up; the comparison of a post's version; and
- * the table of a blog's subscribers.
+ * the tables of a blog's subscribers and followers.
  */
 @layer components {
   /*
@@ -130,11 +130,13 @@
     }
 
     /*
-     * A blog's subscribers: a long address breaks across lines, so the
-     * table fits a phone's screen and nothing scrolls sideways. Only the
-     * address breaks anywhere: the dates and buttons break between words.
+     * A blog's subscribers and its followers: a long address or handle
+     * breaks across lines, so the table fits a phone's screen and nothing
+     * scrolls sideways. Only these break anywhere: the dates and buttons
+     * break between words.
      */
-    .subscribers th[scope="row"] {
+    .subscribers th[scope="row"],
+    .followers bdi {
       overflow-wrap: anywhere;
     }
 

@@ -33,7 +33,7 @@ templ followersContent(l msg.Lang, v followersView) {
 		<p>{ msg.FollowersEmpty(l) }</p>
 	} else {
 		<p>{ msg.FollowersCount(l, v.count) }</p>
-		<table>
+		<table class="followers">
 			<thead>
 				<tr>
 					<th scope="col">{ msg.FollowerAccount(l) }</th>
