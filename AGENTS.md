@@ -335,7 +335,8 @@ breaking change.
   (and so in CI), `go-unit` runs with `-short`, skipping the tests marked
   `testtier.Slow`, whose time bounds a CI runner under the race detector
   can miss; `just slow` runs it with every test. `coverage` runs every
-  test, without the race detector, as the module's floor needs them.
+  test, without the race detector, and holds each `internal/core` package
+  to 95%, each library package to 85% and the module to 80%.
   `api-lint` checks the OpenAPI document with vacuum.
   `vuln` runs govulncheck over both modules. `secrets` runs betterleaks over the
   history of every ref the clone holds, merge commits included, in CI as

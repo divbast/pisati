@@ -191,20 +191,24 @@ lagrange:
 # go test -cover counts them, and a package with no tests counts with
 # none covered. The floors compare whole numbers of statements, so no
 # rounding lets a package through. The code templ generates, each
-# *_templ.go file, counts for neither floor: most of its statements are
+# *_templ.go file, counts for no floor: most of its statements are
 # its checks of each write, which no page's test can make fail, and the
 # pages' own tests cover what the templates say.
-# The code ogen generates, under internal/api/apigen, counts for neither
+# The code ogen generates, under internal/api/apigen, counts for no
 # floor either: it is the document's server, held by generate-check.
+# The library packages are those written to stand alone, each with a
+# depguard rule of its own. They have a floor because the module's total
+# would not show one of them losing its tests.
 
-# Fail unless each internal/core package covers 95% and the module 80%
+# Fail unless each internal/core package covers 95%, each library package 85% and the module 80%
 [script("mise", "exec", "--", "bash", "-euo", "pipefail")]
 coverage:
     profile=$(mktemp)
     trap 'rm -f -- "${profile}"' EXIT
     go test -vet=off -count=1 -coverprofile="${profile}" ./...
     module=$(go list -m)
-    awk -v core="${module}/internal/core/" -v module="${module}" '
+    libraries='activitypub|gopher|indieauth|mailkit|maths|micropub|outbound|throttle|tokenizer'
+    awk -v core="${module}/internal/core/" -v library="^${module}/internal/(${libraries})(/|$)" -v module="${module}" '
         NR == 1 { next }
         $1 ~ /_templ\.go:/ || $1 ~ /\/internal\/api\/apigen\// { next }
         {
@@ -227,9 +231,11 @@ coverage:
             }
             status = 0
             for (package in all) {
-                if (index(package, core) != 1) continue
-                printf "coverage: %s: %.1f%% of %d statements, at least 95%% wanted\n", package, 100 * hits[package] / all[package], all[package]
-                if (100 * hits[package] < 95 * all[package]) status = 1
+                if (index(package, core) == 1) floor = 95
+                else if (package ~ library) floor = 85
+                else continue
+                printf "coverage: %s: %.1f%% of %d statements, at least %d%% wanted\n", package, 100 * hits[package] / all[package], all[package], floor
+                if (100 * hits[package] < floor * all[package]) status = 1
             }
             printf "coverage: %s: %.1f%% of %d statements, at least 80%% wanted\n", module, total ? 100 * hit / total : 0, total
             if (total == 0 || 100 * hit < 80 * total) status = 1
