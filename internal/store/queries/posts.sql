@@ -222,6 +222,10 @@ WHERE p.blog_id = sqlc.arg(blog_id) AND p.kind = 'page'
 ORDER BY p.menu_place, p.id
 LIMIT sqlc.arg(most) OFFSET sqlc.arg(skip);
 
+-- name: BlogIDOfPost :one
+-- BlogIDOfPost returns the blog of the post id.
+SELECT blog_id FROM posts WHERE id = sqlc.arg(id);
+
 -- The licence closes this file rather than opening it: sqlc copies the
 -- comments above a query into the code it generates, so a new query goes
 -- above these lines.

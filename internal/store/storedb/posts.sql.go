@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const blogIDOfPost = `-- name: BlogIDOfPost :one
+SELECT blog_id FROM posts WHERE id = ?1
+`
+
+// BlogIDOfPost returns the blog of the post id.
+func (q *Queries) BlogIDOfPost(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, blogIDOfPost, id)
+	var blog_id int64
+	err := row.Scan(&blog_id)
+	return blog_id, err
+}
+
 const countPostsOfBlog = `-- name: CountPostsOfBlog :one
 SELECT count(*) AS posts, CAST(coalesce(sum(kind = 'page'), 0) AS INTEGER) AS pages FROM posts WHERE blog_id = ?
 `

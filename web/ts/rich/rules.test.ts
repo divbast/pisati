@@ -147,6 +147,13 @@ it("does not finish a mention while the next host label is being typed", () => {
   type("@a@e.example.com ");
   expect(first()?.firstChild?.attrs["text"]).toBe("@a@e.example.com");
 });
+it("does not finish a tag while a Persian word goes on", () => {
+  const { type, first } = editing();
+  type("#می\u200C");
+  expect(first()?.textContent).toBe("#می\u200C");
+  type("خواهم ");
+  expect(first()?.firstChild?.attrs["text"]).toBe("می\u200Cخواهم");
+});
 it("does not autolink a just typed mention when a real domain ends it", () => {
   const { type, first } = editing();
   type("@me@example.org ");

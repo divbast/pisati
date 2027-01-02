@@ -88,7 +88,7 @@ it("tests tokens against the delimiters and spaces the writer will use", () => {
   check([p(mention, mention)], [p(t("@a@e.org@a@e.org"))]);
   check([p(tag, t("s"))], [p(t("#tags"))]);
   const persian = [p({ type: "hashtag", attrs: { text: "می" } }, t("\u200Cروم"))];
-  check(persian, persian);
+  check(persian, [p(t("#می\u200Cروم"))]);
 });
 
 it("keeps only formulae the blog and cell allow", () => {

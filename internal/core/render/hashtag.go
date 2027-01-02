@@ -45,8 +45,10 @@ func (n *hashtag) Dump(_ []byte) *ast.NodeDump {
 
 // hashtagParser reads #tag: a # after the start of a line, white space or
 // an opening bracket or quote, then letters, marks, decimal digits and
-// underscores, at least one of them a letter, and at most MaxTagRunes of
-// them. So a#b, &#35;x, #123 and a # inside a URL are not hashtags.
+// underscores, at least one of them a letter, with a zero width
+// non-joiner alone between two of them, as Persian writes many words, and
+// at most MaxTagRunes characters in all. So a#b, &#35;x, #123 and a #
+// inside a URL are not hashtags.
 type hashtagParser struct{}
 
 // Trigger implements parser.InlineParser.
@@ -65,7 +67,12 @@ func (hashtagParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.
 	end, runes, letter := 1, 0, false
 	for end < len(line) {
 		r, size := utf8.DecodeRune(line[end:])
-		if !isTagRune(r) {
+		if r == nonJoiner && runes > 0 {
+			// The character before it is a tag's, as no two come together.
+			if next, _ := utf8.DecodeRune(line[end+size:]); !isTagRune(next) {
+				break
+			}
+		} else if !isTagRune(r) {
 			break
 		}
 		letter = letter || unicode.IsLetter(r)
@@ -78,6 +85,10 @@ func (hashtagParser) Parse(_ ast.Node, block text.Reader, _ parser.Context) ast.
 	block.Advance(end)
 	return newHashtag(string(line[1:end]))
 }
+
+// nonJoiner is the zero width non-joiner: it keeps two letters of a word
+// from joining, and has no meaning beyond its look.
+const nonJoiner = '\u200C'
 
 // isTagRune reports whether r may be part of a tag.
 func isTagRune(r rune) bool {

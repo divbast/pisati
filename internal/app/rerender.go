@@ -1063,8 +1063,8 @@ func columnsOf(out render.Output, role account.Role, stamp Stamp) (renderColumns
 // setRevisionRender stores c as the render of the revision id, through q,
 // drawn again at at: the pages that show it record that it changed then.
 // A post's public revision drawn again may show another display title
-// or tags, so its public search document is written again, its text
-// taken with r, in the same transaction.
+// or tags, so its tags are recorded again, and its public search document
+// is written again, its text taken with r, in the same transaction.
 func setRevisionRender(ctx context.Context, q *storedb.Queries, r *Renderer, id int64, c renderColumns,
 	at time.Time,
 ) error {
@@ -1082,6 +1082,13 @@ func setRevisionRender(ctx context.Context, q *storedb.Queries, r *Renderer, id 
 	}
 	if row.Role != post.RolePublic.String() {
 		return nil
+	}
+	blog, err := q.BlogIDOfPost(ctx, row.PostID)
+	if err != nil {
+		return fmt.Errorf("the blog of a post drawn again cannot be read from the database: %w", err)
+	}
+	if err := storeTags(ctx, q, row.PostID, blog, c.tags); err != nil {
+		return err
 	}
 	return indexPublic(ctx, q, r, row.PostID)
 }

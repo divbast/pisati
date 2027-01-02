@@ -28,7 +28,10 @@ it("checks the whole tag in Unicode code points", () => {
   expect(isTagHere(" ", "tag", "s")).toBe(false);
   expect(isTagHere("(", "tag", ")")).toBe(true);
   expect(isTagHere(" ", "می", "\u200C")).toBe(true);
-  expect(isTagHere(" ", "می\u200Cروم", "")).toBe(false);
+  expect(isTagHere(" ", "می\u200Cروم", "")).toBe(true);
+  expect(isTagHere(" ", "می", "\u200Cر")).toBe(false);
+  for (const text of ["می\u200C", "\u200Cمی", "می\u200C\u200Cروم"])
+    expect(isTagHere(" ", text, "")).toBe(false);
 });
 
 it("reads the mentions in the renderer's golden paragraph", () => {

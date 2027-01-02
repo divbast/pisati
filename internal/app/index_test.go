@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -522,5 +523,26 @@ func TestRedrawUpdatesThePublicDocument(t *testing.T) {
 	})
 	if d, ok := docOf(t, w.s, pid, "public"); !ok || d.title != "Its first sentence." {
 		t.Errorf("after the redraw the public document is %+v (%v), want the title %q", d, ok, "Its first sentence.")
+	}
+}
+
+// TestRedrawUpdatesTheTags: a rerender that stores a post's public
+// revision again records its tags again, so the page's link to a tag's
+// page, whose key a new renderer may make otherwise, finds the post there.
+func TestRedrawUpdatesTheTags(t *testing.T) {
+	testtier.Slow(t)
+	t.Parallel()
+	w := newPostWorld(t)
+	alice := w.writer(t, "alice", account.RoleUser)
+	id := w.create(t, alice, text("About #می\u200Cخواهم."), app.HowPublish)
+	pid := w.row(t, id).id
+	exec(t, w.s, `UPDATE post_tags SET tag_key = 'می', written = 'می' WHERE post_id = ?`, pid)
+	synctest.Test(t, func(t *testing.T) {
+		c := newRerenderJobs(t, w.s, w.renderer)
+		queue(t, w.s, c, app.RerenderArgs{Scope: app.RerenderPost, ID: pid})
+		runJobs(t, c, 5*time.Second)
+	})
+	if got := w.tags(t, id); !slices.Equal(got, []string{"میخواهم"}) {
+		t.Errorf("after the redraw the post's tags are %q, want %q alone", got, "میخواهم")
 	}
 }

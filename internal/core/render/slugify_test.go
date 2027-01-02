@@ -100,6 +100,7 @@ func TestTagKey(t *testing.T) {
 		{"ﬁx", "fix"},
 		{"Ｔａｇ", "tag"},
 		{"#Café", "cafe\u0301"},
+		{"می\u200Cخواهم", "میخواهم"},
 	} {
 		if a, b := render.TagKey(tc.a), render.TagKey(tc.b); a != b || a == "" {
 			t.Errorf("TagKey(%q) = %q and TagKey(%q) = %q, want one key", tc.a, a, tc.b, b)
