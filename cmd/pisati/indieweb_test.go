@@ -35,6 +35,7 @@ func TestProgramsMayPostWithoutHeaders(t *testing.T) {
 	testtier.Slow(t)
 	s := newAPISite(t)
 	s.mustRun(t, "settings", "set", "apps", "on")
+	s.stopClock()
 	s.serve(t)
 	for _, path := range []string{indieweb.TokenPath, indieweb.AuthorizePath, indieweb.RevokePath} {
 		rq := appPost(path)

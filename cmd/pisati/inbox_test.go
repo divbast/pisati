@@ -144,16 +144,15 @@ func TestInboxStatusesThroughServe(t *testing.T) {
 // TestFederationRoutesSkipThePageLimiter: pisati serve's posts to the
 // inboxes spend from the inboxes' limiter alone: posts from one address
 // are sent until the first is refused, and every one before it passed,
-// past the page limiter's 40 and the inbox limiter's 200, and a page
-// after them is not refused. A request to a federation path that no
-// federation route takes, by its method, spends from the page limiter: a
-// GET of an inbox, a PUT of an actor. Each loop runs until the first
-// refusal, bounded far above the bursts, so that slow requests, which let
-// a limiter refill, only make it run longer.
+// past the page limiter's 40 to the inbox limiter's 200, and a page after
+// them is not refused. A request to a federation path that no federation
+// route takes, by its method, spends from the page limiter: a GET of an
+// inbox, a PUT of an actor. The clock stands still, so no limiter refills.
 func TestFederationRoutesSkipThePageLimiter(t *testing.T) {
 	testtier.Slow(t)
 	s := httpsSite(t)
 	s.mustRun(t, "settings", "set", "federation", "on")
+	s.stopClock()
 	s.serve(t)
 	passed := untilRefused(t, func() int {
 		status, _ := postInbox(t, s, inboxSend{path: "/inbox", body: drop})
@@ -164,27 +163,26 @@ func TestFederationRoutesSkipThePageLimiter(t *testing.T) {
 		return status
 	})
 	// The page limiter would have refused the 41st; the inbox limiter
-	// refuses none of its first 200.
-	if passed < 200 {
-		t.Errorf("the inbox refused post %d, want none of the first 200 refused", passed+1)
+	// refuses the 201st.
+	if passed != 200 {
+		t.Errorf("the inbox refused post %d, want the 201st refused", passed+1)
 	}
 	status, _ := get(t, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/no/such/page", s.public))
 	if status == http.StatusTooManyRequests {
 		t.Error("a page after the posts to the inbox was refused, 429, want the page limiter unspent by them")
 	}
 	// A GET of an inbox, which no federation route takes, spends from the
-	// page limiter: it refuses one, and none of the first 39 after the page.
+	// page limiter: it refuses the 40th after the page.
 	inboxGET := fmt.Sprintf("http://127.0.0.1:%d/inbox", s.public)
 	gets := untilRefused(t, func() int {
 		status, _ := get(t, http.MethodGet, inboxGET)
 		return status
 	})
-	if gets < 39 {
-		t.Errorf("GET %d of the inbox was refused, want none of the first 39 refused", gets+1)
+	if gets != 39 {
+		t.Errorf("GET %d of the inbox was refused, want the 40th refused", gets+1)
 	}
 	// A PUT of the site's actor sent once the page limiter refused is
-	// refused too. A token the limiter gained between them lets it pass,
-	// so the limiter is spent again and the PUT sent again.
+	// refused too.
 	put := func() int {
 		// Same-origin, so that the cross-origin check lets it on.
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, fmt.Sprintf("http://127.0.0.1:%d/actor", s.public), http.NoBody)
@@ -201,24 +199,19 @@ func TestFederationRoutesSkipThePageLimiter(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	for range 20 {
-		if put() == http.StatusTooManyRequests {
-			return
-		}
-		untilRefused(t, func() int {
-			status, _ := get(t, http.MethodGet, inboxGET)
-			return status
-		})
+	if status := put(); status != http.StatusTooManyRequests {
+		t.Errorf("a PUT of the site's actor once the page limiter ran out = %d, want 429", status)
 	}
-	t.Error("20 PUTs of the site's actor, each once the page limiter ran out, passed, want 429")
 }
 
-// untilRefused calls send until it answers 429, at most 2,000 times, far
-// past any limiter's burst, and returns how many times it did not. It
-// fails the test when none was refused.
+// untilRefused calls send until it answers 429, at most 400 times, twice
+// the largest burst of a limiter, and returns how many times it did not.
+// It fails the test when none was refused. The site's clock must stand
+// still (stopClock), or a slow machine lets a limiter refill as fast as
+// send spends it.
 func untilRefused(t *testing.T, send func() int) int {
 	t.Helper()
-	const most = 2000
+	const most = 400
 	for n := range most {
 		if send() == http.StatusTooManyRequests {
 			return n
