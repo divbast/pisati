@@ -340,6 +340,35 @@ func TestInboxAnswersAlikeForEveryBlog(t *testing.T) {
 	}
 }
 
+// TestVanishedAccountIsAskedToSendAgain: an account deleted between its
+// signature's check and its activity is asked to send again, and nothing
+// is queued for it; the next try gets its Reject.
+func TestVanishedAccountIsAskedToSendAgain(t *testing.T) {
+	t.Parallel()
+
+	w := newInboxWorld(t, "social.example")
+	alice := w.verse.Account("social.example", "alice")
+	follow := w.act(alice, "Follow", w.addrs.SiteActor())
+	b := body(t, follow)
+	got, err := w.inbox.Receive(t.Context(), inboxRequest(t, "/inbox", b, alice), b, func(string) (time.Duration, bool) {
+		exec(t, w.s, `DELETE FROM remote_actors WHERE iri = ?`, alice.ID())
+		return 0, true
+	})
+	if err != nil {
+		t.Fatalf("Receive: %v", err)
+	}
+	if _, ok := got.(app.InboxUnavailable); !ok {
+		t.Errorf("answered %#v, want InboxUnavailable", got)
+	}
+	w.nothingStored(t, "a follow by an account that vanished")
+
+	wantAnswer(t, "the follow sent again", w.send(t, alice, follow), app.InboxAccepted{})
+	id, _, _, _ := w.outboxOf(t, app.OutboxReject)
+	if n := w.count(t, `SELECT count(*) FROM outbox_inboxes WHERE outbox_id = ?`, id); n != 1 {
+		t.Errorf("the Reject reaches %d inboxes, want alice's", n)
+	}
+}
+
 // TestInboxBoundsBeforeParsing: a body that is not JSON, or not of an
 // ActivityPub type, or hostile, is refused or dropped before any key is
 // fetched.

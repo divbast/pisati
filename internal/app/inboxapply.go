@@ -29,11 +29,22 @@ type received struct {
 	known bool
 }
 
+// errSenderGone is an activity whose account the site no longer holds: it
+// was deleted after the activity's signature was checked.
+var errSenderGone = errors.New("the account that sent an activity was deleted while it was received")
+
 // carryOut reads the facts intent names, asks federation's decision, and
 // carries it out, all in one write transaction, so that no other activity
-// changes the facts between the decision and what it does.
+// changes the facts between the decision and what it does. It returns
+// errSenderGone, and does nothing, when the account is gone: an answer
+// would have no inbox to go to.
 func (in *Inbox) carryOut(ctx context.Context, rc received, intent federation.Intent) error {
 	return inSQLTx(ctx, in.store, func(tx *sql.Tx, q *storedb.Queries, ops *opLog) error {
+		if _, err := q.RemoteActorByID(ctx, rc.actor); errors.Is(err, sql.ErrNoRows) {
+			return errSenderGone
+		} else if err != nil {
+			return fmt.Errorf("the account that sent an activity cannot be read from the database: %w", err)
+		}
 		facts, err := in.facts(ctx, q, rc, intent)
 		if err != nil {
 			return err
