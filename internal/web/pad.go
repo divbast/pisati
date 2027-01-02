@@ -344,13 +344,26 @@ func hints(id, text string) []hint {
 }
 
 // padBlogs returns the account's blogs as the pad offers them, by their
-// titles.
+// labels.
 func padBlogs(list []app.BlogSummary) []choice {
 	out := make([]choice, 0, len(list))
 	for _, b := range list {
-		out = append(out, choice{value: b.PublicID.String(), label: b.Title.String()})
+		out = append(out, choice{value: b.PublicID.String(), label: blogLabel(list, b)})
 	}
 	return out
+}
+
+// blogLabel returns what b, one of the account's blogs in list, is called
+// in a choice: its title, and its name after it when another blog there has
+// the same title.
+func blogLabel(list []app.BlogSummary, b app.BlogSummary) string {
+	title := b.Title.String()
+	for _, other := range list {
+		if other.PublicID != b.PublicID && other.Title.String() == title {
+			return title + " (" + b.Name.String() + ")"
+		}
+	}
+	return title
 }
 
 // slugBase returns the start of the address of a post of the blog named
@@ -834,12 +847,12 @@ type shownSetting struct {
 
 // settingsShown returns the title and settings of c, each as the page of
 // two versions shows it, by its label, list the writer's blogs, which
-// name c's blog by its title.
+// name c's blog by its label.
 func settingsShown(l msg.Lang, c app.WorkingCopy, list []app.BlogSummary) []shownSetting {
-	blogTitle := c.Blog.String()
+	blogName := c.Blog.String()
 	for _, b := range list {
 		if b.PublicID == c.Blog {
-			blogTitle = b.Title.String()
+			blogName = blogLabel(list, b)
 		}
 	}
 	kind := msg.KindPost(l)
@@ -861,7 +874,7 @@ func settingsShown(l msg.Lang, c app.WorkingCopy, list []app.BlogSummary) []show
 	}
 	return []shownSetting{
 		{msg.TitleLabel(l), c.Title},
-		{msg.BlogLabel(l), blogTitle},
+		{msg.BlogLabel(l), blogName},
 		{msg.KindLabel(l), kind},
 		{msg.MenuPlaceLabel(l), c.Menu},
 		{msg.FontLabel(l), shown(font)},

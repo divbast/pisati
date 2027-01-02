@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -600,6 +601,29 @@ func TestPadRefusesWhatNoPageSends(t *testing.T) {
 	list, err := p.posts.ListBlog(t.Context(), p.session(uma.cookie), uma.blog.PublicID, app.GroupPages{})
 	if err != nil || len(list.Drafts.Posts) != 1 {
 		t.Errorf("after the refused forms the blog has %d drafts (%v), want 1", len(list.Drafts.Posts), err)
+	}
+}
+
+func TestPadNamesBlogsOfOneTitle(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	uma := p.writer("uma", account.RoleUser)
+	p.allowBlogs("3")
+	diary := p.makeBlog(uma, "diary")
+	p.makeBlog(uma, "notes")
+	if w := p.post(blogPath(diary.PublicID, "/settings"), with(settingsForm(), "title", "uma"), uma.cookie); w.Code != http.StatusOK {
+		t.Fatalf("the blog's settings = %d", w.Code)
+	}
+	_, doc := p.page(blogPath(uma.blog.PublicID, "/write"), http.StatusOK, uma.cookie)
+	var offered []string
+	for o := range field(t, doc, "blog").Descendants() {
+		if o.Type == html.ElementNode && o.Data == "option" {
+			offered = append(offered, text(o))
+		}
+	}
+	if want := []string{"uma (uma)", "uma (diary)", "notes"}; !slices.Equal(offered, want) {
+		t.Errorf("the blog choice offers %q, want %q", offered, want)
 	}
 }
 
