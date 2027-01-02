@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -118,10 +119,17 @@ type relayPause struct {
 	failed time.Time
 	// until is when a chunk may try the relay again.
 	until time.Time
-	// heard is whether the relay has answered or failed since Pisati
-	// started, so that fails counts from there.
-	heard bool
 }
+
+// The most faults in a row a wait grows with. A relay that cannot be
+// connected to is down, and waits grow to jobs.Backoff's longest. One that
+// takes a connection and fails at a message may fail at that recipient
+// alone, so no other waits longer than after the fourth fault, some 5
+// minutes.
+const (
+	connectFaultsMost = math.MaxInt
+	sendFaultsMost    = 4
+)
 
 // wait returns how long after now a chunk may try the relay, 0 for at
 // once.
@@ -133,21 +141,16 @@ func (p *relayPause) wait(now time.Time) time.Duration {
 
 // fault records, at now, that the relay failed an attempt that began at
 // began, and holds the chunks back for jobs.Backoff of its faults in a
-// row. The first since Pisati started goes on from tries, those of the
-// recipient in hand with this one, when the relay cannot be connected to,
-// or 0. It returns false, and changes nothing, for an attempt that began
-// before the last fault was recorded: it is the same fault, which two
-// chunks met at once.
-func (p *relayPause) fault(began, now time.Time, tries int, jitter func() float64) bool {
+// row, counted to most: connectFaultsMost or sendFaultsMost. It returns
+// false, and changes nothing, for an attempt that began before the last
+// fault was recorded: it is the same fault, which two chunks met at once.
+func (p *relayPause) fault(began, now time.Time, most int, jitter func() float64) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if began.Before(p.failed) {
 		return false
 	}
-	p.fails++
-	if !p.heard {
-		p.fails, p.heard = max(p.fails, tries), true
-	}
+	p.fails = min(p.fails+1, most)
 	p.failed, p.until = now, now.Add(jobs.Backoff(p.fails, jitter))
 	return true
 }
@@ -157,7 +160,7 @@ func (p *relayPause) fault(began, now time.Time, tries int, jitter func() float6
 func (p *relayPause) answered() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.fails, p.heard = 0, true
+	p.fails = 0
 }
 
 // NewChunkWorker returns the worker d describes, or an error naming each
@@ -521,7 +524,7 @@ func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, 
 			return ctx.Err()
 		}
 		if err != nil {
-			return r.relayFault(ctx, row, int(row.Tries)+1, err)
+			return r.relayFault(ctx, row, connectFaultsMost, err)
 		}
 		r.conn = c
 	}
@@ -575,7 +578,7 @@ func (r *chunkRun) answered(ctx context.Context, row storedb.ChunkRecipientsRow,
 		return r.retry(ctx, row)
 	case mail.RelayFault:
 		r.close()
-		return r.relayFault(ctx, row, 0, sendErr)
+		return r.relayFault(ctx, row, sendFaultsMost, sendErr)
 	default:
 		return fmt.Errorf("a send came to an outcome mail does not name, %s", bug)
 	}
@@ -795,13 +798,12 @@ func (r *chunkRun) drop(ctx context.Context, row storedb.ChunkRecipientsRow, rea
 
 // relayFault deals with a relay that failed with err, with row in hand: it
 // ends the run and holds back every chunk, logs the fault unless another
-// run has recorded it, and leaves row for a later run. tries is as
-// relayPause.fault takes it: a message the relay failed to take may be
-// that recipient's trouble alone, so its tries hold back no other chunk.
-func (r *chunkRun) relayFault(ctx context.Context, row storedb.ChunkRecipientsRow, tries int, err error) error {
+// run has recorded it, and leaves row for a later run. most is as
+// relayPause.fault takes it.
+func (r *chunkRun) relayFault(ctx context.Context, row storedb.ChunkRecipientsRow, most int, err error) error {
 	w := r.w
 	r.fault = true
-	if w.pause.fault(r.began, w.d.Clock(), tries, w.jitter) {
+	if w.pause.fault(r.began, w.d.Clock(), most, w.jitter) {
 		w.relayFailed(ctx, err)
 	}
 	r.tries = 0

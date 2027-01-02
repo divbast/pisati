@@ -486,6 +486,32 @@ func TestDispatchGoesOnAfterADeadConnection(t *testing.T) {
 	}
 }
 
+// TestDispatchHoldsBackOnlyTheBadAddress: a message the relay drops the
+// connection for waits for its own tries, and the others due with it a few
+// minutes at most, well inside a reset link's life.
+func TestDispatchHoldsBackOnlyTheBadAddress(t *testing.T) {
+	t.Parallel()
+	w, clock := newMailWorldAt(t)
+	bob := w.user(t, "bob", account.RoleUser, account.StateActive, "bob@example.org")
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: bob})
+	w.exec(t, `UPDATE mail_outbox SET tries = 8`)
+	w.put(t, app.OutboxMessage{Kind: mail.KindReset, User: anaOf(t, w)})
+	f := &addressRelay{}
+	f.answer("bob@example.org", errRelayDown)
+	wk := w.worker(t, f, "relay.example", 465)
+	d, ok := snoozed(dispatch(t, wk))
+	if !ok || d > 5*time.Minute {
+		t.Errorf("the dispatcher waits %v, %v, want 5 minutes at most", d, ok)
+	}
+	clock.set(clock.now().Add(5 * time.Minute))
+	if err := dispatch(t, wk); err != nil {
+		t.Errorf("Work after the wait = %v, want the reset sent and no fault", err)
+	}
+	if got := f.sentTo(); len(got) != 2 || !strings.HasPrefix(got[1], "reset ") {
+		t.Errorf("the relay was given %v, want bob's message once, then the reset", got)
+	}
+}
+
 // TestDispatchRechecksReceiver: an account disabled between the queueing
 // and the send gets no reset link, but still gets its new-browser alert.
 func TestDispatchRechecksReceiver(t *testing.T) {

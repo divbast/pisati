@@ -244,9 +244,11 @@ type run struct {
 	// sendBy is when the run's budget ends: it begins no message then.
 	sendBy time.Time
 	// fault is set when the relay failed, with faulted the message in
-	// hand then.
+	// hand then, and most how many faults the others' wait grows with:
+	// connectFaultsMost or sendFaultsMost.
 	fault   bool
 	faulted storedb.MailOutbox
+	most    int
 	errs    []error
 }
 
@@ -284,7 +286,7 @@ func (w *DispatchWorker) Work(ctx context.Context, _ *river.Job[DispatchArgs]) e
 	var again error
 	switch {
 	case r.fault:
-		again = w.backOff(ctx, r.faulted)
+		again = w.backOff(ctx, r.faulted, r.most)
 	case more:
 		again = w.queueAt(ctx, w.d.Clock())
 	default:
@@ -307,14 +309,15 @@ func (w *DispatchWorker) nextDue(ctx context.Context) (time.Time, bool, error) {
 }
 
 // backOff deals with a relay that failed with row in hand: it counts one
-// more try of row, and makes it and every other message due now due again
-// after jobs.Backoff of row's tries, or at its cut-off when that is
-// sooner; then it returns the error that has River run this job again
-// then. So a relay that is down is tried once each time, however many
-// messages wait.
-func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox) error {
+// more try of row, and makes it due again after jobs.Backoff of its tries,
+// and every other message due now after the same, counted to most, each at
+// its cut-off when that is sooner; then it returns the error that has River
+// run this job again when the others are due. So a relay that is down is
+// tried once each time, however many messages wait.
+func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox, most int) error {
 	now := w.d.Clock()
 	wait := jobs.Backoff(int(row.Tries)+1, w.jitter)
+	others := min(wait, jobs.Backoff(most, w.jitter))
 	next := now.Add(wait).UnixMilli()
 	err := w.d.Store.InTx(ctx, func(q *storedb.Queries) error {
 		if _, err := q.RetryMailOutbox(ctx, storedb.RetryMailOutboxParams{
@@ -322,13 +325,15 @@ func (w *DispatchWorker) backOff(ctx context.Context, row storedb.MailOutbox) er
 		}); err != nil {
 			return err
 		}
-		_, err := q.DeferMailOutbox(ctx, storedb.DeferMailOutboxParams{NextAt: next, Now: now.UnixMilli()})
+		_, err := q.DeferMailOutbox(ctx, storedb.DeferMailOutboxParams{
+			NextAt: now.Add(others).UnixMilli(), Now: now.UnixMilli(),
+		})
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("the next try of the messages due cannot be stored in the database's outbox: %w", err)
 	}
-	return river.JobSnooze(wait)
+	return river.JobSnooze(others)
 }
 
 // queueNext queues the next run for when the earliest message left is
@@ -399,7 +404,7 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 			return ctx.Err()
 		}
 		if err != nil {
-			r.fault, r.faulted = true, row
+			r.fault, r.faulted, r.most = true, row, connectFaultsMost
 			w.relayFailed(ctx, err)
 			return nil
 		}
@@ -471,7 +476,7 @@ func (r *run) settleSend(ctx context.Context, kind mail.Kind, row storedb.MailOu
 	case mail.TryLater:
 		return w.retry(ctx, row)
 	case mail.RelayFault:
-		r.fault, r.faulted = true, row
+		r.fault, r.faulted, r.most = true, row, sendFaultsMost
 		w.relayFailed(ctx, sendErr)
 		r.close()
 		return nil

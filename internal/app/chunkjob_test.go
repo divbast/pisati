@@ -957,37 +957,44 @@ func TestSendingStopsWhenGateCloses(t *testing.T) {
 }
 
 // TestOneBadAddressHoldsBackNoOneElse: an address the relay drops the
-// connection for, tried many times already, goes last in its chunk, and
-// only it waits for its tries: the chunks of the others wait for the
-// relay's own faults in a row, whether it fails to take a message or to
-// connect.
+// connection for goes last in its chunk, and only it waits for its tries:
+// however often it fails, and after a restart, the chunks of the others
+// wait a few minutes at most.
 func TestOneBadAddressHoldsBackNoOneElse(t *testing.T) {
 	t.Parallel()
 	w, clock := newMailingWorldAt(t)
-	bad := w.readers(t, app.NewsletterChunk+1)[0]
+	bad := w.readers(t, 2*app.NewsletterChunk+1)[0]
 	id := w.news(t)
 	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
 		t.Fatal(err)
 	}
-	w.exec(t, `UPDATE mailing_recipients SET tries = 9 WHERE id = (SELECT min(id) FROM mailing_recipients)`)
 	f := &addressRelay{}
 	f.answer(bad, errRelayDown)
 	wk := w.chunkWorker(t, f, nil)
-	if d, ok := snoozed(runChunk(t.Context(), wk, id, 0)); !ok || d < time.Hour {
-		t.Errorf("the chunk left with the bad address waits %v, %v, want its tries' hours", d, ok)
+	var d time.Duration
+	for range 9 {
+		clock.set(clock.now().Add(d + time.Millisecond))
+		d, _ = snoozed(runChunk(t.Context(), wk, id, 0))
+	}
+	if d < time.Hour {
+		t.Errorf("the chunk left with the bad address waits %v, want its tries' hours", d)
 	}
 	if got := w.row(t, id); got.sent != app.NewsletterChunk-1 {
 		t.Errorf("%d messages are sent, want all the chunk's but the bad address's", got.sent)
 	}
-	clock.set(clock.now().Add(40 * time.Second))
+	clock.set(clock.now().Add(5 * time.Minute))
+	if err := runChunk(t.Context(), wk, id, 1); err != nil {
+		t.Errorf("the second chunk, 5 minutes after the ninth fault = %v, want it done", err)
+	}
+	wk = w.chunkWorker(t, f, nil)
 	f.down = errRelayDown
 	if _, ok := snoozed(runChunk(t.Context(), wk, id, 0)); !ok {
 		t.Error("the chunk with the relay down does not snooze")
 	}
-	clock.set(clock.now().Add(80 * time.Second))
+	clock.set(clock.now().Add(40 * time.Second))
 	f.down = nil
-	if err := runChunk(t.Context(), wk, id, 1); err != nil {
-		t.Errorf("the other chunk, with the relay back = %v, want it done", err)
+	if err := runChunk(t.Context(), wk, id, 2); err != nil {
+		t.Errorf("the third chunk, 40 s after a restarted Pisati's first fault = %v, want it done", err)
 	}
 }
 
