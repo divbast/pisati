@@ -3937,6 +3937,12 @@ func ImportFilesHint(l Lang, most int) string { return l.text().importFilesHint(
 // published.
 func ImportDraftsOnly(l Lang) string { return l.text().importDraftsOnly() }
 
+// ImportTimeLimit says how many seconds sending the files may take, most,
+// and what to do on a slow connection.
+func ImportTimeLimit(l Lang, seconds int) string {
+	return l.text().importTimeLimit(seconds, l.form(seconds))
+}
+
 // ImportButton is the button that imports the files chosen.
 func ImportButton(l Lang) string { return l.text().importButton() }
 

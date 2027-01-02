@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a-h/templ"
@@ -253,6 +254,9 @@ type Site struct {
 	// importSlots holds a place for each import being served, up to
 	// maxImports at once across the site.
 	importSlots chan struct{}
+	// importing holds the public ID of each account whose import is being
+	// served, as an account has one at a time.
+	importing sync.Map
 	// exports counts the exports being served, which exportLimited caps.
 	exports exportPlaces
 	// clock tells the time an export's own limit counts from.

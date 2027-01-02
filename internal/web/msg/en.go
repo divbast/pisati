@@ -2829,14 +2829,19 @@ func (english) importFilesLink() string        { return "Import files" }
 func (english) importTitle(blog string) string { return "Import into \"" + blog + "\"" }
 func (english) importFilesLabel() string       { return "Files" }
 func (english) importDraftsOnly() string       { return "Each file becomes a draft. Nothing is published." }
-func (english) importButton() string           { return "Import" }
-func (english) importMade() string             { return "made" }
-func (english) importRefused() string          { return "refused" }
-func (english) importEditDraft() string        { return "Edit draft" }
-func (english) importEditPage() string         { return "Edit draft (a page)" }
-func (english) importNotText() string          { return "This file is not text." }
-func (english) importTooLarge() string         { return "This file is too large." }
-func (english) importPostsLimit() string       { return "This blog has as many posts as it may have." }
+
+func (english) importTimeLimit(seconds int, f plural.Form) string {
+	return "Sending the files can take at most " + strconv.Itoa(seconds) + " " + secondsWord(f) + ". If it takes longer, " +
+		"nothing is imported. On a slow connection, send fewer files at a time."
+}
+func (english) importButton() string     { return "Import" }
+func (english) importMade() string       { return "made" }
+func (english) importRefused() string    { return "refused" }
+func (english) importEditDraft() string  { return "Edit draft" }
+func (english) importEditPage() string   { return "Edit draft (a page)" }
+func (english) importNotText() string    { return "This file is not text." }
+func (english) importTooLarge() string   { return "This file is too large." }
+func (english) importPostsLimit() string { return "This blog has as many posts as it may have." }
 
 func (english) importPagesLimit() string                   { return "This blog has as many pages as it may have." }
 func (english) importNoFile() string                       { return "Choose at least one file." }

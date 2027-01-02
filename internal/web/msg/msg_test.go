@@ -2479,11 +2479,19 @@ func TestImportTextsApproved(t *testing.T) {
 
 	en := msg.English
 	for name, c := range map[string]struct{ got, want string }{
-		"ImportFilesLink":   {msg.ImportFilesLink(en), "Import files"},
-		"ImportTitle":       {msg.ImportTitle(en, "notes"), `Import into "notes"`},
-		"ImportFilesLabel":  {msg.ImportFilesLabel(en), "Files"},
-		"ImportFilesHint":   {msg.ImportFilesHint(en, 100), ".md, .markdown or .txt. Up to 100 files."},
-		"ImportDraftsOnly":  {msg.ImportDraftsOnly(en), "Each file becomes a draft. Nothing is published."},
+		"ImportFilesLink":  {msg.ImportFilesLink(en), "Import files"},
+		"ImportTitle":      {msg.ImportTitle(en, "notes"), `Import into "notes"`},
+		"ImportFilesLabel": {msg.ImportFilesLabel(en), "Files"},
+		"ImportFilesHint":  {msg.ImportFilesHint(en, 100), ".md, .markdown or .txt. Up to 100 files."},
+		"ImportDraftsOnly": {msg.ImportDraftsOnly(en), "Each file becomes a draft. Nothing is published."},
+		"ImportTimeLimit(30)": {
+			msg.ImportTimeLimit(en, 30),
+			"Sending the files can take at most 30 seconds. If it takes longer, nothing is imported. On a slow connection, send fewer files at a time.",
+		},
+		"ImportTimeLimit(1)": {
+			msg.ImportTimeLimit(en, 1),
+			"Sending the files can take at most 1 second. If it takes longer, nothing is imported. On a slow connection, send fewer files at a time.",
+		},
 		"ImportButton":      {msg.ImportButton(en), "Import"},
 		"ImportResultTitle": {msg.ImportResultTitle(en, "notes", 3, 1), `Import into "notes": 3 made, 1 refused`},
 		"ImportMade":        {msg.ImportMade(en), "made"},
