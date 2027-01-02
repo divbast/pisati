@@ -26,7 +26,7 @@ concurrency:
 jobs:
   stall:
     name: stall
-    uses: pisati-platform/ci/.github/workflows/stall.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    uses: pisati-platform/ci/.github/workflows/stall.yml@c889cb4d68cf025712d772e569e26c0f070c2f55 # v2.0.1
     with:
       checks: '["open","stuck","renovate","lookups","flaky"]'
     # Everything stall.yml's job asks for: a called job that asks for more

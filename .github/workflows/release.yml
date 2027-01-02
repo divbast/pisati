@@ -19,7 +19,7 @@ permissions: {}
 jobs:
   release-please:
     name: release-please
-    uses: pisati-platform/ci/.github/workflows/release-please.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    uses: pisati-platform/ci/.github/workflows/release-please.yml@c889cb4d68cf025712d772e569e26c0f070c2f55 # v2.0.1
     with:
       notes-file: .github/release-notes.md
     # The App's key lives in this repository's `renovate` environment, and a
@@ -35,7 +35,7 @@ jobs:
     name: check
     needs: [release-please]
     if: needs.release-please.outputs.tag != ''
-    uses: pisati-platform/ci/.github/workflows/app-check.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    uses: pisati-platform/ci/.github/workflows/app-check.yml@c889cb4d68cf025712d772e569e26c0f070c2f55 # v2.0.1
     with:
       dhi-username: ${{ vars.DHI_USERNAME }}
       full-history: true
@@ -50,7 +50,7 @@ jobs:
     name: publish
     needs: [release-please, check]
     if: needs.release-please.outputs.tag != ''
-    uses: pisati-platform/ci/.github/workflows/app-publish.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    uses: pisati-platform/ci/.github/workflows/app-publish.yml@c889cb4d68cf025712d772e569e26c0f070c2f55 # v2.0.1
     with:
       image: ghcr.io/pisati-platform/pisati
       version-arg: PISATI_VERSION

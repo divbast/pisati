@@ -20,7 +20,7 @@ permissions: {}
 jobs:
   queue:
     name: queue
-    uses: pisati-platform/ci/.github/workflows/release-queue.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    uses: pisati-platform/ci/.github/workflows/release-queue.yml@c889cb4d68cf025712d772e569e26c0f070c2f55 # v2.0.1
     with:
       automerge: ${{ vars.PISATI_AUTOMERGE == 'enabled' }}
     secrets:
@@ -32,7 +32,7 @@ jobs:
   # another commit.
   retry:
     name: retry
-    uses: pisati-platform/ci/.github/workflows/publish-retry.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    uses: pisati-platform/ci/.github/workflows/publish-retry.yml@c889cb4d68cf025712d772e569e26c0f070c2f55 # v2.0.1
     with:
       image: ghcr.io/pisati-platform/pisati
     permissions:
