@@ -400,6 +400,11 @@ func (r *run) one(ctx context.Context, row storedb.MailOutbox) error {
 		return err
 	}
 	sendErr := r.conn.Send(ctx, p.msg)
+	if errors.Is(sendErr, relay.ErrConnect) {
+		// The connection is dead, whatever the relay answered first: the
+		// next message opens a new one.
+		r.close()
+	}
 	if sendErr == nil {
 		// The relay has the message: that is recorded even when Pisati
 		// stops now, or its recipient would get it twice.

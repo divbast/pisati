@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -293,6 +294,54 @@ func TestRelayFaultCountsNoRefusal(t *testing.T) {
 		t.Errorf("%d recipients wait, want all 3", n)
 	}
 	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "@example.org")
+}
+
+// dyingRelay is a relay whose first connection refuses its first recipient
+// for good and dies with the answer; every later one accepts its messages.
+type dyingRelay struct{ fakeRelay }
+
+func (r *dyingRelay) Open(ctx context.Context) (app.RelayConn, error) {
+	c, err := r.fakeRelay.Open(ctx)
+	if err != nil || r.opens > 1 {
+		return c, err
+	}
+	return &dyingConn{}, nil
+}
+
+// dyingConn is the first connection to a dyingRelay.
+type dyingConn struct{ dead bool }
+
+func (c *dyingConn) Send(context.Context, relay.Message) error {
+	if c.dead {
+		return errRelayDown
+	}
+	c.dead = true
+	return &relay.FailureError{Kind: relay.ErrConnect, Cause: errors.Join(errRefusedForGood, io.EOF)}
+}
+
+func (*dyingConn) Close() error { return nil }
+
+// TestChunkGoesOnAfterADeadConnection: a connection that dies as the relay
+// refuses a recipient is the relay's answer to that recipient, and no fault
+// of the relay: the next message goes over a new connection.
+func TestChunkGoesOnAfterADeadConnection(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailingWorldAt(t)
+	w.readers(t, 2)
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	r := &dyingRelay{}
+	if err := runChunk(t.Context(), w.chunkWorker(t, r, nil), id, 0); err != nil {
+		t.Errorf("the chunk = %v, want it done in one run", err)
+	}
+	if got := r.sentTo(); !slices.Equal(got, []string{"newsletter reader-1@example.org"}) || r.opens != 2 {
+		t.Errorf("the relay took %v over %d connections, want the second reader's message over the second", got, r.opens)
+	}
+	if strings.Contains(w.logs.String(), "the relay failed") {
+		t.Errorf("the relay is logged as failing:\n%s", w.logs)
+	}
 }
 
 // untilDone runs the chunk of wk until it returns no snooze, sleeping

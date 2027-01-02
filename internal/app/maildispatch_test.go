@@ -465,6 +465,26 @@ func TestDispatchSettlesWhatWasAccepted(t *testing.T) {
 	}
 }
 
+// TestDispatchGoesOnAfterADeadConnection: as in a chunk, a connection that
+// dies as the relay refuses a recipient holds up no other message.
+func TestDispatchGoesOnAfterADeadConnection(t *testing.T) {
+	t.Parallel()
+	w, _ := newMailWorldAt(t)
+	bob := w.user(t, "bob", account.RoleUser, account.StateActive, "bob@example.org")
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: anaOf(t, w)})
+	w.put(t, app.OutboxMessage{Kind: mail.KindMethodChanged, User: bob})
+	r := &dyingRelay{}
+	if err := dispatch(t, w.worker(t, r, "relay.example", 465)); err != nil {
+		t.Errorf("Work = %v, want both messages dealt with in one run", err)
+	}
+	if got := r.sentTo(); !slices.Equal(got, []string{"method-changed bob@example.org"}) || r.opens != 2 {
+		t.Errorf("the relay took %v over %d connections, want bob's message over the second", got, r.opens)
+	}
+	if strings.Contains(w.logs.String(), "the relay failed") {
+		t.Errorf("the relay is logged as failing:\n%s", w.logs)
+	}
+}
+
 // TestDispatchRechecksReceiver: an account disabled between the queueing
 // and the send gets no reset link, but still gets its new-browser alert.
 func TestDispatchRechecksReceiver(t *testing.T) {
