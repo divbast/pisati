@@ -388,7 +388,7 @@ func (in *inline) end() {
 		// the square of its length.
 		to := from
 		if n.at > from {
-			to = wordEnd(rest, n.at)
+			to += wordEnd(rest[from:], n.at-from)
 		}
 		in.words = append(in.words, word{text: number + rest[from:to], joint: in.joint})
 		number, from, in.joint = n.text, to, jointKept
@@ -415,7 +415,8 @@ func (in *inline) kept(s string) {
 // It returns at when no word ends there, as in a script written without
 // spaces.
 func wordEnd(s string, at int) int {
-	if r, _ := utf8.DecodeLastRuneInString(s[:at]); !inWord(r) {
+	// A mark at the end is the script's of the letter it is on.
+	if r, _ := utf8.DecodeLastRuneInString(strings.TrimRightFunc(s[:at], extends)); !inWord(r) {
 		return at
 	}
 	for at < len(s) {
@@ -434,10 +435,11 @@ func wordEnd(s string, at int) int {
 
 // inWord reports whether r goes on the word before it: a digit, a mark of
 // the character before it, or a letter, but one of a script written
-// without spaces, where the end of a word cannot be seen.
+// without spaces, where the end of a word cannot be seen. The long vowel
+// marks ー and ｰ are Japanese, though Unicode gives them no script.
 func inWord(r rune) bool {
 	if unicode.IsLetter(r) {
-		return !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer,
+		return r != 'ー' && r != 'ｰ' && !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Thai, unicode.Lao, unicode.Khmer,
 			unicode.Myanmar)
 	}
 	return unicode.IsDigit(r) || extends(r)

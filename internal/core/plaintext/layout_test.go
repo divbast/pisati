@@ -121,6 +121,8 @@ func TestLinkEndsInsideWord(t *testing.T) {
 		{"Korean", `<a href="https://e.org/">서울</a>에서 왔다`, "서울에서 [1] 왔다"},
 		{"no spaces between words", `<a href="https://e.org/">港</a>の手紙`, "港 [1]の手紙"},
 		{"no spaces, then digits", `<a href="https://e.org/">東京</a>2027年の春`, "東京 [1]2027年の春"},
+		{"a long vowel mark, then digits", `<a href="https://e.org/">サーバー</a>2台`, "サーバー [1]2台"},
+		{"a vowel sign of Thai, then digits", `<a href="https://e.org/">ที่</a>2027`, "ที่ [1]2027"},
 		{"no text", `a <a href="https://e.org/"></a> b`, "a [1] b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
