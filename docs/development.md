@@ -112,15 +112,18 @@ detector. Run the ones your change touches before you push.
 
 ## The pipeline
 
-`build.yml`, `codeql.yml`, `renovate.yml` and `stall.yml` are short
-callers of a reusable workflow of `pisati-platform/ci`, at one pinned
-release of it.
+`build.yml`, `codeql.yml`, `pr-title.yml`, `release.yml`, `renovate.yml`
+and `stall.yml` are short callers of a reusable workflow of
+`pisati-platform/ci`, at one pinned release of it.
 
 - `build.yml` runs on every pull request, in the merge queue and once a
   day: lint, the image built for amd64 and arm64 once every image the
   `Containerfile` builds from is verified, the acceptance suite against
-  each under Docker and under Podman, and the scan. Its `required` job
-  is the one check that `main`'s ruleset requires. It publishes nothing.
+  each under Docker and under Podman, and the scan. `main`'s ruleset
+  requires its `required` job, and the title check of `pr-title.yml`. It
+  publishes nothing.
+- `release.yml` runs after every merge to `main` and makes the releases,
+  as below.
 - `renovate.yml` runs Renovate, as below.
 - `stall.yml` runs once a day. It fails when a pull request of Renovate
   stays open, red or unfinished for too long, when Renovate itself has
@@ -137,6 +140,22 @@ a pull request into one commit, which GitHub signs, because `main` accepts
 only signed commits. The title of the pull request becomes the first line
 of that commit, so `pr-title.yml` checks that it follows
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps one
+pull request open, which holds the next release: its version, and the list
+of changes since the last one, written from the commits on `main`. To
+release, merge that pull request. Nothing else makes a release.
+
+The run of that merge does all the rest. It puts the tag on the commit,
+makes the GitHub Release, builds the image again from that commit, tests
+and scans it, signs it, and publishes it as
+`ghcr.io/pisati-platform/pisati`.
+
+Until version 1.0.0 every release is a release candidate, such as
+`1.0.0-rc.1`. The image gets the tag of its version, and the tag `rc`,
+which always names the newest candidate. Nothing moves the tag `latest`.
 
 ## Dependency updates
 

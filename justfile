@@ -16,7 +16,7 @@ APP := "pisati"
 ENGINE := env_var_or_default("ENGINE", "docker")
 IMAGE := "localhost/" + APP + ":dev"
 ARCHIVE := env_var_or_default("ARCHIVE", "/tmp/" + APP + "-image.tar")
-PUBLISHED := env_var_or_default("PUBLISHED", "ghcr.io/pisati-platform/" + APP + ":latest")
+PUBLISHED := env_var_or_default("PUBLISHED", "ghcr.io/pisati-platform/" + APP + ":rc")
 
 # build, acceptance, test, archive, scan and app-lint come from
 # pisati-platform/ci's app.just, and the other lint recipes but the Go ones below from its

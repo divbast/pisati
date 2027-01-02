@@ -58,6 +58,16 @@ jobs:
           username: ${{ vars.DHI_USERNAME }}
           password: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] the repository's DHI_TOKEN, as build.yml passes it to pisati-platform/ci; this workflow is dispatched by hand
 
+      # As build.yml's build job does, before anything is built from them.
+      # pisati-verify-images keeps its own empty DOCKER_CONFIG, so it needs
+      # the credentials in its environment, not the login above.
+      - run: just ci-tools
+      - name: Verify the images the Containerfile builds from
+        env:
+          DHI_USERNAME: ${{ vars.DHI_USERNAME }}
+          DHI_TOKEN: ${{ secrets.DHI_TOKEN }} # zizmor: ignore[secrets-outside-env] as at the login above
+        run: .ci/bin/pisati-verify-images
+
       - run: just build
 
       # The lab appends its table to the job's summary.
