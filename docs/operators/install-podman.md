@@ -100,6 +100,8 @@ unit sets no stop time.
 
 Change these values in the unit before the first start:
 
+- `latest` in the `Image` line: write `rc`, or a version such as
+  `1.0.0-rc.1`. The tag `latest` comes with version 1.0.0.
 - `https://blog.example.org` in `PISATI_SERVER_BASE_URL`: your site's
   address. With no address, Pisati does not start, and prints:
 
@@ -119,7 +121,7 @@ built the image, from which commit and how it was built, and what is in
 it. You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
 3 or newer, on any machine. You need no account.
 
-Set the version you want to check, and the three options that say who must
+Set the version you want to check, and the four options that say who must
 have signed it:
 
 ```bash
@@ -128,6 +130,7 @@ signer=(
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-identity-regexp '^https://github\.com/pisati-platform/ci/\.github/workflows/app-publish\.yml@'
   --certificate-github-workflow-repository pisati-platform/pisati
+  --certificate-github-workflow-ref refs/heads/main
 )
 ```
 
