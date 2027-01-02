@@ -922,7 +922,7 @@ func (english) deleteBlogTitle(name string) string { return "Delete the blog " +
 func (english) deleteBlogIntro(n int, f plural.Form) string {
 	words := "posts and pages"
 	if f == plural.One {
-		words = "post and page"
+		words = "post or page"
 	}
 	return "This deletes the blog and its " + strconv.Itoa(n) + " " + words + ", at once. It can't be undone. " +
 		"Its name stays reserved, and no one can use it again."
@@ -994,7 +994,7 @@ func (english) pagesLimit(n int, f plural.Form) string {
 func (english) postsLimit(n int, f plural.Form) string {
 	words := "posts and pages"
 	if f == plural.One {
-		words = "post and page"
+		words = "post or page"
 	}
 	return "A blog can have at most " + grouped(n) + " " + words + "."
 }
