@@ -147,7 +147,8 @@ type Server struct {
 	// BaseURL is where the site is served. It has no default.
 	BaseURL BaseURL
 	// Listen serves the site, :8080 by default. InternalListen serves
-	// /healthz, /metrics and pprof, :8081 by default.
+	// /healthz, /metrics and pprof, 127.0.0.1:8081 by default, which
+	// nothing outside the container reaches.
 	Listen, InternalListen ListenAddr
 	// TrustedProxies are the addresses whose forwarded headers are
 	// believed: none by default. A bare address is a /32 or /128.

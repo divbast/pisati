@@ -215,7 +215,7 @@ func TestLoadDefaults(t *testing.T) {
 	sameConfig(t, cfg, map[string]string{
 		"server.base_url":         baseURL,
 		"server.listen":           ":8080",
-		"server.internal_listen":  ":8081",
+		"server.internal_listen":  "127.0.0.1:8081",
 		"server.trusted_proxies":  "[]",
 		"server.hsts":             "include-subdomains",
 		"storage.state_dir":       "/var/lib/pisati",
@@ -301,7 +301,7 @@ level = "debug"
 	sameConfig(t, cfg, map[string]string{
 		"server.base_url":         baseURL,
 		"server.listen":           ":9002",           // the last drop-in wins
-		"server.internal_listen":  ":8081",           // nothing set it
+		"server.internal_listen":  "127.0.0.1:8081",  // nothing set it
 		"server.trusted_proxies":  "[172.16.0.0/12]", // replaced, not appended
 		"server.hsts":             "include-subdomains",
 		"storage.state_dir":       "/var/lib/pisati",

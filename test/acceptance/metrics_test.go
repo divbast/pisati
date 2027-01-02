@@ -4,7 +4,9 @@
 package acceptance_test
 
 import (
+	"maps"
 	"net/http"
+	"strconv"
 	"testing"
 
 	"github.com/pisati-platform/ci/harness"
@@ -18,15 +20,19 @@ const promType = "# TYPE "
 // has had a request to count, and the app port answers it with its 404
 // page. The profiler is off, as it is unless configured, so the internal
 // port answers its path with an empty 404, as it does every path but
-// /healthz and /metrics. The site is given a setup token, with which it
-// serves its pages while it has no owner.
+// /healthz and /metrics. By default the internal port is open inside the
+// container alone, so it is opened here. The site is given a setup token,
+// with which it serves its pages while it has no owner.
 func TestMetricsOnlyInternal(t *testing.T) {
 	t.Parallel()
 	e, image := underTest(t)
 	ctx := t.Context()
 
+	spec := serving(image, stateMount(t, e))
+	spec.Env = maps.Clone(pisatiEnv())
+	spec.Env["PISATI_SERVER_INTERNAL_LISTEN"] = ":" + strconv.Itoa(healthPort)
 	s, err := e.Serve(ctx, t, &harness.ServeSpec{
-		Run:        withSetupToken(t, e, image, serving(image, stateMount(t, e))),
+		Run:        withSetupToken(t, e, image, spec),
 		AppPort:    appPort,
 		HealthPort: healthPort,
 	})

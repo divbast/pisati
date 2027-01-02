@@ -70,8 +70,10 @@ These are the lines of its `[Container]` section:
 | `HealthCmd=["/usr/local/bin/pisati","health"]` | The health check. See below. |
 | `HealthInterval=`, `HealthTimeout=`, `HealthStartPeriod=`, `HealthRetries=` | The same times as the image's own health check has. |
 
-Port 8081 is not published, and must stay so. It serves Pisati's health
-and metrics pages, which are not for visitors.
+Port 8081 serves Pisati's health and metrics pages, which are not for
+visitors. By default nothing outside the container can reach it. Never
+publish it, also when you open it for a
+[metrics collector](logs-and-metrics.md#metrics).
 
 **The health check.** The image has a health check of its own, and
 Docker runs it. Podman does not: it reads no health check from an image

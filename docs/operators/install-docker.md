@@ -170,7 +170,9 @@ The file says nothing about two things, on purpose:
 
 - **No `ports:` for Pisati.** Only Caddy reaches Pisati's port 8080, over
   the network of the two containers. Port 8081 serves Pisati's health
-  and metrics pages. Never publish it.
+  and metrics pages, and by default nothing outside the container can
+  reach it. Never publish it, also when you open it for a
+  [metrics collector](logs-and-metrics.md#metrics).
 - **No `healthcheck:`.** The image has a health check of its own, and
   Docker runs it.
 

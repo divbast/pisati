@@ -92,8 +92,9 @@ tells browsers to use only `https` for the site, for two years.
 
 - **8080** is the site. Send the proxy's requests here.
 - **8081** serves `/healthz`, `/metrics` and, when `telemetry.pprof` is
-  on, the profiler. It has no sign-in. Never publish it, and never send
-  the proxy's requests to it.
+  on, the profiler. It has no sign-in, and by default nothing outside the
+  container can reach it. Never publish it, and never send the proxy's
+  requests to it.
 
 ## Unknown paths
 

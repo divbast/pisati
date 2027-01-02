@@ -222,7 +222,7 @@ func settings() []setting {
 		{
 			key:   "server.internal_listen",
 			value: strings.TrimPrefix(listenFix, "Set it to "),
-			def:   ":8081",
+			def:   "127.0.0.1:8081",
 			kind: text{
 				field: func(l *layer) **string { return &l.Server.InternalListen },
 				apply: into(ParseListenAddr, func(c *Config) *ListenAddr { return &c.Server.InternalListen }),

@@ -45,7 +45,7 @@ says what the build needs. Use that name wherever the pages name
 | Root filesystem | read-only |
 | User | uid/gid 65532, never root |
 | Listen port | 8080 for the site, never 80 |
-| Internal port | 8081: `/healthz` and `/metrics` only, never the site, meant to stay unpublished |
+| Internal port | 8081: `/healthz` and `/metrics` only, never the site, on 127.0.0.1 inside the container by default; never publish it |
 | Other listeners | none by default; one TCP port, for Gopher, when the operator sets the gopher section |
 | tmpfs required | exactly one: `/tmp`, at 16 MiB, `noexec,nosuid,nodev` |
 | Writable mounts | `/tmp` and the state volume, both `noexec,nosuid,nodev`, so nothing written can run; on Podman, `--read-only-tmpfs=false` |
