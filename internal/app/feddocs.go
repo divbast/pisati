@@ -703,13 +703,18 @@ func (d *FedDocs) PostPage(ctx context.Context, ref federation.ObjectRef) (strin
 // WebFinger answers the lookup of r: the blog named by its handle, its
 // page or its actor, and the site by its own handle or its actor. It is
 // *NotFoundError for any other, and for a blog that is not on the fediverse.
+// An address of the site that no actor can be at is the server's fault
+// while federation is on.
 func (d *FedDocs) WebFinger(ctx context.Context, r webfinger.Resource) ([]byte, error) {
 	if err := d.Made(); err != nil {
 		return nil, err
 	}
 	addrs, err := d.addrs()
 	if err != nil {
-		return nil, &NotFoundError{}
+		if _, off := d.federating(ctx); off != nil {
+			return nil, off
+		}
+		return nil, err
 	}
 	host := d.base.Hostname()
 	var find func(*storedb.Queries) (blogRow, error)
