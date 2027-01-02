@@ -718,6 +718,7 @@ type User struct {
 	DigestOn        int64
 	DigestAt        sql.NullInt64
 	Editor          string
+	LogAcknowledged int64
 }
 
 type UsernameTombstone struct {

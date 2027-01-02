@@ -30,7 +30,7 @@ import (
 )
 
 // newestVersion is the version of Pisati's newest migration.
-const newestVersion store.SchemaVersion = 11
+const newestVersion store.SchemaVersion = 12
 
 // newestJobsVersion is the version of the newest of River's migrations,
 // which make the job tables: River v0.51.2's.
@@ -1157,7 +1157,7 @@ func TestMigrateKeepsTheSecurityLog(t *testing.T) {
 	if n, err := log.CheckChains(ctx); err != nil || n != 0 || warnings.Len() != 0 {
 		t.Errorf("CheckChains = %d, %v, logging %q; want no chain broken", n, err, warnings.String())
 	}
-	for _, kind := range []string{"share-made", "share-withdrawn"} {
+	for _, kind := range []string{"share-made", "share-withdrawn", "log-acknowledged", "provider-replaced"} {
 		exec(t, s, `INSERT INTO security_events (user_id, seq, prev_mac, mac, kind, actor, at)
 			VALUES (1, (SELECT max(seq) + 1 FROM security_events), zeroblob(32), zeroblob(32), ?, 'account', 9)`, kind)
 	}
