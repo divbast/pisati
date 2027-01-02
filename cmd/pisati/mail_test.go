@@ -6,6 +6,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -18,6 +20,8 @@ import (
 
 	"github.com/pisati-platform/pisati/internal/config"
 	"github.com/pisati-platform/pisati/internal/core/account"
+	"github.com/pisati-platform/pisati/internal/core/mail"
+	"github.com/pisati-platform/pisati/internal/mailkit"
 	"github.com/pisati-platform/pisati/internal/relay"
 	"github.com/pisati-platform/pisati/internal/relay/relaytest"
 	"github.com/pisati-platform/pisati/internal/testtier"
@@ -308,6 +312,40 @@ func TestCheckFailureNeitherLineOnlyForNoMechanism(t *testing.T) {
 		got := checkFailure(c.err, config.SMTP{Port: 465})
 		if (got != nil && got.Error() == neither) != c.want {
 			t.Errorf("%s: checkFailure = %v; the neither line printed: want %v", name, got, c.want)
+		}
+	}
+}
+
+// TestCheckFailureNamesTheCause: a temporary answer at the sign-in is not
+// told as a wrong password, and a TLS that could not start not as a
+// certificate refused.
+func TestCheckFailureNamesTheCause(t *testing.T) {
+	t.Parallel()
+
+	busy := &relay.RefusalError{Reply: mailkit.ParseReply(454, "4.7.0 Temporary authentication failure"), Stage: mail.StageConnect}
+	bad := &relay.RefusalError{Reply: mailkit.ParseReply(535, "5.7.8 Bad credentials"), Stage: mail.StageConnect}
+	for name, c := range map[string]struct {
+		kind, cause error
+		want        string
+	}{
+		"busy": {relay.ErrAuth, busy, "the relay could not sign Pisati in now (454). The relay says this is temporary, so the " +
+			"username and password may be right. Try again later"},
+		"wrong password": {relay.ErrAuth, bad, "the relay refused the username or password (535)"},
+		"old TLS": {
+			relay.ErrTLS, errors.New("remote error: tls: protocol version not supported"),
+			"Pisati and the relay could not start TLS: remote error: tls: protocol version not supported. Pisati needs " +
+				`TLS 1.2 or newer. Check also that smtp.port and smtp.security match: port 465 needs "tls", and port 587 ` +
+				`needs "starttls"`,
+		},
+		"certificate": {
+			relay.ErrTLS, &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}},
+			"the relay's certificate was not accepted: x509: certificate signed by unknown authority. If your relay uses a " +
+				"private CA, set smtp.ca_file",
+		},
+	} {
+		got := checkFailure(&relay.FailureError{Kind: c.kind, Cause: c.cause}, config.SMTP{Port: 465})
+		if got == nil || got.Error() != c.want {
+			t.Errorf("%s: checkFailure = %q, want %q", name, got, c.want)
 		}
 	}
 }
