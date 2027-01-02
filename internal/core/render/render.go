@@ -22,7 +22,7 @@ type Version uint32
 
 // CurrentVersion is this renderer's version. It goes up whenever the same
 // input would render differently.
-const CurrentVersion Version = 2
+const CurrentVersion Version = 3
 
 // Fingerprint names the builds of the libraries a render depends on
 // beyond this package's own code: the Markdown parser, the cleaner, the

@@ -47,8 +47,9 @@ func (*Extension) ParserOptions(_ *parser.Config) []parser.Option {
 //     a line break, and comes before anything but a digit, so that
 //     "$5 and $10" stays text;
 //   - "$$" opens display maths, which holds at least one character that
-//     is not white space, and closes at the first unescaped "$$", so that
-//     "$$ $$" stays text;
+//     is not white space and does not begin with "$$", and closes at the
+//     first unescaped "$$", so that "$$ $$" and any row of dollars stay
+//     text;
 //   - either may run over a line break, and neither past the end of its
 //     paragraph, which ends at a blank line.
 //
@@ -129,7 +130,10 @@ func (s *span) read(raw []byte, i int) step {
 	case c == '\\':
 		s.escaped = true
 	case c == '$' && s.open == double:
-		if s.content > 0 && byteAt(raw, i+1) == '$' {
+		if byteAt(raw, i+1) == '$' {
+			if s.content == 0 {
+				return refused
+			}
 			return closed
 		}
 	case c == '$':
