@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
+
+# Releases Pisati, through pisati-platform/ci. Every push to main brings the
+# release pull request up to date. The push that merges it makes the tag and
+# the GitHub Release, and then builds, tests, scans, signs and publishes the
+# image, all in this one run.
+#
+# No concurrency group: the jobs that write, release-please and publish, each
+# wait their turn in ci's own groups, and no run is cancelled there.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  release-please:
+    name: release-please
+    uses: pisati-platform/ci/.github/workflows/release-please.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    with:
+      notes-file: .github/release-notes.md
+    # The App's key lives in this repository's `renovate` environment, and a
+    # called workflow sees an environment secret only when its caller passes
+    # it by name.
+    secrets:
+      RENOVATE_APP_PRIVATE_KEY: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+    permissions:
+      contents: read
+
+  # The same checks as build.yml's, on the commit that is the release.
+  check:
+    name: check
+    needs: [release-please]
+    if: needs.release-please.outputs.tag != ''
+    uses: pisati-platform/ci/.github/workflows/app-check.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    with:
+      dhi-username: ${{ vars.DHI_USERNAME }}
+      full-history: true
+    secrets:
+      DHI_TOKEN: ${{ secrets.DHI_TOKEN }}
+    permissions:
+      contents: read
+      packages: read # the scan asks GitHub whether the published image is absent or private
+      security-events: write # code scanning, from main
+
+  publish:
+    name: publish
+    needs: [release-please, check]
+    if: needs.release-please.outputs.tag != ''
+    uses: pisati-platform/ci/.github/workflows/app-publish.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
+    with:
+      image: ghcr.io/pisati-platform/pisati
+      version-arg: PISATI_VERSION
+      # Every version is a candidate until 1.0.0, and nothing moves latest.
+      published-tag: rc
+      description: "Pisati: a secure, minimalist, federated blogging platform"
+    permissions:
+      contents: read
+      packages: write # push the image, its attestations and its signatures
+      id-token: write # Sigstore signs against the runner's OIDC identity
+      attestations: write # write the attestations

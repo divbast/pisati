@@ -21,6 +21,6 @@ concurrency:
 jobs:
   pr-title:
     name: pr-title
-    uses: pisati-platform/ci/.github/workflows/pr-title.yml@3809cf11fb55eaf624fa178d38582ae6c4069b44 # v1.4.0
+    uses: pisati-platform/ci/.github/workflows/pr-title.yml@9e7b746a4eef91f4befafeb3cbfbb8a7561ffa0c # v2.0.0
     permissions:
       pull-requests: read # read the title as it is now

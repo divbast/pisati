@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Aryan Ameri <github@aryan.ameri.coffee>
 
 # The app's own version, stamped into the binary and the image's version label
+# x-release-please-start-version
 ARG PISATI_VERSION=0.1.0
+# x-release-please-end
 # Every image below is a Docker Hardened Image on Debian 13, pinned by
 # digest, and CI verifies Docker's signature on each before anything is
 # built.

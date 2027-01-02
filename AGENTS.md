@@ -215,7 +215,8 @@ breaking change.
   Playwright and axe-core, which a person then merges by hand. Updates of
   Temml and of the editor's packages (Tiptap, ProseMirror) bring their
   rewritten test files with them, and a person reads and merges those too.
-  **Nothing is published:** `build.yml` has no publish job.
+  **Only `release.yml` publishes**, for a commit that release-please has
+  tagged: `build.yml` has no publish job.
   `.github/workflows/stall.yml`, through pisati-platform/ci's `stall.yml`,
   fails each day that updates have stopped flowing: a Renovate PR open for
   more than 3 days, or red or pending for more than a day, an update that
@@ -429,7 +430,7 @@ breaking change.
   which reloads the browser. It sets nothing for you: Pisati reads its
   own settings, `dev.vite_url` among them
 - `just archive`, `just scan` — write the image as an OCI archive, then run
-  `pisati-scan` over it and the published `:latest`. Needs network access
+  `pisati-scan` over it and the published `:rc`. Needs network access
   to ghcr.io
 - `just actions-pin`, `just actions-update` — move the workflows' action pins
 - `just ci` — every gate, locally. Run this before pushing
@@ -476,13 +477,13 @@ breaking change.
   with the maintainer's approval; never turn it into a table
 - **The scan blocks only what a change would add, and is advisory while
   nothing is published.** `pisati-scan` scans the candidate and the
-  published `:latest` for the same arch from one Trivy database, and fails
+  published `:rc` for the same arch from one Trivy database, and fails
   only on a HIGH or CRITICAL finding, the same vulnerability in the same
   package, that the published image lacks. No release can make an
   advisory against something already shipped any worse, so blocking on one
   only holds back whatever else the release fixes. Whether anything is
   published is the registry's to say, never Trivy's: the scan reads
-  `:latest` as an anonymous client, and when ghcr.io refuses, asks GitHub
+  `:rc` as an anonymous client, and when ghcr.io refuses, asks GitHub
   why, with the check job's token, which is what its `packages: read` is
   for. Not published yet, or a package still private: every finding is
   reported, on the summary page, as a warning annotation and on stderr,

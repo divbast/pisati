@@ -270,3 +270,15 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# What release-please writes, which would drop a header, its settings, which
+# are JSON, and the text it adds to each release, where a header would show.
+[[annotations]]
+path = [
+  ".github/release-notes.md",
+  ".release-please-manifest.json",
+  "CHANGELOG.md",
+  "release-please-config.json",
+]
+SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
+SPDX-License-Identifier = "AGPL-3.0-only"
