@@ -16,7 +16,7 @@ export function status(page: Page): Locator {
 
 export const savedLine = /^Saved /u;
 export const keptOffline =
-  "You're offline. Your text is kept in this browser, and is sent when you're back online.";
+  "You're offline. Your text is kept in this browser until you sign out, and is sent when you're back online.";
 
 /** The copy the pad keeps in page's browser for the post id, or null for none. */
 export function copyOf(page: Page, id: string): Promise<string | null> {

@@ -1071,7 +1071,7 @@ func (english) tooDeep() string {
 func (english) saving() string { return "Saving…" }
 
 func (english) keptOffline() string {
-	return "You're offline. Your text is kept in this browser, and is sent when you're back online."
+	return "You're offline. Your text is kept in this browser until you sign out, and is sent when you're back online."
 }
 
 func (english) otherTab() string {
@@ -1097,7 +1097,7 @@ func (english) wordCount(number string, f plural.Form) string {
 func (english) number(n int) string { return grouped(n) }
 
 func (english) notSavedYet() string {
-	return "Your text couldn't be saved just now. It's kept in this browser, and saving will be tried again."
+	return "Your text couldn't be saved just now. It's kept in this browser until you sign out, and saving will be tried again."
 }
 
 func (english) newPostKept() string { return "This browser kept a new post you hadn't saved." }
