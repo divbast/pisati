@@ -196,7 +196,9 @@ test("a post's share page, the draft its link shows, and a dead link", async ({
   // The link is new on each run, and shown once: a reload would make another.
   await expectEveryLook(page, "share-made", { masked: [field] });
   await elsewhere(newContext, async (reader, context) => {
-    await context.addCookies([{ name: themeCookie, value: "light", url: page.url() }]);
+    await context.addCookies([
+      { name: themeCookie, value: "light", url: new URL("/", page.url()).href },
+    ]);
     await reader.goto(link);
     await loaded(reader);
     await expect(

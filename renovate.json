@@ -105,11 +105,17 @@
       }
     },
     {
+      "description": "sqlc 1.32.0 is left out, and only it. Its rewritten parsers take the backslash in a query's '\\' string for an escape, which SQLite does not, and so fail on the two searches by name of internal/store/queries/admin.sql; and they give a generated column, such as posts.ordered_at, the type any, so internal/app no longer builds. The first is repaired upstream and not yet released. The next release opens its pull request by itself, and sqlc generate and the build say whether it is sound. Remove this rule once a release newer than 1.32.0 has merged.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["github.com/sqlc-dev/sqlc"],
+      "allowedVersions": "!/^v?1\\.32\\.0$/"
+    },
+    {
       "description": "cmd/genicons writes internal/web/icons/icons.go from the icons lucide-static puts in node_modules, which Renovate's lockfile update never fills. A bump installs the locked packages, running no install script and no pnpmfile, then runs genicons, and commits icons.go alone, so the icons are committed in step with the package. Go and Node are the releases mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml; pnpm runs as the release packageManager names, which it switches to by itself.",
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["lucide-static"],
-      "constraints": { "golang": "1.27.5", "node": "26.14.0" },
+      "constraints": { "golang": "1.27.5", "node": "26.15.1" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",
@@ -120,11 +126,11 @@
       }
     },
     {
-      "description": "cmd/gentemml copies Temml's build, its Latin Modern stylesheet with two edits, its script font and its \\cancelto arrow from the temml package in node_modules, which Renovate's lockfile update never fills, into internal/maths. A bump installs the locked packages, running no install script and no pnpmfile, then runs gentemml, and commits what it writes there alone, so Temml's files are committed in step with the package. gentemml fails, and so the PR's update, when either edit no longer fits the new stylesheet. latinmodernmath.woff2 beside them is committed by hand and is no package's. internal/maths/assets_test.go checks that temml.cjs is the full build, which holds mhchem's \\ce, and names no size, so a bump needs no hand edit. Go and Node are the releases mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml; pnpm runs as the release packageManager names, which it switches to by itself.",
+      "description": "cmd/gentemml copies Temml's build, its Latin Modern stylesheet with two edits, its script font and its \\cancelto arrow from the temml package in node_modules, which Renovate's lockfile update never fills, into internal/maths. A bump installs the locked packages, running no install script and no pnpmfile, then runs gentemml, and commits what it writes there alone, so Temml's files are committed in step with the package. gentemml fails, and so the PR's update, when either edit no longer fits the new stylesheet. latinmodernmath.woff2 beside them is committed by hand and is no package's. internal/maths/assets_test.go checks that temml.cjs is the full build, which holds mhchem's \\ce, and names no size, so a bump needs no hand edit there. A bump that changes what Temml draws does need one, which no task here makes: the golden files under internal/maths/testdata/golden are written again by go test ./internal/maths -run TestRendersCorpus -args -update-golden, and TestRendersCorpus fails until they are. Go and Node are the releases mise.toml pins, set here too, since a task's tools take their versions from these constraints and never from mise.toml; pnpm runs as the release packageManager names, which it switches to by itself.",
       "matchManagers": ["npm"],
       "matchFileNames": ["package.json"],
       "matchDepNames": ["temml"],
-      "constraints": { "golang": "1.27.5", "node": "26.14.0" },
+      "constraints": { "golang": "1.27.5", "node": "26.15.1" },
       "postUpgradeTasks": {
         "commands": [
           "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile",

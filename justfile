@@ -120,10 +120,12 @@ _modules-in-step:
 # //nolint is the one way to suppress a finding, and nolintlint holds it to
 # a named linter and a reason. This refuses, in any tracked file, every
 # other suppression comment the linters and betterleaks would honour, and
-# each file betterleaks or gitleaks reads that could pass over a finding,
-# tracked anywhere or present at the root, where they read one: an ignore
-# file (.betterleaksignore, .gitleaksignore), or a configuration file of
-# rules and allowlists (.betterleaks.toml, .gitleaks.toml). Each pattern
+# each file of betterleaks or gitleaks that could pass over a finding,
+# tracked anywhere or present at the root: an ignore file
+# (.betterleaksignore, .gitleaksignore), or a configuration file of rules
+# and allowlists (.betterleaks.toml, .gitleaks.toml). betterleaks 2 reads
+# neither unless it is named, and the secrets recipe names neither, so
+# one here has no use but to be named some day. Each pattern
 # brackets one character, so that this recipe never matches itself, and
 # names match in any case, as macOS's file system does. Only
 # grep's "no match" may end a search without failing the recipe: the file
@@ -272,16 +274,32 @@ vuln:
     go -C test/interop tool -modfile=../../tools/go.mod govulncheck -test ./...
 
 # A shallow clone has only its last commit to scan, so CI needs a full one.
-# Without --verbose, betterleaks reports only how many it found; with it,
-# each finding's rule, file, line and commit, and --redact keeps the value
-# itself out of the log. --ignore-gitleaks-allow reports a secret whatever
-# comment sits beside it, so no comment can wave one through. --config
-# takes build/betterleaks.toml: betterleaks' own rules, and one more for an
-# API token, which none of its own rules knows.
+# betterleaks prints each finding's rule, file, line and commit, and
+# --redact keeps the value itself out of the log. Each flag closes one way
+# past the scan:
+# - --no-allow-signatures reports a secret whatever comment sits beside
+#   it, so no comment can wave one through;
+# - --ignore-file=/dev/null reads no list of values to pass over, which
+#   BETTERLEAKS_IGNORE_FILE in the environment could otherwise name;
+# - --include=merges scans what a merge commit itself adds, which
+#   betterleaks leaves out unless asked;
+# - --validate=false and --analyze=false keep it from asking a provider
+#   about a credential it found, which sends the credential there,
+#   whatever BETTERLEAKS_VALIDATE or BETTERLEAKS_ANALYZE say.
+# --confidence=medium leaves out the findings betterleaks itself grades
+# low: its three generic rules where the text around a value says little,
+# such as a value named only password. At low, the Fedify test vectors
+# and the configuration tests' made-up passwords, which are in the
+# history for good, fail it, and only a list of values to pass over
+# would clear them. So a hard-coded password with a plain name is not
+# caught here; a provider's token, a Pisati API token and a generic
+# token with a telling name are. --config takes build/betterleaks.toml:
+# betterleaks' own rules, and one more for an API token, which none of
+# its own rules knows.
 
 # Fail on a secret anywhere in the history of every ref
 secrets:
-    betterleaks git --config build/betterleaks.toml --ignore-gitleaks-allow --redact --verbose --no-color --no-banner .
+    betterleaks git . --config build/betterleaks.toml --no-allow-signatures --ignore-file=/dev/null --include=merges --confidence=medium --validate=false --analyze=false --redact --no-color --no-banner
 
 # A front-end finding is fixed, or its rule switched off by name, with the
 # reason, in vite.config.ts or stylelint.config.mjs: neither a comment nor

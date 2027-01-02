@@ -208,10 +208,13 @@ WHERE id IN (
 -- name: DeleteReactionsOfDomain :execrows
 -- DeleteReactionsOfDomain deletes at most limit likes and boosts of the
 -- accounts of a domain and its subdomains, and returns how many it deleted.
--- key_from and key_to are as for RemoteActorIDsOfDomain.
+-- key_from and key_to are as for RemoteActorIDsOfDomain. The rows are a
+-- list of their own, as SweepMailWindows's are and for its reason.
 DELETE FROM reactions WHERE (post_id, number, kind, actor_id) IN (
-    SELECT r.post_id, r.number, r.kind, r.actor_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
-    WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to) LIMIT sqlc.arg(max)
+    SELECT page.post_id, page.number, page.kind, page.actor_id FROM (
+        SELECT r.post_id, r.number, r.kind, r.actor_id FROM remote_actors AS a JOIN reactions AS r ON r.actor_id = a.id
+        WHERE a.host_key >= sqlc.arg(key_from) AND a.host_key < sqlc.arg(key_to) LIMIT sqlc.arg(max)
+    ) AS page
 );
 
 -- name: PostMentions :many

@@ -45,6 +45,9 @@ func TestColumns(t *testing.T) {
 		{thumb, 2},
 		{"\u2764\uFE0F", 2},
 		{"1\uFE0F\u20E3", 2},
+		// A space is no emoji: a word that begins with the selector does
+		// not widen the space before it, so widths add up across a join.
+		{"a \uFE0Fb", 3},
 		{"a\u200Fb", 2},
 		{"\u0645\u064E\u0631\u0652\u062D\u064E\u0628\u064B\u0627", 5},
 		{"…", 1},

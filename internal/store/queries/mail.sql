@@ -45,13 +45,19 @@ ON CONFLICT (lookup, purpose) DO UPDATE SET
 -- name: SweepMailWindows :execrows
 -- SweepMailWindows deletes at most batch of the windows whose last
 -- request was before before, the oldest first, and returns how many it
--- deleted.
+-- deleted. The windows to delete are a list of their own, page, read
+-- from inside the IN, and each is then found by its key. With page's
+-- SELECT written straight inside the IN, SQLite 3.55 reads the whole table
+-- to find them, as it does for any key of more than one column:
+-- TestNoQueryScans fails on that.
 DELETE FROM mail_windows
 WHERE (lookup, purpose) IN (
-    SELECT old.lookup, old.purpose FROM mail_windows AS old
-    WHERE old.last_at < sqlc.arg(before)
-    ORDER BY old.last_at
-    LIMIT sqlc.arg(batch)
+    SELECT page.lookup, page.purpose FROM (
+        SELECT old.lookup, old.purpose FROM mail_windows AS old
+        WHERE old.last_at < sqlc.arg(before)
+        ORDER BY old.last_at
+        LIMIT sqlc.arg(batch)
+    ) AS page
 );
 
 -- name: InsertMailOutbox :one

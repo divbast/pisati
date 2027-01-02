@@ -333,10 +333,12 @@ func (q *Queries) SetNameFailures(ctx context.Context, arg SetNameFailuresParams
 const sweepDeviceCookies = `-- name: SweepDeviceCookies :execrows
 DELETE FROM device_cookies
 WHERE (token_hash, user_id) IN (
-    SELECT old.token_hash, old.user_id FROM device_cookies AS old
-    WHERE old.expires_at <= ?1
-    ORDER BY old.expires_at
-    LIMIT ?2
+    SELECT page.token_hash, page.user_id FROM (
+        SELECT old.token_hash, old.user_id FROM device_cookies AS old
+        WHERE old.expires_at <= ?1
+        ORDER BY old.expires_at
+        LIMIT ?2
+    ) AS page
 )
 `
 
@@ -347,7 +349,8 @@ type SweepDeviceCookiesParams struct {
 
 // SweepDeviceCookies deletes at most batch of the device cookies' rows
 // that expire at now or before, those that expired first first, and
-// returns how many it deleted.
+// returns how many it deleted. The rows are a list of their own, as
+// SweepMailWindows's are and for its reason.
 func (q *Queries) SweepDeviceCookies(ctx context.Context, arg SweepDeviceCookiesParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, sweepDeviceCookies, arg.Now, arg.Batch)
 	if err != nil {

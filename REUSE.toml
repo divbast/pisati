@@ -135,10 +135,10 @@ path = [
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
-# The tokenizer's fuzz inputs, which Go's fuzzer writes in a fixed
-# format with no comment syntax.
+# The tokenizer's and the Gopher site's fuzz inputs, which Go's fuzzer
+# writes in a fixed format with no comment syntax.
 [[annotations]]
-path = "internal/tokenizer/testdata/fuzz/**"
+path = ["internal/tokenizer/testdata/fuzz/**", "internal/core/gophersite/testdata/fuzz/**"]
 SPDX-FileCopyrightText = "2026 Aryan Ameri <github@aryan.ameri.coffee>"
 SPDX-License-Identifier = "AGPL-3.0-only"
 

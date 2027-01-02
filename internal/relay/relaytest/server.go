@@ -147,6 +147,7 @@ func Start(t testing.TB, c Config) *Server {
 		}
 		tlsConfig = &tls.Config{Certificates: []tls.Certificate{c.Cert}, MinVersion: tls.VersionTLS12, MaxVersion: c.MaxTLS}
 		if c.MaxTLS != 0 && c.MaxTLS < tls.VersionTLS12 {
+			//nolint:gosec // G402: a server of old TLS versions only, which the tests need to see the relay refuse
 			tlsConfig.MinVersion = tls.VersionTLS10
 		}
 	}

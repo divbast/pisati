@@ -57,7 +57,7 @@ services:
 
   gotosocial:
     profiles: [gotosocial]
-    image: docker.io/superseriousbusiness/gotosocial:0.22.3@sha256:3f36dcf14a4f2e5562122e4783117c48a219d67988f841181b5c2ecaa65d5581
+    image: docker.io/superseriousbusiness/gotosocial:0.22.6@sha256:6bf55df3624400b791f33a18eceb4aa6405cefc1f2fdadd1b0092653fdc55aea
     environment:
       GTS_HOST: gotosocial.interop.test
       GTS_PROTOCOL: https
@@ -97,7 +97,7 @@ services:
 
   postgres:
     profiles: [mastodon]
-    image: docker.io/library/postgres:19.0-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
+    image: docker.io/library/postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     environment:
       POSTGRES_USER: mastodon
       POSTGRES_DB: mastodon
@@ -124,7 +124,7 @@ services:
 
   mastodon-setup:
     profiles: [mastodon]
-    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    image: ghcr.io/mastodon/mastodon:v5.0.4@sha256:43636fa58e4a441c44ad99aa2366de73f970b01517c69f1a32f8664d9067b526
     command: ["bundle", "exec", "rails", "db:setup"]
     restart: "no"
     env_file: ${LAB_DIR}/mastodon.env
@@ -155,7 +155,7 @@ services:
 
   mastodon-web:
     profiles: [mastodon]
-    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    image: ghcr.io/mastodon/mastodon:v5.0.4@sha256:43636fa58e4a441c44ad99aa2366de73f970b01517c69f1a32f8664d9067b526
     command: ["bundle", "exec", "puma", "-C", "config/puma.rb"]
     env_file: ${LAB_DIR}/mastodon.env
     environment: *mastodon-environment
@@ -173,7 +173,7 @@ services:
 
   mastodon-sidekiq:
     profiles: [mastodon]
-    image: ghcr.io/mastodon/mastodon:v5.0.0@sha256:03dd77547446b48e1a1039609885cd370fa161cea148daed68665b2f14c7aecc
+    image: ghcr.io/mastodon/mastodon:v5.0.4@sha256:43636fa58e4a441c44ad99aa2366de73f970b01517c69f1a32f8664d9067b526
     command: ["bundle", "exec", "sidekiq"]
     env_file: ${LAB_DIR}/mastodon.env
     environment: *mastodon-environment

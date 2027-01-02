@@ -146,7 +146,17 @@ async function giveTheme(page: Page, theme: Theme, retheme: Retheme): Promise<vo
     await showThemeAttributes(page, theme);
     return;
   }
-  await page.context().addCookies([{ name: themeCookie, value: theme, url: page.url() }]);
+  // The site's own theme cookie is for every path. One named by the
+  // page's address is for the page's folder alone, and which folder that
+  // is changed in Playwright 1.66: a second theme cookie then reaches
+  // some pages and not others, and a page a browser kept is asked for
+  // again, as its cookies are no longer those it was kept with. So there
+  // is one, for every path. The one before it is cleared first: WebKit
+  // keeps a cookie the site set, which is HttpOnly, over one added here.
+  await page.context().clearCookies({ name: themeCookie });
+  await page
+    .context()
+    .addCookies([{ name: themeCookie, value: theme, url: new URL("/", page.url()).href }]);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await retheme.again(page);
@@ -234,6 +244,11 @@ export async function expectEveryLook(
 export async function typeNewPassword(page: Page, password: string): Promise<void> {
   await page.locator("#new-password").fill(password);
   await page.locator("#new-password-again").fill(password);
+  // Firefox scrolls a field that got the focus into view a frame after
+  // the focus, and not at all once the focus has gone. The page must be
+  // where that scroll leaves it: Firefox draws a screenshot of the whole
+  // page a part of a pixel apart at another place.
+  await settle(page);
   await page.locator("#new-password-again").blur();
   await expect(page.locator("#new-password-strength")).toHaveText(/^Strength: [a-z ]+$/u);
 }

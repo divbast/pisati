@@ -12,22 +12,22 @@
     "@zxcvbn-ts/language-common": "4.2.0",
     "@zxcvbn-ts/language-en": "4.1.2",
     "prosemirror-markdown": "1.14.3",
-    "temml": "0.14.0"
+    "temml": "0.14.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
-    "@playwright/test": "1.65.1",
-    "browserslist": "4.29.6",
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1",
+    "browserslist": "4.30.0",
     "commonmark-spec": "0.31.2",
     "happy-dom": "21.0.4",
     "lightningcss": "1.33.0",
-    "lucide-static": "1.88.0",
-    "stylelint": "18.2.0",
-    "typescript": "7.0.2",
+    "lucide-static": "1.96.0",
+    "stylelint": "18.3.0",
+    "typescript": "7.1.2",
     "vite-plus": "1.12.0"
   },
   "browserslist": [
     "last 1 year"
   ],
-  "packageManager": "pnpm@12.27.0"
+  "packageManager": "pnpm@12.31.0"
 }
