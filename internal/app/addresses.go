@@ -582,13 +582,17 @@ func (a *Addresses) insertChange(ctx context.Context, q *storedb.Queries, p stor
 // that reports the removal, any change that waits is cancelled, every
 // blog subscription the account holds as a member ends, and
 // address-removed is recorded, which raises its notice. An account with no
-// address is left as it is. It returns
-// page's errors, sensitive's and the factor's, as Change does.
+// address is left as it is, and cur is not checked, so that a form sent
+// twice uses up no second code. It returns page's errors, sensitive's and
+// the factor's, as Change does.
 func (a *Addresses) Remove(ctx context.Context, s Session, cur Current, device DeviceCookie) error {
 	if err := a.page(s); err != nil {
 		return err
 	}
 	if err := sensitive(s, a.d.Clock()); err != nil {
+		return err
+	}
+	if _, ok, err := a.current(ctx, a.d.Store.Queries(), s.Account().ID); err != nil || !ok {
 		return err
 	}
 	pr, err := checkSecondFactor(ctx, a.d.SignIn, a.d.Passkeys, s.Account(), cur, device)
