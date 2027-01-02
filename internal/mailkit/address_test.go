@@ -39,8 +39,8 @@ func TestParseAddressTable(t *testing.T) {
 		// T with a combining diaeresis has no precomposed capital, but its
 		// lower case, t and the diaeresis, composes to U+1E97, so the Fold
 		// must be normalised after it is lower-cased (fuzz seed 209ff6db3dbd8f88).
-		{"capital T, combining diaeresis", "T\u0308@0.0", "T\u0308@0.0", "\u1e97@0.0", "0.0", false},
-		{"precomposed t with diaeresis", "\u1e97@0.0", "\u1e97@0.0", "\u1e97@0.0", "0.0", false},
+		{"capital T, combining diaeresis", "T\u0308@x.org", "T\u0308@x.org", "\u1e97@x.org", "x.org", false},
+		{"precomposed t with diaeresis", "\u1e97@x.org", "\u1e97@x.org", "\u1e97@x.org", "x.org", false},
 		{"capital J, combining caron", "J\u030c@x.org", "J\u030c@x.org", "\u01f0@x.org", "x.org", false},
 		{"capital W, combining ring above", "W\u030a@x.org", "W\u030a@x.org", "\u1e98@x.org", "x.org", false},
 		// Go lower-cases the Turkish dotted capital I to a plain i, as
@@ -118,6 +118,9 @@ func TestParseAddressTable(t *testing.T) {
 		{"a@x_y.org", mailkit.ReasonDomain},
 		{"a@" + strings.Repeat("d", 64) + ".org", mailkit.ReasonDomain},
 		{"a@xn--a.org", mailkit.ReasonDomain},
+		{"a@10.0.0.5", mailkit.ReasonDomain},
+		{"a@b.123", mailkit.ReasonDomain},
+		{"a@0x7f.0x1", mailkit.ReasonDomain},
 		// IDNA's lookup accepts the alef symbol beside a label that starts
 		// with a digit, but refuses the A-label it writes for it, xn--4db.0,
 		// under the bidi rule (fuzz seed beb3aaf296549d45).

@@ -274,7 +274,9 @@ func atomRune(r rune) bool {
 
 // hostName reports whether domain, in ASCII and lower-case, has at least
 // one dot and labels of 1 to 63 letters, digits and hyphens, none starting
-// or ending with a hyphen.
+// or ending with a hyphen, the last no number, decimal or hex after 0x: a
+// domain that ends in one is an IP address, which no mail reaches without
+// its brackets.
 func hostName(domain string) bool {
 	labels := strings.Split(domain, ".")
 	if len(labels) < 2 {
@@ -291,7 +293,11 @@ func hostName(domain string) bool {
 			}
 		}
 	}
-	return true
+	last, digits := labels[len(labels)-1], "0123456789"
+	if hex, ok := strings.CutPrefix(last, "0x"); ok {
+		last, digits = hex, "0123456789abcdef"
+	}
+	return strings.Trim(last, digits) != ""
 }
 
 // String returns the address as it is sent: the local part as it was
