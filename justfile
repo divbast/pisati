@@ -85,7 +85,8 @@ acceptance:
 # separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
-go-gates: ci-checkout-copy _acceptance-follows-root _one-suppression
+go-gates: _justfile-alone _acceptance-follows-root _one-suppression
+    {{ just_executable() }} ci-checkout-copy
     go build ./...
     go fix -diff -testingcontext=false ./...
     go mod tidy -diff
@@ -104,6 +105,19 @@ go-gates: ci-checkout-copy _acceptance-follows-root _one-suppression
     go -C test/interop mod verify
     cd test/interop && golangci-lint run ./...
 
+# just refuses a whole justfile when a recipe names one it does not know,
+# so a recipe of .ci's may be called in a body alone: with one among the
+# dependencies, a fresh clone could not run just setup, which makes .ci.
+
+# Fail when the justfile does not load without .ci
+_justfile-alone:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    alone=$(mktemp -d)
+    trap 'rm -r "${alone}"' EXIT
+    cp justfile "${alone}/"
+    {{ just_executable() }} --justfile "${alone}/justfile" --summary >/dev/null
+
 # Renovate leaves test/acceptance alone, since its replace of
 # github.com/pisati-platform/ci points at the checkout just setup makes, which
 # Renovate's clone lacks. After each Go update of the root module,
@@ -116,9 +130,10 @@ go-gates: ci-checkout-copy _acceptance-follows-root _one-suppression
 _acceptance-follows-root:
     #!/usr/bin/env bash
     set -euo pipefail
-    alone=$(comm -23 \
-        <(go -C test/acceptance mod edit -json | jq -r '.Require[] | select(.Indirect != true) | .Path' | sort) \
-        <({ go mod edit -json | jq -r '.Require[].Path'; echo github.com/pisati-platform/ci; echo github.com/pisati-platform/pisati; } | sort))
+    direct=$(go -C test/acceptance mod edit -json | jq -r '.Require[] | select(.Indirect != true) | .Path')
+    root=$(go mod edit -json | jq -r '.Require[].Path')
+    alone=$(comm -23 <(sort <<<"${direct}") \
+        <(sort <<<"${root}"$'\n'github.com/pisati-platform/ci$'\n'github.com/pisati-platform/pisati))
     if [[ -n "${alone}" ]]; then
         printf 'test/acceptance requires directly a module the root go.mod does not name, so Renovate would never update it:\n%s\n' "${alone}" >&2
         exit 1

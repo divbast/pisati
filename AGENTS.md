@@ -273,7 +273,9 @@ breaking change.
   Renovate runs `go run ./cmd/pisati-ci-checkout`, which makes that
   checkout, and `go -C test/acceptance mod tidy`, so `test/acceptance`
   takes the root's versions, its `go.sum` lines, a new indirect
-  requirement and a higher `go` line in the same pull request.
+  requirement and a higher `go` line in the same pull request. The update
+  of pisati-platform/ci's own pin runs neither: when `go mod tidy -diff` is
+  red on it, run `go -C test/acceptance mod tidy` and commit what changed.
   `test/acceptance` may not require directly a module the root `go.mod`
   does not name: `just go-gates` fails, naming it
 - **pisati-platform/infra** holds the org's settings, this repository's
