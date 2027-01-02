@@ -171,6 +171,10 @@ func TestChangeSiteStampsChangedAt(t *testing.T) {
 	if got := siteChangedAt(t.Context(), t, w); got != at.UnixMilli() {
 		t.Errorf("after a change at an earlier time changed_at = %d, want %d still", got, at.UnixMilli())
 	}
+	w.mode(t, account.SignupOpen, account.InvitesByAdmins)
+	if got := siteChangedAt(t.Context(), t, w); got != at.UnixMilli() {
+		t.Errorf("after a sign-up mode set at an earlier time changed_at = %d, want %d still", got, at.UnixMilli())
+	}
 }
 
 // TestSiteChangedSaysWhenTheSettingsChanged: SiteChanged returns the

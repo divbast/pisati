@@ -6,9 +6,11 @@ SELECT signup_mode, invite_makers, blogs_per_account, default_visibility FROM si
 -- SetSiteSettings replaces the site's settings, and returns how many rows
 -- it changed: 1, as the migration makes the one row.
 -- The site's own settings changed when the sign-up mode did, which the
--- landing page offers, so changed_at moves then and only then.
+-- landing page offers, so changed_at moves then and only then, and never
+-- back.
 UPDATE site_settings
-SET changed_at = CASE WHEN signup_mode <> sqlc.arg(signup_mode) THEN sqlc.arg(changed_at) ELSE changed_at END,
+SET changed_at = CASE WHEN signup_mode <> sqlc.arg(signup_mode) THEN max(changed_at, CAST(sqlc.arg(changed_at) AS INTEGER))
+        ELSE changed_at END,
     signup_mode = sqlc.arg(signup_mode), invite_makers = sqlc.arg(invite_makers)
 WHERE id = 1;
 

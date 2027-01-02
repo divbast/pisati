@@ -60,4 +60,10 @@ func TestSaveStampsTheBlogOnlyWhenReadersSeeIt(t *testing.T) {
 			t.Errorf("after %s changed_at = %d, want %d", s.what, got, want)
 		}
 	}
+	// A change saved by a clock that stepped back keeps the later time.
+	w.clock.set(start)
+	w.saved(t, alice, id, version, titled("Hello", "Sixth words"), app.HowPublish)
+	if got := blogChangedAt(t, w.blogWorld, alice.blog.PublicID); got != want {
+		t.Errorf("after an update at an earlier time changed_at = %d, want %d still", got, want)
+	}
 }

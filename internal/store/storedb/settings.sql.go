@@ -110,7 +110,8 @@ func (q *Queries) SetSiteReading(ctx context.Context, arg SetSiteReadingParams) 
 
 const setSiteSettings = `-- name: SetSiteSettings :execrows
 UPDATE site_settings
-SET changed_at = CASE WHEN signup_mode <> ?1 THEN ?2 ELSE changed_at END,
+SET changed_at = CASE WHEN signup_mode <> ?1 THEN max(changed_at, CAST(?2 AS INTEGER))
+        ELSE changed_at END,
     signup_mode = ?1, invite_makers = ?3
 WHERE id = 1
 `
@@ -124,7 +125,8 @@ type SetSiteSettingsParams struct {
 // SetSiteSettings replaces the site's settings, and returns how many rows
 // it changed: 1, as the migration makes the one row.
 // The site's own settings changed when the sign-up mode did, which the
-// landing page offers, so changed_at moves then and only then.
+// landing page offers, so changed_at moves then and only then, and never
+// back.
 func (q *Queries) SetSiteSettings(ctx context.Context, arg SetSiteSettingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setSiteSettings, arg.SignupMode, arg.ChangedAt, arg.InviteMakers)
 	if err != nil {

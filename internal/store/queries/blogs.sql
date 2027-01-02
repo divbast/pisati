@@ -61,8 +61,9 @@ WHERE id = ?;
 
 -- name: UpdateBlogSettings :execrows
 -- UpdateBlogSettings replaces the settings of the blog id, with its
--- description and signature rendered, and when they changed, and returns
--- how many rows it changed: 1, or 0 when there is no such blog.
+-- description and signature rendered, and when they changed, never moving
+-- that back, and returns how many rows it changed: 1, or 0 when there is
+-- no such blog.
 UPDATE blogs
 SET title = sqlc.arg(title), description = sqlc.arg(description), description_html = sqlc.arg(description_html),
     visibility = sqlc.arg(visibility), password_hash = sqlc.arg(password_hash), format = sqlc.arg(format),
@@ -75,14 +76,15 @@ SET title = sqlc.arg(title), description = sqlc.arg(description), description_ht
     width = sqlc.arg(width), scheme = sqlc.arg(scheme), verification_url = sqlc.arg(verification_url),
     renderer_version = sqlc.arg(renderer_version), renderer_fingerprint = sqlc.arg(renderer_fingerprint),
     rendered_role = sqlc.arg(rendered_role),
-    render_stamp = sqlc.arg(render_stamp), feed_content = sqlc.arg(feed_content), changed_at = sqlc.arg(changed_at),
+    render_stamp = sqlc.arg(render_stamp), feed_content = sqlc.arg(feed_content),
+    changed_at = max(changed_at, CAST(sqlc.arg(changed_at) AS INTEGER)),
     gopher_on = sqlc.arg(gopher_on)
 WHERE id = sqlc.arg(id);
 
 -- name: SetBlogChangedAt :exec
 -- SetBlogChangedAt records that what readers see of the blog id itself
--- changed at changed_at, as its CSS does.
-UPDATE blogs SET changed_at = sqlc.arg(changed_at) WHERE id = sqlc.arg(id);
+-- changed at changed_at, as its CSS does, never moving that back.
+UPDATE blogs SET changed_at = max(changed_at, CAST(sqlc.arg(changed_at) AS INTEGER)) WHERE id = sqlc.arg(id);
 
 -- name: OwnersBlog :one
 -- OwnersBlog returns the name of the site owner's first blog, whatever
@@ -97,8 +99,9 @@ LIMIT 1;
 
 -- name: SetBlogRender :execrows
 -- SetBlogRender replaces the rendered description and signature of the
--- blog id, and what they were rendered by and for, and returns how many rows it changed: 1, or 0 when there is no
--- such blog.
+-- blog id, what they were rendered by and for, and when they changed,
+-- never moving that back, and returns how many rows it changed: 1, or 0
+-- when there is no such blog.
 UPDATE blogs
 SET description_html = sqlc.arg(description_html), signature_html = sqlc.arg(signature_html),
     description_needs_styles = sqlc.arg(description_needs_styles),
@@ -106,7 +109,7 @@ SET description_html = sqlc.arg(description_html), signature_html = sqlc.arg(sig
     signature_frame_origins = sqlc.arg(signature_frame_origins),
     signature_media_origins = sqlc.arg(signature_media_origins), renderer_version = sqlc.arg(renderer_version), renderer_fingerprint = sqlc.arg(renderer_fingerprint),
     rendered_role = sqlc.arg(rendered_role),
-    render_stamp = sqlc.arg(render_stamp), changed_at = sqlc.arg(changed_at)
+    render_stamp = sqlc.arg(render_stamp), changed_at = max(changed_at, CAST(sqlc.arg(changed_at) AS INTEGER))
 WHERE id = sqlc.arg(id);
 
 -- name: StaleBlogs :many
