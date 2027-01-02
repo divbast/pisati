@@ -358,6 +358,8 @@ type departing struct {
 //
 // Its address answers as gone from then on.
 func depart(ctx context.Context, tx *sql.Tx, q *storedb.Queries, j Jobs, a departing, now time.Time) error {
+	// No follower is left untold: a server fetches the actor before it
+	// follows it, and the key is made when the actor is first served.
 	if !a.hasKey {
 		if _, err := q.DeleteLocalActor(ctx, a.actor); err != nil {
 			return fmt.Errorf("an actor that never signed cannot be deleted from the database: %w", err)
