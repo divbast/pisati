@@ -577,7 +577,7 @@ func pemOf(t *testing.T, k *rsa.PublicKey) string {
 // TestRotatedKeyIsFetchedAgainOnce: a signature that fails with a held key
 // fetches the key once more and tries again, once; one that fails with a
 // key just fetched, or for a reason a key does not change, fetches
-// nothing more.
+// nothing more. An account whose signature fails is not stored.
 func TestRotatedKeyIsFetchedAgainOnce(t *testing.T) {
 	t.Parallel()
 
@@ -640,6 +640,9 @@ func TestRotatedKeyIsFetchedAgainOnce(t *testing.T) {
 	wantBadSignature(t, err, httpsig.ErrSignature)
 	if n := len(gets(bob.Requests())); n != 1 {
 		t.Errorf("bob's key, not held, was fetched %d times for a forged signature, want once", n)
+	}
+	if n := countOf(t, vx.w.s, `SELECT count(*) FROM remote_actors WHERE iri = ?`, bob.ID()); n != 0 {
+		t.Error("the account a forged signature named was stored")
 	}
 }
 

@@ -229,7 +229,8 @@ func (p Pending) KeyID() activitypub.IRI { return p.key }
 // before the Verifier's clock to an hour after it. A signature that does
 // not verify with a key the cache held fetches the key once more, in case
 // it was rotated, and is checked again, once; one that fails with a key
-// just fetched, or for a reason no key changes, fetches nothing more.
+// just fetched, or for a reason no key changes, fetches nothing more. It
+// stores the account only once the signature verifies.
 //
 // A key whose address answers 410 is refused with an error wrapping
 // ErrKeyGone; one that cannot be fetched for a reason that may pass, with
@@ -256,6 +257,11 @@ func (p Pending) Check(ctx context.Context, body []byte) (Verified, error) {
 	if err != nil {
 		// httpsig's errors never repeat a header's text.
 		return Verified{}, &verifyError{kind: ErrBadSignature, msg: "a signature from the server " + host + " fails: " + err.Error(), cause: err}
+	}
+	if k.from == keyFetched {
+		if k.actor, err = p.v.fetcher.saveRemote(ctx, k.fetched, p.v.fetcher.clock()); err != nil {
+			return Verified{}, keyError(host, err)
+		}
 	}
 	return Verified{Actor: k.actor, Scheme: p.sig.Scheme()}, nil
 }

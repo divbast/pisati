@@ -307,15 +307,25 @@ const (
 // through activitypub.PublicKey.RSA, as RSA of 2,048 to 4,096 bits.
 func (f *Fetcher) Key(ctx context.Context, keyID string, use KeyFetch) (RemoteActor, *rsa.PublicKey, error) {
 	k, err := f.key(ctx, keyID, use)
-	return k.actor, k.pub, err
+	if err != nil {
+		return RemoteActor{}, nil, err
+	}
+	if k.from == keyFetched {
+		if k.actor, err = f.saveRemote(ctx, k.fetched, f.clock()); err != nil {
+			return RemoteActor{}, nil, err
+		}
+	}
+	return k.actor, k.pub, nil
 }
 
-// keyFound is a key Key found: the account that owns it, its public half,
-// and how it was found.
+// keyFound is a key that key found: the account that owns it, as held in
+// actor or, not stored yet, in fetched, its public half, and how it was
+// found.
 type keyFound struct {
-	actor RemoteActor
-	pub   *rsa.PublicKey
-	from  keySource
+	actor   RemoteActor
+	fetched fetchedActor
+	pub     *rsa.PublicKey
+	from    keySource
 }
 
 // keySource is where Key found a key.
@@ -348,7 +358,9 @@ func (f *Fetcher) heldKey(ctx context.Context, kid activitypub.IRI) (keyFound, b
 
 // key is Key, telling also where it found the key, so that a signature
 // that fails with a held key can fetch it once more, and one that fails
-// with a key just fetched does not fetch it twice.
+// with a key just fetched does not fetch it twice. An account it fetched
+// is not stored: its caller stores it once it has verified what it asked
+// the key for.
 func (f *Fetcher) key(ctx context.Context, keyID string, use KeyFetch) (keyFound, error) {
 	if err := f.made(); err != nil {
 		return keyFound{}, err
@@ -379,11 +391,7 @@ func (f *Fetcher) key(ctx context.Context, keyID string, use KeyFetch) (keyFound
 	// ownerOf proved the key, at a fragment of its owner or at its own
 	// address.
 	a.proven = true
-	saved, err := f.saveRemote(ctx, a, f.clock())
-	if err != nil {
-		return keyFound{}, err
-	}
-	return keyFound{actor: saved, pub: pub, from: keyFetched}, nil
+	return keyFound{fetched: a, pub: pub, from: keyFetched}, nil
 }
 
 // ownerOf fetches the actor that owns the key kid, as Key says.
