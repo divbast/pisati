@@ -1307,7 +1307,7 @@ func publicHandler(ctx context.Context, h Host, cfg config.Config, tel telemetry
 		Enrolment: uc.enrolment, StepUp: uc.stepUp, Manage: uc.manage, Writing: uc.writing, Links: uc.links, Setup: uc.setup,
 		Signups: uc.signups, Invites: uc.invites, Passkeys: uc.passkeys, Tokens: uc.tokens, Apps: uc.apps, Blogs: uc.blogs, Followers: uc.followers, FollowForm: uc.followForm, Posts: uc.posts, Shares: uc.shares, Import: uc.imports,
 		Federation: uc.fed, FedDocs: uc.fedDocs, Verifier: uc.verifier, Inbox: uc.inbox,
-		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started,
+		OIDC: uc.oidc, Ways: uc.ways, Reading: uc.reading, Reader: uc.reader, Feeds: uc.feeds, Sitemaps: uc.sitemaps, Unlocks: uc.unlocks, Mode: uc.mode, Started: uc.started, Clock: h.Clock,
 		Search: uc.search, SitePages: uc.sitePages, Panel: uc.panel, Moderation: uc.moderation, Version: version, AdminReports: uc.reports, AdminSearch: uc.adminSearch,
 		AdminMail: uc.adminMail, AdminHistory: uc.adminHistory, AdminDigest: uc.adminDigest, Jobs: uc.jobs,
 		Addresses: uc.addresses, Resets: uc.resets, Newsletter: uc.news, PostEmail: uc.postEmail, ReplyTo: uc.replyTo, Subscriptions: uc.subs, Subscribers: uc.owner, Unsubscribe: uc.unsub, Mail: uc.mail,

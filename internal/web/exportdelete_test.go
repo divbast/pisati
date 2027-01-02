@@ -1016,6 +1016,86 @@ func TestExportClientGone(t *testing.T) {
 	}
 }
 
+// deadlined is a response recorder that keeps the write deadline it is
+// given.
+type deadlined struct {
+	*httptest.ResponseRecorder
+
+	deadline time.Time
+}
+
+func (d *deadlined) SetWriteDeadline(t time.Time) error {
+	d.deadline = t
+	return nil
+}
+
+// TestExportsGetALongerLimit: the account's export and the subscribers'
+// may take 30 minutes to reach their client; the export's page keeps the
+// server's own limit, as every other answer does.
+func TestExportsGetALongerLimit(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	p := newPisati(t, options{mail: true, clock: func() time.Time { return now }})
+	ana := p.writer("ana", account.RoleUser)
+	want := now.Add(30 * time.Minute)
+	get := func(target string) *http.Request {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
+		r.Host = host
+		r.AddCookie(ana.cookie)
+		return r
+	}
+	for target, tc := range map[string]struct {
+		r    *http.Request
+		want time.Time
+	}{
+		"the account's export":      {exportRequest(t.Context(), ana.cookie), want},
+		"the subscribers' export":   {get(subscribersPath(ana, "/export")), want},
+		"the account export's page": {get(exportPath), time.Time{}},
+	} {
+		w := &deadlined{ResponseRecorder: httptest.NewRecorder()}
+		p.h.ServeHTTP(w, tc.r)
+		if w.Code != http.StatusOK || !w.deadline.Equal(tc.want) {
+			t.Errorf("%s: status %d, write deadline %v; want 200 and %v", target, w.Code, w.deadline, tc.want)
+		}
+	}
+}
+
+// TestExportsOfAnAccountCapped: an account may have two exports at once,
+// and a third is refused until one of them ends, as an aborted one does
+// too. Each export's first write starts the next one.
+func TestExportsOfAnAccountCapped(t *testing.T) {
+	t.Parallel()
+
+	p := newPisati(t, options{})
+	c := p.signIn(p.account("alice", account.RoleUser), auth.MethodPasskey, firefoxOnMac)
+	var third *httptest.ResponseRecorder
+	second := &brokenPipe{header: http.Header{}}
+	second.gone = func() {
+		second.gone = nil
+		third = p.download(c)
+	}
+	first := &brokenPipe{header: http.Header{}}
+	first.gone = func() {
+		first.gone = nil
+		if !serveAborted(t, p, second, exportRequest(t.Context(), c)) {
+			t.Error("the second export was not aborted")
+		}
+	}
+	if !serveAborted(t, p, first, exportRequest(t.Context(), c)) {
+		t.Error("the first export was not aborted")
+	}
+	if third == nil {
+		t.Fatal("the third export never started")
+	}
+	if third.Code != http.StatusTooManyRequests || third.Header().Get("Retry-After") != "60" {
+		t.Errorf("a third export at once = %d, Retry-After %q; want 429, 60", third.Code, third.Header().Get("Retry-After"))
+	}
+	if w := p.download(c); w.Code != http.StatusOK {
+		t.Errorf("an export once the others ended = %d, want 200", w.Code)
+	}
+}
+
 // TestExportFailsMidStream: an export whose reading fails once the zip
 // has begun to reach the browser, here at a post whose slug was changed
 // outside Pisati to one no file may be named, aborts the response, so

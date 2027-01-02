@@ -253,6 +253,10 @@ type Site struct {
 	// importSlots holds a place for each import being served, up to
 	// maxImports at once across the site.
 	importSlots chan struct{}
+	// exports counts the exports being served, which exportLimited caps.
+	exports exportPlaces
+	// clock tells the time an export's own limit counts from.
+	clock func() time.Time
 	// fed says whether federation is on; docs builds the documents the
 	// federation's routes serve; verifier checks the signature of a
 	// request for one; and inbox receives activities, nil for a site that
@@ -383,7 +387,7 @@ func NewSite(d Deps) (*Site, error) {
 		search: d.Search, sitePages: d.SitePages, panel: d.Panel, moderation: d.Moderation, version: d.Version, adminReports: d.AdminReports, adminSearch: d.AdminSearch, adminMail: d.AdminMail, adminHistory: d.AdminHistory, adminDigest: d.AdminDigest, jobs: d.Jobs, addresses: d.Addresses, resets: d.Resets, news: d.Newsletter, postEmail: d.PostEmail, replyTo: d.ReplyTo, subs: d.Subscriptions, subscribers: d.Subscribers, unsub: d.Unsubscribe, mail: d.Mail, gopher: d.Gopher, fed: d.Federation, docs: d.FedDocs, verifier: d.Verifier, inbox: d.Inbox,
 		inboxHosts: d.Limiters.InboxHost, imports: d.Import, importLimit: d.Limiters.Import,
 		editorOpenLimit: d.Limiters.EditorOpen, editorDrawLimit: d.Limiters.EditorDraw,
-		importSlots: make(chan struct{}, maxImports),
+		importSlots: make(chan struct{}, maxImports), clock: d.Clock,
 	}
 	// The limiters answer a client they refuse with the site's own page.
 	s.reports, s.signInLimit = d.Reports.Middleware(d.IP, s), d.Limiters.SignIn.Middleware(d.IP, s)
@@ -438,6 +442,9 @@ func newSiteMissingDeps(d Deps) []error {
 	}
 	if d.Started.IsZero() {
 		errs = append(errs, siteDepMissing("Started", "when this Pisati started (the zero time)"))
+	}
+	if d.Clock == nil {
+		errs = append(errs, siteDepMissing("Clock", "the clock that tells the time"))
 	}
 	if d.Version == "" {
 		errs = append(errs, siteDepMissing("Version", "this Pisati's version"))
@@ -870,7 +877,7 @@ func (s *Site) routes(mux *http.ServeMux) {
 	// cache keeps it; each form asks for a fresh step-up.
 	s.Route(mux, "GET "+accountExportPath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.exportPage)))
 	s.Route(mux, "POST "+accountExportPath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
-		storeNothing(http.HandlerFunc(s.exportPost)))
+		storeNothing(s.exportLimited(http.HandlerFunc(s.exportPost))))
 	s.Route(mux, "GET "+accountDeletePath, &SignedIn{}, httpx.Isolated, noBody, storeNothing(http.HandlerFunc(s.deletePage)))
 	s.Route(mux, "POST "+accountDeletePath, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.deletePost)))
@@ -913,7 +920,7 @@ func (s *Site) routes(mux *http.ServeMux) {
 	s.Route(mux, "POST "+subscriberRemovePattern, &SignedIn{}, httpx.Isolated, httpx.FormLimit,
 		storeNothing(http.HandlerFunc(s.removeSubscriber)))
 	s.Route(mux, "GET "+subscribersExportPath, &SignedIn{}, httpx.Isolated, noBody,
-		storeNothing(http.HandlerFunc(s.exportSubscribers)))
+		storeNothing(s.exportLimited(http.HandlerFunc(s.exportSubscribers))))
 	s.Route(mux, "POST "+blogCSSPattern, &SignedIn{}, httpx.Isolated, httpx.CSSLimit,
 		storeNothing(http.HandlerFunc(s.saveBlogCSS)))
 	// A blog's followers page, and the forms that remove and block a
