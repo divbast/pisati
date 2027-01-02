@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2027 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# Caddy in front of Pisati. Read docs/operators/install-docker.md first.
+
+blog.example.org {
+	encode zstd gzip
+	reverse_proxy pisati:8080
+}

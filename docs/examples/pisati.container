@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2027 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# Pisati as a Podman Quadlet unit. Read docs/operators/install-podman.md
+# first: the two secrets named here must exist before the first start.
+
+[Unit]
+Description=Pisati
+
+[Container]
+Image=ghcr.io/pisati-platform/pisati:latest
+User=65532
+Group=65532
+DropCapability=all
+NoNewPrivileges=true
+ReadOnly=true
+ReadOnlyTmpfs=false
+Tmpfs=/tmp:size=16m,noexec,nosuid,nodev
+Volume=pisati-state:/var/lib/pisati:noexec,nosuid,nodev
+PublishPort=127.0.0.1:8080:8080
+Secret=pisati-main-key,uid=65532,gid=65532,mode=0400
+Secret=pisati-setup-token,uid=65532,gid=65532,mode=0400
+Environment=PISATI_SERVER_BASE_URL=https://blog.example.org
+Environment=PISATI_KEYS_MAIN_KEY_FILE=/run/secrets/pisati-main-key
+Environment=PISATI_SETUP_TOKEN_FILE=/run/secrets/pisati-setup-token
+# Set this to the address your reverse proxy's connections come from.
+# See docs/operators/reverse-proxy.md.
+#Environment=PISATI_SERVER_TRUSTED_PROXIES=
+HealthCmd=["/usr/local/bin/pisati","health"]
+HealthInterval=30s
+HealthTimeout=10s
+HealthStartPeriod=60s
+HealthRetries=3
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

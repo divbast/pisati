@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2027 Aryan Ameri <github@aryan.ameri.coffee>
+#
+# Pisati behind Caddy. Read docs/operators/install-docker.md first: the
+# state folder and the two secret files named here must exist before the
+# first start.
+
+services:
+  pisati:
+    image: ghcr.io/pisati-platform/pisati:latest
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - type: bind
+        source: /srv/pisati/state
+        target: /var/lib/pisati
+    environment:
+      PISATI_SERVER_BASE_URL: https://blog.example.org
+      PISATI_SERVER_TRUSTED_PROXIES: 172.30.77.2
+      PISATI_KEYS_MAIN_KEY_FILE: /run/secrets/pisati-main-key
+      PISATI_SETUP_TOKEN_FILE: /run/secrets/pisati-setup-token
+    secrets: [pisati-main-key, pisati-setup-token]
+    networks:
+      pisati:
+        ipv4_address: 172.30.77.3
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      pisati:
+        ipv4_address: 172.30.77.2
+
+secrets:
+  pisati-main-key:
+    file: /etc/pisati/secrets/main-key
+  pisati-setup-token:
+    file: /etc/pisati/secrets/setup-token
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  pisati:
+    ipam:
+      config:
+        - subnet: 172.30.77.0/29
