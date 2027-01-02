@@ -81,12 +81,11 @@ acceptance:
 # directives, so it has nothing to build or lint, and only its go.mod and
 # go.sum are checked, for tidiness and for the module's hashes. The
 # interop module requires nothing of this one's, and replaces nothing, so
-# cmd/modsync has no part in it, and Renovate updates it as it does the
-# root module. golangci-lint run reports formatting too, so there is no
+# Renovate updates it as it does the root module. golangci-lint run reports formatting too, so there is no
 # separate format gate.
 
 # Every Go gate but the tests: nothing to change, and nothing reported
-go-gates: _modules-in-step _one-suppression
+go-gates: ci-checkout-copy _acceptance-follows-root _one-suppression
     go build ./...
     go fix -diff -testingcontext=false ./...
     go mod tidy -diff
@@ -108,14 +107,22 @@ go-gates: _modules-in-step _one-suppression
 # Renovate leaves test/acceptance alone, since its replace of
 # github.com/pisati-platform/ci points at the checkout just setup makes, which
 # Renovate's clone lacks. After each Go update of the root module,
-# Renovate runs cmd/modsync instead, which gives test/acceptance the
-# root's version, and the root go.sum's lines, of each module both
-# require. This catches the two drifting apart all the same, as after a
-# change made by hand, and names each difference.
+# Renovate runs cmd/pisati-ci-checkout, which makes that checkout, and then
+# go mod tidy in test/acceptance, which takes the root's version of each
+# module it shares with the root. One the root does not name would never
+# move, so there may be none.
 
-# Fail unless test/acceptance has the root's version and go.sum lines of each module both require
-_modules-in-step:
-    go run ./cmd/modsync -check
+# Fail when test/acceptance requires directly a module the root's go.mod does not name: Renovate would never update it
+_acceptance-follows-root:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    alone=$(comm -23 \
+        <(go -C test/acceptance mod edit -json | jq -r '.Require[] | select(.Indirect != true) | .Path' | sort) \
+        <({ go mod edit -json | jq -r '.Require[].Path'; echo github.com/pisati-platform/ci; echo github.com/pisati-platform/pisati; } | sort))
+    if [[ -n "${alone}" ]]; then
+        printf 'test/acceptance requires directly a module the root go.mod does not name, so Renovate would never update it:\n%s\n' "${alone}" >&2
+        exit 1
+    fi
 
 # //nolint is the one way to suppress a finding, and nolintlint holds it to
 # a named linter and a reason. This refuses, in any tracked file, every

@@ -268,16 +268,12 @@ breaking change.
   Renovate leaves `test/acceptance` alone, since its replace of
   pisati-platform/ci points at a checkout Renovate's clone lacks. The module
   follows the root module instead: after each Go update of the root module,
-  Renovate runs `go run ./cmd/modsync`, which gives `test/acceptance` the
-  root's version and `go.sum` lines of each module both require.
-  `test/acceptance` may not require directly a module the root module does
-  not require: modsync then has no version to copy, and fails, naming it.
-  When a Renovate PR goes red on `go -C test/acceptance mod tidy -diff`, the
-  root's update has left `test/acceptance` behind in a way modsync does not
-  follow: a `go.sum` line it gets only transitively is stale, or its
-  `go.mod` needs a new indirect requirement or a higher `go` line. The same
-  fix covers each: run `go -C test/acceptance mod tidy` in a checkout that
-  has `.ci`, and push the result to the Renovate branch
+  Renovate runs `go run ./cmd/pisati-ci-checkout`, which makes that
+  checkout, and `go -C test/acceptance mod tidy`, so `test/acceptance`
+  takes the root's versions, its `go.sum` lines, a new indirect
+  requirement and a higher `go` line in the same pull request.
+  `test/acceptance` may not require directly a module the root `go.mod`
+  does not name: `just go-gates` fails, naming it
 - **pisati-platform/infra** holds the org's settings, this repository's
   rulesets and merge queue, the `renovate` environment with the key of the
   `pisati-platform-renovate` App, `PISATI_AUTOMERGE` and the DHI login
@@ -325,10 +321,10 @@ breaking change.
   post-upgrade command should have written and did not. `go-gates` runs the
   compiler, `go fix -diff`, `go mod tidy -diff`, `go mod verify` and `golangci-lint
   run`, which reports formatting too, in the root module and the
-  acceptance module, and tidies and verifies `tools/`. It also fails,
-  through `go run ./cmd/modsync -check`, unless `test/acceptance` has the
-  root's version and `go.sum` lines of each module both require, and on
-  any suppression but `//nolint`: another linter's own suppression
+  acceptance module, and tidies and verifies `tools/`. It also fails
+  when `test/acceptance` requires directly a module the root `go.mod` does
+  not name, when `cmd/pisati-ci-checkout/main.go` is not ci's file byte for
+  byte, and on any suppression but `//nolint`: another linter's own suppression
   comment, betterleaks' allow comment, or a betterleaks ignore file.
   `go-unit` runs the root module's tests under the race detector, in
   random order; the acceptance module is not part of it. In `just lint`
