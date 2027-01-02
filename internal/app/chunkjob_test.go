@@ -344,6 +344,43 @@ func TestChunkGoesOnAfterADeadConnection(t *testing.T) {
 	}
 }
 
+// TestChunksShareOneRelayFault: a relay that is down is tried, and logged,
+// once for all the chunks of a newsletter: a chunk that runs while it is
+// held back waits too, without a try. Once it is back, all are sent.
+func TestChunksShareOneRelayFault(t *testing.T) {
+	t.Parallel()
+	w, clock := newMailingWorldAt(t)
+	w.readers(t, app.NewsletterChunk+1)
+	id := w.news(t)
+	if err := runMailing(t, w.mailingWorker(t, true), id); err != nil {
+		t.Fatal(err)
+	}
+	f := &addressRelay{down: errRelayDown}
+	wk := w.chunkWorker(t, f, nil)
+	for chunk := range 2 {
+		if _, ok := snoozed(runChunk(t.Context(), wk, id, chunk)); !ok {
+			t.Errorf("chunk %d with the relay down does not snooze", chunk)
+		}
+	}
+	if f.opens != 1 {
+		t.Errorf("the relay was tried %d times, want once for both chunks", f.opens)
+	}
+	if n := w.id(t, `SELECT count(*) FROM mailing_recipients WHERE tries > 0`); n != 1 {
+		t.Errorf("%d recipients have a try counted, want the one in hand", n)
+	}
+	wantLogged(t, w.logs, "the relay failed", "WARN", 1, "@example.org")
+	clock.set(clock.now().Add(40 * time.Second))
+	f.down = nil
+	for chunk := range 2 {
+		if err := runChunk(t.Context(), wk, id, chunk); err != nil {
+			t.Errorf("chunk %d with the relay back = %v, want it done", chunk, err)
+		}
+	}
+	if got := w.row(t, id); got.state != "sent" || got.sent != app.NewsletterChunk+1 {
+		t.Errorf("the mailing is %+v, want sent to all", got)
+	}
+}
+
 // untilDone runs the chunk of wk until it returns no snooze, sleeping
 // each snooze, and returns how many runs it took.
 func untilDone(t *testing.T, wk *app.ChunkWorker, id int64) int {

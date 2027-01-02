@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/riverqueue/river"
@@ -64,7 +65,9 @@ type ChunkDeps struct {
 // a member no longer reachable, is counted dropped; each is then deleted.
 // A recipient refused for now is left, its try counted, and the run goes
 // on. A relay that fails, to connect or to take a message, ends the run,
-// with the recipient in hand's try counted, and is logged.
+// with the recipient in hand's try counted, and holds back every chunk of
+// every mailing for jobs.Backoff of its faults in a row (relayPause), so
+// that a relay that is down is tried, and logged, once each time.
 //
 // A newsletter's run asks again, before it sends, whether it still goes,
 // as at its hold's end (mail.AtHoldEnd), as its post, its blog and the
@@ -80,14 +83,13 @@ type ChunkDeps struct {
 // its start.
 //
 // A run that leaves recipients snoozes, never fails, for jobs.Backoff of
-// their most tries, at the latest until the cut-off, so that River's
-// limit on tries never ends a chunk before it. A run begins no message
-// after its chunkBudget: it closes its connection and snoozes for
-// chunkPause, counting no try. The run
-// that settles a mailing's last recipient ends the mailing in its final
-// state. With mail off a chunk with recipients left sends nothing, counts
-// no try, and snoozes for mailOffPause, until mail is on again or its
-// cut-off.
+// their most tries, or after a fault until the relay is tried again, at the
+// latest until the cut-off, so that River's limit on tries never ends a
+// chunk before it. A run begins no message after its chunkBudget: it closes
+// its connection and snoozes for chunkPause, counting no try. The run that
+// settles a mailing's last recipient ends the mailing in its final state.
+// With mail off a chunk with recipients left sends nothing, counts no try,
+// and snoozes for mailOffPause, until mail is on again or its cut-off.
 //
 // The chunk of an admin message sends each account left in it the one
 // message the mailing stored, to the account's confirmed address as it is
@@ -98,7 +100,54 @@ type ChunkDeps struct {
 type ChunkWorker struct {
 	river.WorkerDefaults[ChunkArgs]
 
-	d ChunkDeps
+	d     ChunkDeps
+	pause relayPause
+}
+
+// relayPause holds back every chunk while the relay fails. It is in memory
+// alone: a Pisati that starts again tries the relay once more. Its methods
+// are safe for concurrent use, as the chunks' two workers need.
+type relayPause struct {
+	mu sync.Mutex
+	// fails is how many faults the relay has had in a row, and failed when
+	// the last was recorded.
+	fails  int
+	failed time.Time
+	// until is when a chunk may try the relay again.
+	until time.Time
+}
+
+// wait returns how long after now a chunk may try the relay, 0 for at
+// once.
+func (p *relayPause) wait(now time.Time) time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return max(p.until.Sub(now), 0)
+}
+
+// fault records, at now, that the relay failed an attempt that began at
+// began, and holds the chunks back for jobs.Backoff of its faults in a
+// row, or of tries, those of the recipient in hand with this one, when
+// they are more, as after a restart. It returns false, and changes
+// nothing, for an attempt that began before the last fault was recorded:
+// it is the same fault, which two chunks met at once.
+func (p *relayPause) fault(began, now time.Time, tries int, jitter func() float64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if began.Before(p.failed) {
+		return false
+	}
+	p.fails = max(p.fails+1, tries)
+	p.failed, p.until = now, now.Add(jobs.Backoff(p.fails, jitter))
+	return true
+}
+
+// answered records that the relay answered a message: its next fault is
+// the first again.
+func (p *relayPause) answered() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.fails = 0
 }
 
 // NewChunkWorker returns the worker d describes, or an error naming each
@@ -146,6 +195,8 @@ type chunkRun struct {
 	conn    RelayConn
 	// sendBy is when the run's budget ends: it begins no message then.
 	sendBy time.Time
+	// began is when the attempt in hand, to connect or to send, began.
+	began time.Time
 	// left is how many recipients the run leaves for a later one, and
 	// tries the most tries of any of them.
 	left, tries int64
@@ -186,6 +237,9 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 		// the newsletter back once mail is on again.
 		return r.snooze(mailOffPause)
 	}
+	if wait := w.pause.wait(start); wait > 0 {
+		return r.snooze(wait)
+	}
 	if m.Kind != mailingKindAdmin {
 		reason, addresses, ok, err := w.gateNow(ctx, q, m)
 		if err != nil || !ok {
@@ -202,10 +256,10 @@ func (w *ChunkWorker) Work(ctx context.Context, job *river.Job[ChunkArgs]) error
 	return r.chunkSend(ctx, job.Args.Chunk, rows)
 }
 
-// chunkSend sends the chunk's recipients rows in turn, within the
-// chunk's budget, and settles the run: it snoozes the job
-// when the budget runs out, cuts the chunk off once the mailing's cut-off
-// passes, and leaves the rest for a later run after a fault.
+// chunkSend sends the chunk's recipients rows in turn, within the chunk's
+// budget, and settles the run: it snoozes the job when the budget runs out,
+// cuts the chunk off once the mailing's cut-off passes, and leaves the rest
+// for a later run after a fault.
 func (r *chunkRun) chunkSend(ctx context.Context, chunk int, rows []storedb.ChunkRecipientsRow) error {
 	for i, row := range rows {
 		if !r.w.d.Clock().Before(r.sendBy) {
@@ -311,14 +365,18 @@ func (w *ChunkWorker) dropChunk(ctx context.Context, m storedb.Mailing, chunk in
 
 // after ends the run: with the errors of messages that could not be
 // built; else, with recipients left, a snooze for the backoff of their
-// most tries, at the latest until the cut-off; else, the mailing ended
-// once none of its recipients is left.
+// most tries, or until the relay that failed is tried again, at the latest
+// until the cut-off; else, the mailing ended once none of its recipients
+// is left.
 func (r *chunkRun) after(ctx context.Context) error {
 	w := r.w
 	if err := errors.Join(r.errs...); err != nil {
 		return err
 	}
-	if r.left > 0 {
+	switch {
+	case r.fault:
+		return r.snooze(w.pause.wait(w.d.Clock()))
+	case r.left > 0:
 		return r.snooze(jobs.Backoff(int(r.tries), w.jitter))
 	}
 	var end mailingEnd
@@ -452,13 +510,13 @@ func (r *chunkRun) oneAccount(ctx context.Context, row storedb.ChunkRecipientsRo
 func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, msg relay.Message, rcpt to) error {
 	w := r.w
 	if r.conn == nil {
+		r.began = w.d.Clock()
 		c, err := openRelay(ctx, w.d.Relay)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err != nil {
-			w.relayFailed(ctx, err)
-			return r.retry(ctx, row, true)
+			return r.relayFault(ctx, row, err)
 		}
 		r.conn = c
 	}
@@ -472,6 +530,7 @@ func (r *chunkRun) deliver(ctx context.Context, row storedb.ChunkRecipientsRow, 
 	if !w.d.Clock().Before(time.UnixMilli(r.m.CutoffAt)) {
 		return errPastCutoff
 	}
+	r.began = w.d.Clock()
 	sendErr := r.conn.Send(ctx, msg)
 	if errors.Is(sendErr, relay.ErrConnect) {
 		// The connection is dead, whatever the relay answered first: the
@@ -499,17 +558,19 @@ func (r *chunkRun) answered(ctx context.Context, row storedb.ChunkRecipientsRow,
 	}
 	switch outcomeOf(sendErr).(type) {
 	case mail.Accepted:
+		w.pause.answered()
 		return r.accepted(ctx, row, rcpt)
 	case mail.Refused:
+		w.pause.answered()
 		return r.refused(ctx, row, rcpt)
 	case mail.Unsendable:
 		return r.drop(ctx, row, mail.DropNoSMTPUTF8)
 	case mail.TryLater:
-		return r.retry(ctx, row, false)
+		w.pause.answered()
+		return r.retry(ctx, row)
 	case mail.RelayFault:
-		w.relayFailed(ctx, sendErr)
 		r.close()
-		return r.retry(ctx, row, true)
+		return r.relayFault(ctx, row, sendErr)
 	default:
 		return fmt.Errorf("a send came to an outcome mail does not name, %s", bug)
 	}
@@ -727,15 +788,25 @@ func (r *chunkRun) drop(ctx context.Context, row storedb.ChunkRecipientsRow, rea
 	})
 }
 
-// retry counts one more try of row, which waits for a later run, and
-// marks the run as ended by the relay's fault when fault is set.
-func (r *chunkRun) retry(ctx context.Context, row storedb.ChunkRecipientsRow, fault bool) error {
+// relayFault deals with a relay that failed with err, with row in hand: it
+// ends the run and holds back every chunk, logs the fault unless another
+// run has recorded it, and leaves row for a later run.
+func (r *chunkRun) relayFault(ctx context.Context, row storedb.ChunkRecipientsRow, err error) error {
+	w := r.w
+	r.fault = true
+	if w.pause.fault(r.began, w.d.Clock(), int(row.Tries)+1, w.jitter) {
+		w.relayFailed(ctx, err)
+	}
+	return r.retry(ctx, row)
+}
+
+// retry counts one more try of row, which waits for a later run.
+func (r *chunkRun) retry(ctx context.Context, row storedb.ChunkRecipientsRow) error {
 	if _, err := r.w.d.Store.Queries().RetryMailingRecipient(ctx, row.ID); err != nil {
 		return fmt.Errorf("a newsletter's recipient's try cannot be counted in the database: %w", err)
 	}
 	r.left++
 	r.tries = max(r.tries, row.Tries+1)
-	r.fault = r.fault || fault
 	return nil
 }
 
