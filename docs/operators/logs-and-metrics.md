@@ -174,8 +174,13 @@ Accounts, blogs and posts are kept until someone deletes them.
 ## Metrics
 
 Pisati serves metrics in the Prometheus text format at `/metrics` on the
-internal port, 8081. That port has no sign-in: let only your metrics
-collector reach it, and never publish it.
+internal port, 8081. By default nothing outside the container reaches
+that port.
+
+To let a metrics collector in another container read `/metrics`, set
+`PISATI_SERVER_INTERNAL_LISTEN=:8081`, and put the two containers on a
+network that only they share. The port has no sign-in, so never publish
+it.
 
 The metrics cover the requests Pisati answered and how long they took,
 sign-in tries, and the Gopher service. No metric holds an account, an
@@ -205,7 +210,9 @@ visitor's own trace headers are ignored.
 `telemetry.pprof` turns on Go's profiler under `/debug/pprof/` on the
 internal port, 8081. It is off by default. Turn it on only while you
 look for a performance problem: the profiler shows details of the
-running program to anyone who can reach that port.
+running program to anyone who can reach that port. By default nothing
+outside the container can: [Metrics](#metrics) says how to open the port
+to one other container.
 
 ## Exports stop after 30 minutes
 

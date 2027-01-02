@@ -106,7 +106,7 @@ Each table gives the key, its variable, what it takes, and its default.
 |---|---|---|---|
 | `server.base_url` | `PISATI_SERVER_BASE_URL` | The address visitors use for the site. | None. **Required.** |
 | `server.listen` | `PISATI_SERVER_LISTEN` | `host:port` for the site, or `:port` for every address of the machine. | `:8080` |
-| `server.internal_listen` | `PISATI_SERVER_INTERNAL_LISTEN` | `host:port` for the health and metrics pages. | `:8081` |
+| `server.internal_listen` | `PISATI_SERVER_INTERNAL_LISTEN` | `host:port` for the health and metrics pages. By default only programs inside the container can reach them: see [Metrics](logs-and-metrics.md#metrics). | `127.0.0.1:8081` |
 | `server.trusted_proxies` | `PISATI_SERVER_TRUSTED_PROXIES` | A list of IP addresses, such as `192.0.2.1`, and ranges, such as `192.0.2.0/24`. | None |
 | `server.hsts` | `PISATI_SERVER_HSTS` | `include-subdomains`, `host-only` or `preload`. | `include-subdomains` |
 
