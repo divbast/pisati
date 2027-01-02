@@ -120,6 +120,7 @@ func TestLinkEndsInsideWord(t *testing.T) {
 		{"two links in one word", `<a href="https://e.org/">foo</a><a href="https://e.net/">bar</a>!`, "foobar [1] [2]!"},
 		{"Korean", `<a href="https://e.org/">서울</a>에서 왔다`, "서울에서 [1] 왔다"},
 		{"no spaces between words", `<a href="https://e.org/">港</a>の手紙`, "港 [1]の手紙"},
+		{"no spaces, then digits", `<a href="https://e.org/">東京</a>2027年の春`, "東京 [1]2027年の春"},
 		{"no text", `a <a href="https://e.org/"></a> b`, "a [1] b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

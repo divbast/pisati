@@ -382,8 +382,14 @@ func (in *inline) end() {
 	}
 	rest, number, from := in.cur.String(), "", 0
 	for _, n := range in.notes {
-		// Two numbers in one word both follow it, in order.
-		to := max(from, wordEnd(rest, n.at))
+		// Two numbers in one word both follow it, in order. A link that
+		// ends before the last number's place has its word's end already:
+		// to look for it again for every link of a long word would take
+		// the square of its length.
+		to := from
+		if n.at > from {
+			to = wordEnd(rest, n.at)
+		}
 		in.words = append(in.words, word{text: number + rest[from:to], joint: in.joint})
 		number, from, in.joint = n.text, to, jointKept
 	}
@@ -406,9 +412,10 @@ func (in *inline) kept(s string) {
 
 // wordEnd returns where the word that s[:at] ends in ends in s: past the
 // letters and digits that follow, and an apostrophe between two of them.
-// It returns at when no word ends there.
+// It returns at when no word ends there, as in a script written without
+// spaces.
 func wordEnd(s string, at int) int {
-	if r, _ := utf8.DecodeLastRuneInString(s[:at]); !unicode.IsLetter(r) && !inWord(r) {
+	if r, _ := utf8.DecodeLastRuneInString(s[:at]); !inWord(r) {
 		return at
 	}
 	for at < len(s) {
