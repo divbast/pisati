@@ -15,6 +15,9 @@ const Version = 1
 type Doc struct{ Blocks []Block }
 
 // Block is an element in a document's block sequence.
+// A Doc holds the types below as values. A pointer to one satisfies the
+// interface too, but no code puts one in a Doc, and the type switches over
+// them know only values.
 //
 //sumtype:decl
 type Block interface{ block() }
@@ -136,6 +139,9 @@ type Marks struct {
 type Link struct{ Href, Title string }
 
 // Inline is an element in a sequence of inline nodes.
+// A Doc holds the types below as values. A pointer to one satisfies the
+// interface too, but no code puts one in a Doc, and the type switches over
+// them know only values.
 //
 //sumtype:decl
 type Inline interface{ inline() }
