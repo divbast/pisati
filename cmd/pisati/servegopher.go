@@ -109,7 +109,8 @@ func serveGopher(srv *gopherserver.Server, ln net.Listener) error {
 }
 
 // shutdownGopher shuts srv down within ctx's deadline, which cuts the
-// exchanges still under way when it passes: no failure.
+// exchanges still under way when it passes: no failure, unlike a listener
+// that failed to close.
 func shutdownGopher(ctx context.Context, srv *gopherserver.Server, log *slog.Logger) error {
 	err := srv.Shutdown(ctx)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -117,23 +118,23 @@ func shutdownGopher(ctx context.Context, srv *gopherserver.Server, log *slog.Log
 	}
 	log.WarnContext(ctx, "connections still open at the stop deadline were closed", "listener", gopherListenSetting,
 		"waited", drain.String())
-	return nil
+	return without(err, context.DeadlineExceeded)
 }
 
-// withoutCanceled returns err without context.Canceled, which a Shutdown
-// on an ended context always returns: nil when nothing else is left, and
-// otherwise the rest, such as a listener that failed to close.
-func withoutCanceled(err error) error {
+// without returns err without target, such as the context's error that a
+// Shutdown on an ended context always returns: nil when nothing else is
+// left, and otherwise the rest, such as a listener that failed to close.
+func without(err, target error) error {
 	var joined interface{ Unwrap() []error }
 	if !errors.As(err, &joined) {
-		if errors.Is(err, context.Canceled) {
+		if errors.Is(err, target) {
 			return nil
 		}
 		return err
 	}
 	var rest []error
 	for _, e := range joined.Unwrap() {
-		if !errors.Is(e, context.Canceled) {
+		if !errors.Is(e, target) {
 			rest = append(rest, e)
 		}
 	}

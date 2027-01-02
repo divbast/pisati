@@ -1549,7 +1549,7 @@ func (r *running) serve(ctx context.Context, h Host, l *life) error {
 			// An ended context: Shutdown cuts every exchange at once.
 			now, cancel := context.WithCancel(context.WithoutCancel(ctx))
 			cancel()
-			return withoutCanceled(r.gopher.Shutdown(now))
+			return without(r.gopher.Shutdown(now), context.Canceled)
 		})
 	}
 	l.opened(func() error {

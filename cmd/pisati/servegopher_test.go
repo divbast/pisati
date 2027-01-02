@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -362,7 +363,36 @@ func TestStopsWithGopherReaderOpen(t *testing.T) {
 	}
 }
 
+// errClose is a closeFailer's error.
+var errClose = errors.New("close refused")
+
+// closeFailer is a listener that closes, and reports that it did not.
+type closeFailer struct{ net.Listener }
+
+func (l closeFailer) Close() error { return errors.Join(l.Listener.Close(), errClose) }
+
+// TestShutdownGopherAtDeadline: a stop whose deadline has passed cuts the
+// exchange under way and warns of it, which is no failure; a listener that
+// did not close is one still.
 func TestShutdownGopherAtDeadline(t *testing.T) {
+	t.Run("the listener closes", func(t *testing.T) {
+		if err := stopGopherLate(t, func(ln net.Listener) net.Listener { return ln }); err != nil {
+			t.Errorf("shutdownGopher = %v, want nil when the deadline cuts an exchange", err)
+		}
+	})
+	t.Run("the listener does not close", func(t *testing.T) {
+		err := stopGopherLate(t, func(ln net.Listener) net.Listener { return closeFailer{ln} })
+		if !errors.Is(err, errClose) || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("shutdownGopher = %v, want the listener's error alone", err)
+		}
+	})
+}
+
+// stopGopherLate serves on a listener wrap returns, and stops with an
+// exchange under way and the deadline passed. It checks the warning, and
+// returns what shutdownGopher does.
+func stopGopherLate(t *testing.T, wrap func(net.Listener) net.Listener) error {
+	t.Helper()
 	serving := make(chan struct{})
 	srv, err := gopherserver.New(gopherserver.Options{
 		Handler: gopherFunc(func(ctx context.Context, _ gopher.Request) gopher.Answer {
@@ -387,7 +417,7 @@ func TestShutdownGopherAtDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := make(chan error, 1)
-	go func() { served <- srv.Serve(ln) }()
+	go func() { served <- srv.Serve(wrap(ln)) }()
 	var d net.Dialer
 	conn, err := d.DialContext(t.Context(), "tcp", ln.Addr().String())
 	if err != nil {
@@ -403,9 +433,7 @@ func TestShutdownGopherAtDeadline(t *testing.T) {
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now())
 	defer cancel()
 	var logged strings.Builder
-	if err := shutdownGopher(ctx, srv, slog.New(slog.NewJSONHandler(&logged, nil))); err != nil {
-		t.Errorf("shutdownGopher = %v, want nil when the deadline cuts an exchange", err)
-	}
+	stopped := shutdownGopher(ctx, srv, slog.New(slog.NewJSONHandler(&logged, nil)))
 	if err := <-served; err != nil {
 		t.Errorf("Serve = %v, want nil", err)
 	}
@@ -413,6 +441,7 @@ func TestShutdownGopherAtDeadline(t *testing.T) {
 	if !strings.Contains(logged.String(), want) {
 		t.Errorf("shutdownGopher logged %q, want one record of the Gopher listener's connections closed after 8 s", logged.String())
 	}
+	return stopped
 }
 
 // gopherFunc is a gopherserver.Handler made of a function.
